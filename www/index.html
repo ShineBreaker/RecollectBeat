@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>RecollectBeat Viewer · 谱面播放验证</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div id="app">
+    <aside class="sidebar">
+      <header class="masthead">
+        <h1>RecollectBeat <span>Viewer</span></h1>
+        <p class="sub">谱面播放验证 · 768×1360 · 60 Hz 逻辑步</p>
+        <div class="badges">
+          <span id="backend" class="badge">renderer…</span>
+          <span id="modeBadge" class="badge accent">game</span>
+        </div>
+      </header>
+
+      <section class="panel">
+        <h2>谱面</h2>
+        <div class="dropzone">
+          <input id="chartFile" type="file" accept=".json,application/json" hidden>
+          <button id="openChart" class="primary" type="button">打开谱面 JSON…</button>
+          <span class="hint">也可以把 .json 拖进右侧画面</span>
+        </div>
+        <div id="libraryWrap" class="hidden">
+          <label for="chartFilter">开发曲库 <span id="libraryCount" class="muted"></span></label>
+          <input id="chartFilter" type="search" placeholder="按文件名过滤…" autocomplete="off">
+          <select id="chartSelect" size="6" aria-label="开发曲库"></select>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>播放</h2>
+        <div class="transport">
+          <button id="playPause" class="primary" type="button" disabled>播放</button>
+          <button id="restart" type="button" disabled>重播</button>
+          <select id="speed" aria-label="播放速度">
+            <option value="0.5">0.5×</option>
+            <option value="0.75">0.75×</option>
+            <option value="1" selected>1×</option>
+            <option value="1.25">1.25×</option>
+            <option value="1.5">1.5×</option>
+            <option value="2">2×</option>
+          </select>
+        </div>
+        <input id="seek" class="seek" type="range" min="0" max="1" step="0.001" value="0" disabled aria-label="播放位置">
+        <div class="row split">
+          <span id="timeLabel" class="mono">--:--.---</span>
+          <span id="frameLabel" class="mono muted">frame —</span>
+        </div>
+        <div class="row split">
+          <span id="bpmLabel" class="muted">BPM —</span>
+          <span id="visibleLabel" class="muted">可见 —</span>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>视图</h2>
+        <label for="mode">模式</label>
+        <select id="mode">
+          <option value="game" selected>Game（真实 rbsim，无输入）</option>
+          <option value="preview">Preview（双侧全谱，无判定）</option>
+        </select>
+        <div class="row gap">
+          <label for="playerSide" class="grow">本地谱面侧</label>
+          <select id="playerSide" class="short">
+            <option value="0" selected>side 0</option>
+            <option value="1">side 1</option>
+          </select>
+        </div>
+        <label class="check"><input id="showOpponent" type="checkbox"> 绘制对面半场</label>
+        <div class="row gap">
+          <label for="seed" class="grow">随机种子</label>
+          <input id="seed" class="mono seed" type="text" value="0x6b04d9dc" spellcheck="false">
+          <button id="reroll" class="subtle" type="button" title="生成新种子">↻</button>
+        </div>
+        <p id="modeHint" class="hint"></p>
+      </section>
+
+      <section class="panel">
+        <h2>音频时钟 <span class="optional">可选</span></h2>
+        <input id="audioFile" type="file" accept="audio/*">
+        <div class="row gap">
+          <label for="audioOffset" class="grow">偏移</label>
+          <input id="audioOffset" class="short mono" type="number" value="0" step="1" inputmode="numeric"> <span class="muted">ms</span>
+        </div>
+        <p class="hint">不加载音频时用 <code>performance.now()</code>；加载后谱面时间跟随 <code>audio.currentTime</code>，验证“音频是权威时钟”的路线。</p>
+        <button id="clearAudio" class="subtle" type="button">移除音频</button>
+      </section>
+
+      <section class="panel">
+        <h2>谱面信息</h2>
+        <dl id="chartInfo" class="info"><dt>尚未载入谱面</dt><dd>打开一个 JSON 或从开发曲库选择。</dd></dl>
+        <div id="type4Warn" class="warn hidden"></div>
+      </section>
+
+      <section class="panel">
+        <h2>验证</h2>
+        <div class="row split"><span class="muted">判定日志哈希</span><code id="hash" class="mono">—</code></div>
+        <div class="row split"><span class="muted">模拟事件</span><code id="events" class="mono">—</code></div>
+        <button id="runToEnd" class="subtle" type="button" disabled>跑到结尾并核对哈希</button>
+        <p class="hint">仅 Game 模式。相同谱面 / 种子 / 本地侧在原生 <code>rbviewer-hash</code> 与本页面必须得到相同哈希。</p>
+      </section>
+
+      <footer>
+        <span>核心：<code>rbchart</code> + <code>rbsim</code>（路径依赖）</span>
+        <span>渲染：wgpu / WebGL2</span>
+      </footer>
+    </aside>
+
+    <main id="stage">
+      <canvas id="canvas" aria-label="谱面播放画面"></canvas>
+
+      <div class="hud hud-left">
+        <div id="hudTime" class="hud-time mono">--:--.---</div>
+        <div id="hudSub" class="hud-sub mono">frame — · BPM —</div>
+      </div>
+      <div class="hud hud-right">
+        <div id="hudFps" class="mono">— fps</div>
+        <div id="hudNotes" class="mono muted">visible —</div>
+      </div>
+
+      <div id="empty" class="empty">
+        <div class="empty-card">
+          <h2>还没有载入谱面</h2>
+          <p>从左侧打开社区 JSON，或把文件拖到这里。开发模式下可以从同级的谱面语料目录直接选取。</p>
+          <p class="muted">画面是规则几何示意，不含原版贴图。</p>
+        </div>
+      </div>
+
+      <div id="status" class="status hidden" role="status"></div>
+      <div id="dragOverlay" class="drag-overlay hidden"><span>松开以载入谱面</span></div>
+    </main>
+  </div>
+
+  <div id="boot-error" class="boot-error hidden"></div>
+
+  <script type="module">
+    import('./main.js').catch((error) => {
+      const box = document.getElementById('boot-error');
+      box.classList.remove('hidden');
+      box.textContent = '启动失败：' + (error && error.message ? error.message : error) +
+        '\n请先运行 scripts/build.sh 生成 www/pkg/。';
+      console.error(error);
+    });
+  </script>
+</body>
+</html>

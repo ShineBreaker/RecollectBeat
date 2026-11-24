@@ -1,0 +1,13 @@
+{
+  "events": 27,
+  "frame": 540,
+  "hash": "0xb5c7b505f69a83b6",
+  "notes": 20,
+  "options": {
+    "mode": "game",
+    "player_side": 0,
+    "seed": 1795480028,
+    "seed_hex": "0x6b04d9dc",
+    "show_opponent": false
+  }
+}
