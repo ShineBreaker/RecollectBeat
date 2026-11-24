@@ -37,6 +37,8 @@ fn load_observations(path: &PathBuf) -> Vec<CaptureObs> {
             note: cells[note].parse().unwrap(),
             x: cells[x].parse().unwrap(),
             y: cells[y].parse().unwrap(),
+            ax: cells[x].parse().unwrap(),
+            ay: cells[y].parse().unwrap(),
             c0m: cells[c0m].parse().unwrap(),
             counter: cells[counter].parse().unwrap(),
             judged: cells[judged].parse::<i32>().unwrap() != 0,

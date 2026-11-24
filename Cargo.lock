@@ -515,6 +515,7 @@ dependencies = [
  "bytemuck",
  "console_error_panic_hook",
  "rbviewer-core",
+ "serde",
  "serde_json",
  "wasm-bindgen",
  "wasm-bindgen-futures",

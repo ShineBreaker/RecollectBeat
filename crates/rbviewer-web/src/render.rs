@@ -1,15 +1,21 @@
-//! wgpu renderer: one instanced rounded-rectangle pipeline for the whole playfield.
+//! wgpu renderer: one instanced quad pipeline for the whole playfield.
+//!
+//! Instances are either solid rounded rectangles (lane guides, borders, fallback notes) or textured
+//! quads from an optional skin atlas. The skin is exported from the installed arcade game into a
+//! directory **outside this repository** by `scripts/export_skin.py`; the repository contains no
+//! arcade art. Without a skin the viewer falls back to labelled geometry.
 //!
 //! The web build selects wgpu's WebGL2 backend because it is available in every current browser;
 //! the same shader, pipeline layout and instance data are what the Android game will use with a
-//! Vulkan/GLES surface. No game textures are involved: the viewer deliberately draws labelled
-//! geometry, not the arcade art.
+//! Vulkan/GLES surface.
 
+use std::collections::HashMap;
 use std::mem::size_of;
 
 use bytemuck::{Pod, Zeroable};
 use rbviewer_core::layout::{playfield_rect, view_transform, PLAY_H, PLAY_W};
 use rbviewer_core::{Scene, SceneNote};
+use serde::Deserialize;
 use wasm_bindgen::JsValue;
 use web_sys::HtmlCanvasElement;
 
@@ -40,10 +46,13 @@ struct Instance {
     half: [f32; 2],
     color: [f32; 4],
     radius: f32,
-    _pad: [f32; 3],
+    uv_min: [f32; 2],
+    uv_max: [f32; 2],
+    flags: u32,
+    _pad: [f32; 2],
 }
 
-const INSTANCE_ATTRS: [wgpu::VertexAttribute; 4] = [
+const INSTANCE_ATTRS: [wgpu::VertexAttribute; 7] = [
     wgpu::VertexAttribute {
         format: wgpu::VertexFormat::Float32x2,
         offset: 0,
@@ -64,7 +73,64 @@ const INSTANCE_ATTRS: [wgpu::VertexAttribute; 4] = [
         offset: 32,
         shader_location: 3,
     },
+    wgpu::VertexAttribute {
+        format: wgpu::VertexFormat::Float32x2,
+        offset: 36,
+        shader_location: 4,
+    },
+    wgpu::VertexAttribute {
+        format: wgpu::VertexFormat::Float32x2,
+        offset: 44,
+        shader_location: 5,
+    },
+    wgpu::VertexAttribute {
+        format: wgpu::VertexFormat::Uint32,
+        offset: 52,
+        shader_location: 6,
+    },
 ];
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+struct Sprite {
+    x: u32,
+    y: u32,
+    w: u32,
+    h: u32,
+}
+
+#[derive(Debug, Deserialize)]
+struct AtlasSize {
+    width: u32,
+    height: u32,
+}
+
+#[derive(Debug, Deserialize)]
+struct SkinManifest {
+    atlas: AtlasSize,
+    sprites: HashMap<String, Sprite>,
+    #[serde(default)]
+    roles: HashMap<String, String>,
+}
+
+struct Skin {
+    sprites: HashMap<String, Sprite>,
+    roles: HashMap<String, String>,
+    atlas_w: u32,
+    atlas_h: u32,
+    enabled: bool,
+}
+
+impl Skin {
+    fn role(&self, role: &str) -> Option<&Sprite> {
+        self.roles
+            .get(role)
+            .and_then(|name| self.sprites.get(name.as_str()))
+    }
+
+    fn role_or(&self, role: &str, fallback_name: &str) -> Option<&Sprite> {
+        self.role(role).or_else(|| self.sprites.get(fallback_name))
+    }
+}
 
 pub struct Renderer {
     surface: wgpu::Surface<'static>,
@@ -73,10 +139,13 @@ pub struct Renderer {
     config: wgpu::SurfaceConfiguration,
     pipeline: wgpu::RenderPipeline,
     bind_group: wgpu::BindGroup,
+    bind_group_layout: wgpu::BindGroupLayout,
     globals: wgpu::Buffer,
+    sampler: wgpu::Sampler,
     instances: wgpu::Buffer,
     instance_capacity: usize,
-    linear_filter: bool,
+    skin: Option<Skin>,
+    surface_srgb: bool,
     backend: String,
 }
 
@@ -122,7 +191,7 @@ impl Renderer {
             .ok_or_else(|| js_error("surface has no usable configuration"))?;
         config.desired_maximum_frame_latency = 2;
         surface.configure(&device, &config);
-        let linear_filter = config.format.is_srgb();
+        let surface_srgb = config.format.is_srgb();
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("rbviewer quads"),
@@ -130,16 +199,34 @@ impl Renderer {
         });
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("rbviewer globals"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
                 },
-                count: None,
-            }],
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("rbviewer pipeline layout"),
@@ -188,13 +275,35 @@ impl Renderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("rbviewer atlas sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            ..Default::default()
+        });
+        let white = create_white_texture(&device, &queue);
+        let white_view = white.create_view(&wgpu::TextureViewDescriptor::default());
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("rbviewer globals"),
             layout: &bind_group_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: globals.as_entire_binding(),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: globals.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&white_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+            ],
         });
         let instance_capacity = 1024;
         let instances = create_instance_buffer(&device, instance_capacity);
@@ -206,16 +315,123 @@ impl Renderer {
             config,
             pipeline,
             bind_group,
+            bind_group_layout,
             globals,
+            sampler,
             instances,
             instance_capacity,
-            linear_filter,
+            skin: None,
+            surface_srgb,
             backend,
         })
     }
 
     pub fn backend(&self) -> &str {
         &self.backend
+    }
+
+    /// Install a skin atlas. The pixel buffer is RGBA8 with rows top-to-bottom; the manifest was
+    /// written by `scripts/export_skin.py`.
+    pub fn set_skin(
+        &mut self,
+        manifest_json: &str,
+        pixels: &[u8],
+        width: u32,
+        height: u32,
+    ) -> Result<String, String> {
+        let manifest: SkinManifest =
+            serde_json::from_str(manifest_json).map_err(|e| format!("skin manifest: {e}"))?;
+        if manifest.atlas.width != width || manifest.atlas.height != height {
+            return Err(format!(
+                "skin atlas mismatch: manifest {}x{}, image {}x{}",
+                manifest.atlas.width, manifest.atlas.height, width, height
+            ));
+        }
+        let expected = width as usize * height as usize * 4;
+        if pixels.len() < expected {
+            return Err(format!(
+                "skin pixels too short: {} < {}",
+                pixels.len(),
+                expected
+            ));
+        }
+
+        let format = if self.surface_srgb {
+            wgpu::TextureFormat::Rgba8UnormSrgb
+        } else {
+            wgpu::TextureFormat::Rgba8Unorm
+        };
+        let extent = wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        };
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("rbviewer skin atlas"),
+            size: extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        self.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &pixels[..expected],
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width * 4),
+                rows_per_image: Some(height),
+            },
+            extent,
+        );
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        self.bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("rbviewer globals"),
+            layout: &self.bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.globals.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+            ],
+        });
+
+        let sprite_count = manifest.sprites.len();
+        let role_count = manifest.roles.len();
+        self.skin = Some(Skin {
+            sprites: manifest.sprites,
+            roles: manifest.roles,
+            atlas_w: width,
+            atlas_h: height,
+            enabled: true,
+        });
+        Ok(serde_json::json!({
+            "sprites": sprite_count,
+            "roles": role_count,
+            "atlas": { "width": width, "height": height },
+        })
+        .to_string())
+    }
+
+    pub fn set_skin_enabled(&mut self, enabled: bool) {
+        if let Some(skin) = &mut self.skin {
+            skin.enabled = enabled;
+        }
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
@@ -230,14 +446,15 @@ impl Renderer {
         self.surface.configure(&self.device, &self.config);
     }
 
-    /// Draw one scene. `show_opponent` controls only the guide lines of the upper half; the scene
-    /// itself has already been filtered by the playback layer.
+    /// Draw one scene. `show_opponent` controls the upper-half guide lines; the scene itself has
+    /// already been filtered by the playback layer.
     pub fn render(&mut self, scene: Option<&Scene>, show_opponent: bool) {
         let mut instances = Vec::with_capacity(256 + scene.map(|s| s.notes.len()).unwrap_or(0) * 2);
-        build_background(&mut instances, show_opponent, self.linear_filter);
+        let skin = self.skin.as_ref().filter(|skin| skin.enabled);
+        build_background(&mut instances, show_opponent, self.surface_srgb, skin);
         if let Some(scene) = scene {
             for note in &scene.notes {
-                push_note(&mut instances, note, self.linear_filter);
+                push_note(&mut instances, note, self.surface_srgb, skin);
             }
         }
 
@@ -278,7 +495,7 @@ impl Renderer {
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(clear_color(self.linear_filter)),
+                    load: wgpu::LoadOp::Clear(clear_color(self.surface_srgb)),
                     store: wgpu::StoreOp::Store,
                 },
             });
@@ -304,6 +521,43 @@ impl Renderer {
     }
 }
 
+fn create_white_texture(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Texture {
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("rbviewer white"),
+        size: wgpu::Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture: &texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        &[255u8, 255, 255, 255],
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(4),
+            rows_per_image: Some(1),
+        },
+        wgpu::Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 1,
+        },
+    );
+    texture
+}
+
 fn create_instance_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("rbviewer instances"),
@@ -321,8 +575,8 @@ fn srgb_to_linear(c: f32) -> f32 {
     }
 }
 
-fn encode(color: [f32; 4], linear: bool) -> [f32; 4] {
-    if linear {
+fn encode(color: [f32; 4], surface_srgb: bool) -> [f32; 4] {
+    if surface_srgb {
         [
             srgb_to_linear(color[0]),
             srgb_to_linear(color[1]),
@@ -334,8 +588,8 @@ fn encode(color: [f32; 4], linear: bool) -> [f32; 4] {
     }
 }
 
-fn clear_color(linear: bool) -> wgpu::Color {
-    let c = encode([0.035, 0.04, 0.06, 1.0], linear);
+fn clear_color(surface_srgb: bool) -> wgpu::Color {
+    let c = encode([0.035, 0.04, 0.06, 1.0], surface_srgb);
     wgpu::Color {
         r: f64::from(c[0]),
         g: f64::from(c[1]),
@@ -353,7 +607,7 @@ fn push_rect(
     h: f32,
     radius: f32,
     color: [f32; 4],
-    linear: bool,
+    surface_srgb: bool,
 ) {
     if w <= 0.0 || h <= 0.0 {
         return;
@@ -361,9 +615,44 @@ fn push_rect(
     out.push(Instance {
         center: [x, y],
         half: [w * 0.5, h * 0.5],
-        color: encode(color, linear),
+        color: encode(color, surface_srgb),
         radius,
-        _pad: [0.0; 3],
+        uv_min: [0.0; 2],
+        uv_max: [0.0; 2],
+        flags: 0,
+        _pad: [0.0; 2],
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn push_sprite(
+    out: &mut Vec<Instance>,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    sprite: &Sprite,
+    atlas_w: u32,
+    atlas_h: u32,
+    color: [f32; 4],
+    surface_srgb: bool,
+) {
+    if w <= 0.0 || h <= 0.0 {
+        return;
+    }
+    let u0 = sprite.x as f32 / atlas_w as f32;
+    let v0 = sprite.y as f32 / atlas_h as f32;
+    let u1 = (sprite.x + sprite.w) as f32 / atlas_w as f32;
+    let v1 = (sprite.y + sprite.h) as f32 / atlas_h as f32;
+    out.push(Instance {
+        center: [x, y],
+        half: [w * 0.5, h * 0.5],
+        color: encode(color, surface_srgb),
+        radius: 0.0,
+        uv_min: [u0, v0],
+        uv_max: [u1, v1],
+        flags: 1,
+        _pad: [0.0; 2],
     });
 }
 
@@ -397,7 +686,371 @@ fn note_color(kind: u8, top: bool, local: bool) -> [f32; 4] {
     }
 }
 
-fn push_note(out: &mut Vec<Instance>, note: &SceneNote, linear: bool) {
+fn colour_name(local: bool) -> &'static str {
+    if local {
+        "red"
+    } else {
+        "blue"
+    }
+}
+
+fn side_name(local: bool) -> &'static str {
+    if local {
+        "local"
+    } else {
+        "opponent"
+    }
+}
+
+fn draw_judge_line(
+    out: &mut Vec<Instance>,
+    skin: &Skin,
+    y: f32,
+    bg_role: &str,
+    line_role: &str,
+    surface_srgb: bool,
+) {
+    if let Some(bg) = skin.role(bg_role) {
+        push_sprite(
+            out,
+            PLAY_W / 2.0,
+            y,
+            bg.w as f32,
+            bg.h as f32,
+            bg,
+            skin.atlas_w,
+            skin.atlas_h,
+            [1.0, 1.0, 1.0, 0.92],
+            surface_srgb,
+        );
+    }
+    if let Some(line) = skin.role(line_role) {
+        push_sprite(
+            out,
+            PLAY_W / 2.0,
+            y,
+            line.w as f32,
+            line.h as f32,
+            line,
+            skin.atlas_w,
+            skin.atlas_h,
+            [1.0, 1.0, 1.0, 1.0],
+            surface_srgb,
+        );
+    }
+}
+
+fn build_background(
+    out: &mut Vec<Instance>,
+    show_opponent: bool,
+    surface_srgb: bool,
+    skin: Option<&Skin>,
+) {
+    let panel = [0.065, 0.075, 0.105, 1.0];
+    push_rect(
+        out,
+        PLAY_W / 2.0,
+        PLAY_H / 2.0,
+        PLAY_W,
+        PLAY_H,
+        0.0,
+        panel,
+        surface_srgb,
+    );
+
+    // Lane guides: seven 96 px lanes from x=96 to x=672.
+    for k in 0..=7 {
+        let x = 96.0 + 96.0 * k as f32;
+        push_rect(
+            out,
+            x,
+            (BORDER_TOP + BORDER_BOTTOM) / 2.0,
+            1.5,
+            BORDER_BOTTOM - BORDER_TOP,
+            0.0,
+            [0.35, 0.42, 0.55, 0.16],
+            surface_srgb,
+        );
+    }
+    // Outer border.
+    for (x, y, w, h) in [
+        (PLAY_W / 2.0, BORDER_TOP, PLAY_W - 2.0 * BORDER_X, 2.0),
+        (PLAY_W / 2.0, BORDER_BOTTOM, PLAY_W - 2.0 * BORDER_X, 2.0),
+        (BORDER_X, PLAY_H / 2.0, 2.0, BORDER_BOTTOM - BORDER_TOP),
+        (
+            PLAY_W - BORDER_X,
+            PLAY_H / 2.0,
+            2.0,
+            BORDER_BOTTOM - BORDER_TOP,
+        ),
+    ] {
+        push_rect(out, x, y, w, h, 0.0, [0.45, 0.52, 0.66, 0.38], surface_srgb);
+    }
+
+    if let Some(skin) = skin {
+        draw_judge_line(
+            out,
+            skin,
+            LINE_LOCAL,
+            "judge_bg_local",
+            "judge_line_local",
+            surface_srgb,
+        );
+        if show_opponent {
+            draw_judge_line(
+                out,
+                skin,
+                LINE_OPPONENT,
+                "judge_bg_opponent",
+                "judge_line_opponent",
+                surface_srgb,
+            );
+        }
+    } else {
+        // Local judgement area and entry line.
+        push_rect(
+            out,
+            PLAY_W / 2.0,
+            (HIT_ZONE_TOP + LINE_LOCAL) / 2.0,
+            PLAY_W - 2.0 * BORDER_X,
+            LINE_LOCAL - HIT_ZONE_TOP,
+            0.0,
+            [0.98, 0.35, 0.56, 0.045],
+            surface_srgb,
+        );
+        push_rect(
+            out,
+            PLAY_W / 2.0,
+            LINE_LOCAL,
+            PLAY_W - 2.0 * BORDER_X,
+            3.0,
+            0.0,
+            [1.0, 0.85, 0.35, 0.92],
+            surface_srgb,
+        );
+    }
+
+    // Auxiliary and entry lines, and the top slot markers.
+    push_rect(
+        out,
+        PLAY_W / 2.0,
+        AUX_LOCAL,
+        PLAY_W - 2.0 * BORDER_X,
+        1.5,
+        0.0,
+        [0.30, 0.85, 0.95, 0.42],
+        surface_srgb,
+    );
+    push_rect(
+        out,
+        PLAY_W / 2.0,
+        ENTRY_LOCAL,
+        PLAY_W - 2.0 * BORDER_X,
+        1.0,
+        0.0,
+        [0.55, 0.62, 0.78, 0.12],
+        surface_srgb,
+    );
+    for x in [128.0, 384.0, 640.0] {
+        push_rect(
+            out,
+            x,
+            AUX_LOCAL,
+            14.0,
+            14.0,
+            4.0,
+            [0.30, 0.85, 0.95, 0.45],
+            surface_srgb,
+        );
+    }
+
+    if show_opponent {
+        if skin.is_none() {
+            push_rect(
+                out,
+                PLAY_W / 2.0,
+                LINE_OPPONENT,
+                PLAY_W - 2.0 * BORDER_X,
+                2.0,
+                0.0,
+                [0.55, 0.75, 1.0, 0.55],
+                surface_srgb,
+            );
+        }
+        push_rect(
+            out,
+            PLAY_W / 2.0,
+            AUX_OPPONENT,
+            PLAY_W - 2.0 * BORDER_X,
+            1.5,
+            0.0,
+            [0.55, 0.75, 1.0, 0.30],
+            surface_srgb,
+        );
+        push_rect(
+            out,
+            PLAY_W / 2.0,
+            ENTRY_OPPONENT,
+            PLAY_W - 2.0 * BORDER_X,
+            1.0,
+            0.0,
+            [0.55, 0.62, 0.78, 0.10],
+            surface_srgb,
+        );
+        for x in [128.0, 384.0, 640.0] {
+            push_rect(
+                out,
+                x,
+                AUX_OPPONENT,
+                12.0,
+                12.0,
+                4.0,
+                [0.55, 0.75, 1.0, 0.38],
+                surface_srgb,
+            );
+        }
+    }
+}
+
+fn push_textured_note(
+    out: &mut Vec<Instance>,
+    note: &SceneNote,
+    skin: &Skin,
+    surface_srgb: bool,
+) -> bool {
+    let side = side_name(note.local);
+    let colour = colour_name(note.local);
+    let alpha = if note.waiting { 0.72 } else { 1.0 };
+    let tint = [1.0, 1.0, 1.0, alpha];
+
+    match note.kind {
+        0 | 3 => {
+            let (role, fallback) = if note.top {
+                (format!("top_{side}"), format!("obj_top_{colour}"))
+            } else if note.kind == 3 {
+                (format!("slide_{side}"), format!("obj_normal_{colour}"))
+            } else {
+                (format!("tap_{side}"), format!("obj_normal_{colour}"))
+            };
+            let Some(sprite) = skin.role_or(&role, &fallback) else {
+                return false;
+            };
+            push_sprite(
+                out,
+                note.x,
+                note.y,
+                sprite.w as f32,
+                sprite.h as f32,
+                sprite,
+                skin.atlas_w,
+                skin.atlas_h,
+                tint,
+                surface_srgb,
+            );
+            true
+        }
+        1 | 4 => {
+            let is_switch = note.kind == 4;
+            let (head_role, head_fallback) = if is_switch {
+                let (role, fallback) = if note.head_done {
+                    ("switch_head_on", "swich_on")
+                } else {
+                    ("switch_head_off", "swich_off_00")
+                };
+                (role.to_string(), fallback.to_string())
+            } else if note.top {
+                (
+                    format!("long_head_top_{side}"),
+                    format!("long_head_top_{colour}"),
+                )
+            } else {
+                (format!("long_head_{side}"), format!("long_head_{colour}"))
+            };
+            let (body_role, body_fallback) = if is_switch {
+                let (role, fallback) = if note.head_done {
+                    ("switch_body_on", "swich_long_body_on")
+                } else {
+                    ("switch_body_off", "swich_long_body_off")
+                };
+                (role.to_string(), fallback.to_string())
+            } else if note.top {
+                ("long_body_top".to_string(), "long_body_top".to_string())
+            } else {
+                (format!("long_body_{side}"), format!("long_body_{colour}"))
+            };
+            let (tail_role, tail_fallback) = if is_switch {
+                (body_role.clone(), body_fallback.clone())
+            } else if note.top {
+                ("long_tail_top".to_string(), "long_tail_top".to_string())
+            } else {
+                (format!("long_tail_{side}"), format!("long_tail_{colour}"))
+            };
+
+            let Some(head) = skin.role_or(&head_role, &head_fallback) else {
+                return false;
+            };
+            let body = skin.role_or(&body_role, &body_fallback);
+            let tail = skin.role_or(&tail_role, &tail_fallback);
+            if note.body_px > 1.0 {
+                if let Some(body) = body {
+                    let center_y = note.y - note.body_dir * note.body_px * 0.5;
+                    push_sprite(
+                        out,
+                        note.x,
+                        center_y,
+                        body.w as f32,
+                        note.body_px,
+                        body,
+                        skin.atlas_w,
+                        skin.atlas_h,
+                        [1.0, 1.0, 1.0, 0.96],
+                        surface_srgb,
+                    );
+                }
+                if !is_switch {
+                    if let Some(tail) = tail {
+                        let center_y =
+                            note.y - note.body_dir * (note.body_px + tail.h as f32 * 0.5 - 8.0);
+                        push_sprite(
+                            out,
+                            note.x,
+                            center_y,
+                            tail.w as f32,
+                            tail.h as f32,
+                            tail,
+                            skin.atlas_w,
+                            skin.atlas_h,
+                            [1.0, 1.0, 1.0, 0.96],
+                            surface_srgb,
+                        );
+                    }
+                }
+            }
+            push_sprite(
+                out,
+                note.x,
+                note.y,
+                head.w as f32,
+                head.h as f32,
+                head,
+                skin.atlas_w,
+                skin.atlas_h,
+                tint,
+                surface_srgb,
+            );
+            true
+        }
+        _ => false,
+    }
+}
+
+fn push_note(out: &mut Vec<Instance>, note: &SceneNote, surface_srgb: bool, skin: Option<&Skin>) {
+    if let Some(skin) = skin {
+        if push_textured_note(out, note, skin, surface_srgb) {
+            return;
+        }
+    }
+
     let mut color = note_color(note.kind, note.top, note.local);
     if note.waiting {
         color[3] *= 0.72;
@@ -418,7 +1071,7 @@ fn push_note(out: &mut Vec<Instance>, note: &SceneNote, linear: bool) {
             note.body_px,
             10.0,
             body,
-            linear,
+            surface_srgb,
         );
     }
     let (w, h, r) = match note.kind {
@@ -436,7 +1089,7 @@ fn push_note(out: &mut Vec<Instance>, note: &SceneNote, linear: bool) {
         h * scale,
         r * scale,
         color,
-        linear,
+        surface_srgb,
     );
     // A small bright core makes simultaneous notes readable at a glance.
     let core = [1.0, 1.0, 1.0, if note.local { 0.55 } else { 0.18 }];
@@ -448,150 +1101,6 @@ fn push_note(out: &mut Vec<Instance>, note: &SceneNote, linear: bool) {
         h.min(w) * scale * 0.22,
         4.0,
         core,
-        linear,
+        surface_srgb,
     );
-}
-
-fn build_background(out: &mut Vec<Instance>, show_opponent: bool, linear: bool) {
-    let panel = [0.065, 0.075, 0.105, 1.0];
-    push_rect(
-        out,
-        PLAY_W / 2.0,
-        PLAY_H / 2.0,
-        PLAY_W,
-        PLAY_H,
-        0.0,
-        panel,
-        linear,
-    );
-
-    // Lane guides: seven 96 px lanes from x=96 to x=672.
-    for k in 0..=7 {
-        let x = 96.0 + 96.0 * k as f32;
-        push_rect(
-            out,
-            x,
-            (BORDER_TOP + BORDER_BOTTOM) / 2.0,
-            1.5,
-            BORDER_BOTTOM - BORDER_TOP,
-            0.0,
-            [0.35, 0.42, 0.55, 0.16],
-            linear,
-        );
-    }
-    // Outer border.
-    for (x, y, w, h) in [
-        (PLAY_W / 2.0, BORDER_TOP, PLAY_W - 2.0 * BORDER_X, 2.0),
-        (PLAY_W / 2.0, BORDER_BOTTOM, PLAY_W - 2.0 * BORDER_X, 2.0),
-        (BORDER_X, PLAY_H / 2.0, 2.0, BORDER_BOTTOM - BORDER_TOP),
-        (
-            PLAY_W - BORDER_X,
-            PLAY_H / 2.0,
-            2.0,
-            BORDER_BOTTOM - BORDER_TOP,
-        ),
-    ] {
-        push_rect(out, x, y, w, h, 0.0, [0.45, 0.52, 0.66, 0.38], linear);
-    }
-
-    // Local judgement area and entry line.
-    push_rect(
-        out,
-        PLAY_W / 2.0,
-        (HIT_ZONE_TOP + LINE_LOCAL) / 2.0,
-        PLAY_W - 2.0 * BORDER_X,
-        LINE_LOCAL - HIT_ZONE_TOP,
-        0.0,
-        [0.98, 0.35, 0.56, 0.045],
-        linear,
-    );
-    push_rect(
-        out,
-        PLAY_W / 2.0,
-        LINE_LOCAL,
-        PLAY_W - 2.0 * BORDER_X,
-        3.0,
-        0.0,
-        [1.0, 0.85, 0.35, 0.92],
-        linear,
-    );
-    push_rect(
-        out,
-        PLAY_W / 2.0,
-        AUX_LOCAL,
-        PLAY_W - 2.0 * BORDER_X,
-        1.5,
-        0.0,
-        [0.30, 0.85, 0.95, 0.42],
-        linear,
-    );
-    push_rect(
-        out,
-        PLAY_W / 2.0,
-        ENTRY_LOCAL,
-        PLAY_W - 2.0 * BORDER_X,
-        1.0,
-        0.0,
-        [0.55, 0.62, 0.78, 0.12],
-        linear,
-    );
-
-    // Local top slots at x = 128 / 384 / 640.
-    for x in [128.0, 384.0, 640.0] {
-        push_rect(
-            out,
-            x,
-            AUX_LOCAL,
-            14.0,
-            14.0,
-            4.0,
-            [0.30, 0.85, 0.95, 0.45],
-            linear,
-        );
-    }
-
-    if show_opponent {
-        push_rect(
-            out,
-            PLAY_W / 2.0,
-            LINE_OPPONENT,
-            PLAY_W - 2.0 * BORDER_X,
-            2.0,
-            0.0,
-            [0.55, 0.75, 1.0, 0.55],
-            linear,
-        );
-        push_rect(
-            out,
-            PLAY_W / 2.0,
-            AUX_OPPONENT,
-            PLAY_W - 2.0 * BORDER_X,
-            1.5,
-            0.0,
-            [0.55, 0.75, 1.0, 0.30],
-            linear,
-        );
-        push_rect(
-            out,
-            PLAY_W / 2.0,
-            ENTRY_OPPONENT,
-            PLAY_W - 2.0 * BORDER_X,
-            1.0,
-            0.0,
-            [0.55, 0.62, 0.78, 0.10],
-            linear,
-        );
-        for x in [128.0, 384.0, 640.0] {
-            push_rect(
-                out,
-                x,
-                AUX_OPPONENT,
-                12.0,
-                12.0,
-                4.0,
-                [0.55, 0.75, 1.0, 0.38],
-                linear,
-            );
-        }
-    }
 }

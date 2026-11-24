@@ -16,6 +16,7 @@
         <div class="badges">
           <span id="backend" class="badge">renderer…</span>
           <span id="modeBadge" class="badge accent">game</span>
+          <span id="skinBadge" class="badge">geometry</span>
         </div>
       </header>
 
@@ -73,6 +74,8 @@
           </select>
         </div>
         <label class="check"><input id="showOpponent" type="checkbox"> 绘制对面半场</label>
+        <label class="check"><input id="useSkin" type="checkbox" disabled> 原版贴图</label>
+        <p class="hint">贴图由 <code>scripts/export_skin.py</code> 从本机原版数据导出到仓库外；没导出时自动回到几何示意。</p>
         <div class="row gap">
           <label for="seed" class="grow">随机种子</label>
           <input id="seed" class="mono seed" type="text" value="0x6b04d9dc" spellcheck="false">
@@ -128,7 +131,7 @@
         <div class="empty-card">
           <h2>还没有载入谱面</h2>
           <p>从左侧打开社区 JSON，或把文件拖到这里。开发模式下可以从同级的谱面语料目录直接选取。</p>
-          <p class="muted">画面是规则几何示意，不含原版贴图。</p>
+          <p class="muted">没有贴图时以规则几何示意；原版贴图可在本机导出后加载（不入库）。</p>
         </div>
       </div>
 

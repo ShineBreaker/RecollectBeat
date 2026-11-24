@@ -34,6 +34,7 @@ const state = {
   audioOk: false,
   audioOffset: 0,
   lastStatus: '',
+  skin: null,
 };
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -64,6 +65,7 @@ async function main() {
   sizeCanvas();
   bindUi();
   updateModeUi();
+  await loadSkin();
   await initLibrary();
 
   window.__rbViewer = {
@@ -105,6 +107,7 @@ async function main() {
     pause: stopClock,
     options: () => (state.loaded ? state.loaded.options : null),
     status: () => state.lastStatus,
+    skin: () => state.skin,
   };
 
   const params = new URLSearchParams(window.location.search);
@@ -321,6 +324,37 @@ function updateInfo(loaded) {
     warn.classList.remove('hidden');
   } else {
     warn.classList.add('hidden');
+  }
+}
+
+/// Load the optional atlas exported from the original game. It is served from a read-only
+/// directory outside the repo; a 404 simply keeps the geometry fallback.
+async function loadSkin() {
+  try {
+    const metaResponse = await fetch('/skin/atlas.json', { cache: 'no-store' });
+    if (!metaResponse.ok) return;
+    const manifest = await metaResponse.text();
+    const imageResponse = await fetch('/skin/atlas.png', { cache: 'no-store' });
+    if (!imageResponse.ok) return;
+    const bitmap = await createImageBitmap(await imageResponse.blob());
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    if (!context) return;
+    context.drawImage(bitmap, 0, 0);
+    const image = context.getImageData(0, 0, bitmap.width, bitmap.height);
+    const pixels = new Uint8Array(image.data.buffer);
+    const report = JSON.parse(
+      state.viewer.set_skin(manifest, pixels, bitmap.width, bitmap.height),
+    );
+    state.skin = report;
+    $('skinBadge').textContent = `skin ${report.sprites}`;
+    $('useSkin').disabled = false;
+    $('useSkin').checked = true;
+    setStatus(`原版贴图已加载：${report.sprites} 个 sprite`);
+  } catch (error) {
+    console.warn('skin not loaded:', error);
   }
 }
 
@@ -550,6 +584,10 @@ function bindUi() {
   });
   $('playerSide').addEventListener('change', applyOptions);
   $('showOpponent').addEventListener('change', applyOptions);
+  $('useSkin').addEventListener('change', () => {
+    state.viewer.set_skin_enabled($('useSkin').checked);
+    state.viewer.advance(state.time);
+  });
   $('seed').addEventListener('change', applyOptions);
   $('seed').addEventListener('keydown', (event) => {
     if (event.key === 'Enter') {

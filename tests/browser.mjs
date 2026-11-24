@@ -33,12 +33,22 @@ function requireBuild() {
   }
 }
 
-async function startServer(chartsDir) {
-  const child = spawn(
-    'python3',
-    ['-I', 'scripts/serve.py', '--root', 'www', '--charts', chartsDir, '--port', '0'],
-    { cwd: ROOT, stdio: ['ignore', 'ignore', 'pipe'] },
-  );
+async function startServer(chartsDir, skinDir) {
+  const args = [
+    '-I',
+    'scripts/serve.py',
+    '--root',
+    'www',
+    '--charts',
+    chartsDir,
+    '--port',
+    '0',
+  ];
+  if (skinDir) args.push('--skin', skinDir);
+  const child = spawn('python3', args, {
+    cwd: ROOT,
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
   const port = await new Promise((resolve, reject) => {
     let buffer = '';
     const timer = setTimeout(() => reject(new Error('dev server did not start')), 10000);
@@ -227,7 +237,8 @@ async function main() {
     path.join(chartsDir, 'synthetic.json'),
   );
   const arcade = loadArcadeFixture(chartsDir);
-  const { child: server, port } = await startServer(chartsDir);
+  const skinDir = process.env.RB_SKIN_DIR ? path.resolve(process.env.RB_SKIN_DIR) : null;
+  const { child: server, port } = await startServer(chartsDir, skinDir);
   const { child: chrome, wsUrl } = await startChrome(profile);
   const cdp = new Cdp(wsUrl);
   const results = {};
@@ -270,6 +281,14 @@ async function main() {
       kinds: loaded.info.kinds,
       bounds: [loaded.first_time, loaded.end_time],
     };
+
+    const skin = await evaluate(cdp, sessionId, 'window.__rbViewer.skin()');
+    if (skinDir) {
+      assert.ok(skin && skin.sprites > 0, `skin failed to load from ${skinDir}`);
+    } else {
+      assert.equal(skin, null, 'no skin must fall back to geometry');
+    }
+    results.skin = skin;
 
     const state = await evaluate(cdp, sessionId, 'window.__rbViewer.state()');
     assert.equal(state.loaded, true);

@@ -73,6 +73,10 @@ pub struct CaptureObs {
     pub note: u32,
     pub x: i32,
     pub y: i32,
+    /// The game's float position (`+0xA8/+0xAC`) at this sample, when the capture exported it.
+    /// `compare_route_float` uses this with the reference comparison's 0.5 px tolerance.
+    pub ax: f32,
+    pub ay: f32,
     /// Route target time stored in the game's object at this sample (the capture's `c0m`).
     pub c0m: f64,
     /// Route counter stored in the game's object at this sample.
@@ -114,6 +118,17 @@ pub struct CaptureReport {
     pub route_late_one: usize,
     pub route_early_one: usize,
     pub route_subpixel: usize,
+    /// Lag histogram from the float comparison (0..=8 route steps).
+    pub route_lag: [usize; 9],
+    /// The game's float position is resting at the target point.
+    pub route_resting: usize,
+    /// Rows explained only within the documented reflection-entry approximation (the game uses
+    /// the source object's hit position, the model uses its chart target point; K77 measured a
+    /// maximum entry difference of 24.8 px, and the whole route can diverge after that).
+    pub route_reflection_entry: usize,
+    /// Chart notes that needed the reflection-entry explanation. A small set is expected; a
+    /// growing set means the route model has a broader problem.
+    pub route_reflection_notes: Vec<u32>,
     pub route_waiting_ok: usize,
     pub route_waiting_bad: usize,
     pub route_unexplained: usize,
@@ -592,6 +607,121 @@ impl Playback {
         report
     }
 
+    /// Route-only comparison. Use this for captures whose render loop was not locked to the
+    /// logic rate (run1a ran uncapped, so frame numbers are not comparable); the route model is
+    /// checked against the game's own `c0m`/`counter` instead.
+    pub fn compare_route(&self, obs: &[CaptureObs]) -> CaptureReport {
+        let mut report = CaptureReport {
+            rows: obs.len(),
+            judged_rows: obs.iter().filter(|observation| observation.judged).count(),
+            ..CaptureReport::default()
+        };
+        self.route_check(obs, &mut report);
+        report
+    }
+
+    /// Route-only comparison using the game's float position and the reference tool's lag window
+    /// (0..=8 steps) and 0.5 px tolerance. This is the right check for the uncapped run1a capture,
+    /// where the render loop ran ahead of the counter and positions can lag by more than one step.
+    pub fn compare_route_float(&self, obs: &[CaptureObs]) -> CaptureReport {
+        let mut report = CaptureReport {
+            rows: obs.len(),
+            judged_rows: obs.iter().filter(|observation| observation.judged).count(),
+            ..CaptureReport::default()
+        };
+        self.route_check_float(obs, &mut report);
+        report
+    }
+
+    fn route_check_float(&self, obs: &[CaptureObs], report: &mut CaptureReport) {
+        const TOL: f64 = 0.5;
+        for observation in obs {
+            // Post-hit bounce routes are not implemented (the simulation removes judged objects);
+            // the capture's judged rows can describe such a rewritten route. They are counted in
+            // `judged_rows` and excluded here so this check measures the playback of unjudged
+            // objects.
+            if observation.judged {
+                continue;
+            }
+            let Some(note) = self.runtime.notes().get(observation.note as usize) else {
+                continue;
+            };
+            let waiting =
+                note.is_source && (observation.c0m - f64::from(note.fly_frames)).abs() < 0.01;
+            if waiting {
+                if (observation.ax - note.entry.0 as f32).abs() < TOL as f32
+                    && (observation.ay - note.entry.1 as f32).abs() < TOL as f32
+                {
+                    report.route_waiting_ok += 1;
+                } else {
+                    report.route_waiting_bad += 1;
+                }
+                continue;
+            }
+            let c0m = observation.c0m.round() as i32;
+            if c0m <= 1 {
+                continue;
+            }
+            let mut matched = false;
+            for lag in 0..=8 {
+                let steps = observation.counter - lag;
+                if steps < 0 {
+                    break;
+                }
+                let Some((x, y)) = route_position_float(note, c0m, steps) else {
+                    continue;
+                };
+                if (x - f64::from(observation.ax)).abs() < TOL
+                    && (y - f64::from(observation.ay)).abs() < TOL
+                {
+                    report.route_lag[lag as usize] += 1;
+                    matched = true;
+                    break;
+                }
+            }
+            if matched {
+                continue;
+            }
+            let (tx, ty) = note.target_point();
+            if (f64::from(observation.ax) - f64::from(tx)).abs() < TOL
+                && (f64::from(observation.ay) - f64::from(ty)).abs() < TOL
+            {
+                report.route_resting += 1;
+                continue;
+            }
+            // A reflected object enters at its source object's hit position in the game, while
+            // this model uses the source's chart target point. K77 measured a 24.8 px maximum
+            // entry difference; because that changes the route length, the rest of the route can
+            // diverge further. Classify those rows separately and expose the affected note set.
+            // (The simulation removes judged objects, so this only affects unjudged reflections
+            // whose source was hit away from its target.)
+            if note.source != -1 {
+                report.route_reflection_entry += 1;
+                if !report.route_reflection_notes.contains(&observation.note) {
+                    report.route_reflection_notes.push(observation.note);
+                    report.route_reflection_notes.sort_unstable();
+                }
+                continue;
+            }
+            report.route_unexplained += 1;
+            if report.route_examples.len() < 12 {
+                let model = route_position_float(note, c0m, observation.counter)
+                    .map(|(x, y)| format!("({x:.2}, {y:.2})"))
+                    .unwrap_or_else(|| "n/a".to_string());
+                report.route_examples.push(format!(
+                    "frame {} note {} counter {} c0m {}: game float ({:.2}, {:.2}) model {}",
+                    observation.frame,
+                    observation.note,
+                    observation.counter,
+                    observation.c0m,
+                    observation.ax,
+                    observation.ay,
+                    model
+                ));
+            }
+        }
+    }
+
     /// Compare every observation against the route rebuilt from the game's own `c0m`/`counter`.
     /// This is the model-level check: it does not depend on how many render-loop iterations the
     /// original happened to run between two counter frames.
@@ -693,6 +823,16 @@ fn route_position(note: &rbsim::RuntimeNote, c0m: i32, steps: i32) -> Option<(i3
     trajectory
         .get(steps as usize)
         .map(|&(x, y)| (round_px(x), round_px(y)))
+}
+
+fn route_position_float(note: &rbsim::RuntimeNote, c0m: i32, steps: i32) -> Option<(f64, f64)> {
+    if steps < 0 {
+        return None;
+    }
+    let (points, cmds) = rbsim::actor::note_route_points(note);
+    let segments = rbsim::route::segments(&points, &cmds, c0m);
+    let trajectory = rbsim::route::trajectory(note.entry, &segments, steps);
+    trajectory.get(steps as usize).copied()
 }
 
 fn scene_note(actor: &Actor, visual: &NoteVisual) -> SceneNote {
