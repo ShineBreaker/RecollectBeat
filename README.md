@@ -1,4 +1,4 @@
-# RecollectBeat Viewer
+# ReflecBeat Viewer
 
 网页端谱面预览器。它不是要替代正式游戏，而是把正式游戏计划使用的 **Rust 核心 + wgpu 渲染**路线
 先在浏览器里跑通，并用原版街机的实测数据逐帧对拍，尽量在正式工程开始前暴露问题。

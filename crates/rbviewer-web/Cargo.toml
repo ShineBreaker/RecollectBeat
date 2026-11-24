@@ -1,6 +1,6 @@
 [package]
 name = "rbviewer-web"
-description = "WebAssembly bindings and wgpu renderer for the RecollectBeat chart viewer"
+description = "WebAssembly bindings and wgpu renderer for the ReflecBeat Viewer"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -1,4 +1,4 @@
-// RecollectBeat Viewer front end.
+// ReflecBeat Viewer front end.
 //
 // The Rust/wasm side owns chart parsing, the runtime table, the 60 Hz stepping, the judgement and
 // the wgpu draw. This file owns only the platform clock, the song library and the DOM:

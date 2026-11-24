@@ -1,6 +1,6 @@
 [package]
 name = "rbviewer-core"
-description = "Platform-independent chart playback built on the RecollectBeat chart and simulation crates"
+description = "Platform-independent chart playback for ReflecBeat, built on the RecollectBeat chart and simulation crates"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

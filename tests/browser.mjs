@@ -194,8 +194,8 @@ async function waitFor(cdp, sessionId, expression, timeout = 30000) {
   throw new Error(`timeout waiting for ${expression}${lastError ? `\n${lastError}` : ''}`);
 }
 
-/// Read the run4 arcade capture from the RecollectBeat fixture directory into the browser-test
-/// chart directory. Returns null when the fixture is not configured.
+/// Read the run4 arcade capture from the RecollectBeat fixture directory into the ReflecBeat
+/// browser-test chart directory. Returns null when the fixture is not configured.
 function loadArcadeFixture(chartsDir) {
   const dir = process.env.RB_FIXTURE_DIR;
   if (!dir) return null;

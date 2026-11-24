@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build, then serve the viewer with the canonical RecollectBeat data root.
+# Build, then serve ReflecBeat Viewer with the canonical RecollectBeat data root.
 #
 #   scripts/dev.sh
 #   RB_DATA_DIR=/path/to/recollectbeat PORT=8787 scripts/dev.sh

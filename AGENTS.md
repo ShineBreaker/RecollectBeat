@@ -1,4 +1,4 @@
-# AGENTS.md — RecollectBeat Viewer
+# AGENTS.md — ReflecBeat Viewer
 
 ## 概述
 

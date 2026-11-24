@@ -1,4 +1,4 @@
-//! Platform-independent playback layer for the RecollectBeat chart viewer.
+//! Platform-independent playback layer for the ReflecBeat chart viewer.
 //!
 //! This crate owns no window, GPU device, audio device or clock. It wraps the two crates that the
 //! real game will also use:
@@ -10,7 +10,7 @@
 //! The viewer adds two things on top: a playback cursor that maps an externally supplied time to
 //! a logic step (so the caller can use wall time, audio time or a test clock), and a flat scene
 //! description that a renderer can draw. Both `rbchart` and `rbsim` are real workspace crates
-//! from the RecollectBeat repository; this repository does not reimplement chart parsing or
+//! from the RecollectBeat repository; this viewer does not reimplement chart parsing or
 //! object motion.
 //!
 //! # Two modes
