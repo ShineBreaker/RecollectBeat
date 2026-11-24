@@ -2,8 +2,8 @@
 """Export the original arcade note/judgement textures into a viewer skin.
 
 The skin is written **outside the repository** (default:
-``${XDG_DATA_HOME:-$HOME/.local/share}/recollectbeat/viewer-skin``). The repository only contains
-this loader; no arcade art is committed.
+``${XDG_DATA_HOME:-$HOME/.local/share}/recollectbeat/skin``). The repository only contains this
+loader; no arcade art is committed.
 
 The IFS decoder is a local RecollectBeat workfile tool
 (``RecollectBeat/.agents/workfile/scout/ifs-decoder/ifs_decode.py``). The game data is read
@@ -14,7 +14,7 @@ read-only from the installed game.
     python3 -I scripts/export_skin.py \
         --gmobject ~/Games/Reflecbeat/contents/data/graphics_rb6/gmobject.ifs \
         --gmparts  ~/Games/Reflecbeat/contents/data/graphics_rb6/gmparts.ifs \
-        --out      ~/.local/share/recollectbeat/viewer-skin
+        --out      ~/.local/share/recollectbeat/skin
 
 Output:
     atlas.png    packed RGBA sprites
@@ -28,14 +28,15 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import importlib.util
 import json
 import os
-import struct
 import sys
 from pathlib import Path
 
 from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from arcade_ifs import decode_ifs, load_decoder  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -87,72 +88,6 @@ GM_PARTS_TEXTURES = [
 ]
 
 
-def load_decoder(path: Path):
-    sys.path.insert(0, str(path))
-    spec = importlib.util.spec_from_file_location("rb_ifs_decode", path / "ifs_decode.py")
-    if spec is None or spec.loader is None:
-        raise SystemExit(f"cannot load IFS decoder from {path}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def decode_ifs(path: Path, wanted: list[str], decoder) -> dict[str, Image.Image]:
-    if not path.is_file():
-        raise SystemExit(f"missing IFS: {path}")
-    data = path.read_bytes()
-    ifs = decoder.IFS(data)
-    texturelist = ifs.read_file("tex/texturelist.xml")
-    root = ifs._decode_binxml_bytes(texturelist)
-    if root is None or root.name != "texturelist":
-        raise SystemExit(f"{path}: texturelist.xml missing or unreadable")
-
-    entries = {}
-    for texture in root.children:
-        if texture.name != "texture":
-            continue
-        fmt = texture.attr("format")
-        fmt = fmt.decode() if isinstance(fmt, bytes) else fmt
-        for image in texture.children:
-            if image.name != "image":
-                continue
-            name = image.attr("name")
-            name = name.decode() if isinstance(name, bytes) else name
-            if name not in wanted:
-                continue
-
-            def rect(child_name):
-                child = image.child(child_name)
-                value = child.value if child is not None else None
-                if not isinstance(value, (bytes, bytearray)) or len(value) < 8:
-                    return None
-                return struct.unpack(">4H", value[:8])
-
-            imgrect = rect("imgrect")
-            uvrect = rect("uvrect")
-            if imgrect and uvrect:
-                entries[name] = (fmt, imgrect, uvrect)
-
-    images: dict[str, Image.Image] = {}
-    for name, (fmt, imgrect, uvrect) in entries.items():
-        if fmt != "argb8888rev":
-            print(f"skip {name}: unsupported format {fmt}", file=sys.stderr)
-            continue
-        width = (imgrect[1] - imgrect[0]) // 2
-        height = (imgrect[3] - imgrect[2]) // 2
-        payload = ifs.read_file("tex/" + name)
-        if len(payload) < width * height * 4:
-            print(f"skip {name}: short payload {len(payload)} < {width * height * 4}", file=sys.stderr)
-            continue
-        image = Image.frombytes("RGBA", (width, height), payload[: width * height * 4], "raw", "BGRA")
-        x0 = (uvrect[0] - imgrect[0]) // 2
-        y0 = (uvrect[2] - imgrect[2]) // 2
-        x1 = (uvrect[1] - imgrect[0]) // 2
-        y1 = (uvrect[3] - imgrect[2]) // 2
-        images[name] = image.crop((x0, y0, x1, y1))
-    return images
-
-
 def pack(images: dict[str, Image.Image], width: int, padding: int = 2):
     names = sorted(images, key=lambda name: (-images[name].height, -images[name].width, name))
     shelves: list[dict] = []
@@ -182,9 +117,13 @@ def pack(images: dict[str, Image.Image], width: int, padding: int = 2):
 
 def main() -> int:
     home = Path.home()
+    data_root = Path(
+        os.environ.get("RB_DATA_DIR")
+        or Path(os.environ.get("XDG_DATA_HOME", home / ".local/share")) / "recollectbeat"
+    )
     default_game = home / "Games/Reflecbeat/contents/data/graphics_rb6"
     default_decoder = REPO.parent / "RecollectBeat/.agents/workfile/scout/ifs-decoder"
-    default_out = Path(os.environ.get("XDG_DATA_HOME", home / ".local/share")) / "recollectbeat/viewer-skin"
+    default_out = Path(os.environ.get("RB_SKIN_DIR") or data_root / "skin")
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gmobject", type=Path, default=default_game / "gmobject.ifs")

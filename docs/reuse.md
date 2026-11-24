@@ -14,9 +14,10 @@
 | 播放光标、场景提取、布局变换、街机比对 | `rbviewer-core` | 同层 | 原样（不依赖 wasm/设备） |
 | 渲染 | `rbviewer-web` 的 wgpu 30.0.2 + WGSL | 同一套管线，Vulkan/GLES surface | 管线、着色器、实例格式、768×1360 变换原样；surface 创建替换 |
 | 皮肤/贴图 | `scripts/export_skin.py` + atlas/roles + wgpu 纹理绑定 | 同一 atlas/manifest 格式，Vulkan/GLES 纹理 | 导出脚本、atlas 格式、角色映射、采样管线原样；资源由正式工程自行导出/打包 |
-| 时间 | 浏览器 `performance.now()` / `audio.currentTime` | AAudio + `AChoreographer`，音频为权威时钟 | 只复用接口形状：调用方给时间，核心换算步 |
-| 输入 | 无（播放验证） | 触摸事件时间戳 → 逻辑步 | 待正式工程实现 |
-| UI | DOM | 原生/自绘 UI | 不复用 |
+| 时间 | 浏览器 WebAudio 时钟 / `performance.now()` | AAudio + `AChoreographer`，音频为权威时钟 | 只复用接口形状：调用方给时间，核心换算步 |
+| 输入 | 无（播放验证） | 触摸事件时间戳 → 逻辑步 | AutoPlay 由 `Sim::new_autoplay` 直接判定，可用于练习/演示模式 |
+| UI | DOM（曲库、播放条、设置面板） | 原生/自绘 UI | 不复用 |
+| 曲包/音频导出 | `scripts/export_library.py` + 本机静态曲表/IFS/2DX | 正式工程自带选曲层与资源包 | `~/.local/share/recollectbeat/{library.json,fumens/,sfx/}` 与 `rbchart::SongManifest` 共享；导出数据只作本机预览 |
 | 开发服务器 | `scripts/serve.py` | 无 | 不复用 |
 
 `rbviewer-core` 的约束是“不读墙钟、不碰设备、不依赖平台库”；这正是正式工程要求的模拟核心形态。
@@ -45,17 +46,34 @@ Web 端为了兼容性使用 wgpu 的 **WebGL2** 后端；Android 端使用 wgpu
 - 同一个核心在原生与 wasm 上产生相同判定哈希（合成谱面、真实大谱面各一组）；
 - wgpu + WGSL 在 WebGL2 上可用，渲染管线/实例格式可移植；
 - 时间由外部时钟驱动时，60/90/120/144/165 Hz 采样得到同一状态；
+- AutoPlay 模式在核心内把双侧全部对象判为 JUST、长条/开关长条全 KEEP，浏览器与原生共用同一份
+  判定实现；网页端默认使用 AutoPlay，正式游戏的练习/演示模式可以直接复用 `Sim::new_autoplay`；
 - 网页端未判定对象的运动与原版 run4 + run1a 采样在路线级上 0 条无法解释；run1a 覆盖滑、顶部、
   链、反弹和随机 lane；
-- 原版 note / 判定线贴图可以从本机 IFS 解出并加载，贴图管线与正式工程皮肤层同形。
+- 全量曲库可以从本机静态曲表、社区谱面、`graphics_jacket2`、原版 `.2dx` 与 `sys_shot_*` 连接成
+  `~/.local/share/recollectbeat/fumens/<歌曲>/{song.json, cover.png, audio.ogg, notes_<难度>.json}`，并把
+  `library.json` 与 `sfx/` 放在同一数据根（667 首 / 2,315 张 / 664 张曲绘 / 666 首音频 / 62 个打击音）；
+  这是正式游戏导入器要读的同一格式，`rbchart::SongManifest` 已提供解析与路径校验；
+- 原版 note / 判定线贴图可以从本机 IFS 解出并加载，贴图管线与正式工程皮肤层同形；
+- 曲目音频经 WebAudio `AudioBuffer` 播放，谱面时间由 `AudioContext.currentTime` 推导；打击音按
+  `rbsim` 判定日志增量触发，headless 下可用 `tick()` 验证；
+- 播放条的密度时间轴由 `Playback::note_density` 生成，与渲染/判定使用同一份 runtime 表；拖动
+  seek、A–B 循环与调速不改变判定日志。
 
 ## 4. 本工具不验证什么
 
 - Android 真机的呈现延迟、触摸上报时间戳、AAudio 时钟抖动/重启；
-- 音频与谱面的实际同步（Web 端只用外部音频文件做时钟演示，不解析 `.2dx`）；
+- 音频与谱面的**设备级**同步：Web 端用 WebAudio 解码/时钟验证了流程，但没有 Android 音频设备
+  延迟、AAudio 时钟漂移与真机输出延迟的数据；
+- 原版每首歌实际使用的打击音色（默认 `default1`；`_rival` 已用于对面，`long_loop` 连续循环未实现）；
 - 原版皮肤/贴图/布局的**像素级**还原：长条 body 长度是 viewer 估计值，slide 复用 normal note 贴图，
   没有做逐帧绘制矩形比对；
-- 反弹入场点的精确命中位置（源对象命中位置 vs 谱面目标点，25px 级近似）；
+- 两次原地路线改写的触发条件（run1a 的 note 200 / 883：模板头改成当前像素、摆动点重算；普通反弹
+  对象的头点等于源对象目标点，468 张表里 467 张）；
+- AutoPlay 与原版街机自身 AutoPlay（stage+0x5c=1，EDX=1 判定路径）的逐事件对拍；本工具的
+  AutoPlay 是共享核心的独立实现，不宣称与原版同一套调度；
+- 曲库元数据/曲绘的版权与完整性：它们只从本机原版数据导出到仓库外，供预览使用；正式 Android
+  工程必须使用自己的选曲层与授权资源，不把这条导出链路当作产品数据源；
 - 命中后弹回路线（模拟核心移除判定对象）和 type 4 的实测机制；
 - 输入判定与计分的完整对拍（本工具不注入本地触摸；原生 `rbsim` 已有独立的注入回放测试）；
 - 多指幽灵点（用户已决定不模拟）。

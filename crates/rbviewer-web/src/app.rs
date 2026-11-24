@@ -154,6 +154,55 @@ impl Viewer {
         .to_string())
     }
 
+    /// Onset counts for the transport timeline, computed from the same runtime table the renderer
+    /// and judgement use. `bins` is clamped to 1..=4096.
+    pub fn timeline_json(&self, bins: u32) -> String {
+        let bins = bins.clamp(1, 4096) as usize;
+        match &self.playback {
+            Some(playback) => json!({
+                "bins": bins,
+                "first_time": playback.first_time(),
+                "end_time": playback.end_time(),
+                "counts": playback.note_density(bins),
+            })
+            .to_string(),
+            None => json!({
+                "bins": bins,
+                "first_time": 0.0,
+                "end_time": 0.0,
+                "counts": [],
+            })
+            .to_string(),
+        }
+    }
+
+    /// Judgement events from `since` (an index into the append-only log) as compact rows:
+    /// `[frame, player, note_index, kind, grade, x, y]`. The front end polls this each frame and
+    /// resets `since` after a seek/rebuild.
+    pub fn events_json(&self, since: u32) -> String {
+        let events = self
+            .playback
+            .as_ref()
+            .map(|playback| playback.judgement_events())
+            .unwrap_or(&[]);
+        let start = (since as usize).min(events.len());
+        let rows: Vec<Value> = events[start..]
+            .iter()
+            .map(|event| {
+                json!([
+                    event.frame,
+                    event.player,
+                    event.note_index,
+                    event.kind.as_str(),
+                    event.grade.index(),
+                    event.x,
+                    event.y,
+                ])
+            })
+            .collect();
+        json!({"total": events.len(), "events": rows}).to_string()
+    }
+
     /// Small snapshot for the HUD (called about ten times per second).
     pub fn state_json(&self) -> String {
         let mut value = json!({
@@ -222,6 +271,36 @@ impl Viewer {
             })
             .collect();
         let report = playback.compare_capture(&observations, frame_offset);
+        self.render();
+        serde_json::to_string(&report).map_err(|e| js_error(e.to_string()))
+    }
+
+    /// Compare the current chart with an arcade capture supplied as a JSON array of
+    /// `[frame, note, ax, ay, c0m, counter, judged]` rows, using the game's float position and the
+    /// route-level lag window. This is the run1a check (an uncapped capture, where frame numbers are
+    /// not comparable); the native `arcade_run1` test runs the same method.
+    pub fn validate_route_capture(&mut self, observations_json: &str) -> Result<String, JsValue> {
+        let playback = self
+            .playback
+            .as_mut()
+            .ok_or_else(|| js_error("no chart loaded"))?;
+        let rows: Vec<[f64; 7]> = serde_json::from_str(observations_json)
+            .map_err(|e| js_error(format!("invalid capture rows: {e}")))?;
+        let observations: Vec<CaptureObs> = rows
+            .iter()
+            .map(|row| CaptureObs {
+                frame: row[0] as i32,
+                note: row[1] as u32,
+                x: row[2].round() as i32,
+                y: row[3].round() as i32,
+                ax: row[2] as f32,
+                ay: row[3] as f32,
+                c0m: row[4],
+                counter: row[5] as i32,
+                judged: row[6] != 0.0,
+            })
+            .collect();
+        let report = playback.compare_route_float(&observations);
         self.render();
         serde_json::to_string(&report).map_err(|e| js_error(e.to_string()))
     }

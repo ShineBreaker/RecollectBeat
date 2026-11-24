@@ -95,13 +95,13 @@ fn route_model_covers_the_uncapped_run1a_capture() {
     .expect("playback");
     let report = playback.compare_route_float(&observations);
     println!(
-        "run1a route(float): rows {} judged {} lag {:?} resting {} reflection-entry {} {:?} waiting {}/{} unexplained {}",
+        "run1a route(float): rows {} judged {} lag {:?} resting {} route-rewrite {} {:?} waiting {}/{} unexplained {}",
         report.rows,
         report.judged_rows,
         report.route_lag,
         report.route_resting,
-        report.route_reflection_entry,
-        report.route_reflection_notes,
+        report.route_rewrite_rows,
+        report.route_rewrite_notes,
         report.route_waiting_ok,
         report.route_waiting_ok + report.route_waiting_bad,
         report.route_unexplained
@@ -112,7 +112,7 @@ fn route_model_covers_the_uncapped_run1a_capture() {
 
     let moving: usize = report.route_lag.iter().sum::<usize>()
         + report.route_resting
-        + report.route_reflection_entry
+        + report.route_rewrite_rows
         + report.route_unexplained;
     assert_eq!(
         moving + report.route_waiting_ok + report.route_waiting_bad,
@@ -123,15 +123,18 @@ fn route_model_covers_the_uncapped_run1a_capture() {
         report.route_unexplained, 0,
         "unexplained float observations"
     );
-    // Pinned from the fixed run1a fixture (uncapped, player_side=1, seed 0x6b0461d1). The 276
-    // reflection-entry rows come from notes 200 and 883: the arcade used each source object's hit
-    // position, the model uses the chart target, a 24.8 px worst case measured in K77. The
-    // remaining rows are explained by the game's 0/1/2-step render-loop lag.
+    // Pinned from the fixed run1a fixture (uncapped, player_side=1, seed 0x6b0461d1). The route
+    // tables in the same capture show that the normal reflection template head is the source
+    // object's *target point* (467/468 tables; K81), so the model is right for ordinary playback.
+    // The 276 route-rewrite rows are two rare in-place rebuilds: note 883 uses the hit-rewrite
+    // template (head at its current pixel, two mid slots 17/6), note 200 rebuilds with the head at
+    // its current pixel and no mid slot. The remaining rows are the game's 0/1/2-step render-loop
+    // lag.
     assert_eq!(report.judged_rows, 1_748);
     assert_eq!(report.route_lag, [97_096, 4_917, 17, 0, 0, 0, 0, 0, 0]);
     assert_eq!(report.route_resting, 0);
-    assert_eq!(report.route_reflection_entry, 276);
-    assert_eq!(report.route_reflection_notes, vec![200, 883]);
+    assert_eq!(report.route_rewrite_rows, 276);
+    assert_eq!(report.route_rewrite_notes, vec![200, 883]);
     assert_eq!(report.route_waiting_ok, 9_950);
     assert_eq!(report.route_waiting_bad, 0);
     assert_eq!(report.route_unexplained, 0);

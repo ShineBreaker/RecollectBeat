@@ -76,6 +76,33 @@ fn bounds_cover_the_pre_roll_and_the_tail() {
 }
 
 #[test]
+fn judgement_events_are_exposed_for_sound() {
+    let mut playback = Playback::new(chart(), options(Mode::Auto, true)).unwrap();
+    playback.run_to_end();
+    let events = playback.judgement_events();
+    assert!(!events.is_empty());
+    assert!(events.iter().any(|event| event.kind.as_str() == "hit"));
+    assert!(events
+        .iter()
+        .all(|event| event.frame >= playback.first_frame()));
+}
+
+#[test]
+fn timeline_density_covers_every_runtime_note() {
+    let playback = Playback::new(chart(), options(Mode::Preview, true)).unwrap();
+    for bins in [1, 7, 64, 512] {
+        let density = playback.note_density(bins);
+        assert_eq!(density.len(), bins);
+        assert_eq!(
+            density.iter().copied().sum::<u32>() as usize,
+            playback.runtime().len(),
+            "every runtime note must land in exactly one bin"
+        );
+    }
+    assert!(playback.note_density(64).iter().any(|&count| count > 0));
+}
+
+#[test]
 fn preview_object_reaches_its_target_pixel() {
     let mut playback = Playback::new(chart(), options(Mode::Preview, true)).unwrap();
     let note = playback.runtime().note(1).clone();

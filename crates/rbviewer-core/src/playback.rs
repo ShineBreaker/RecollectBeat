@@ -22,7 +22,11 @@ pub const DEFAULT_SEED: u32 = 0x6b04_d9dc;
 /// Playback mode. See the crate docs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
+    /// Real `rbsim::Sim` with no local input: the local objects miss, the opponent hits on time.
     Game,
+    /// All-perfect AutoPlay: both halves are judged at arrival, every long/switch body is kept.
+    Auto,
+    /// Chart reader: every object is generated, nothing is judged or removed.
     Preview,
 }
 
@@ -30,6 +34,7 @@ impl Mode {
     pub fn as_str(self) -> &'static str {
         match self {
             Mode::Game => "game",
+            Mode::Auto => "auto",
             Mode::Preview => "preview",
         }
     }
@@ -37,6 +42,7 @@ impl Mode {
     pub fn parse(s: &str) -> Option<Mode> {
         match s {
             "game" => Some(Mode::Game),
+            "auto" => Some(Mode::Auto),
             "preview" => Some(Mode::Preview),
             _ => None,
         }
@@ -122,13 +128,14 @@ pub struct CaptureReport {
     pub route_lag: [usize; 9],
     /// The game's float position is resting at the target point.
     pub route_resting: usize,
-    /// Rows explained only within the documented reflection-entry approximation (the game uses
-    /// the source object's hit position, the model uses its chart target point; K77 measured a
-    /// maximum entry difference of 24.8 px, and the whole route can diverge after that).
-    pub route_reflection_entry: usize,
-    /// Chart notes that needed the reflection-entry explanation. A small set is expected; a
-    /// growing set means the route model has a broader problem.
-    pub route_reflection_notes: Vec<u32>,
+    /// Rows that need one of the two documented route rewrites (see `route_check_float`). The
+    /// arcade rebuilds an object's template in two rare cases that this model does not implement:
+    /// the head moves to the object's current pixel, and the mid slots are recomputed (zero or two
+    /// of them) instead of the normal single sway slot.
+    pub route_rewrite_rows: usize,
+    /// Chart notes that needed a route-rewrite explanation. The run1a capture has exactly two
+    /// (notes 200 and 883); a growing set means the route model has a broader problem.
+    pub route_rewrite_notes: Vec<u32>,
     pub route_waiting_ok: usize,
     pub route_waiting_bad: usize,
     pub route_unexplained: usize,
@@ -200,6 +207,7 @@ impl Engine {
                 first_frame,
                 Box::new(OnTimeOpponent),
             ))),
+            Mode::Auto => Engine::Game(Box::new(Sim::new_autoplay(runtime.clone(), first_frame))),
             Mode::Preview => Engine::Preview(PreviewEngine::new(runtime, first_frame)),
         }
     }
@@ -476,6 +484,34 @@ impl Playback {
         self.end_time() - self.first_time()
     }
 
+    /// Judgement events produced so far. Game and AutoPlay use the same log; Preview has none.
+    /// The front end polls this after each `advance_to` to drive hit sounds.
+    pub fn judgement_events(&self) -> &[rbsim::JudgementEvent] {
+        match &self.engine {
+            Engine::Game(sim) => sim.log().events(),
+            Engine::Preview(_) => &[],
+        }
+    }
+
+    /// Object onsets per equal-width bin over `[first_time, end_time]`.
+    ///
+    /// The transport timeline draws this directly, so the density always describes the same
+    /// runtime table the renderer and judgement use (reflections included). Objects outside the
+    /// playable window are clamped into the edge bins; `bins` must be non-zero.
+    pub fn note_density(&self, bins: usize) -> Vec<u32> {
+        assert!(bins > 0, "density needs at least one bin");
+        let first = self.first_time();
+        let span = (self.end_time() - first).max(1e-9);
+        let mut counts = vec![0u32; bins];
+        for note in self.runtime.notes() {
+            let t = time_at_frame(note.arrival());
+            let index = ((t - first) / span * bins as f64).floor();
+            let index = index.clamp(0.0, (bins - 1) as f64) as usize;
+            counts[index] += 1;
+        }
+        counts
+    }
+
     /// Compare this playback with an arcade capture.
     ///
     /// `frame_offset` shifts every captured frame before sampling the simulation. The method
@@ -689,17 +725,23 @@ impl Playback {
                 report.route_resting += 1;
                 continue;
             }
-            // A reflected object enters at its source object's hit position in the game, while
-            // this model uses the source's chart target point. K77 measured a 24.8 px maximum
-            // entry difference; because that changes the route length, the rest of the route can
-            // diverge further. Classify those rows separately and expose the affected note set.
-            // (The simulation removes judged objects, so this only affects unjudged reflections
-            // whose source was hit away from its target.)
+            // The arcade route tables show the normal reflection template head is the source
+            // object's *target point* (467 of 468 reflection tables in run1a; K81). The two
+            // remaining notes are in-place route rebuilds that this model does not implement:
+            //
+            // * note 883: the template head is its first observed pixel (666,209) instead of the
+            //   source target (672,204), with two mid slots 17 and 6 from the hit-rewrite formula
+            //   in FUN_100a3070 (final slot 15, rnd16c 1);
+            // * note 200: spawned early by an early source hit, then rebuilt with the head at the
+            //   pixel it had reached (178,1074) and no mid slot (command table [0,4,6]).
+            //
+            // Classify those rows separately and expose the affected note set; the popcount is
+            // pinned in the tests so a broader regression cannot hide here.
             if note.source != -1 {
-                report.route_reflection_entry += 1;
-                if !report.route_reflection_notes.contains(&observation.note) {
-                    report.route_reflection_notes.push(observation.note);
-                    report.route_reflection_notes.sort_unstable();
+                report.route_rewrite_rows += 1;
+                if !report.route_rewrite_notes.contains(&observation.note) {
+                    report.route_rewrite_notes.push(observation.note);
+                    report.route_rewrite_notes.sort_unstable();
                 }
                 continue;
             }
@@ -886,8 +928,10 @@ mod tests {
     #[test]
     fn mode_parse_round_trip() {
         assert_eq!(Mode::parse("game"), Some(Mode::Game));
+        assert_eq!(Mode::parse("auto"), Some(Mode::Auto));
         assert_eq!(Mode::parse("preview"), Some(Mode::Preview));
         assert_eq!(Mode::parse("replay"), None);
         assert_eq!(Mode::Game.as_str(), "game");
+        assert_eq!(Mode::Auto.as_str(), "auto");
     }
 }

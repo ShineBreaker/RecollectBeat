@@ -4,139 +4,207 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
-  <title>RecollectBeat Viewer · 谱面播放验证</title>
+  <title>RecollectBeat Viewer · 谱面预览</title>
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-  <div id="app">
-    <aside class="sidebar">
-      <header class="masthead">
-        <h1>RecollectBeat <span>Viewer</span></h1>
-        <p class="sub">谱面播放验证 · 768×1360 · 60 Hz 逻辑步</p>
+  <div id="app" class="app">
+    <aside id="library" class="library" aria-label="曲库">
+      <header class="library-head">
+        <div class="brand">
+          <h1>RecollectBeat <span>Viewer</span></h1>
+          <p class="sub">REFLEC BEAT 悠久のリフレシア · 谱面预览</p>
+        </div>
         <div class="badges">
           <span id="backend" class="badge">renderer…</span>
-          <span id="modeBadge" class="badge accent">game</span>
+          <span id="modeBadge" class="badge accent">auto</span>
           <span id="skinBadge" class="badge">geometry</span>
+        </div>
+
+        <div class="search-row">
+          <input id="search" type="search" placeholder="搜索曲名 / 艺术家 / ID…" autocomplete="off" aria-label="搜索曲目">
+          <button id="openChart" class="icon" type="button" title="打开谱面 JSON…" aria-label="打开谱面 JSON">＋</button>
+          <input id="chartFile" type="file" accept=".json,application/json" hidden>
+        </div>
+
+        <div class="filter-row">
+          <select id="versionFilter" aria-label="版本">
+            <option value="">全部版本</option>
+            <option value="6">悠久のリフレシア</option>
+            <option value="5">VOLZZA</option>
+            <option value="4">groovin'!!</option>
+            <option value="3">colette</option>
+            <option value="2">limelight</option>
+            <option value="1">REFLEC BEAT</option>
+          </select>
+          <select id="diffFilter" aria-label="难度">
+            <option value="">全部难度</option>
+            <option value="b">BASIC</option>
+            <option value="m">MEDIUM</option>
+            <option value="h">HARD</option>
+            <option value="s">SPECIAL</option>
+            <option value="w">WHITE HARD</option>
+            <option value="t4">含 type 4</option>
+          </select>
+          <select id="sort" aria-label="排序">
+            <option value="title">按曲名排序</option>
+            <option value="level">按等级排序</option>
+            <option value="id">按 ID 排序</option>
+            <option value="new">新曲优先</option>
+          </select>
+          <button id="resetFilters" class="icon" type="button" title="重置筛选" aria-label="重置筛选">↺</button>
+        </div>
+
+        <div class="library-meta">
+          <span id="libraryCount">读取曲库…</span>
+          <span id="librarySource" class="muted"></span>
         </div>
       </header>
 
-      <section class="panel">
-        <h2>谱面</h2>
-        <div class="dropzone">
-          <input id="chartFile" type="file" accept=".json,application/json" hidden>
-          <button id="openChart" class="primary" type="button">打开谱面 JSON…</button>
-          <span class="hint">也可以把 .json 拖进右侧画面</span>
-        </div>
-        <div id="libraryWrap" class="hidden">
-          <label for="chartFilter">开发曲库 <span id="libraryCount" class="muted"></span></label>
-          <input id="chartFilter" type="search" placeholder="按文件名过滤…" autocomplete="off">
-          <select id="chartSelect" size="6" aria-label="开发曲库"></select>
-        </div>
-      </section>
-
-      <section class="panel">
-        <h2>播放</h2>
-        <div class="transport">
-          <button id="playPause" class="primary" type="button" disabled>播放</button>
-          <button id="restart" type="button" disabled>重播</button>
-          <select id="speed" aria-label="播放速度">
-            <option value="0.5">0.5×</option>
-            <option value="0.75">0.75×</option>
-            <option value="1" selected>1×</option>
-            <option value="1.25">1.25×</option>
-            <option value="1.5">1.5×</option>
-            <option value="2">2×</option>
-          </select>
-        </div>
-        <input id="seek" class="seek" type="range" min="0" max="1" step="0.001" value="0" disabled aria-label="播放位置">
-        <div class="row split">
-          <span id="timeLabel" class="mono">--:--.---</span>
-          <span id="frameLabel" class="mono muted">frame —</span>
-        </div>
-        <div class="row split">
-          <span id="bpmLabel" class="muted">BPM —</span>
-          <span id="visibleLabel" class="muted">可见 —</span>
-        </div>
-      </section>
-
-      <section class="panel">
-        <h2>视图</h2>
-        <label for="mode">模式</label>
-        <select id="mode">
-          <option value="game" selected>Game（真实 rbsim，无输入）</option>
-          <option value="preview">Preview（双侧全谱，无判定）</option>
-        </select>
-        <div class="row gap">
-          <label for="playerSide" class="grow">本地谱面侧</label>
-          <select id="playerSide" class="short">
-            <option value="0" selected>side 0</option>
-            <option value="1">side 1</option>
-          </select>
-        </div>
-        <label class="check"><input id="showOpponent" type="checkbox"> 绘制对面半场</label>
-        <label class="check"><input id="useSkin" type="checkbox" disabled> 原版贴图</label>
-        <p class="hint">贴图由 <code>scripts/export_skin.py</code> 从本机原版数据导出到仓库外；没导出时自动回到几何示意。</p>
-        <div class="row gap">
-          <label for="seed" class="grow">随机种子</label>
-          <input id="seed" class="mono seed" type="text" value="0x6b04d9dc" spellcheck="false">
-          <button id="reroll" class="subtle" type="button" title="生成新种子">↻</button>
-        </div>
-        <p id="modeHint" class="hint"></p>
-      </section>
-
-      <section class="panel">
-        <h2>音频时钟 <span class="optional">可选</span></h2>
-        <input id="audioFile" type="file" accept="audio/*">
-        <div class="row gap">
-          <label for="audioOffset" class="grow">偏移</label>
-          <input id="audioOffset" class="short mono" type="number" value="0" step="1" inputmode="numeric"> <span class="muted">ms</span>
-        </div>
-        <p class="hint">不加载音频时用 <code>performance.now()</code>；加载后谱面时间跟随 <code>audio.currentTime</code>，验证“音频是权威时钟”的路线。</p>
-        <button id="clearAudio" class="subtle" type="button">移除音频</button>
-      </section>
-
-      <section class="panel">
-        <h2>谱面信息</h2>
-        <dl id="chartInfo" class="info"><dt>尚未载入谱面</dt><dd>打开一个 JSON 或从开发曲库选择。</dd></dl>
-        <div id="type4Warn" class="warn hidden"></div>
-      </section>
-
-      <section class="panel">
-        <h2>验证</h2>
-        <div class="row split"><span class="muted">判定日志哈希</span><code id="hash" class="mono">—</code></div>
-        <div class="row split"><span class="muted">模拟事件</span><code id="events" class="mono">—</code></div>
-        <button id="runToEnd" class="subtle" type="button" disabled>跑到结尾并核对哈希</button>
-        <p class="hint">仅 Game 模式。相同谱面 / 种子 / 本地侧在原生 <code>rbviewer-hash</code> 与本页面必须得到相同哈希。</p>
-      </section>
-
-      <footer>
-        <span>核心：<code>rbchart</code> + <code>rbsim</code>（路径依赖）</span>
-        <span>渲染：wgpu / WebGL2</span>
-      </footer>
+      <div id="songList" class="song-list" role="list"></div>
+      <div id="libraryEmpty" class="library-empty hidden">
+        <p>没有可显示的谱面。</p>
+        <p class="muted">把谱面 JSON 拖进右侧画面，或用右上角的 ＋ 打开单个文件。</p>
+      </div>
     </aside>
 
-    <main id="stage">
-      <canvas id="canvas" aria-label="谱面播放画面"></canvas>
+    <main id="stage" class="stage">
+      <section id="viewport" class="viewport">
+        <canvas id="canvas" aria-label="谱面播放画面"></canvas>
 
-      <div class="hud hud-left">
-        <div id="hudTime" class="hud-time mono">--:--.---</div>
-        <div id="hudSub" class="hud-sub mono">frame — · BPM —</div>
-      </div>
-      <div class="hud hud-right">
-        <div id="hudFps" class="mono">— fps</div>
-        <div id="hudNotes" class="mono muted">visible —</div>
-      </div>
-
-      <div id="empty" class="empty">
-        <div class="empty-card">
-          <h2>还没有载入谱面</h2>
-          <p>从左侧打开社区 JSON，或把文件拖到这里。开发模式下可以从同级的谱面语料目录直接选取。</p>
-          <p class="muted">没有贴图时以规则几何示意；原版贴图可在本机导出后加载（不入库）。</p>
+        <div class="hud hud-left">
+          <div id="hudTrack" class="hud-track"></div>
+          <div id="hudTime" class="hud-time mono">--:--.---</div>
+          <div id="hudSub" class="hud-sub mono">frame — · BPM —</div>
         </div>
-      </div>
+        <div class="hud hud-right">
+          <div id="hudFps" class="mono">— fps</div>
+          <div id="hudNotes" class="mono muted">visible —</div>
+        </div>
 
-      <div id="status" class="status hidden" role="status"></div>
-      <div id="dragOverlay" class="drag-overlay hidden"><span>松开以载入谱面</span></div>
+        <div id="empty" class="empty">
+          <div class="empty-card">
+            <p class="eyebrow">AutoPlay 预览</p>
+            <h2>从左侧曲库选择一首歌</h2>
+            <p>默认以 AutoPlay 运行：双侧对象都在到达帧判定为 JUST，长条与开关长条全程保持。点难度按钮直接载入对应谱面。</p>
+            <p class="muted">也可以把社区 JSON 拖进这里，或用曲库搜索框旁的 ＋ 打开单个文件。</p>
+          </div>
+        </div>
+
+        <div id="status" class="status hidden" role="status"></div>
+        <div id="dragOverlay" class="drag-overlay hidden"><span>松开以载入谱面</span></div>
+
+        <div id="settings" class="settings">
+          <button id="settingsToggle" class="settings-toggle" type="button" title="设置" aria-label="设置" aria-expanded="false">⚙</button>
+          <div id="settingsPanel" class="settings-panel hidden" role="dialog" aria-label="设置">
+            <header class="settings-head">
+              <h2>设置与调试</h2>
+              <button id="settingsClose" class="icon" type="button" title="关闭" aria-label="关闭设置">×</button>
+            </header>
+            <div class="settings-body">
+              <section class="panel">
+                <h2>播放模式</h2>
+                <label for="mode">模式</label>
+                <select id="mode">
+                  <option value="auto" selected>AutoPlay（全 Perfect，双侧自动判定）</option>
+                  <option value="game">Game（真实 rbsim，无本地输入）</option>
+                  <option value="preview">Preview（双侧全谱，无判定）</option>
+                </select>
+                <p id="modeHint" class="hint"></p>
+                <div class="row gap">
+                  <label for="playerSide" class="grow">本地谱面侧</label>
+                  <select id="playerSide" class="short">
+                    <option value="0" selected>side 0</option>
+                    <option value="1">side 1</option>
+                  </select>
+                </div>
+                <label class="check"><input id="showOpponent" type="checkbox" checked> 绘制对面半场</label>
+                <label class="check"><input id="useSkin" type="checkbox" disabled> 原版贴图</label>
+                <div class="row gap">
+                  <label for="seed" class="grow">随机种子</label>
+                  <input id="seed" class="mono seed" type="text" value="0x6b04d9dc" spellcheck="false">
+                  <button id="reroll" class="subtle" type="button" title="生成新种子">↻</button>
+                </div>
+                <p class="hint">种子只影响随机 lane；同一谱面 / 种子 / 本地侧必须复现同一判定哈希。</p>
+              </section>
+
+              <section class="panel">
+                <h2>谱面信息</h2>
+                <dl id="chartInfo" class="info"><dt>尚未载入谱面</dt><dd>从左侧曲库选择。</dd></dl>
+                <div id="type4Warn" class="warn hidden"></div>
+              </section>
+
+              <section class="panel">
+                <h2>验证</h2>
+                <div class="row split"><span class="muted">判定日志哈希</span><code id="hash" class="mono">—</code></div>
+                <div class="row split"><span class="muted">模拟事件</span><code id="events" class="mono">—</code></div>
+                <div class="row split"><span class="muted">时间轴密度</span><code id="timelineStats" class="mono">—</code></div>
+                <button id="runToEnd" class="subtle" type="button" disabled>跑到结尾并核对哈希</button>
+                <p class="hint">AutoPlay / Game 模式可用。相同谱面 / 种子 / 本地侧在原生 <code>rbviewer-hash</code> 与本页面必须得到相同哈希。</p>
+              </section>
+
+              <section class="panel">
+                <h2>音频与打击音</h2>
+                <label class="check"><input id="useSongAudio" type="checkbox" checked> 自动加载曲目音频（audio.ogg）</label>
+                <label class="check"><input id="useSfx" type="checkbox" checked> 打击音效（sys_shot）</label>
+                <div class="row gap">
+                  <label for="sfxSet" class="grow">打击音色</label>
+                  <select id="sfxSet" class="audio-set">
+                    <option value="default1">default1</option>
+                  </select>
+                </div>
+                <div class="row gap">
+                  <label for="audioOffset" class="grow">音频偏移</label>
+                  <input id="audioOffset" class="short mono" type="number" value="0" step="1" inputmode="numeric"> <span class="muted">ms</span>
+                </div>
+                <p id="audioHint" class="hint">曲目音频从曲包里的 <code>audio.ogg</code> 加载；不加载时用 <code>performance.now()</code>。加载后谱面时间跟随 <code>audio.currentTime</code>，速度滑块同时作用于音频。文件选择器可临时覆盖曲目音频。</p>
+                <input id="audioFile" type="file" accept="audio/*">
+                <button id="clearAudio" class="subtle" type="button">移除临时音频</button>
+              </section>
+
+              <section class="panel">
+                <h2>资源与调试</h2>
+                <div class="row split"><span class="muted">曲库</span><code id="libraryStats" class="mono">—</code></div>
+                <div class="row split"><span class="muted">贴图</span><code id="skinStats" class="mono">—</code></div>
+                <p class="hint">曲库与曲绘由 <code>scripts/export_library.py</code> 从本机原版数据导出；note / 判定线贴图由 <code>scripts/export_skin.py</code> 导出。两者都写在仓库外。</p>
+                <p class="hint">调试 API：<code>window.__rbViewer</code>（loadSong / timeline / transport / setAbLoop …）。</p>
+              </section>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <footer id="transport" class="transport">
+        <div class="transport-main">
+          <button id="libraryToggle" class="ctl icon" type="button" title="收起 / 展开曲库" aria-label="收起或展开曲库">‹</button>
+          <button id="restart" class="ctl icon" type="button" title="回到开头" aria-label="回到开头">↺</button>
+          <button id="playPause" class="ctl play" type="button" title="播放 / 暂停 (Space)" aria-label="播放" disabled>▶</button>
+          <button id="stop" class="ctl" type="button" title="停止并回到开头" aria-label="停止" disabled>■</button>
+          <button id="abLoop" class="ctl ab" type="button" title="A–B 循环" aria-label="A-B 循环" disabled>A–B</button>
+
+          <div class="track">
+            <div id="trackTitle" class="track-title">未载入谱面</div>
+            <div id="trackSub" class="track-sub">从左侧曲库选择一首歌</div>
+          </div>
+
+          <div id="timeLabel" class="time mono">0:00.00 / 0:00.00</div>
+          <label class="speed-wrap" for="speed">速度
+            <select id="speed" aria-label="播放速度">
+              <option value="0.25">0.25×</option>
+              <option value="0.5">0.5×</option>
+              <option value="0.75">0.75×</option>
+              <option value="1" selected>1×</option>
+              <option value="1.25">1.25×</option>
+              <option value="1.5">1.5×</option>
+              <option value="2">2×</option>
+            </select>
+          </label>
+        </div>
+        <div id="timelineWrap" class="timeline-wrap">
+          <canvas id="timeline" aria-label="谱面时间轴"></canvas>
+          <div id="timelineTip" class="timeline-tip hidden"></div>
+        </div>
+      </footer>
     </main>
   </div>
 

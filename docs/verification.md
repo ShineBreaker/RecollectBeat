@@ -79,21 +79,29 @@ run4 的 226 个对象全是底部 tap/long/slide，没有顶部、链、反弹�
 | 1 步滞后 | 4,917 |
 | 2 步滞后 | 17 |
 | 等待（入场点） | 9,950 / 9,950 |
-| 反弹入场点近似 | 276（note 200 / 883） |
+| 路线改写变体 | 276（note 200 / 883） |
 | **无法解释** | **0** |
 
 - `judged19c != 0` 的 1,748 条不计入未判定播放（原版这一局的命中与命中后弹回）。
 - 顶部对象没有额外无法解释行；滑/长/链/随机 lane 同样在窗口内。
-- 276 条来自两个反弹对象：原版反射对象从**源对象的命中位置**入场，本模型用源对象的谱面目标点。
-  K77 实测入场差最大 24.8px；入场不同会改变整条路线长度，后续位置也会偏移。这是已知近似，不是
-  下落/速度规则错误。
+- **反弹入场点不是命中位置。** run1a 同一次采样里的 468 张反弹路线表，有 467 张模板头点等于
+  源对象的**谱面目标点**（`route+0x18` 也等于该点），模型用的正是这个值。此前把“首帧观测位置与
+  目标点相差 ≤25px”解释成“入场点取源命中位置”是误判：首帧观测时对象通常已经沿路线走了 0–2 步，
+  差值是路线进度，不是入场点差异（K81）。
+- 276 条来自两个**原地路线改写**，不是入场点规则：
+  - note 883：原版模板头是 `(666,209)`（该对象首帧像素；正常模板应为源目标点 `(672,204)`），
+    命令表 `[0,1,2,4,5,6]`，两个摆动槽位 17 / 6。`FUN_100a3070` 的两摆动点公式
+    （`TABLE2 = [0,0,1,1,1,2,2]`，final slot 15、`rnd16c=1` → `0x13 − TABLE2[6] = 17`、
+    `8 − TABLE2[6] = 6`）与该表逐项吻合；触发这次改写的条件尚未解出。
+  - note 200：源对象被提前判定后，反弹对象先按正常模板生成；4 个路线步后原地重建为
+    “头 = 当前像素 `(178,1074)`、无摆动点、剩余 c0=153”（命令表 `[0,4,6]`）。触发条件同样未解出。
 - 参考实现 `routes_check.py` 的 pass 1 在同一局得到 93.86% 0 步、5.88% 1 步、0.26% 2–7 步、0 条
   无法解释；本工具允许 0–2 步和浮点容差后结果一致。
 
 ## 3. 已知不一致 / 未覆盖
 
-1. **反弹入场点**：见 2.3；run1a 的 note 200 / 883 是实例。原版用源对象命中位置，模型用谱面目标
-   点，入场差最大 24.8px（K77）。
+1. **两次反弹路线改写**：见 2.3；note 883 是两摆动点的命中改写模板，note 200 是提前生成后的原地
+   重建。两者的触发条件未解出，模型仍用出生时的单摆动点模板；run1a 里共 2 个对象 / 276 条观测。
 2. **命中后弹回**：原版被判定对象会改写路线弹回；模拟核心直接移除判定对象，不实现弹回。run1a
    的 1,748 条已判定行因此不参与未判定播放的路线统计。
 3. **type 4 开关长条**：判定只有单源描述，原版实测里没有样本；贴图已能显示，机制未对拍。
@@ -118,8 +126,9 @@ run4 的 226 个对象全是底部 tap/long/slide，没有顶部、链、反弹�
   （99.10% 精确 + 0.90% 已知一步竞态），6,860 条等待观测全部在入场点，0 条无法解释；run1a 的
   112,256 条未判定观测在 0–2 步滞后窗口内 0 条无法解释，9,950/9,950 等待在入场点。run1a 覆盖了
   滑、顶部、链、反弹、随机 lane。
-- **不是所有机制都逐像素一致。** 反弹入场点是 25px 级近似（2 个 note / 276 条），命中后弹回路线
-  未实现（1,748 条已判定行排除），type 4 没有原版样本。见第 3 节。
+- **不是所有机制都逐像素一致。** 两个反弹对象的路线在出生后会被原版原地改写（2 个 note / 276 条），
+  模型没有实现改写触发；命中后弹回路线未实现（1,748 条已判定行排除），type 4 没有原版样本。见第
+  3 节。
 - **按帧渲染：run4 98.96% 在一步或一像素内。** 剩余 0.43%（141 条）是原版渲染循环调度造成的两
   像素级差异，不是对象路线或时序规则差异；run1a 未限帧，帧级比较不适用。
 
@@ -132,11 +141,20 @@ RB_FIXTURE_DIR=/path/to/RecollectBeat/.agents/workfile/worker/m2core/fixtures \
 RB_FIXTURE_DIR=/path/to/RecollectBeat/.agents/workfile/worker/m2core/fixtures \
   cargo test -p rbviewer-core --test arcade_run1 -- --nocapture
 
-# 浏览器（wasm）；RB_SKIN_DIR 可选，用于同时验证原版贴图加载
+# 浏览器（wasm）；默认从 RB_DATA_DIR 下的 skin/ 与曲包加载原版资源
 scripts/build.sh
+RB_DATA_DIR=/path/to/recollectbeat \
 RB_FIXTURE_DIR=/path/to/RecollectBeat/.agents/workfile/worker/m2core/fixtures \
-RB_SKIN_DIR=/path/to/viewer-skin \
   node tests/browser.mjs
+
+# 曲库/曲绘/音频/打击音（只写 ~/.local/share/recollectbeat），然后本地预览
+python3 -I scripts/export_skin.py
+python3 -I scripts/export_library.py
+scripts/dev.sh
+
+# 正式游戏侧的曲包解析器校验（RecollectBeat 仓库）
+cd ../RecollectBeat
+RB_LIBRARY_DIR=/path/to/recollectbeat cargo test -p rbchart
 ```
 
 `tests/browser.mjs` 会：
@@ -145,11 +163,15 @@ RB_SKIN_DIR=/path/to/viewer-skin \
 2. 启动只读开发服务器与 headless Chromium（SwiftShader WebGL2）；
 3. 跑合成谱面的哈希/回放测试；
 4. 加载 run4 谱面、设置 seed/side/opponent，调用 `validate_capture` 与上表逐项核对；
-5. 截图写入 `tests/output/`（gitignored）。
+5. 加载 run1a 谱面，把观测行写成临时 JSON 由页面 `fetch` 取回，调用 `validateRouteCapture`
+   （wasm 内 `compare_route_float`）核对滞后分布、等待位置、两个路线改写 note（200/883）和 0 无法
+   解释；
+6. 截图写入 `tests/output/`（gitignored）。
 
 `crates/rbviewer-core/tests/arcade.rs` 钉死 run4 的路线级/同帧数字；
-`crates/rbviewer-core/tests/arcade_run1.rs` 钉死 run1a 的滞后分布、等待位置和两个反弹 note。
-数字变化必须重跑原版采样或明确说明是规则修订，不能静默更新。
+`crates/rbviewer-core/tests/arcade_run1.rs` 钉死 run1a 的滞后分布、等待位置和两个路线改写 note。
+浏览器测试通过 `validate_capture` / `validate_route_capture` 跑同一组数字，因此 wasm 与原生共用
+同一份比对代码。数字变化必须重跑原版采样或明确说明是规则修订，不能静默更新。
 
 ## 6. 其他真实数据
 
@@ -157,3 +179,107 @@ RB_SKIN_DIR=/path/to/viewer-skin \
   均解析、跑完并产生判定哈希。
 - 浏览器实测 2,200 对象的 `4t96_v2_w.json`：载入约 315 ms、整曲 131 ms；wasm 哈希
   `0xd8e04be39c4669aa` 与原生 `rbviewer-hash` 相同。该检查证明 wasm 大谱面路径与原生一致。
+
+## 7. AutoPlay 模式
+
+`rbsim::Sim::new_autoplay` 是共享核心里的全 Perfect 模式：双侧对象在到达帧（判定时 `c0 = 1`）
+记 JUST，长条每 10 步记 KEEP、尾部记 KEEP，开关长条的所有 SO 点记 KEEP；不消费触摸输入，判定
+日志与 Game 模式不同。**网页端默认就是 AutoPlay**；URL 的 `mode=auto/game/preview` 或
+`Viewer::set_options(..., "auto")` 可切换，正式游戏可以直接复用它做练习/演示模式。
+
+浏览器测试对合成谱面（11 个本侧 + 9 个对面对象）核对：0 MISS、双侧头部全部 JUST、KEEP 事件
+覆盖长条 tick/尾和开关长条点、得分 > 0，且 AutoPlay 的判定哈希与 Game 模式不同。没有 `mode=`
+参数时首页断言 `options.mode == "auto"`、`show_opponent == true`；从曲库选择谱面后仍保持 AutoPlay。
+
+AutoPlay 不参与 run4/run1a 的原版对拍：那两项使用 Game 模式或采样器自己的 `c0m`/`counter`，
+AutoPlay 只作为读谱、截图和街机侦查工具。
+
+修复记录：`Sim` 在一帧内应用到期判定时，`scheduled_judge` 生成的反弹对象会把新的自动判定排进
+`pending`；旧代码随后用本帧的结转列表覆盖了整个 `pending`，导致**由 CPU/AutoPlay 判定源对象时
+生成的反弹对象永远不被判定**。现在改为 `extend` 结转列表。Game 模式里本地漏打源对象走
+`judge_actor`，在取 `pending` 之前排程，不受此 bug 影响；run4 的路线/同帧统计也没有变化。
+
+## 8. 曲库、时间轴与播放条
+
+### 8.1 曲库导出
+
+`scripts/export_library.py` 连接三份本机数据（全部只读）：
+
+1. `reflecbeat.dll` 的静态 MusicInfo 表（945 条，`0x101b4198`、步长 `0x22c`）；
+2. 社区谱面语料 `<stem>_<b|m|h|s|w>.json`；
+3. `graphics_jacket2/<id>.ifs` 曲绘（`argb8888rev`，214×214）。
+
+当前数据版本导出结果：
+
+| 项 | 数量 |
+|---|---:|
+| 歌曲（有谱面） | 667 |
+| 命中静态曲表 | 664 |
+| 有原版曲名 | 620 |
+| 曲名回退到谱面文件名 | 47（44 首旧曲在静态表里标题为空 + 3 首谱面主干不在表内） |
+| 谱面文件 | 2,315（含 `5k61_xgame_s` 这张额外 SPECIAL） |
+| type 4 谱面 | 219（来自语料同级的 `type4-charts.txt`；例如 `1k01_colorful_w`） |
+| 曲绘 PNG | 664 |
+| OGG 曲目音频 | 666（原版 `.2dx` ADPCM → Ogg Vorbis q4） |
+| 打击音 | 62 个 OGG，14 套音色（just/great/good/long_on/loop/end/rival） |
+
+曲包按社区惯例排布：`fumens/<歌曲名>/song.json + cover.png + audio.ogg + notes_basic.json +
+notes_medium.json + notes_hard.json + notes_white_hard.json`（SPECIAL 存在时多一张
+`notes_special.json`）。`song.json` 的格式与校验在 `RecollectBeat/docs/chart-format.md` §2.6，
+`rbchart::SongManifest` 是正式游戏和查看器共用的解析器。谱面/曲绘用硬链接，音频逐首转码。
+
+canonical 数据根为 `~/.local/share/recollectbeat`，其中 `charts/<版本>/community/` 保存社区语料，`skin/` 保存 atlas，
+`library.json` 只含元数据和相对曲包路径，`fumens/` 保存歌曲包，`sfx/` 保存 OGG 打击音；开发服务器优先读取
+`fumens/*/song.json` 生成同样的索引。服务器按白名单提供 `/library/cover/<歌曲目录>`、
+`/library/audio/<歌曲目录>.ogg` 和 `/library/sfx/<文件>`，并支持 HTTP Range（WebAudio 解码不需要，
+但保留给其他播放器/媒体元素）。3 个谱面主干不在静态表
+（`6k21_ohmyjam`、`6k53_gwvsmist`、`rb6_tutorial`），曲库仍列出它们的谱面；`rb6_tutorial`
+没有曲绘/音频，另外两首按 stem 找到了音频。
+
+`library.json` 的 `charts.<diff>.type4` 来自语料同级的 `type4-charts.txt`；难度下拉的“含 type 4”
+按这个标记筛选，谱面难度按钮用橙色描边标出开关长条。当前 219 张，全部是 WHITE HARD（例如
+`1k01_colorful_w`），可直接用于下一步原版 type 4 采样。
+
+### 8.2 时间轴密度
+
+`Playback::note_density(bins)` 从**同一份 runtime 表**统计对象到达时刻，反射对象也计入；它不是
+另解析一遍谱面 JSON。核心测试 `timeline_density_covers_every_runtime_note` 对 1/7/64/512 个 bin
+断言每个 runtime 对象恰好落进一个 bin。wasm 的 `Viewer::timeline_json(480)` 把结果显示在播放条；
+浏览器测试断言 480 个 bin、总数 ≥ 20（合成谱面）。
+
+### 8.3 播放条
+
+浏览器测试对合成谱面核对：
+
+- 播放/暂停按钮切换 `transport().playing`；
+- `setTime(2.0)` 后时间标签为 `0:02.00 / 0:09.00`；
+- `setSpeed(0.5)` / `setSpeed(1)` 生效；
+- `setAbLoop(1,2)` 返回 A–B 区间，清除后不影响播放；
+- 点击时间轴中点后 `transport().time ≈ 4.45 s`（合成谱面 `[-0.1, 9.0]` 的中点）；
+- `openSettings(true)` 展开设置面板，页面无异常、无 console error。
+
+真实曲库冒烟：`scripts/export_library.py` 后启动 `scripts/dev.sh`，无头 Chromium 打开首页可看到
+667 首、664 张曲绘、`skin 26`；通过 `?song=1k01&diff=h&t=30` 载入 `カラフルミニッツ HARD 9`，
+AutoPlay 模式下对象正常显示，时间轴已播放段高亮。这张真实曲库截图不参与仓库测试（依赖本机
+游戏数据），浏览器测试使用仓库内的单曲测试曲库。
+
+### 8.4 曲目音频与打击音
+
+- 导出：`scripts/export_library.py` 从 `sound/2dx2|2dx/<audio_stem>.2dx` 提取 RIFF/WAVE，
+  用 ffmpeg 转 Ogg Vorbis（`-q:a 4`），写进 `<歌曲目录>/audio.ogg`；从
+  `sound/sys_sd_rb6/sys_shot_*.sd9` 转出 62 个 OGG，按 `sets`（14 套）与 `special`
+  （damage/bigbang）写进 `library.json` 的 `sfx`。
+- 前端：`loadSong()` 载入谱面后请求 `/library/audio/<歌曲目录>.ogg`，用 `decodeAudioData` 解码成
+  `AudioBuffer`。播放时创建 `AudioBufferSourceNode`，用 `AudioContext.currentTime` 推导谱面时间：
+  `offset + (ctxTime - startCtx) * speed + audioOffset`；暂停/seek/调速都重新起 source，因此
+  时间与音频位置始终一致。负 starttime 的前奏用墙钟，到 0 秒才启动音频。
+- 打击音：`Viewer::events_json(since)` 把判定日志按
+  `[frame, player, note_index, kind, grade, x, y]` 暴露给 JS；`pollJudgements()` 每 tick 拉增量，
+  `hit + JUST/GREAT/GOOD` 播 just/great/good，`tail-keep` 播 long_end，`point-keep` 播 just，
+  对面 hit 优先用 `rival`。seek/重建引擎时 `eventCursor=null`，跳过历史事件。
+- 浏览器测试（单曲测试曲库，用 ffmpeg 生成 10 s 静音 OGG）：解码后 `audio().kind == "song"`、
+  `duration > 0`；`setSfxSet("default1")` 解码 5 个 buffer；关闭曲目音频后手动 `tick()` 8 次
+  （每次 250 ms）推进判定，`sfxPlayed > 0`。真实曲库冒烟：`1k01` 的 94.7 s OGG 解码成功，
+  从 60 s 开始播放 1 s 后 `transport().time ≈ 60.99`，同一段判定播放了 10 个打击音。
+- 已知差异：默认 `default1` 音色；原版实际音色可能随歌曲/玩家设置变化，尚未解出映射；长按期间
+  不实现 `long_loop` 的连续循环，只播头部/尾部/开关点。
