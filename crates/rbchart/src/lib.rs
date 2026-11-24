@@ -9,9 +9,11 @@
 
 pub mod chart;
 pub mod model;
+pub mod package;
 
 pub use chart::{BpmChange, Chart, Note, SoPoint};
 pub use model::{Kind, NoteView, Side};
+pub use package::{Difficulty, SongManifest, PACKAGE_FORMAT};
 
 /// Format version of the current game data (`MBR:J:A:A:2019121100` ships version 20; older charts in
 /// the wild are version 14 and are accepted).

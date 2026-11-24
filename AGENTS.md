@@ -43,6 +43,15 @@ RB_ARCADE_PLY_DIR=/path/to/data/sound/ply2 cargo test   # 真数据 golden（数
 真数据测试带数据版本指纹（2315 张、1,818,146 个对象、FNV-1a），换数据版本会显式失败而不是悄悄通过。
 模拟核心的真实数据测试用 `RB_FIXTURE_DIR` 指向本地导出的 fixture 目录（同样不入库）。
 
+全量谱面语料（不入库）：`${XDG_DATA_HOME:-$HOME/.local/share}/recollectbeat/charts/MBR-J-A-A-2019121100/community`，
+由 `rbtools batch <ply2> <corpus>` 生成；全量装载测试用
+`RB_CHART_DIR=<corpus> cargo test -p rbsim --test all_charts`。语料目录同级的 `manifest.json`
+记录数量、指纹与双端读取结果。
+
+网页查看器与正式导入器共用的曲包根目录为 `${XDG_DATA_HOME:-$HOME/.local/share}/recollectbeat`，其中
+`library.json`、`fumens/`、`sfx/` 和 `skin/` 分别保存曲库索引、歌曲包、OGG 打击音和 atlas；曲包
+校验用 `RB_LIBRARY_DIR=<data-root> cargo test -p rbchart`。
+
 ## 代码约定
 
 - **逻辑与帧率解耦**（契约 F17）：核心只按调用方给定的固定步长推进，不读墙钟、刷新率或渲染帧率。

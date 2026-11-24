@@ -201,6 +201,15 @@ impl Chart {
         let mut so_by_note = std::collections::HashMap::<u16, Vec<u16>>::new();
         for (i, n) in self.notes.iter().enumerate() {
             let at = |what: &str, msg: String| format!("note {i} (id {}): {what} {msg}", n.id);
+            if n.id as usize != i {
+                p.push(at(
+                    "id",
+                    format!(
+                        "{} is not the array index; id-to-index translation is not implemented",
+                        n.id
+                    ),
+                ));
+            }
             if Kind::from_code(n.kind).is_none() {
                 p.push(at("type", format!("{} is not a known object kind", n.kind)));
             }

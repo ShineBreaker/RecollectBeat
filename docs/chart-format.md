@@ -47,7 +47,7 @@ rbtools stats <dir> [--ply]             # 覆盖率统计
 | `starttime` | i32 | 出现时刻 |
 | `flytime` | i32 | 飞行时长；`starttime + flytime` 是到达判定线的时刻 |
 | `id` | u16 | 对象编号 |
-| `source` | i32 | 反弹对象的源对象下标；源对象为 -1 |
+| `source` | i32 | 反弹对象的源对象 id；源对象为 -1 |
 | `numreflectnotes` | u16 | `reflectnotes` 长度 |
 | `reflectnotes` | u16[] | 由该对象反射出的对象 id |
 | `numalsoreflectednotes` | i32 | 另一个反射计数；街机记录里是 u8 |
@@ -59,13 +59,17 @@ rbtools stats <dir> [--ply]             # 覆盖率统计
 | `isset` | u8 | 谱面原字段，未解 |
 | `magicnumber` | u8 | 标志位，见下 |
 | `param36` | u8 | 扩展键，未解字节；为 0 时不写出 |
-| `chainlastid` | i32 | 链尾；无链时为 -1 |
-| `chainnextid` | i32 | 链后继；无链时为 -1 |
+| `chainlastid` | i32 | 链尾 id；无链时为 -1 |
+| `chainnextid` | i32 | 链后继 id；无链时为 -1 |
 | `chainid` | i32 | 链编号；无链时为 0 |
 | `chaindeltatime` | i32 | 链时间差；无链时为 0 |
 
 `magicnumber` 的已知位：`0x01` 模拟、`0x02` 顶部+长条+模拟、`0x04` 两侧、`0x08` 带链扩展、
 `0x10` 源对象、`0x20` 反射列表非空。位 0/1/2 的精确语义仍有未解部分，读取器只原样保留。
+
+本数据版本的 2315 张谱面中，`notes[i].id == i`，`source` / `chainlastid` / `chainnextid` /
+`sopoints[].noteid` 引用这些 id，因此同时也是数组下标。读取器当前按下标使用这些字段；`id` 与下标
+不一致的谱面会在校验阶段被显式拒绝，直到补上 id→下标翻译（参考项目在按到达时间排序后做同样的翻译）。
 
 ### 2.3 `bpmchanges[]`
 
@@ -82,7 +86,7 @@ rbtools stats <dir> [--ply]             # 覆盖率统计
 
 | 字段 | 类型 | 含义 |
 |---|---|---|
-| `noteid` | u16 | 所属开关长条的下标 |
+| `noteid` | u16 | 所属开关长条的 id |
 | `id` | u16 | 点编号，同一对象内按升序排列 |
 | `position` | u16 | **街机记录里的 32 位 flags**（实测取值 0/1/3），不是位置 |
 | `starttime` | i32 | 这个点自己的出现时刻 |
@@ -101,6 +105,62 @@ rbtools stats <dir> [--ply]             # 覆盖率统计
 运行时对象记录的 `+0x148 = (chart_side != player_side)`，0 表示本地。已验证的两局分别使用
 `player_side = 0`（限帧 60Hz）与 `player_side = 1`（未限帧）。此前"1P 固定打 side = 1"的说法只对
 后一局成立，已按代码与两局数据更正。
+
+### 2.6 曲包目录（`fumens/`）
+
+正式游戏与网页查看器统一使用按歌曲分目录的曲包，而不是把全量谱面平铺在一个目录里：
+
+```
+fumens/
+  カラフルミニッツ/
+    song.json
+    cover.png
+    audio.ogg
+    notes_basic.json
+    notes_medium.json
+    notes_hard.json
+    notes_white_hard.json
+    notes_special.json        # 只有存在该难度时才放
+  6k53 HAPPY☆PARADISE☆GALAXY/
+    ...
+```
+
+| 文件 | 必需 | 内容 |
+|---|---|---|
+| `song.json` | 是 | 曲目元数据与文件清单，见下表 |
+| `cover.png` | 否 | 曲绘；缺失时 UI 用占位图 |
+| `audio.ogg` | 否 | 曲目音频；查看器由原版 `.2dx` 转码生成 |
+| `notes_basic.json` | 至少一个 | BASIC 谱面，格式就是 2.1–2.4 的社区 JSON |
+| `notes_medium.json` | 否 | MEDIUM |
+| `notes_hard.json` | 否 | HARD |
+| `notes_special.json` | 否 | SPECIAL |
+| `notes_white_hard.json` | 否 | WHITE HARD |
+
+`song.json`：
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| `format` | u32 | 曲包格式版本，当前为 1 |
+| `id` | string | 街机 4 字符曲目 ID（如 `1k01`） |
+| `title` | string | 曲名；同时用于目录名（重复时导出器追加 ID） |
+| `artist` | string | 曲师 |
+| `version` | u32 | 世代数字（1–6）；0 表示未知 |
+| `version_name` | string | 世代名称（如 `悠久のリフレシア`） |
+| `levels` | object | 难度 → 等级；键为 `b/m/h/s/w`，值可为 `null` |
+| `type4` | object | 难度 → 是否含 type 4（开关长条） |
+| `charts` | object | 难度 → `notes_*.json` 文件名；没有该难度时不写 |
+| `cover` | string/null | 曲绘文件名，如 `cover.png` |
+| `audio` | string/null | 音频文件名，如 `audio.ogg` |
+
+约束（游戏导入器与查看器都应按此校验）：
+
+- `song.json` 必须存在；`charts` 里至少一项，所有值是**当前目录内的文件名**，不允许 `..`、绝对
+  路径或子目录。
+- `notes_*.json` 必须是 2.1–2.4 的社区 JSON，并通过 `rbchart` 的严格校验。
+- `cover` / `audio` 为 `null` 时允许缺失；非 `null` 时文件必须存在。
+- 目录名只是展示名；曲名/曲师以 `song.json` 为准。同名歌曲由导出器在目录名后追加 ID 保证唯一。
+- 查看器的 `scripts/export_library.py` 从原版静态曲表、社区语料和 `.2dx` 音频生成这个目录；
+  仓库里不提交任何曲包内容。
 
 ## 3. 街机 `.ply` 二进制布局
 

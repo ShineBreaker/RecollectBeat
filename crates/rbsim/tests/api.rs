@@ -268,3 +268,62 @@ fn opponent_is_hidden_and_on_time_by_default() {
     assert_eq!(events[0].player, 1);
     let _ = Kind::Tap;
 }
+
+#[test]
+fn autoplay_judges_everything_perfectly() {
+    // Local tap, opponent tap, a local long note and a local switch long note with two points.
+    let mut c = chart(vec![
+        note(0, 0, 1000, 1000, 0, 0, 0x10, 0),
+        note(1, 1, 1000, 1000, 0, 0, 0x10, 0),
+        note(2, 0, 1000, 1000, 1, 0, 0x10, 1000),
+        note(3, 0, 1000, 1000, 4, 0, 0x10, 0),
+    ]);
+    c.sopoints = vec![
+        rbchart::SoPoint {
+            noteid: 3,
+            id: 0,
+            flags: 0,
+            starttime: 2500,
+            flytime: 0,
+        },
+        rbchart::SoPoint {
+            noteid: 3,
+            id: 1,
+            flags: 0,
+            starttime: 3500,
+            flytime: 0,
+        },
+    ];
+    c.numsopoints = 2;
+
+    let runtime = Runtime::build(&c, 11, 0);
+    let mut sim = Sim::new_autoplay(runtime, -10);
+    for _ in 0..600 {
+        sim.step(&[]);
+    }
+
+    let local = &sim.players()[0];
+    let opponent = &sim.players()[1];
+    assert_eq!(local.counters[4], 0, "autoplay never misses");
+    assert_eq!(opponent.counters[4], 0, "the opponent never misses");
+    assert_eq!(local.counters[0], 3, "three local heads, all JUST");
+    assert_eq!(opponent.counters[0], 1, "the opponent tap is JUST");
+    // 4 long ticks + long tail + 2 switch points + switch tail.
+    assert_eq!(local.counters[3], 8, "every hold body event is kept");
+    assert_eq!(local.score, 3 * 6 + 8, "JUST = 6, KEEP = 1");
+    assert!(sim
+        .log()
+        .events()
+        .iter()
+        .all(|e| e.kind != EventKind::AutoMiss && e.grade != Grade::Miss));
+
+    let mut kinds: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    for e in sim.log().events() {
+        *kinds.entry(e.kind.as_str()).or_default() += 1;
+    }
+    assert_eq!(kinds.get("hit"), Some(&4));
+    assert_eq!(kinds.get("tick-keep"), Some(&4));
+    assert_eq!(kinds.get("point-keep"), Some(&2));
+    assert_eq!(kinds.get("tail-keep"), Some(&2));
+    assert!(!kinds.contains_key("tail-miss"));
+}

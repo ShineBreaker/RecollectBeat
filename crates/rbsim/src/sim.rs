@@ -232,8 +232,12 @@ pub struct Sim {
     players: [PlayerState; 2],
     log: JudgementLog,
     opponent: Box<dyn OpponentPolicy>,
-    /// Opponent hits scheduled for a frame: (frame, note index, grade).
+    /// Scheduled automatic judgements: (frame, note index, grade). In normal play only the
+    /// opponent's objects are scheduled; in AutoPlay every object of both halves is.
     pending: Vec<(i32, usize, Grade)>,
+    /// AutoPlay: judge every object of both halves at its arrival with JUST and keep every long /
+    /// switch-long body, without touch input.
+    autoplay: bool,
     /// Note indices ordered by chart start step (then file order), and the cursor.
     spawn_order: Vec<usize>,
     spawn_cursor: usize,
@@ -249,6 +253,26 @@ impl Sim {
     /// Chart start times can lie in the pre-roll (the loader clamps them to -150), so a caller
     /// that wants to see everything starts at or before the earliest start.
     pub fn new(runtime: Runtime, first_frame: i32, opponent: Box<dyn OpponentPolicy>) -> Sim {
+        Sim::build(runtime, first_frame, opponent, false)
+    }
+
+    /// Create an AutoPlay simulation: every object of both halves is judged at its arrival with
+    /// JUST, and every long-note tick / switch-long point / tail is kept. Touch input is ignored.
+    ///
+    /// The scheduling is the same one the on-time opponent uses (the object is judged on the step
+    /// whose `c0 == 1`, which is the game's arrival step), so an AutoPlay log is directly
+    /// comparable with a perfect on-time play. This is the mode the web viewer uses for chart
+    /// inspection and for arcade comparisons that must not depend on local input.
+    pub fn new_autoplay(runtime: Runtime, first_frame: i32) -> Sim {
+        Sim::build(runtime, first_frame, Box::new(OnTimeOpponent), true)
+    }
+
+    fn build(
+        runtime: Runtime,
+        first_frame: i32,
+        opponent: Box<dyn OpponentPolicy>,
+        autoplay: bool,
+    ) -> Sim {
         let n = runtime.len();
         let mut units = [0u32; 2];
         for note in runtime.notes() {
@@ -268,6 +292,7 @@ impl Sim {
             log: JudgementLog::default(),
             opponent,
             pending: Vec::new(),
+            autoplay,
             spawn_order,
             spawn_cursor: 0,
             frame: first_frame - 1,
@@ -275,6 +300,11 @@ impl Sim {
             tiers,
             finalized: false,
         }
+    }
+
+    /// Whether this simulation runs the all-perfect AutoPlay mode.
+    pub fn autoplay(&self) -> bool {
+        self.autoplay
     }
 
     pub fn runtime(&self) -> &Runtime {
@@ -310,29 +340,41 @@ impl Sim {
 
         // --- 1. judge ------------------------------------------------------------------------
         // Local side: every live object of the local chart half reacts to the touches. A press
-        // claims at most one object; the object order is the spawn order.
+        // claims at most one object; the object order is the spawn order. AutoPlay ignores the
+        // touches: its hits are scheduled when the objects spawn and applied below.
         let mut used = vec![false; touches.len()];
         let count = self.actors.len();
-        for i in 0..count {
-            if self.actors[i].alive {
-                report.events += self.judge_actor(i, frame, touches, &mut used);
+        if !self.autoplay {
+            for i in 0..count {
+                if self.actors[i].alive {
+                    report.events += self.judge_actor(i, frame, touches, &mut used);
+                }
             }
         }
 
-        // Opponent: apply the scheduled judgements of this frame.
+        // Apply the scheduled judgements of this frame (the opponent in normal play, both halves
+        // in AutoPlay).
         let pending = std::mem::take(&mut self.pending);
         let mut remaining = Vec::with_capacity(pending.len());
         for (when, note_index, grade) in pending {
             if when == frame {
-                report.events += self.opponent_judge(note_index, grade);
+                // `scheduled_judge` can spawn reflection targets, and `spawn_note` appends their
+                // own scheduled hit to `self.pending`; keep those new entries instead of
+                // overwriting them with the carry-over list.
+                report.events += self.scheduled_judge(note_index, grade);
             } else if when > frame {
                 remaining.push((when, note_index, grade));
             }
         }
-        self.pending = remaining;
+        self.pending.extend(remaining);
 
-        // Long-note bodies of the opponent's objects (the CPU holds after a successful head).
-        report.events += self.judge_opponent_bodies(frame);
+        // Long-note bodies. In AutoPlay every body of both halves is kept; in normal play only
+        // the opponent's bodies are driven here (the local body needs touch contact).
+        if self.autoplay {
+            report.events += self.autoplay_bodies();
+        } else {
+            report.events += self.judge_opponent_bodies(frame);
+        }
 
         // --- 2. advance -----------------------------------------------------------------
         for i in 0..count {
@@ -363,14 +405,20 @@ impl Sim {
         report
     }
 
-    /// Spawn the actor of `note_index` now, and schedule the opponent's decision if the object
-    /// belongs to the opponent's half.
+    /// Spawn the actor of `note_index` now, and schedule the automatic judgement if this is an
+    /// AutoPlay run (both halves) or an opponent object in normal play.
     fn spawn_note(&mut self, note_index: usize, frame: i32) {
         let note = self.runtime.note(note_index).clone();
         let actor = Actor::spawn(&note, frame);
         self.spawned[note_index] = true;
         self.actors.push(actor);
-        if note.f148 == 1 {
+        if self.autoplay {
+            // The effective arrival of a late-spawned reflection is the spawn frame plus its
+            // remaining steps, not the chart arrival.
+            let remaining = self.actors.last().map(|a| a.c0).unwrap_or(note.fly_frames);
+            self.pending
+                .push(((frame + remaining).max(frame), note_index, Grade::Just));
+        } else if note.f148 == 1 {
             let outcome = self.opponent.decide(&note);
             if let OpponentOutcome::Hit { grade, offset } = outcome {
                 // The effective arrival of a late-spawned reflection is the spawn frame plus its
@@ -654,9 +702,13 @@ impl Sim {
         events
     }
 
-    /// Opponent judgement for one note at its scheduled frame.
-    fn opponent_judge(&mut self, note_index: usize, grade: Grade) -> usize {
+    /// Apply one scheduled judgement (an opponent hit in normal play, any hit in AutoPlay).
+    ///
+    /// The player is derived from the note's side: `f148 == 0` is the local player (0), `1` the
+    /// opponent (1). This keeps AutoPlay's local events in the same log slot as touch-driven hits.
+    fn scheduled_judge(&mut self, note_index: usize, grade: Grade) -> usize {
         let note = self.runtime.note(note_index).clone();
+        let player = usize::from(note.f148 == 1);
         let pos = self
             .actors
             .iter()
@@ -675,8 +727,98 @@ impl Sim {
                 actor.alive = false;
             }
         }
-        let events = self.record(1, note_index, EventKind::Hit, grade, c0, x, y);
+        let events = self.record(player, note_index, EventKind::Hit, grade, c0, x, y);
         self.spawn_reflections(note_index, self.frame);
+        events
+    }
+
+    /// Body events of every long / switch-long note in AutoPlay: the body is always held, so every
+    /// tick and the tail are kept, and every switch point is performed.
+    fn autoplay_bodies(&mut self) -> usize {
+        let indices: Vec<usize> = self
+            .actors
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| a.alive && a.head_done && a.long.head.is_some())
+            .map(|(i, _)| i)
+            .collect();
+        let mut events = 0;
+        for i in indices {
+            let note_index = self.actors[i].note_index;
+            let note = self.runtime.note(note_index).clone();
+            let player = usize::from(note.f148 == 1);
+            let c0 = self.actors[i].c0;
+            if note.kind == Kind::Long {
+                let lol = note.lol_frames;
+                let ticks = hold_tick_count(lol);
+                while self.actors[i].long.ticks_done < ticks {
+                    let next = -15 - 10 * self.actors[i].long.ticks_done;
+                    if c0 > next {
+                        break;
+                    }
+                    let (x, y) = (self.actors[i].x, self.actors[i].y);
+                    events += self.record(
+                        player,
+                        note_index,
+                        EventKind::TickKeep,
+                        Grade::Keep,
+                        c0,
+                        x,
+                        y,
+                    );
+                    self.actors[i].long.ticks_done += 1;
+                }
+                let tail = -(lol + 1);
+                if !self.actors[i].long.ended && c0 <= tail {
+                    let (x, y) = (self.actors[i].x, self.actors[i].y);
+                    events += self.record(
+                        player,
+                        note_index,
+                        EventKind::TailKeep,
+                        Grade::Keep,
+                        c0,
+                        x,
+                        y,
+                    );
+                    self.actors[i].long.ended = true;
+                    self.actors[i].alive = false;
+                }
+            } else if note.kind == Kind::SwitchLong {
+                let points = note.switch_points.clone();
+                while self.actors[i].long.ticks_done < points.len() as i32 {
+                    let due = -points[self.actors[i].long.ticks_done as usize];
+                    if c0 > due {
+                        break;
+                    }
+                    let (x, y) = (self.actors[i].x, self.actors[i].y);
+                    events += self.record(
+                        player,
+                        note_index,
+                        EventKind::PointKeep,
+                        Grade::Keep,
+                        c0,
+                        x,
+                        y,
+                    );
+                    self.actors[i].long.ticks_done += 1;
+                }
+                let last = points.last().copied().unwrap_or(0);
+                if !self.actors[i].long.ended && c0 <= -(last + 6) {
+                    let (x, y) = (self.actors[i].x, self.actors[i].y);
+                    events += self.record(
+                        player,
+                        note_index,
+                        EventKind::TailKeep,
+                        Grade::Keep,
+                        c0,
+                        x,
+                        y,
+                    );
+                    self.actors[i].long.ended = true;
+                    self.actors[i].alive = false;
+                }
+            }
+        }
         events
     }
 
