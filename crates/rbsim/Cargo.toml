@@ -1,0 +1,9 @@
+[package]
+name = "rbsim"
+description = "RecollectBeat play simulation core: deterministic, 60 Hz step logic, no platform dependencies"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rbchart = { path = "../rbchart" }

@@ -8,3 +8,6 @@
 .DS_Store
 Thumbs.db
 .agents/workfile/
+
+# Rust build output
+/target/

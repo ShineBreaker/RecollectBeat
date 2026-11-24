@@ -1,0 +1,18 @@
+[package]
+name = "rbtools"
+description = "RecollectBeat development tools: arcade .ply to community chart JSON, validation, coverage stats"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rbchart = { path = "../rbchart" }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[lib]
+name = "rbtools"
+path = "src/lib.rs"
+
+[[bin]]
+name = "rbtools"
+path = "src/main.rs"

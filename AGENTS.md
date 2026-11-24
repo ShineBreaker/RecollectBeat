@@ -1,17 +1,71 @@
-# AGENTS.md 模板
-
-> 请先对该文件进行补充，以便后续工作
+# AGENTS.md — RecollectBeat
 
 ## 概述
 
-一句话描述本项目。
+REFLEC BEAT 悠久のリフレシア 的 Android 纯玩法模拟器（对标 AstroDX 之于 maimai）：应用自带皮肤与选曲层，
+玩家导入自制谱；判定、计分、对象运动按原版引擎的行为重写。目标 Android 10+（API 29），先做 1P。
+谱面源文件采用自制谱社区的 JSON 格式（与参考项目 `rbsimulator` 的 `fumens/*.json` 对齐），
+仓库内的 `rbtools` 负责把游戏内 `.ply` 无损转换过去。
 
-## 协作约定
+## 仓库结构
 
-- 修改前先读本文件与 README。
-- 保持改动最小化，沿用现有风格。
-- 必须使用 direnv 套件来进行环境管理。
+| 路径 | 内容 |
+|---|---|
+| `crates/rbchart` | 谱面模型、社区 JSON（serde）、校验与展开视图 |
+| `crates/rbtools` | 开发工具 CLI：`ply2json` / `verify` / `golden` / `batch` / `stats` |
+| `crates/rbsim` | 玩法模拟核心：60Hz 定步长、装载、运动、判定、计分、对手 |
+| `docs/tech-profile.md` | 原版技术画像：程序结构、格式、游玩规则、测量结果、未解问题 |
+| `docs/chart-format.md` | 谱面规范：社区 JSON 字段、`.ply` 字节布局、校验与全量验证 |
+| `docs/` 其余内容 | 只放事实类参考文档；计划、任务契约、进度与工作记录一律放 `.agents/workfile/`（不入库） |
 
-## 技能索引
+`.agents/workfile/` 是本地工作区（知识台账、采样日志、计划与脚本），**不入库**；`.agents/skills/` 放项目技能。
 
-- `.agents/skills/` — 项目技能与工作流
+## 硬性边界
+
+1. **不搬运**：仓库里不得出现原版贴图 / 音频 / 字体 / 反编译产物，也不得出现 `rbsimulator` 的代码。
+   它没有 LICENSE，只作为只读参考（谱面格式与公开行为的对齐对象），不得复制其实现。
+2. **游戏数据不进库**：测试用的原版数据一律从环境变量指向的本机目录读取（如 `RB_ARCADE_PLY_DIR`）；
+   没有数据时测试跳过，不内置任何游戏数据。
+3. **不提交生成物**：`target/`、`.direnv/`、`.agents/workfile/`、日志与本地配置都不入库。
+4. **不执行 `sudo`**：环境里 sudo 被冻结；需要提权时停下来请用户手动操作。
+
+## 构建与测试
+
+环境用 direnv + guix 管理（`.envrc` / `.denv`），进入目录后 `direnv allow` 一次即可。
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test                                  # 无游戏数据时 real-data 测试自动跳过
+RB_ARCADE_PLY_DIR=/path/to/data/sound/ply2 cargo test   # 真数据 golden（数据版本固定）
+```
+
+真数据测试带数据版本指纹（2315 张、1,818,146 个对象、FNV-1a），换数据版本会显式失败而不是悄悄通过。
+模拟核心的真实数据测试用 `RB_FIXTURE_DIR` 指向本地导出的 fixture 目录（同样不入库）。
+
+## 代码约定
+
+- **逻辑与帧率解耦**（契约 F17）：核心只按调用方给定的固定步长推进，不读墙钟、刷新率或渲染帧率。
+  同一份输入必须产生同一份判定日志。
+- **不猜**：未知行为在注释和文档里显式标注为未知，不用“看起来合理”的默认值填坑（契约 F12/F20）。
+- **引用证据**：实现原版行为时，注释给出知识台账编号（K…）或函数地址；文档里保持单源/双源标记。
+- 注释、标识符用英文；文档用中文。沿用现有模块分层与命名，不引入无必要依赖。
+- JSON 序列化必须保留 `serde_json` 的 `float_roundtrip` feature：去掉它会让谱面浮点值回读不一致，
+  golden 测试会变红。
+- 谱面 `side` 是谱面半侧，**不是**屏幕侧，也不等于“本地侧”：本地打哪一侧由 play request 的
+  `player_side` 决定（`+0x148 = chart side != player_side`，0 为本地）。不要把它写死成 1。
+
+## 调试原版时的纪律
+
+原版运行在容器内的私有桌面，脚本在 `.agents/workfile/main/runtime/`，验收记录见本地 `task-contract.md`。
+三条硬规则：
+
+- 对运行中的游戏做有副作用的调用前，先对照源码确认参数形状；`touch.write` 必须是 `[[id,x,y],…]`，
+  平铺参数曾把游戏弄崩。
+- 用 `env -i` 启动时，`DXVK_CONFIG_FILE` 必须显式列入白名单，否则 60fps 限速会静默失效。
+- 不要用“边读边写同一路径”的一行脚本改文件；改文件用编辑工具，或用脚本时先读入变量再写回。
+
+## 提交
+
+- 未经用户明确要求不要 `commit`；提交前必须跑 `cargo fmt --check`、`clippy`、`test`。
+- 一个提交只做一件事；`docs/` 与代码同步更新，知识台账留在 `.agents/workfile` 不进提交。
