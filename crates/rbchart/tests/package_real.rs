@@ -1,7 +1,7 @@
 //! Validate the exported `fumens/*/song.json` packages when a local library is available.
 //!
 //! Skipped unless `RB_LIBRARY_DIR` points at the directory produced by
-//! `RecollectBeatViewer/scripts/export_library.py`.
+//! `ReflecBeatViewer/scripts/export_library.py`.
 
 use std::env;
 use std::fs;

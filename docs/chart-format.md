@@ -53,10 +53,10 @@ rbtools stats <dir> [--ply]             # 覆盖率统计
 | `numalsoreflectednotes` | i32 | 另一个反射计数；街机记录里是 u8 |
 | `side` | u8 | 谱面半侧，0 或 1 |
 | `istop` | u8 | 1 = 顶部对象 |
-| `type` | u8 | 0 点击 / 1 长条 / 3 滑动 / 4 开关长条 |
+| `type` | u8 | 0 点击 / 1 长条 / 3 滑动 / 4 开关长条。参考项目把 `type >= 2` 一律当滑动处理；本数据版本的谱面里 type 2 不存在（`docs/tech-profile.md` 的类型分布），自制谱社区却有使用 type 2 的老谱面，它们的语义（SO 点作滑动轨迹节点）与本版的 type 4 完全不同。**运行时目前拒绝 type 2**，兼容它需要另行确认语义，不能照搬参考实现的猜法 |
 | `lolength` | u16 | 长条长度，毫秒；只有 type 1 非零 |
 | `position` | i16 | 底部 lane 或顶部槽位；-1 = 随机 lane |
-| `isset` | u8 | 谱面原字段，未解 |
+| `isset` | u8 | 宽 note 标记：1/2 分别对应原版 240px/360px 的 bigbang 头部与 120/180 的横向判定半宽；0 为普通对象 |
 | `magicnumber` | u8 | 标志位，见下 |
 | `param36` | u8 | 扩展键，未解字节；为 0 时不写出 |
 | `chainlastid` | i32 | 链尾 id；无链时为 -1 |
