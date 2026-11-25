@@ -1,7 +1,7 @@
 {
-  "events": 27,
+  "events": 40,
   "frame": 540,
-  "hash": "0xb5c7b505f69a83b6",
+  "hash": "0xf88b55bc149ec173",
   "notes": 20,
   "options": {
     "mode": "game",

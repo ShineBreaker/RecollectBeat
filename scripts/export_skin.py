@@ -43,6 +43,10 @@ REPO = Path(__file__).resolve().parents[1]
 ROLES = {
     "tap_local": "obj_normal_red",
     "tap_opponent": "obj_normal_blue",
+    "wide_small_local": "obj_bigbang_small_red",
+    "wide_small_opponent": "obj_bigbang_small_blue",
+    "wide_big_local": "obj_bigbang_big_red",
+    "wide_big_opponent": "obj_bigbang_big_blue",
     # The slide object reuses the normal note art; no dedicated slide texture was found in
     # gmobject/gmparts/gmvs. The wider hit rectangle is a rule, not a sprite.
     "slide_local": "obj_normal_red",
@@ -61,10 +65,21 @@ ROLES = {
     "long_tail_local": "long_tail_red",
     "long_tail_opponent": "long_tail_blue",
     "long_tail_top": "long_tail_top",
+    "long_tail_bg_local": "long_tail_bg_red",
+    "long_tail_bg_opponent": "long_tail_bg_blue",
+    "long_tail_bg_top": "long_tail_bg_top",
+    "switch_tail_local": "long_tail_switch",
+    "switch_tail_opponent": "long_tail_switch",
+    "switch_tail_top": "long_tail_switch",
+    "switch_tail_bg_local": "long_tail_bg_switch",
+    "switch_tail_bg_opponent": "long_tail_bg_switch",
+    "switch_tail_bg_top": "long_tail_bg_switch",
     "switch_head_on": "swich_on",
     "switch_head_off": "swich_off_00",
     "switch_body_on": "swich_long_body_on",
     "switch_body_off": "swich_long_body_off",
+    "chain_local": "eff_chain_red",
+    "chain_opponent": "eff_chain_blue",
     "judge_line_local": "line_normal_red",
     "judge_line_opponent": "line_normal_blue",
     "judge_bg_local": "line_normal_red_bg",
@@ -76,9 +91,13 @@ ROLES = {
 GM_OBJECT_TEXTURES = [
     "obj_normal_red", "obj_normal_blue", "obj_top_red", "obj_top_blue",
     "obj_gold_red", "obj_gold_blue",
+    "obj_bigbang_small_red", "obj_bigbang_small_blue", "obj_bigbang_big_red", "obj_bigbang_big_blue",
     "long_head_red", "long_head_blue", "long_head_top_red", "long_head_top_blue",
     "long_body_red", "long_body_blue", "long_body_top",
     "long_tail_red", "long_tail_blue", "long_tail_top",
+    "long_tail_bg_red", "long_tail_bg_blue", "long_tail_bg_top",
+    "long_tail_switch", "long_tail_bg_switch",
+    "eff_chain_red", "eff_chain_blue",
     "swich_on", "swich_off_00", "swich_long_body_on", "swich_long_body_off",
     "top_assist_bg", "top_assist_line",
 ]
@@ -86,6 +105,29 @@ GM_PARTS_TEXTURES = [
     "line_normal_red", "line_normal_blue",
     "line_normal_red_bg", "line_normal_blue_bg",
 ]
+
+# The arcade long-body textures are colour-keyed sprites.  Their decoded pixels carry opaque
+# alpha even though the eight-pixel black gutters are discarded by the game's sprite material.
+# Preserve the original rectangle and reproduce that key in the exported RGBA atlas.
+COLOUR_KEYED_SPRITES = {
+    "long_body_red",
+    "long_body_blue",
+    "long_body_top",
+    "swich_long_body_on",
+    "swich_long_body_off",
+}
+
+
+def apply_colour_key(images: dict[str, Image.Image]) -> None:
+    for name in COLOUR_KEYED_SPRITES & images.keys():
+        image = images[name].convert("RGBA")
+        pixels = image.load()
+        for y in range(image.height):
+            for x in range(image.width):
+                red, green, blue, alpha = pixels[x, y]
+                if max(red, green, blue) <= 4:
+                    pixels[x, y] = (red, green, blue, 0)
+        images[name] = image
 
 
 def pack(images: dict[str, Image.Image], width: int, padding: int = 2):
@@ -145,6 +187,7 @@ def main() -> int:
     images: dict[str, Image.Image] = {}
     images.update(decode_ifs(args.gmobject, GM_OBJECT_TEXTURES, decoder))
     images.update(decode_ifs(args.gmparts, GM_PARTS_TEXTURES, decoder))
+    apply_colour_key(images)
 
     missing_roles = {role: name for role, name in ROLES.items() if name not in images}
     roles = {role: name for role, name in ROLES.items() if name in images}

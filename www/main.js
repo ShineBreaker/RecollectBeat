@@ -245,6 +245,7 @@ async function handleUrlParams() {
   if (params.has('seed')) $('seed').value = params.get('seed');
   if (params.has('opponent')) $('showOpponent').checked = params.get('opponent') !== '0';
   if (params.get('settings') === '1') setSettingsOpen(true);
+  if (params.has('speed')) setSpeed(params.get('speed'));
   if (params.has('q')) {
     $('search').value = params.get('q');
     state.filters.query = $('search').value;
@@ -430,6 +431,7 @@ async function loadChartText(text, name) {
   let loaded;
   try {
     loaded = JSON.parse(state.viewer.set_chart(text, name));
+    state.viewer.set_speed(state.speed);
   } catch (error) {
     setStatus('谱面载入失败：' + errorText(error), true, true);
     throw error;
@@ -923,6 +925,7 @@ async function applyOptions() {
     const loaded = JSON.parse(
       state.viewer.set_options(options.seed, options.side, options.opponent, options.mode),
     );
+    state.viewer.set_speed(state.speed);
     if (state.loaded) {
       applyLoaded(loaded, true);
       state.time = clamp(time, state.first, state.end);
@@ -1347,6 +1350,7 @@ function setSpeed(value) {
     state.speed = speed;
     $('speed').value = String(speed);
   }
+  if (state.viewer) state.viewer.set_speed(speed);
   state.lastNow = performance.now();
 }
 

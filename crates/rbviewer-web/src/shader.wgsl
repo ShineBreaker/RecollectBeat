@@ -37,6 +37,7 @@ fn vs_main(
     @location(4) uv_min: vec2<f32>,
     @location(5) uv_max: vec2<f32>,
     @location(6) flags: u32,
+    @location(7) rotation: f32,
 ) -> VertexOut {
     var corners = array<vec2<f32>, 6>(
         vec2<f32>(-1.0, -1.0),
@@ -47,10 +48,15 @@ fn vs_main(
         vec2<f32>(1.0, 1.0),
     );
     let corner = corners[vertex_index];
-    let logical = center + corner * half_size;
+    let local = corner * half_size;
+    let rotation_matrix = mat2x2<f32>(
+        vec2<f32>(cos(rotation), -sin(rotation)),
+        vec2<f32>(sin(rotation), cos(rotation)),
+    );
+    let logical = center + rotation_matrix * local;
     var out: VertexOut;
     out.position = vec4<f32>(logical * globals.scale + globals.offset, 0.0, 1.0);
-    out.local = corner * half_size;
+    out.local = local;
     out.half_size = half_size;
     out.radius = min(radius, min(half_size.x, half_size.y));
     out.color = color;

@@ -96,6 +96,14 @@ impl Viewer {
         self.render();
     }
 
+    /// Set the transport multiplier used for the visual scene and opponent guide line.
+    pub fn set_speed(&mut self, speed: f32) {
+        if let Some(playback) = &mut self.playback {
+            playback.set_speed(speed);
+        }
+        self.render();
+    }
+
     pub fn restart(&mut self) -> f64 {
         if let Some(playback) = &mut self.playback {
             playback.restart();

@@ -163,35 +163,83 @@ struct NoteVisual {
     local: bool,
     body_steps: i32,
     body_px: f32,
-    body_dir: f32,
+    body_window_steps: f32,
+    body_angle: f32,
+    route_speed: f32,
 }
 
 impl NoteVisual {
-    fn new(note: &rbsim::RuntimeNote) -> NoteVisual {
-        let (tx, ty) = note.target_point();
-        let (ex, ey) = note.entry;
-        let dx = f64::from(tx - ex);
-        let dy = f64::from(ty - ey);
-        let dist = (dx * dx + dy * dy).sqrt();
+    fn new(note: &rbsim::RuntimeNote, bpm: f64) -> NoteVisual {
         let body_steps = match note.kind {
             Kind::Long => note.lol_frames,
             Kind::SwitchLong => note.switch_points.last().copied().unwrap_or(0).max(0),
             _ => 0,
         };
-        let speed = if note.fly_frames > 0 {
-            dist / f64::from(note.fly_frames)
+        let body_angle = route_body_angle(note);
+        let speed = route_target_speed(note);
+        let beat_steps = if bpm.is_finite() && bpm > 0.0 {
+            3600.0 / bpm
         } else {
             0.0
         };
+        let body_window_steps = f64::from(body_steps).min(beat_steps.max(0.0));
         NoteVisual {
             kind: note.kind.code(),
             top: note.top,
             local: note.is_local(),
             body_steps,
-            body_px: (f64::from(body_steps) * speed).clamp(0.0, 900.0) as f32,
-            body_dir: if ty >= ey { 1.0 } else { -1.0 },
+            body_px: (body_window_steps * speed).clamp(0.0, 312.0) as f32,
+            body_window_steps: body_window_steps as f32,
+            body_angle,
+            route_speed: speed as f32,
         }
     }
+}
+
+/// Return the orientation of the final route segment before the target. Long-note sprites have
+/// their long axis on local +Y, therefore `atan2(dx, dy)` rotates that axis onto the route's
+/// direction. The body is placed behind the head by the renderer using the opposite direction.
+fn route_body_angle(note: &rbsim::RuntimeNote) -> f32 {
+    let (points, cmds) = rbsim::actor::note_route_points(note);
+    let mut previous = note.entry;
+    for &command in &cmds {
+        if command == 4 {
+            let target = points[4].unwrap_or(previous);
+            let dx = (target.0 - previous.0) as f32;
+            let dy = (target.1 - previous.1) as f32;
+            if dx != 0.0 || dy != 0.0 {
+                return dx.atan2(dy);
+            }
+            break;
+        }
+        if command != 0 {
+            if let Some(point) = points[command as usize] {
+                previous = point;
+            }
+        }
+    }
+    0.0
+}
+
+/// Return the route's average speed up to point 4, the target point. The arcade builds the
+/// velocity table from the complete polyline, including sway points, before it draws a long-note
+/// body. Using the straight-line entry-to-target distance underestimates bodies on those routes.
+fn route_target_speed(note: &rbsim::RuntimeNote) -> f64 {
+    if note.fly_frames <= 0 {
+        return 0.0;
+    }
+    let (points, cmds) = rbsim::actor::note_route_points(note);
+    let segments = rbsim::route::segments(&points, &cmds, note.fly_frames);
+    let target_time = f64::from(rbsim::route::target_time(&segments, &cmds));
+    if target_time <= 0.0 {
+        return 0.0;
+    }
+    let path_length = segments.iter().fold(0.0, |length, segment| {
+        let duration = (f64::from(segment.t1).min(target_time) - f64::from(segment.t0)).max(0.0);
+        let speed = f64::from(segment.vx).hypot(f64::from(segment.vy));
+        length + speed * duration
+    });
+    path_length / f64::from(note.fly_frames)
 }
 
 enum Engine {
@@ -219,18 +267,72 @@ impl Engine {
         }
     }
 
-    fn step_to(&mut self, target: i32, runtime: &Runtime) {
+    fn step_to(&mut self, target: i32, runtime: &Runtime, trails: &mut TrailStore) {
         match self {
             Engine::Game(sim) => {
                 while sim.frame() < target {
                     sim.step(&[]);
+                    trails.record(sim.frame(), sim.actors());
                 }
             }
             Engine::Preview(preview) => {
                 while preview.frame < target {
                     preview.step(runtime);
+                    trails.record(preview.frame, &preview.actors);
                 }
             }
+        }
+    }
+}
+
+/// Position history of the visible objects, one rounded pixel entry per logic step.
+///
+/// The long-note tail lags the head by a fixed number of steps along the head's *own* path
+/// (the reference implementation holds the body back in time the same way), so the renderer
+/// needs the exact positions the head already visited — including the ones before a route
+/// rebuild, which cannot be recomputed from the current segment table.
+#[derive(Default)]
+struct TrailStore {
+    /// note index -> per-step entries, ordered by frame.
+    trails: HashMap<usize, Vec<(i32, i32, i32)>>,
+}
+
+impl TrailStore {
+    /// Capacity reserved per note: the longest possible lag plus a small margin.
+    const MAX_ENTRIES: usize = 720;
+
+    fn record(&mut self, frame: i32, actors: &[Actor]) {
+        for actor in actors {
+            if !actor.alive {
+                // Drop the dead object's trail: it is never rendered again.
+                self.trails.remove(&actor.note_index);
+                continue;
+            }
+            let entries = self.trails.entry(actor.note_index).or_default();
+            entries.push((frame, actor.x, actor.y));
+            if entries.len() > Self::MAX_ENTRIES {
+                let overflow = entries.len() - Self::MAX_ENTRIES;
+                entries.drain(..overflow);
+            }
+        }
+    }
+
+    fn clear(&mut self) {
+        self.trails.clear();
+    }
+
+    /// The recorded position at the latest entry on or before `frame`. Before the first entry
+    /// the head had not spawned, so the tail waits at the head's first recorded position —
+    /// which is how the body grows out of the entry point.
+    fn at(&self, note_index: usize, frame: i32) -> Option<(i32, i32)> {
+        let entries = self.trails.get(&note_index)?;
+        if entries.is_empty() {
+            return None;
+        }
+        match entries.binary_search_by_key(&frame, |e| e.0) {
+            Ok(i) => Some((entries[i].1, entries[i].2)),
+            Err(0) => Some((entries[0].1, entries[0].2)),
+            Err(i) => Some((entries[i - 1].1, entries[i - 1].2)),
         }
     }
 }
@@ -283,9 +385,11 @@ pub struct Playback {
     runtime: Runtime,
     visuals: Vec<NoteVisual>,
     engine: Engine,
+    trails: TrailStore,
     first_frame: i32,
     end_frame: i32,
     time_s: f64,
+    visual_speed: f32,
 }
 
 impl Playback {
@@ -311,7 +415,11 @@ impl Playback {
             .min(0);
         let end_frame = compute_end_frame(&chart, &runtime, first_frame);
         let info = ChartInfo::from_chart(&chart);
-        let visuals = runtime.notes().iter().map(NoteVisual::new).collect();
+        let visuals = runtime
+            .notes()
+            .iter()
+            .map(|note| NoteVisual::new(note, runtime.bpm_at(note.arrival())))
+            .collect();
         let engine = Engine::build(&runtime, first_frame, options.mode);
 
         let mut playback = Playback {
@@ -321,9 +429,11 @@ impl Playback {
             runtime,
             visuals,
             engine,
+            trails: TrailStore::default(),
             first_frame,
             end_frame,
             time_s: time_at_frame(first_frame),
+            visual_speed: 1.0,
         };
         playback.advance_to(playback.first_time());
         Ok(playback)
@@ -356,16 +466,27 @@ impl Playback {
         let target = frame_at_time(time_s).clamp(self.first_frame, self.end_frame);
         if target < self.engine.frame() {
             self.engine = Engine::build(&self.runtime, self.first_frame, self.options.mode);
+            self.trails.clear();
         }
-        self.engine.step_to(target, &self.runtime);
+        self.engine.step_to(target, &self.runtime, &mut self.trails);
         self.time_s = time_s;
     }
 
     /// Go back to the first playable frame.
     pub fn restart(&mut self) {
         self.engine = Engine::build(&self.runtime, self.first_frame, self.options.mode);
+        self.trails.clear();
         self.time_s = self.first_time();
-        self.engine.step_to(self.first_frame, &self.runtime);
+        self.engine
+            .step_to(self.first_frame, &self.runtime, &mut self.trails);
+    }
+
+    /// Set the viewer transport multiplier used by the scene and opponent guide line.
+    /// Simulation remains on the authoritative 60 Hz chart clock.
+    pub fn set_speed(&mut self, speed: f32) {
+        if speed.is_finite() && speed > 0.0 {
+            self.visual_speed = speed.clamp(0.05, 8.0);
+        }
     }
 
     /// Run from the first frame to the end without sampling the clock. Used by the determinism
@@ -379,8 +500,25 @@ impl Playback {
     /// chart-reader list.
     pub fn scene(&self) -> Scene {
         let mut notes = Vec::new();
+        let (opponent_gauge, opponent_reflect_active) = match &self.engine {
+            Engine::Game(sim) if sim.players()[1].gauge >= 500 => (sim.players()[1].gauge, true),
+            Engine::Game(sim) => (sim.players()[1].gauge, false),
+            Engine::Preview(_) => (0, false),
+        };
         match &self.engine {
             Engine::Game(sim) => {
+                let gold_index = if opponent_reflect_active {
+                    sim.actors()
+                        .iter()
+                        .filter(|actor| {
+                            actor.alive && !actor.head_done && !self.visuals[actor.note_index].local
+                        })
+                        .min_by_key(|actor| actor.c0)
+                        .map(|actor| actor.note_index)
+                } else {
+                    None
+                };
+                let frame = sim.frame();
                 for actor in sim.actors() {
                     if !actor.alive {
                         continue;
@@ -389,15 +527,30 @@ impl Playback {
                     if !visual.local && !self.options.show_opponent {
                         continue;
                     }
-                    notes.push(scene_note(actor, visual));
+                    notes.push(scene_note(
+                        actor,
+                        visual,
+                        self.runtime.note(actor.note_index),
+                        gold_index == Some(actor.note_index),
+                        &self.trails,
+                        frame,
+                    ));
                 }
             }
             Engine::Preview(preview) => {
+                let frame = preview.frame;
                 for actor in &preview.actors {
-                    if !preview_visible(actor) {
+                    if !preview_visible(actor, self.runtime.note(actor.note_index)) {
                         continue;
                     }
-                    notes.push(scene_note(actor, &self.visuals[actor.note_index]));
+                    notes.push(scene_note(
+                        actor,
+                        &self.visuals[actor.note_index],
+                        self.runtime.note(actor.note_index),
+                        false,
+                        &self.trails,
+                        frame,
+                    ));
                 }
             }
         }
@@ -405,6 +558,9 @@ impl Playback {
             frame: self.engine.frame(),
             time_s: self.time_s,
             bpm: self.runtime.bpm_at(self.engine.frame()),
+            speed: self.visual_speed,
+            opponent_gauge,
+            opponent_reflect_active,
             notes,
         }
     }
@@ -877,10 +1033,37 @@ fn route_position_float(note: &rbsim::RuntimeNote, c0m: i32, steps: i32) -> Opti
     trajectory.get(steps as usize).copied()
 }
 
-fn scene_note(actor: &Actor, visual: &NoteVisual) -> SceneNote {
+fn scene_note(
+    actor: &Actor,
+    visual: &NoteVisual,
+    note: &rbsim::RuntimeNote,
+    gold: bool,
+    trails: &TrailStore,
+    frame: i32,
+) -> SceneNote {
+    // The tail lags the head by `body_window_steps` logic steps along the head's own pixel
+    // trail: the body grows while the head flies, keeps its width while the flight continues,
+    // and retracts once the head pins at the judgement line for the hold (the tail chases the
+    // head). Before the head's trail starts the tail waits at its first recorded position,
+    // so a reflected body grows out of the entry point exactly like the reference rendering.
+    let mut tail_pos = None;
+    let mut body_visible_px = 0.0;
+    if visual.body_px > 0.0 {
+        let lag = visual.body_window_steps.max(1.0) as i32;
+        if let Some(tail) = trails.at(actor.note_index, frame - lag) {
+            let dx = actor.x - tail.0;
+            let dy = actor.y - tail.1;
+            let width = ((dx * dx + dy * dy) as f32).sqrt().min(visual.body_px);
+            if width > 0.5 {
+                tail_pos = Some((tail.0 as f32, tail.1 as f32));
+                body_visible_px = width;
+            }
+        }
+    }
     SceneNote {
         index: actor.note_index as u32,
         kind: visual.kind,
+        isset: note.isset,
         top: visual.top,
         local: visual.local,
         x: actor.x as f32,
@@ -889,13 +1072,45 @@ fn scene_note(actor: &Actor, visual: &NoteVisual) -> SceneNote {
         counter: actor.route_counter(),
         waiting: actor.waiting,
         head_done: actor.head_done,
+        source: note.source,
+        chain_next: note.chain_next,
+        gold,
+        accelerated: gold && !actor.waiting,
+        route_speed: visual.route_speed,
+        switch_on: switch_body_on(actor, note),
         body_steps: visual.body_steps,
         body_px: visual.body_px,
-        body_dir: visual.body_dir,
+        body_visible_px,
+        tail_pos,
+        body_window_steps: visual.body_window_steps,
+        switch_points: note.switch_points.clone(),
+        body_failed: actor.long.head_missed || actor.long.body_missed,
+        body_angle: visual.body_angle,
     }
 }
 
-fn preview_visible(actor: &Actor) -> bool {
+fn switch_body_on(actor: &Actor, note: &rbsim::RuntimeNote) -> bool {
+    if actor.long.head_missed {
+        return false;
+    }
+    let elapsed = (-actor.c0).max(0);
+    let switches = note
+        .switch_points
+        .iter()
+        .filter(|point| **point <= elapsed)
+        .count();
+    switches % 2 == 0
+}
+
+fn preview_visible(actor: &Actor, note: &rbsim::RuntimeNote) -> bool {
+    let linger = match note.kind {
+        Kind::Long => note.lol_frames,
+        Kind::SwitchLong => note.switch_points.last().copied().unwrap_or(0).max(0),
+        _ => 0,
+    };
+    if linger > 0 {
+        return actor.c0 >= -(linger + 6);
+    }
     if actor.x < -300 || actor.x > 1068 || actor.y < -300 || actor.y > 1660 {
         return false;
     }
@@ -933,5 +1148,104 @@ mod tests {
         assert_eq!(Mode::parse("replay"), None);
         assert_eq!(Mode::Game.as_str(), "game");
         assert_eq!(Mode::Auto.as_str(), "auto");
+    }
+
+    #[test]
+    fn long_body_speed_uses_the_route_polyline() {
+        let chart =
+            Chart::from_json(include_str!("../../../tests/fixtures/synthetic.json")).unwrap();
+        let runtime = Runtime::build(&chart, DEFAULT_SEED, 0);
+        let note = runtime.note(2);
+        let (points, cmds) = rbsim::actor::note_route_points(note);
+        let segments = rbsim::route::segments(&points, &cmds, note.fly_frames);
+        let target_time = f64::from(rbsim::route::target_time(&segments, &cmds));
+        let route_length: f64 = segments
+            .iter()
+            .map(|segment| {
+                let duration =
+                    (f64::from(segment.t1).min(target_time) - f64::from(segment.t0)).max(0.0);
+                f64::from(segment.vx).hypot(f64::from(segment.vy)) * duration
+            })
+            .sum();
+        let straight_length = {
+            let (tx, ty) = note.target_point();
+            let (ex, ey) = note.entry;
+            f64::from(tx - ex).hypot(f64::from(ty - ey))
+        };
+        assert!(route_length > straight_length);
+        assert_eq!(
+            route_target_speed(note),
+            route_length / f64::from(note.fly_frames)
+        );
+    }
+
+    #[test]
+    fn long_body_angle_follows_the_final_route_segment() {
+        let chart =
+            Chart::from_json(include_str!("../../../tests/fixtures/synthetic.json")).unwrap();
+        let runtime = Runtime::build(&chart, DEFAULT_SEED, 0);
+        let note = runtime.note(2);
+        let (points, cmds) = rbsim::actor::note_route_points(note);
+        let mut previous = note.entry;
+        let mut expected = 0.0;
+        for &command in &cmds {
+            if command == 4 {
+                let target = points[4].unwrap();
+                expected = ((target.0 - previous.0) as f32).atan2((target.1 - previous.1) as f32);
+                break;
+            }
+            if command != 0 {
+                previous = points[command as usize].unwrap();
+            }
+        }
+        assert!((route_body_angle(note) - expected).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn switch_body_state_alternates_at_scheduled_points() {
+        let chart =
+            Chart::from_json(include_str!("../../../tests/fixtures/synthetic.json")).unwrap();
+        let runtime = Runtime::build(&chart, DEFAULT_SEED, 0);
+        let note = runtime.note(4);
+        let mut actor = Actor::spawn(note, note.start_frames);
+        assert!(switch_body_on(&actor, note));
+        actor.head_done = true;
+        actor.long.head = Some(0);
+        assert!(switch_body_on(&actor, note));
+        actor.c0 = -note.switch_points[0];
+        assert!(!switch_body_on(&actor, note));
+        actor.c0 = -note.switch_points[1];
+        assert!(switch_body_on(&actor, note));
+        actor.long.head_missed = true;
+        assert!(!switch_body_on(&actor, note));
+    }
+
+    #[test]
+    fn long_visual_window_is_one_beat_and_reflections_start_empty() {
+        let chart =
+            Chart::from_json(include_str!("../../../tests/fixtures/synthetic.json")).unwrap();
+        let runtime = Runtime::build(&chart, DEFAULT_SEED, 0);
+        let long = &NoteVisual::new(runtime.note(2), runtime.bpm_at(runtime.note(2).arrival()));
+        assert!(long.body_px <= 312.0);
+        assert!(long.body_window_steps <= 30.0);
+
+        let mut playback = Playback::new(
+            chart,
+            Options {
+                mode: Mode::Auto,
+                show_opponent: true,
+                ..Options::default()
+            },
+        )
+        .unwrap();
+        playback.advance_to(time_at_frame(38));
+        let reflected = playback
+            .scene()
+            .notes
+            .into_iter()
+            .find(|note| note.index == 1)
+            .expect("source note should have spawned its reflection");
+        assert_eq!(reflected.source, 0);
+        assert!(reflected.body_visible_px <= f32::EPSILON);
     }
 }

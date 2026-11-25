@@ -53,15 +53,18 @@ run4 是原版在容器桌面里以 60.00 圈/秒运行的一局，采样器逐�
 
 | 分类 | 条数 | 说明 |
 |---|---:|---|
-| 精确 | 31,840 | 97.38% |
-| 晚一步 | 442 | 场景的前一步等于街机位置 |
+| 精确 | 31,850 | 97.41% |
+| 晚一步 | 441 | 场景的前一步等于街机位置 |
 | 早一步 | 14 | 场景的后一步等于街机位置 |
 | 一像素 | 61 | 浮点/取整差 |
 | 缺失 | 198 | 该对象在前后三步都不在场景里（生成/判定/删除边缘） |
-| 无法解释 | 141 | 两像素左右的偏差，全部可由路线级检查解释 |
+| 无法解释 | 132 | 两像素左右的偏差，全部可由路线级检查解释 |
 | 已判定行 | 166 | 原版判定/命中状态，不参与同帧存在性检查 |
 
-未判定行的“精确或一步内/一像素内”合计 **98.96%**（32,357 / 32,696）；141 条两像素偏差占 0.43%。
+未判定行的“精确或一步内/一像素内”合计 **98.99%**（32,366 / 32,696）；132 条两像素偏差占 0.40%。
+2026-11-25 长条头钉线（`c0` 降到 0 后位置冻结在目标点，ledger K62⑤）实装后，原本无法解释的
+9 条按住阶段观测进入“精确”，另 1 条由“晚一步”进入“精确”：31,840 → 31,850，141 → 132，442 → 441。
+钉线前这一批的差异正是旧模型让长条头飞过判定线造成的。
 
 ### 2.3 run1a：滑/顶部/链/反弹/随机 lane
 
@@ -107,6 +110,10 @@ run4 的 226 个对象全是底部 tap/long/slide，没有顶部、链、反弹�
 3. **type 4 开关长条**：判定只有单源描述，原版实测里没有样本；贴图已能显示，机制未对拍。
 4. **顶部模板点**：参考实现 pass 3 对它自己的顶部模型报告了若干模板点差异；本运行时使用实测顶槽
    x=128/640/384，run1a 的位置检查没有顶部专属的无法解释行。更细的逐模板比对仍未做。
+5. **长条身体的视觉模型**：尾端 = 头沿自己的像素轨迹回退 `min(lol, 一拍)` 步的位置，身体宽度 =
+   头尾弦长（封顶 312px 贴图高），按住阶段尾巴追头、身体回缩。该模型与参考实现的行为一致，也由
+   长条头钉线的事实逻辑推出；但原版的身体**渲染**没有被逐帧采样过（对象记录只有头的位置），属于
+   推断而非实测。一拍窗口与 312px 上限沿用旧实现。
 
 ## 4. 为什么 run4 同帧不是 100%
 
@@ -141,9 +148,15 @@ RB_FIXTURE_DIR=/path/to/RecollectBeat/.agents/workfile/worker/m2core/fixtures \
 RB_FIXTURE_DIR=/path/to/RecollectBeat/.agents/workfile/worker/m2core/fixtures \
   cargo test -p rbviewer-core --test arcade_run1 -- --nocapture
 
-# 浏览器（wasm）；默认从 RB_DATA_DIR 下的 skin/ 与曲包加载原版资源
+# 浏览器（wasm）；测试未设置 RB_SKIN_DIR 时显式禁用贴图，验证 geometry fallback
 scripts/build.sh
 RB_DATA_DIR=/path/to/recollectbeat \
+RB_FIXTURE_DIR=/path/to/RecollectBeat/.agents/workfile/worker/m2core/fixtures \
+  node tests/browser.mjs
+
+# 浏览器（wasm）；设置 RB_SKIN_DIR 后验证原版贴图 atlas
+RB_DATA_DIR=/path/to/recollectbeat \
+RB_SKIN_DIR=/path/to/recollectbeat/skin \
 RB_FIXTURE_DIR=/path/to/RecollectBeat/.agents/workfile/worker/m2core/fixtures \
   node tests/browser.mjs
 
