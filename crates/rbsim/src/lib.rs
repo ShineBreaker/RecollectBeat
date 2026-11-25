@@ -27,7 +27,11 @@
 //! * the second sway point that some reflected objects carry (ledger K44); the fields that
 //!   select it are not decoded;
 //! * the post-hit bounce route of a judged object (the route rewrite at `FUN_1015a970`); the
-//!   simulation removes a judged object, which is all a play simulation needs;
+//!   simulation removes a judged object, which is all a play simulation needs. Long bodies are
+//!   the exception that matters for play: their head pins at the target point on the step its
+//!   `c0` reaches 0 and stays there — hit or not — for the rest of the hold (ledger K62⑤,
+//!   confirmed by the run1 sampler on untouched long notes). Switch-long objects use the same
+//!   pin as an inference from the type-1 evidence (no verified run contains a type 4 object);
 //! * the switch long note body is implemented from the single-source description (ledger K51)
 //!   and is not covered by any verified run.
 

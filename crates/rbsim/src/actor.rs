@@ -37,6 +37,10 @@ pub struct LongState {
     pub held: bool,
     /// `Some(grade)` of the last body event.
     pub last_body: Option<u8>,
+    /// A hold tick, switch point, or tail was missed after the head.
+    pub body_missed: bool,
+    /// Number of switch-long body ticks already processed.
+    pub body_ticks_done: i32,
 }
 
 /// One object in flight.
@@ -58,6 +62,13 @@ pub struct Actor {
     /// True for tap/slide objects once judged, and for long heads once their head is judged.
     pub head_done: bool,
     pub long: LongState,
+    /// Pinned at the target point: the head of a long / switch-long object stops moving on the
+    /// step its `c0` reaches 0 and stays there for the rest of its life, hit or missed
+    /// (ledger K62⑤ and the run1 sampler: the untouched long note 253 stays at y = 1098 for the
+    /// whole hold). The route integration stops, `c0` keeps decrementing.
+    pub pinned: bool,
+    /// This object uses the pin rule: long and switch-long kinds.
+    pins_at_target: bool,
     /// Route template, rebuilt only when the loader would rebuild it.
     points: RoutePoints,
     cmds: Vec<u8>,
@@ -120,6 +131,8 @@ impl Actor {
             cmds,
             extra_step_pending: false,
             entry: note.entry,
+            pinned: false,
+            pins_at_target: has_long_body(note.kind),
         }
     }
 
@@ -147,6 +160,22 @@ impl Actor {
                 self.waiting = false;
                 self.extra_step_pending = true;
             }
+            return;
+        }
+        if self.pinned {
+            return;
+        }
+        if self.pins_at_target && self.c0 <= 0 {
+            // Long and switch-long objects arrive on the step c0 reaches 0 (taps arrive at
+            // c0 = 1; ledger K62⑥) and stop there for the rest of their life. The position
+            // snaps to the exact target point instead of the integrated float position,
+            // which may sit a fraction of a step past it.
+            let target = self.target_point();
+            self.x_f = target.0 as f32;
+            self.y_f = target.1 as f32;
+            self.x = target.0;
+            self.y = target.1;
+            self.pinned = true;
             return;
         }
         let (vx, vy) = self.route.step();

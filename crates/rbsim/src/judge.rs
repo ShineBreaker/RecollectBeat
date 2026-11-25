@@ -115,7 +115,7 @@ pub fn half_width(kind: Kind, t190: i32) -> i32 {
         0 => 180,
         1 => 120,
         _ => {
-            if kind == Kind::Long {
+            if matches!(kind, Kind::Long | Kind::SwitchLong) {
                 144
             } else {
                 130
@@ -124,9 +124,18 @@ pub fn half_width(kind: Kind, t190: i32) -> i32 {
     }
 }
 
+/// Half width of a wide note. Chart isset values select the two arcade bigbang sprites.
+pub fn half_width_with_width(kind: Kind, t190: i32, isset: u8) -> i32 {
+    match isset {
+        1 => 120,
+        2 => 180,
+        _ => half_width(kind, t190),
+    }
+}
+
 /// Half height of the touch rectangle: 97 normally, 108 for long notes.
 pub fn half_height(kind: Kind) -> i32 {
-    if kind == Kind::Long {
+    if matches!(kind, Kind::Long | Kind::SwitchLong) {
         108
     } else {
         97
@@ -153,7 +162,23 @@ pub fn point_in_rect(
     tap_y: i32,
     line_y: i32,
 ) -> bool {
-    let half_w = half_width(kind, t190);
+    point_in_rect_with_width(kind, top, t190, 0, x, y, tap_x, tap_y, line_y)
+}
+
+/// Is the point inside the object's judgement rectangle, including the chart width flag.
+#[allow(clippy::too_many_arguments)]
+pub fn point_in_rect_with_width(
+    kind: Kind,
+    top: bool,
+    t190: i32,
+    isset: u8,
+    x: i32,
+    y: i32,
+    tap_x: i32,
+    tap_y: i32,
+    line_y: i32,
+) -> bool {
+    let half_w = half_width_with_width(kind, t190, isset);
     let half_h = half_height(kind);
     if (tap_x - x).abs() > half_w {
         return false;
@@ -260,6 +285,54 @@ mod tests {
             1101,
             192 + 121,
             1101,
+            1098
+        ));
+    }
+
+    #[test]
+    fn wide_note_rectangles_follow_the_chart_width_flag() {
+        assert!(point_in_rect_with_width(
+            Kind::Tap,
+            true,
+            -1,
+            1,
+            500,
+            500,
+            500,
+            500,
+            1098
+        ));
+        assert!(!point_in_rect_with_width(
+            Kind::Tap,
+            true,
+            -1,
+            1,
+            500,
+            500,
+            621,
+            500,
+            1098
+        ));
+        assert!(point_in_rect_with_width(
+            Kind::Tap,
+            true,
+            -1,
+            2,
+            500,
+            500,
+            680,
+            500,
+            1098
+        ));
+        assert!(!point_in_rect_with_width(
+            Kind::Tap,
+            true,
+            -1,
+            2,
+            500,
+            500,
+            681,
+            500,
             1098
         ));
     }

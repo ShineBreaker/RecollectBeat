@@ -119,8 +119,9 @@ impl RuntimeNote {
         self.f148 == 0
     }
 
-    /// Number of judgement units this object contributes (one, plus the hold ticks for a long
-    /// note; ledger K49).
+    /// Number of judgement units this object contributes, excluding the tail event. Long notes
+    /// include their periodic hold ticks. Switch-long notes include their periodic ticks and SO
+    /// points (ledger K49/K51).
     pub fn judgement_units(&self) -> i32 {
         match self.kind {
             Kind::Long => {
@@ -129,6 +130,11 @@ impl RuntimeNote {
                 } else {
                     0
                 }
+            }
+            Kind::SwitchLong => {
+                let last = self.switch_points.last().copied().unwrap_or(0).max(0);
+                let ticks = if last >= 30 { 1 + (last - 30) / 10 } else { 0 };
+                1 + ticks + self.switch_points.len() as i32
             }
             _ => 1,
         }
@@ -474,12 +480,10 @@ impl Runtime {
             let u = slot as u32;
             let isset_b1 = (notes[i].isset >> 1) & 1 != 0;
             let kind_code = notes[i].kind.code();
-            let cond = notes[i].top
-                || kind_code == 3
-                || (u < 10
-                    && !isset_b1
-                    && ((kind_code != 3 && kind_code != 4)
-                        || (u < 10 && !isset_b1 && kind_code == 4)));
+            // The kind disjuncts of the decompiled guard are redundant: `kind != 3` is already
+            // covered by the earlier `kind == 3` branch and the type-4 clause repeats the outer
+            // guards, so the chain folds to the three simple terms below (same truth table).
+            let cond = notes[i].top || kind_code == 3 || u < 10 && !isset_b1;
             if cond {
                 let iv = match u {
                     0xFFFF_FFFE | 0xFFFF_FFFF => -2,

@@ -64,6 +64,71 @@ fn tap_chart() -> Chart {
     ])
 }
 
+fn switch_chart() -> Chart {
+    let mut chart = chart(vec![note(0, 0, 1000, 1000, 4, 0, 0x10, 0)]);
+    chart.sopoints = vec![
+        rbchart::SoPoint {
+            noteid: 0,
+            id: 0,
+            flags: 0,
+            starttime: 2500,
+            flytime: 0,
+        },
+        rbchart::SoPoint {
+            noteid: 0,
+            id: 1,
+            flags: 0,
+            starttime: 3000,
+            flytime: 0,
+        },
+    ];
+    chart.numsopoints = chart.sopoints.len() as u32;
+    chart
+}
+
+fn switch_sim() -> (Sim, i32, [i32; 2]) {
+    let runtime = Runtime::build(&switch_chart(), 8, 0);
+    let arrival = runtime.note(0).arrival();
+    let points = [
+        runtime.note(0).switch_points[0],
+        runtime.note(0).switch_points[1],
+    ];
+    (
+        Sim::new(runtime, -10, Box::new(OnTimeOpponent)),
+        arrival,
+        points,
+    )
+}
+
+fn actor_touch(sim: &Sim, is_new: bool) -> Touch {
+    let actor = sim
+        .actors()
+        .iter()
+        .find(|actor| actor.note_index == 0 && actor.alive)
+        .expect("switch actor");
+    if is_new {
+        Touch::new_press(actor.x, actor.y)
+    } else {
+        Touch::hold(actor.x, actor.y)
+    }
+}
+
+fn step_switch(sim: &mut Sim, contact: Option<bool>) {
+    let touches = contact.map(|is_new| actor_touch(sim, is_new));
+    match touches {
+        Some(touch) => sim.step(&[touch]),
+        None => sim.step(&[]),
+    };
+}
+
+fn hit_switch_head(sim: &mut Sim, arrival: i32) {
+    while sim.frame() < arrival - 1 {
+        sim.step(&[]);
+    }
+    let touch = actor_touch(sim, true);
+    sim.step(&[touch]);
+}
+
 /// Run to `frame - 1`, read the actor's pixel, then step `frame` with a press at that pixel.
 fn press_at(sim: &mut Sim, note_index: usize, frame: i32) -> Option<Grade> {
     while sim.frame() < frame - 1 {
@@ -210,6 +275,74 @@ fn untouched_long_note_records_head_ticks_and_tail() {
 }
 
 #[test]
+fn long_note_pins_at_the_target_after_arrival() {
+    // Ledger K62⑤ + the run1 sampler: a long note's head stops at the target point on the step
+    // its c0 reaches 0 and stays there — hit or not — until the body ends. The reference
+    // implementation (its long-note rendering holds the head at the slot) reads the same rule.
+    let c = chart(vec![note(0, 0, 1000, 1000, 1, 0, 0x10, 1000)]);
+    let runtime = Runtime::build(&c, 6, 0);
+    let arrival = runtime.note(0).arrival();
+    let target = runtime.note(0).target_point();
+    let mut sim = Sim::new(runtime, -10, Box::new(OnTimeOpponent));
+    while sim.frame() < arrival - 2 {
+        sim.step(&[]);
+    }
+    let before = sim
+        .actors()
+        .iter()
+        .find(|a| a.note_index == 0)
+        .map(|a| (a.x, a.y, a.pinned))
+        .expect("long actor before arrival");
+    assert!(!before.2, "not pinned before arrival");
+    assert_ne!((before.0, before.1), target, "still in flight");
+    // One local note: never hit, so it lives until the tail MISS (c0 = -(lol + 6)).
+    let mut positions = Vec::new();
+    for _ in 0..50 {
+        sim.step(&[]);
+        if let Some(a) = sim.actors().iter().find(|a| a.note_index == 0 && a.alive) {
+            positions.push((a.c0, a.x, a.y, a.pinned));
+        }
+    }
+    assert!(!positions.is_empty());
+    for (c0, x, y, pinned) in &positions {
+        if *c0 <= 0 {
+            assert!(pinned, "c0 {c0}: pinned after arrival");
+            assert_eq!((*x, *y), target, "c0 {c0}: frozen at the target point");
+        }
+    }
+}
+
+#[test]
+fn tap_objects_do_not_pin_after_arrival() {
+    // The pin rule is exclusive to long bodies: a missed tap keeps flying past the line until
+    // it leaves the field.
+    let runtime = Runtime::build(&tap_chart(), 1, 0);
+    let arrival = runtime.note(0).arrival();
+    let mut sim = Sim::new(runtime, -10, Box::new(OnTimeOpponent));
+    let mut ys = Vec::new();
+    while sim.frame() < arrival + 30 {
+        sim.step(&[]);
+        if let Some(a) = sim.actors().iter().find(|a| a.note_index == 0 && a.alive) {
+            ys.push((a.c0, a.y, a.pinned));
+        }
+    }
+    assert!(
+        ys.iter().any(|(c0, _, _)| *c0 < 0),
+        "missed tap lives past arrival"
+    );
+    assert!(ys.iter().all(|(_, _, pinned)| !pinned));
+    let post: Vec<i32> = ys
+        .iter()
+        .filter(|(c0, _, _)| *c0 < 0)
+        .map(|(_, y, _)| *y)
+        .collect();
+    assert!(
+        post.windows(2).all(|w| w[1] > w[0]),
+        "the tap keeps moving past the line: {post:?}"
+    );
+}
+
+#[test]
 fn end_bonus_is_added_once() {
     let runtime = Runtime::build(&tap_chart(), 7, 0);
     let mut sim = Sim::new(runtime, -10, Box::new(OnTimeOpponent));
@@ -297,6 +430,7 @@ fn autoplay_judges_everything_perfectly() {
     c.numsopoints = 2;
 
     let runtime = Runtime::build(&c, 11, 0);
+    assert_eq!(runtime.note(3).judgement_units(), 10);
     let mut sim = Sim::new_autoplay(runtime, -10);
     for _ in 0..600 {
         sim.step(&[]);
@@ -308,9 +442,9 @@ fn autoplay_judges_everything_perfectly() {
     assert_eq!(opponent.counters[4], 0, "the opponent never misses");
     assert_eq!(local.counters[0], 3, "three local heads, all JUST");
     assert_eq!(opponent.counters[0], 1, "the opponent tap is JUST");
-    // 4 long ticks + long tail + 2 switch points + switch tail.
-    assert_eq!(local.counters[3], 8, "every hold body event is kept");
-    assert_eq!(local.score, 3 * 6 + 8, "JUST = 6, KEEP = 1");
+    // 4 long ticks + long tail + 7 switch ticks + 2 switch points + switch tail.
+    assert_eq!(local.counters[3], 15, "every hold body event is kept");
+    assert_eq!(local.score, 3 * 6 + 15, "JUST = 6, KEEP = 1");
     assert!(sim
         .log()
         .events()
@@ -322,8 +456,69 @@ fn autoplay_judges_everything_perfectly() {
         *kinds.entry(e.kind.as_str()).or_default() += 1;
     }
     assert_eq!(kinds.get("hit"), Some(&4));
-    assert_eq!(kinds.get("tick-keep"), Some(&4));
+    assert_eq!(kinds.get("tick-keep"), Some(&11));
     assert_eq!(kinds.get("point-keep"), Some(&2));
     assert_eq!(kinds.get("tail-keep"), Some(&2));
     assert!(!kinds.contains_key("tail-miss"));
+}
+
+#[test]
+fn switch_continuous_contact_misses_the_off_segment() {
+    let (mut sim, arrival, points) = switch_sim();
+    hit_switch_head(&mut sim, arrival);
+
+    let first_point = arrival + points[0] + 1;
+    while sim.frame() < first_point + 10 {
+        step_switch(&mut sim, Some(false));
+    }
+
+    assert!(sim
+        .log()
+        .events()
+        .iter()
+        .any(|event| { event.note_index == 0 && event.kind == EventKind::PointMiss }));
+    assert!(sim
+        .log()
+        .events()
+        .iter()
+        .any(|event| { event.note_index == 0 && event.kind == EventKind::TickMiss }));
+}
+
+#[test]
+fn switch_release_and_new_press_keep_alternating_segments() {
+    let (mut sim, arrival, points) = switch_sim();
+    hit_switch_head(&mut sim, arrival);
+
+    let first_point = arrival + points[0] + 1;
+    while sim.frame() < first_point - 1 {
+        step_switch(&mut sim, Some(false));
+    }
+    step_switch(&mut sim, None);
+
+    let second_point = arrival + points[1] + 1;
+    while sim.frame() < second_point - 1 {
+        step_switch(&mut sim, None);
+    }
+    step_switch(&mut sim, Some(true));
+    while sim.frame() < arrival + points[1] + 7 {
+        step_switch(&mut sim, Some(false));
+    }
+
+    let point_keeps = sim
+        .log()
+        .events()
+        .iter()
+        .filter(|event| event.note_index == 0 && event.kind == EventKind::PointKeep)
+        .count();
+    assert_eq!(point_keeps, 2);
+    assert!(!sim
+        .log()
+        .events()
+        .iter()
+        .any(|event| event.note_index == 0 && event.kind == EventKind::PointMiss));
+    assert!(sim
+        .log()
+        .events()
+        .iter()
+        .any(|event| event.note_index == 0 && event.kind == EventKind::TailKeep));
 }
