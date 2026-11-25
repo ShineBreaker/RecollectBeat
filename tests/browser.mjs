@@ -44,7 +44,10 @@ async function startServer(chartsDir, skinDir, libraryDir) {
     '--port',
     '0',
   ];
-  if (skinDir) args.push('--skin', skinDir);
+  // serve.py defaults to RB_DATA_DIR/skin.  The browser test needs an explicit
+  // empty value when RB_SKIN_DIR is unset so that its geometry fallback check
+  // remains independent of the developer data root.
+  args.push('--skin', skinDir ?? '');
   if (libraryDir) args.push('--library', libraryDir);
   const child = spawn('python3', args, {
     cwd: ROOT,
