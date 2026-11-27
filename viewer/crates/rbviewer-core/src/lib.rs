@@ -1,0 +1,66 @@
+//! Platform-independent playback layer for the ReflecBeat chart viewer.
+//!
+//! This crate owns no window, GPU device, audio device or clock. It wraps the two crates that the
+//! real game will also use:
+//!
+//! * [`rbchart`] parses and validates the community chart JSON;
+//! * [`rbsim`] loads the chart into the arcade runtime table and steps it at the game's 60 Hz
+//!   logic rate.
+//!
+//! The viewer adds two things on top: a playback cursor that maps an externally supplied time to
+//! a logic step (so the caller can use wall time, audio time or a test clock), and a flat scene
+//! description that a renderer can draw. Both `rbchart` and `rbsim` are real workspace crates
+//! from the RecollectBeat repository; this viewer does not reimplement chart parsing or
+//! object motion.
+//!
+//! # Two modes
+//!
+//! * [`Mode::Game`] runs the real simulation (`rbsim::Sim`) with the default on-time opponent and
+//!   no local input. Objects appear, are judged and disappear exactly as the game does. This is the
+//!   mode used to verify the browser playback against the native simulation.
+//! * [`Mode::Preview`] drives the same `rbsim::Actor` routes without judgement, shows both chart
+//!   halves and lets every object leave the field. It exists for chart reading; it is not a game
+//!   rule.
+
+pub mod info;
+pub mod layout;
+pub mod playback;
+pub mod scene;
+
+pub use info::{ChartInfo, KindCounts};
+pub use playback::{CaptureObs, CaptureReport, Mode, Options, Playback, DEFAULT_SEED};
+pub use scene::{Scene, SceneGeo, SceneNote};
+
+/// The arcade game's logic rate. Every step is 1/60 s of chart time.
+pub const LOGIC_HZ: f64 = 60.0;
+
+/// Logic step that contains `t` seconds of play time.
+///
+/// The game converts chart milliseconds with `trunc(ms * 60 / 1000)`. The viewer samples a
+/// continuous time (wall or audio clock) and therefore uses `floor`; the small epsilon keeps an
+/// exact step boundary such as `arrival / 60` from falling into the previous step through binary
+/// rounding.
+pub fn frame_at_time(t: f64) -> i32 {
+    (t * LOGIC_HZ + 1e-9).floor() as i32
+}
+
+/// Time in seconds at the start of logic step `frame`.
+pub fn time_at_frame(frame: i32) -> f64 {
+    f64::from(frame) / LOGIC_HZ
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn time_and_frame_round_trip() {
+        for frame in [-150, -1, 0, 1, 60, 6595] {
+            assert_eq!(frame_at_time(time_at_frame(frame)), frame);
+        }
+        assert_eq!(frame_at_time(0.0), 0);
+        assert_eq!(frame_at_time(1.0 / 60.0), 1);
+        assert_eq!(frame_at_time(0.999 / 60.0), 0);
+        assert_eq!(frame_at_time(-1.0 / 60.0), -1);
+    }
+}

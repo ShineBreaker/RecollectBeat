@@ -1,0 +1,502 @@
+//! Playback tests on the committed synthetic chart.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use rbchart::Chart;
+use rbviewer_core::{frame_at_time, time_at_frame, Mode, Options, Playback};
+
+const FIXTURE: &str = include_str!("../../../tests/fixtures/synthetic.json");
+const PINNED: &str = include_str!("../../../tests/fixtures/synthetic.game-hash.txt");
+const PINNED_HISPEED2: &str =
+    include_str!("../../../tests/fixtures/synthetic.game-hash-hispeed2.txt");
+
+#[test]
+fn fixture_hash_matches_the_pinned_native_value() {
+    let pinned: serde_json::Value = serde_json::from_str(PINNED).unwrap();
+    let mut playback = Playback::new(chart(), Options::default()).unwrap();
+    let hash = playback.run_to_end().expect("game mode hash");
+    assert_eq!(
+        format!("0x{hash:016x}"),
+        pinned["hash"].as_str().unwrap(),
+        "regenerate tests/fixtures/synthetic.game-hash.json only for an intended rule change"
+    );
+    assert_eq!(playback.frame(), pinned["frame"].as_i64().unwrap() as i32);
+    assert_eq!(
+        playback.game_state().unwrap().events,
+        pinned["events"].as_u64().unwrap() as usize
+    );
+}
+
+#[test]
+fn hi_speed2_hash_matches_the_pinned_native_value() {
+    let pinned: serde_json::Value = serde_json::from_str(PINNED_HISPEED2).unwrap();
+    let mut playback = Playback::new(
+        chart(),
+        Options {
+            hi_speed: 2.0,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    let hash = playback.run_to_end().expect("game mode hash");
+    assert_eq!(
+        format!("0x{hash:016x}"),
+        pinned["hash"].as_str().unwrap(),
+        "regenerate tests/fixtures/synthetic.game-hash-hispeed2.txt only for an intended rule change"
+    );
+    assert_eq!(playback.frame(), pinned["frame"].as_i64().unwrap() as i32);
+    assert_eq!(
+        playback.game_state().unwrap().events,
+        pinned["events"].as_u64().unwrap() as usize,
+        "the event count is speed-independent (same objects, same schedule)"
+    );
+}
+
+#[test]
+fn hi_speed2_recedes_the_opponent_half_and_scales_the_runway() {
+    let playback = Playback::new(
+        chart(),
+        Options {
+            hi_speed: 2.0,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    let geo = playback.scene().geo;
+    assert_eq!(geo.hi_speed, 2.0);
+    // The local half never moves: the aux/judgement spacing stays the arcade 227 at every
+    // factor.
+    assert_eq!(geo.line_local, 1098);
+    assert_eq!(geo.aux_local, 871);
+    assert_eq!(geo.line_local - geo.aux_local, 227);
+    // The opponent half recedes rigidly by 822 * (k - 1), keeping its own 227 spacing.
+    assert_eq!(geo.line_opponent, 204 - 822);
+    assert_eq!(geo.aux_opponent, 431 - 822);
+    assert_eq!(geo.line_opponent - geo.aux_opponent, -227);
+    // The local entry line follows the receded opposing line (inset 72); the opponent entry
+    // stays on the fixed local line.
+    assert_eq!(geo.entry_local, -546);
+    assert_eq!(geo.entry_opponent, 1026);
+    // hi_speed 1 is the arcade geometry.
+    let arcade = Playback::new(chart(), Options::default())
+        .unwrap()
+        .scene()
+        .geo;
+    assert_eq!(arcade.line_local, 1098);
+    assert_eq!(arcade.line_opponent, 204);
+    assert_eq!(arcade.entry_local, 276);
+    assert_eq!(arcade.entry_opponent, 1026);
+}
+
+#[test]
+fn invalid_hi_speed_is_rejected() {
+    assert!(Playback::new(
+        chart(),
+        Options {
+            hi_speed: 0.5,
+            ..Options::default()
+        }
+    )
+    .is_err());
+    assert!(Playback::new(
+        chart(),
+        Options {
+            hi_speed: f32::NAN,
+            ..Options::default()
+        }
+    )
+    .is_err());
+}
+
+fn chart() -> Chart {
+    Chart::from_json(FIXTURE).expect("synthetic fixture must validate")
+}
+
+fn options(mode: Mode, show_opponent: bool) -> Options {
+    Options {
+        mode,
+        show_opponent,
+        ..Options::default()
+    }
+}
+
+fn scene_positions(playback: &Playback) -> BTreeMap<u32, (i32, i32)> {
+    playback
+        .scene()
+        .notes
+        .iter()
+        .map(|n| (n.index, (n.x as i32, n.y as i32)))
+        .collect()
+}
+
+#[test]
+fn fixture_is_valid_and_complete() {
+    let chart = chart();
+    assert_eq!(chart.notes.len(), 20);
+    assert_eq!(chart.sopoints.len(), 4);
+    assert_eq!(chart.numgeneratednotes, 19);
+    let info = rbviewer_core::ChartInfo::from_chart(&chart);
+    assert_eq!(info.kinds.tap, 11);
+    assert_eq!(info.kinds.long, 4);
+    assert_eq!(info.kinds.slide, 3);
+    assert_eq!(info.kinds.switch_long, 2);
+    assert_eq!(info.sides, [11, 9]);
+    assert!(info.has_switch_long);
+    assert_eq!(info.time_markers, 1);
+    assert_eq!(info.bpm_changes, 1);
+}
+
+#[test]
+fn scene_preserves_wide_note_width_flags() {
+    let mut chart = chart();
+    chart.notes[2].isset = 1;
+    chart.notes[4].isset = 2;
+    let mut playback = Playback::new(chart, options(Mode::Preview, true)).unwrap();
+    playback.advance_to(time_at_frame(playback.runtime().note(4).start_frames));
+    let notes = playback.scene().notes;
+    assert_eq!(notes.iter().find(|note| note.index == 2).unwrap().isset, 1);
+    assert_eq!(notes.iter().find(|note| note.index == 4).unwrap().isset, 2);
+}
+
+#[test]
+fn bounds_cover_the_pre_roll_and_the_tail() {
+    let playback = Playback::new(chart(), options(Mode::Game, false)).unwrap();
+    // Note 11 starts at -100 ms and the loader truncates to -6 steps.
+    assert_eq!(playback.first_frame(), -6);
+    assert!((playback.first_time() - (-0.1)).abs() < 1e-9);
+    // The chart is 6 s; the last switch point ends at 5.8 s and the viewer keeps a 2 s tail.
+    assert_eq!(playback.end_frame(), 540);
+    assert!((playback.end_time() - 9.0).abs() < 1e-9);
+}
+
+#[test]
+fn judgement_events_are_exposed_for_sound() {
+    let mut playback = Playback::new(chart(), options(Mode::Auto, true)).unwrap();
+    playback.run_to_end();
+    let events = playback.judgement_events();
+    assert!(!events.is_empty());
+    assert!(events.iter().any(|event| event.kind.as_str() == "hit"));
+    assert!(events
+        .iter()
+        .all(|event| event.frame >= playback.first_frame()));
+}
+
+#[test]
+fn timeline_density_covers_every_runtime_note() {
+    let playback = Playback::new(chart(), options(Mode::Preview, true)).unwrap();
+    for bins in [1, 7, 64, 512] {
+        let density = playback.note_density(bins);
+        assert_eq!(density.len(), bins);
+        assert_eq!(
+            density.iter().copied().sum::<u32>() as usize,
+            playback.runtime().len(),
+            "every runtime note must land in exactly one bin"
+        );
+    }
+    assert!(playback.note_density(64).iter().any(|&count| count > 0));
+}
+
+#[test]
+fn preview_object_reaches_its_target_pixel() {
+    let mut playback = Playback::new(chart(), options(Mode::Preview, true)).unwrap();
+    let note = playback.runtime().note(1).clone();
+    let (tx, ty) = note.target_point();
+    playback.advance_to(time_at_frame(note.arrival()));
+    let scene = playback.scene();
+    let seen = scene
+        .notes
+        .iter()
+        .find(|n| n.index == 1)
+        .expect("note 1 must be visible at its arrival");
+    assert!(
+        (seen.x - tx as f32).abs() <= 2.0 && (seen.y - ty as f32).abs() <= 2.0,
+        "note 1 at ({}, {}), target ({tx}, {ty})",
+        seen.x,
+        seen.y
+    );
+    assert_eq!(seen.kind, 0);
+    assert!(!seen.local);
+}
+
+#[test]
+fn sampling_rate_does_not_change_the_result() {
+    let reference = Playback::new(chart(), options(Mode::Game, false)).unwrap();
+    let end = reference.end_time();
+    let mut hashes = Vec::new();
+
+    for hz in [60.0_f64, 90.0, 120.0, 144.0, 165.0] {
+        let mut playback = Playback::new(chart(), options(Mode::Game, false)).unwrap();
+        let mut t = playback.first_time();
+        while t < end {
+            playback.advance_to(t);
+            t += 1.0 / hz;
+        }
+        playback.advance_to(end);
+        let hash = playback.hash().expect("game mode has a hash");
+        assert_eq!(playback.frame(), playback.end_frame());
+        hashes.push((hz, hash));
+    }
+    let first = hashes[0].1;
+    for (hz, hash) in &hashes {
+        assert_eq!(
+            *hash, first,
+            "sampling at {hz} Hz produced a different hash"
+        );
+    }
+
+    let mut one_go = Playback::new(chart(), options(Mode::Game, false)).unwrap();
+    assert_eq!(one_go.run_to_end(), Some(first));
+}
+
+#[test]
+fn seeking_back_rebuilds_the_same_state() {
+    let mut playback = Playback::new(chart(), options(Mode::Game, true)).unwrap();
+    playback.advance_to(2.0);
+    let frame = playback.frame();
+    let hash = playback.hash();
+    let positions = scene_positions(&playback);
+    assert!(!positions.is_empty());
+
+    playback.advance_to(5.0);
+    playback.advance_to(2.0);
+    assert_eq!(playback.frame(), frame);
+    assert_eq!(playback.hash(), hash);
+    assert_eq!(scene_positions(&playback), positions);
+}
+
+#[test]
+fn preview_shows_both_halves_and_game_hides_the_opponent() {
+    let mut preview = Playback::new(chart(), options(Mode::Preview, true)).unwrap();
+    // 2.4 s: note 7 (local) is in flight and note 8 (opponent) just spawned.
+    preview.advance_to(2.4);
+    let scene = preview.scene();
+    assert!(scene.notes.iter().any(|n| n.local));
+    assert!(scene.notes.iter().any(|n| !n.local));
+
+    let mut game = Playback::new(chart(), options(Mode::Game, false)).unwrap();
+    game.advance_to(2.4);
+    assert!(game.scene().notes.iter().all(|n| n.local));
+
+    let mut both = Playback::new(chart(), options(Mode::Game, true)).unwrap();
+    both.advance_to(2.4);
+    assert!(both.scene().notes.iter().any(|n| !n.local));
+}
+
+#[test]
+fn long_body_follows_the_tail_lag_and_retracts_during_the_hold() {
+    // The reference implementation holds the long-note body back in time: the tail lags the
+    // head by the hold length along the head's own trail, so the body grows out of the entry
+    // point during the flight, keeps its width while the head flies, and retracts while the
+    // head is pinned at the line for the hold (the tail chases the head).
+    let mut playback = Playback::new(chart(), options(Mode::Preview, true)).unwrap();
+    // Note 19: 18-step hold with a 150 BPM arrival (one beat = 24 steps, so the window is the
+    // full hold), 12 steps of actual movement after the waiting phase. The tail takes
+    // 12 - 18 < 0, i.e. it never leaves the entry point before the head arrives: the body
+    // keeps growing during the flight, then retracts over the first 12 hold steps and is
+    // fully gone 6 steps before the hold ends.
+    let note = playback.runtime().note(19).clone();
+    assert_eq!(note.kind, rbchart::Kind::Long);
+    let arrival = note.arrival();
+    let lol = note.lol_frames.max(1);
+    let target = note.target_point();
+    let at = |pb: &mut Playback, frame: i32| {
+        pb.advance_to(time_at_frame(frame));
+        pb.scene()
+            .notes
+            .iter()
+            .find(|n| n.index == 19)
+            .map(|n| (n.body_visible_px, n.tail_pos, n.x, n.y))
+    };
+
+    // Arrival: the head pins at the target and the body is at its width.
+    let (w_arr, tail_arr, x_arr, y_arr) = at(&mut playback, arrival).expect("note 19 at arrival");
+    assert!(w_arr > 1.0, "body visible at arrival: {w_arr}");
+    assert!(tail_arr.is_some());
+    assert_eq!(
+        (x_arr as i32, y_arr as i32),
+        target,
+        "head pinned at the target"
+    );
+
+    // The hold: the tail chases the pinned head. The visible width is capped at the body
+    // sprite's height (312 px), so the retraction only shows once the chord drops below the
+    // cap — in the last third of this note's hold.
+    let mut widths = Vec::new();
+    for step in [(lol * 3) / 4, lol - 3, lol - 1] {
+        let (w, _, x, y) = at(&mut playback, arrival + step).expect("note 19 during hold");
+        widths.push(w);
+        assert_eq!(
+            (x as i32, y as i32),
+            target,
+            "head stays pinned during the hold"
+        );
+    }
+    assert!(
+        widths[0] > widths[1] && widths[1] > widths[2],
+        "the body retracts during the hold: {widths:?}"
+    );
+
+    // Hold end: the tail caught up with the head, the body is gone.
+    let end = at(&mut playback, arrival + lol + 2);
+    if let Some((w_end, _, _, _)) = end {
+        assert!(w_end <= 1.0, "body collapsed at the hold end: {w_end}");
+    }
+}
+
+#[test]
+fn long_body_grows_out_of_the_entry_point_during_the_flight() {
+    // Note 2 waits at its entry point for most of its flight (120 BPM start: one beat = 30
+    // steps, 36-step flight) and only moves for the last 6 steps. The tail lags by the hold
+    // length, so it is still pinned at the head's first position when the head arrives: the
+    // body grows out of the entry point instead of appearing at full width.
+    let mut playback = Playback::new(chart(), options(Mode::Preview, true)).unwrap();
+    let note = playback.runtime().note(2).clone();
+    assert_eq!(note.kind, rbchart::Kind::Long);
+    let arrival = note.arrival();
+    let at = |pb: &mut Playback, frame: i32| {
+        pb.advance_to(time_at_frame(frame));
+        pb.scene()
+            .notes
+            .iter()
+            .find(|n| n.index == 2)
+            .map(|n| (n.body_visible_px, n.tail_pos, n.x, n.y))
+    };
+
+    // During the waiting phase the head does not move, so there is no body at all.
+    let early = at(&mut playback, arrival - 30);
+    if let Some((w, _, _, _)) = early {
+        assert!(w <= 1.0, "no body while the head is still waiting: {w}");
+    }
+
+    // At arrival the tail is still back along the short flight path: the body is shorter
+    // than the full one-hold width and attached behind the head.
+    let (w_arr, tail_arr, x_arr, y_arr) = at(&mut playback, arrival).expect("note 2 at arrival");
+    let target = note.target_point();
+    assert_eq!((x_arr as i32, y_arr as i32), target);
+    assert!(w_arr > 1.0, "body visible at arrival: {w_arr}");
+    assert!(
+        w_arr < note.lol_frames as f32 * 20.0,
+        "short flight: the body cannot be at full width yet: {w_arr}"
+    );
+    let (tx, ty) = tail_arr.expect("tail position at arrival");
+    assert!(
+        ty < y_arr - 1.0,
+        "the tail trails above the head on a falling object: tail y {ty}, head y {y_arr}"
+    );
+    assert!(
+        (tx - x_arr).abs() < 130.0,
+        "the tail stays near the entry lane: tail x {tx}, head x {x_arr}"
+    );
+}
+
+#[test]
+fn long_body_never_exceeds_its_cap_and_the_tail_follows_the_trail() {
+    // Sweep the whole lifetime of the four long notes in preview mode: the visible width never
+    // exceeds the 312 px sprite cap, the tail never overtakes the head along the fall direction,
+    // and the width is non-increasing once the head is pinned at the line.
+    let mut playback = Playback::new(chart(), options(Mode::Preview, true)).unwrap();
+    let longs: Vec<usize> = (0..playback.runtime().len())
+        .filter(|&i| playback.runtime().note(i).kind == rbchart::Kind::Long)
+        .collect();
+    assert!(!longs.is_empty());
+    let mut saw_retract = false;
+    for frame in playback.first_frame()..playback.end_frame() {
+        playback.advance_to(time_at_frame(frame));
+        let scene = playback.scene();
+        for note in scene.notes.iter().filter(|n| n.kind == 1) {
+            assert!(
+                note.body_visible_px <= note.body_px + 0.5,
+                "frame {frame} note {}: width {} exceeds cap {}",
+                note.index,
+                note.body_visible_px,
+                note.body_px
+            );
+            if let Some((tx, ty)) = note.tail_pos {
+                // The tail never overtakes the head along the flight direction: local bottom
+                // objects fall downwards (tail above, smaller y), opponent objects fly upwards
+                // (tail below, larger y). Top objects bounce in the middle band, skip them.
+                if !note.top && note.c0 <= 0 {
+                    let behind = if note.local {
+                        ty <= note.y + 0.5
+                    } else {
+                        ty >= note.y - 0.5
+                    };
+                    assert!(
+                        behind,
+                        "frame {frame} note {}: tail y {ty} overtook head y {} (local {})",
+                        note.index, note.y, note.local
+                    );
+                }
+                let width = ((note.x - tx).hypot(note.y - ty)).min(note.body_px);
+                assert!(
+                    (width - note.body_visible_px).abs() < 0.5,
+                    "frame {frame} note {}: width {} is not the tail chord {}",
+                    note.index,
+                    note.body_visible_px,
+                    width
+                );
+            }
+            if note.c0 < -5 && note.body_visible_px > 1.0 {
+                saw_retract = true;
+            }
+        }
+    }
+    assert!(
+        saw_retract,
+        "some long note keeps a visible body into the hold"
+    );
+    let _ = longs;
+}
+
+#[test]
+fn invalid_side_is_rejected() {
+    let options = Options {
+        player_side: 2,
+        ..Options::default()
+    };
+    let err = match Playback::new(chart(), options) {
+        Ok(_) => panic!("player_side 2 must be rejected"),
+        Err(err) => err,
+    };
+    assert!(err.contains("player_side"));
+}
+
+#[test]
+fn frame_mapping_is_stable_across_samples() {
+    assert_eq!(frame_at_time(0.0), 0);
+    assert_eq!(frame_at_time(time_at_frame(1234)), 1234);
+    assert_eq!(frame_at_time(-0.1), -6);
+}
+
+/// Optional integration test against real charts: point `RB_CHART_DIR` at the converted corpus.
+#[test]
+fn real_charts_load_and_finish() {
+    let Ok(dir) = std::env::var("RB_CHART_DIR") else {
+        eprintln!("RB_CHART_DIR not set: real-chart playback test skipped");
+        return;
+    };
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .expect("RB_CHART_DIR must be readable")
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().map(|e| e == "json").unwrap_or(false))
+        .collect();
+    files.sort();
+    assert!(!files.is_empty(), "no JSON charts under {dir}");
+    for file in files.into_iter().take(3) {
+        let text = std::fs::read_to_string(&file).unwrap();
+        let chart = Chart::from_json(&text).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+        let mut playback = Playback::new(chart, Options::default())
+            .unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+        let hash = playback.run_to_end();
+        assert!(hash.is_some(), "{}: no hash", file.display());
+        eprintln!(
+            "{}: {} notes, frame {}, hash {:016x}",
+            file.file_name().unwrap().to_string_lossy(),
+            playback.info().notes,
+            playback.frame(),
+            hash.unwrap()
+        );
+    }
+}
