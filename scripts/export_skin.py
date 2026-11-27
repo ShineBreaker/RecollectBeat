@@ -80,6 +80,11 @@ ROLES = {
     "switch_body_off": "swich_long_body_off",
     "chain_local": "eff_chain_red",
     "chain_opponent": "eff_chain_blue",
+    # Simultaneous-hit rings (同時押しエフェクト): the flat gold ring is the スタンダード
+    # style, the radiating flare ring is クラシック. The viewer draws one over every object
+    # that shares its arrival frame with another object on the same side.
+    "douji_ring": "eff_douji_normal",
+    "douji_ring_classic": "eff_douji_classic",
     "judge_line_local": "line_normal_red",
     "judge_line_opponent": "line_normal_blue",
     "judge_bg_local": "line_normal_red_bg",
@@ -98,6 +103,7 @@ GM_OBJECT_TEXTURES = [
     "long_tail_bg_red", "long_tail_bg_blue", "long_tail_bg_top",
     "long_tail_switch", "long_tail_bg_switch",
     "eff_chain_red", "eff_chain_blue",
+    "eff_douji_normal", "eff_douji_classic",
     "swich_on", "swich_off_00", "swich_long_body_on", "swich_long_body_off",
     "top_assist_bg", "top_assist_line",
 ]
@@ -116,6 +122,22 @@ COLOUR_KEYED_SPRITES = {
     "swich_long_body_on",
     "swich_long_body_off",
 }
+
+# The classic simultaneous-hit flare ring is drawn additively in the arcade: the decoded pixels
+# are opaque with the glow baked on black. The viewer's pipeline only alpha-blends, so convert
+# luminance to alpha here — over the dark playfield the result reads as the same additive glow.
+ADDITIVE_SPRITES = {"eff_douji_classic"}
+
+
+def apply_additive_key(images: dict[str, Image.Image]) -> None:
+    for name in ADDITIVE_SPRITES & images.keys():
+        image = images[name].convert("RGBA")
+        pixels = image.load()
+        for y in range(image.height):
+            for x in range(image.width):
+                red, green, blue, _ = pixels[x, y]
+                pixels[x, y] = (red, green, blue, max(red, green, blue))
+        images[name] = image
 
 
 def apply_colour_key(images: dict[str, Image.Image]) -> None:
@@ -188,6 +210,7 @@ def main() -> int:
     images.update(decode_ifs(args.gmobject, GM_OBJECT_TEXTURES, decoder))
     images.update(decode_ifs(args.gmparts, GM_PARTS_TEXTURES, decoder))
     apply_colour_key(images)
+    apply_additive_key(images)
 
     missing_roles = {role: name for role, name in ROLES.items() if name not in images}
     roles = {role: name for role, name in ROLES.items() if name in images}

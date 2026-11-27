@@ -134,6 +134,14 @@ impl Skin {
     }
 }
 
+/// Simultaneous-hit ring style (同時押しエフェクト): the arcade customize menu offers the flat
+/// gold ring (スタンダード) and the radiating flare ring (クラシック).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum MultiFx {
+    Standard,
+    Classic,
+}
+
 pub struct Renderer {
     surface: wgpu::Surface<'static>,
     device: wgpu::Device,
@@ -149,6 +157,8 @@ pub struct Renderer {
     skin: Option<Skin>,
     surface_srgb: bool,
     backend: String,
+    object_scale: f32,
+    multi_fx: MultiFx,
 }
 
 impl Renderer {
@@ -325,7 +335,25 @@ impl Renderer {
             skin: None,
             surface_srgb,
             backend,
+            object_scale: 1.0,
+            multi_fx: MultiFx::Standard,
         })
+    }
+
+    /// Object size factor from the customize slider. The arcade slider runs -3 (MINI) to +1
+    /// (MAX); the exact curve is not documented, the viewer uses a linear 10% per step.
+    pub fn set_object_scale(&mut self, scale: f32) {
+        if scale.is_finite() && scale > 0.1 {
+            self.object_scale = scale;
+        }
+    }
+
+    pub fn set_multi_fx_classic(&mut self, classic: bool) {
+        self.multi_fx = if classic {
+            MultiFx::Classic
+        } else {
+            MultiFx::Standard
+        };
     }
 
     pub fn backend(&self) -> &str {
@@ -457,8 +485,29 @@ impl Renderer {
         build_background(&mut instances, show_opponent, geo, self.surface_srgb, skin);
         if let Some(scene) = scene {
             push_chain_links(&mut instances, scene, self.surface_srgb, skin);
+            // Simultaneous-hit groups (同時押し): same side, same top/bottom lane layer and the
+            // same head-arrival frame (`frame + c0` is the step the object reaches the line).
+            // Groups of two or more get the gold ring overlay.
+            let mut groups: HashMap<(bool, bool, i32), u32> = HashMap::new();
             for note in &scene.notes {
-                push_note(&mut instances, note, self.surface_srgb, skin);
+                *groups
+                    .entry((note.local, note.top, scene.frame + note.c0))
+                    .or_insert(0) += 1;
+            }
+            for note in &scene.notes {
+                let simul = groups
+                    .get(&(note.local, note.top, scene.frame + note.c0))
+                    .copied()
+                    .unwrap_or(0)
+                    > 1;
+                push_note(
+                    &mut instances,
+                    note,
+                    self.surface_srgb,
+                    skin,
+                    self.object_scale,
+                    if simul { Some(self.multi_fx) } else { None },
+                );
             }
         }
 
@@ -1060,6 +1109,7 @@ fn push_textured_note(
     note: &SceneNote,
     skin: &Skin,
     surface_srgb: bool,
+    scale: f32,
 ) -> bool {
     let (note_x, note_y) = note_position(note);
     let side = side_name(note.local);
@@ -1089,8 +1139,8 @@ fn push_textured_note(
                 out,
                 note_x,
                 note_y,
-                sprite.w as f32,
-                sprite.h as f32,
+                sprite.w as f32 * scale,
+                sprite.h as f32 * scale,
                 sprite,
                 skin.atlas_w,
                 skin.atlas_h,
@@ -1169,10 +1219,10 @@ fn push_textured_note(
             if is_switch {
                 // The body routine also draws the tail-end treatment: a semicircle cap when
                 // the final segment is on, the boundary circle otherwise.
-                push_switch_body(out, note, skin, surface_srgb);
+                push_switch_body(out, note, skin, surface_srgb, scale);
             } else if let Some(body) = body {
-                push_body_sprite(out, note, body, skin, surface_srgb, body_alpha(note));
-                push_tail_end(out, note, tail, tail_bg, skin, surface_srgb);
+                push_body_sprite(out, note, body, skin, surface_srgb, body_alpha(note), scale);
+                push_tail_end(out, note, tail, tail_bg, skin, surface_srgb, scale);
             }
             // Every long hold carries a semicircle cap at its head end too, underneath the
             // head sprite: the body sprite (92 px) is wider than the head circle (72 px), so
@@ -1185,13 +1235,13 @@ fn push_textured_note(
                 let (_, angle) = body_chord(note, (note_x, note_y));
                 let tint = [1.0, 1.0, 1.0, body_alpha(note)];
                 for cap in [tail_bg, tail].into_iter().flatten() {
-                    let scale = 92.0 / cap.w as f32;
+                    let cap_scale = 92.0 * scale / cap.w as f32;
                     push_sprite_rotated(
                         out,
                         note_x,
                         note_y,
-                        cap.w as f32 * scale,
-                        cap.h as f32 * scale,
+                        cap.w as f32 * cap_scale,
+                        cap.h as f32 * cap_scale,
                         cap,
                         skin.atlas_w,
                         skin.atlas_h,
@@ -1211,8 +1261,8 @@ fn push_textured_note(
                     out,
                     note_x,
                     note_y,
-                    head.w as f32,
-                    head.h as f32,
+                    head.w as f32 * scale,
+                    head.h as f32 * scale,
                     head,
                     skin.atlas_w,
                     skin.atlas_h,
@@ -1225,8 +1275,8 @@ fn push_textured_note(
                     out,
                     note_x,
                     note_y,
-                    head.w as f32,
-                    head.h as f32,
+                    head.w as f32 * scale,
+                    head.h as f32 * scale,
                     head,
                     skin.atlas_w,
                     skin.atlas_h,
@@ -1238,6 +1288,73 @@ fn push_textured_note(
         }
         _ => false,
     }
+}
+
+/// Simultaneous-hit ring overlay (同時押しエフェクト) for one object. With a skin the arcade
+/// ring sprites draw at their native size scaled by the object-size factor: スタンダード is the
+/// flat gold ring, クラシック the radiating flare ring (exported with luminance-as-alpha). The
+/// geometry fallback fakes the ring with a translucent gold halo disc; classic adds a second,
+/// larger and dimmer halo standing in for the flare.
+fn push_douji_ring(
+    out: &mut Vec<Instance>,
+    note: &SceneNote,
+    skin: Option<&Skin>,
+    surface_srgb: bool,
+    scale: f32,
+    simul: Option<MultiFx>,
+) {
+    let Some(style) = simul else { return };
+    let (x, y) = note_position(note);
+    if let Some(skin) = skin {
+        let role = if style == MultiFx::Classic {
+            "douji_ring_classic"
+        } else {
+            "douji_ring"
+        };
+        let fallback = if style == MultiFx::Classic {
+            "eff_douji_classic"
+        } else {
+            "eff_douji_normal"
+        };
+        if let Some(sprite) = skin.role_or(role, fallback) {
+            push_sprite(
+                out,
+                x,
+                y,
+                sprite.w as f32 * scale,
+                sprite.h as f32 * scale,
+                sprite,
+                skin.atlas_w,
+                skin.atlas_h,
+                [1.0, 1.0, 1.0, if note.waiting { 0.72 } else { 1.0 }],
+                surface_srgb,
+            );
+            return;
+        }
+    }
+    let head = 72.0 * scale * if note.top { 0.88 } else { 1.0 };
+    if style == MultiFx::Classic {
+        push_rect(
+            out,
+            x,
+            y,
+            head * 1.75,
+            head * 1.75,
+            head * 0.88,
+            [1.0, 0.9, 0.45, 0.14],
+            surface_srgb,
+        );
+    }
+    push_rect(
+        out,
+        x,
+        y,
+        head * 1.32,
+        head * 1.32,
+        head * 0.66,
+        [1.0, 0.82, 0.25, 0.34],
+        surface_srgb,
+    );
 }
 
 fn body_axis(note: &SceneNote) -> (f32, f32) {
@@ -1295,6 +1412,7 @@ fn push_tail_end(
     tail_bg: Option<&Sprite>,
     skin: &Skin,
     surface_srgb: bool,
+    scale: f32,
 ) {
     let Some(tail) = tail else { return };
     if note.body_visible_px <= 1.0 {
@@ -1310,8 +1428,8 @@ fn push_tail_end(
             out,
             tx,
             ty,
-            tail_bg.w as f32,
-            tail_bg.h as f32,
+            tail_bg.w as f32 * scale,
+            tail_bg.h as f32 * scale,
             tail_bg,
             skin.atlas_w,
             skin.atlas_h,
@@ -1324,8 +1442,8 @@ fn push_tail_end(
         out,
         tx,
         ty,
-        tail.w as f32,
-        tail.h as f32,
+        tail.w as f32 * scale,
+        tail.h as f32 * scale,
         tail,
         skin.atlas_w,
         skin.atlas_h,
@@ -1342,6 +1460,7 @@ fn push_body_sprite(
     skin: &Skin,
     surface_srgb: bool,
     alpha: f32,
+    scale: f32,
 ) {
     if note.body_visible_px <= 1.0 {
         return;
@@ -1361,7 +1480,7 @@ fn push_body_sprite(
         out,
         (note_x + tx) * 0.5,
         (note_y + ty) * 0.5,
-        sprite.w as f32,
+        sprite.w as f32 * scale,
         width,
         sprite,
         skin.atlas_w,
@@ -1375,7 +1494,9 @@ fn push_body_sprite(
 
 /// Draw a straight body piece between two screen points, rotated onto the piece's direction.
 /// The striped body textures are uniform along their long axis, so stretching keeps the
-/// stripes intact no matter how long the piece is.
+/// stripes intact no matter how long the piece is. Only the across-track width follows the
+/// object-size factor; the length is a time measure.
+#[allow(clippy::too_many_arguments)]
 fn push_body_piece(
     out: &mut Vec<Instance>,
     from: (f32, f32),
@@ -1384,6 +1505,7 @@ fn push_body_piece(
     skin: &Skin,
     surface_srgb: bool,
     alpha: f32,
+    scale: f32,
 ) {
     let dx = to.0 - from.0;
     let dy = to.1 - from.1;
@@ -1395,7 +1517,7 @@ fn push_body_piece(
         out,
         (from.0 + to.0) * 0.5,
         (from.1 + to.1) * 0.5,
-        sprite.w as f32,
+        sprite.w as f32 * scale,
         length,
         sprite,
         skin.atlas_w,
@@ -1418,7 +1540,13 @@ fn push_body_piece(
 /// points, so the player is still holding when the note ends) the tail needs no release
 /// marker: the arcade draws the yellow semicircle cap there instead of a boundary circle.
 /// When the final segment is off the tail end is a re-press moment and keeps its on circle.
-fn push_switch_body(out: &mut Vec<Instance>, note: &SceneNote, skin: &Skin, surface_srgb: bool) {
+fn push_switch_body(
+    out: &mut Vec<Instance>,
+    note: &SceneNote,
+    skin: &Skin,
+    surface_srgb: bool,
+    scale: f32,
+) {
     let Some(on) = skin
         .role("switch_body_on")
         .or_else(|| skin.sprites.get("swich_long_body_on"))
@@ -1487,13 +1615,14 @@ fn push_switch_body(out: &mut Vec<Instance>, note: &SceneNote, skin: &Skin, surf
             skin,
             surface_srgb,
             piece_alphas.get(i).copied().unwrap_or(alpha),
+            scale,
         );
     }
     let tail_index = note.switch_marks.len().saturating_sub(1);
     let on_final = !note.switch_points.is_empty() && note.switch_points.len() % 2 == 1;
     if on_final {
         let tail_alpha = piece_alphas.last().copied().unwrap_or(alpha);
-        push_switch_tail_cap(out, note, head, skin, surface_srgb, tail_alpha);
+        push_switch_tail_cap(out, note, head, skin, surface_srgb, tail_alpha, scale);
     }
     let head_tint = if note.waiting { 0.72 } else { 1.0 };
     let mut last_drawn: Option<(f32, f32)> = None;
@@ -1521,8 +1650,8 @@ fn push_switch_body(out: &mut Vec<Instance>, note: &SceneNote, skin: &Skin, surf
             out,
             *mx,
             *my,
-            sprite.w as f32,
-            sprite.h as f32,
+            sprite.w as f32 * scale,
+            sprite.h as f32 * scale,
             sprite,
             skin.atlas_w,
             skin.atlas_h,
@@ -1543,6 +1672,7 @@ fn push_switch_tail_cap(
     skin: &Skin,
     surface_srgb: bool,
     alpha: f32,
+    scale: f32,
 ) {
     if note.body_visible_px <= 1.0 {
         return;
@@ -1594,8 +1724,8 @@ fn push_switch_tail_cap(
             out,
             tx,
             ty,
-            bg.w as f32,
-            bg.h as f32,
+            bg.w as f32 * scale,
+            bg.h as f32 * scale,
             bg,
             skin.atlas_w,
             skin.atlas_h,
@@ -1609,8 +1739,8 @@ fn push_switch_tail_cap(
             out,
             tx,
             ty,
-            cap.w as f32,
-            cap.h as f32,
+            cap.w as f32 * scale,
+            cap.h as f32 * scale,
             cap,
             skin.atlas_w,
             skin.atlas_h,
@@ -1631,11 +1761,21 @@ fn body_alpha(note: &SceneNote) -> f32 {
     }
 }
 
-fn push_note(out: &mut Vec<Instance>, note: &SceneNote, surface_srgb: bool, skin: Option<&Skin>) {
+fn push_note(
+    out: &mut Vec<Instance>,
+    note: &SceneNote,
+    surface_srgb: bool,
+    skin: Option<&Skin>,
+    scale: f32,
+    simul: Option<MultiFx>,
+) {
+    let mut textured = false;
     if let Some(skin) = skin {
-        if push_textured_note(out, note, skin, surface_srgb) {
-            return;
-        }
+        textured = push_textured_note(out, note, skin, surface_srgb, scale);
+    }
+    if textured {
+        push_douji_ring(out, note, skin, surface_srgb, scale, simul);
+        return;
     }
 
     let mut color = note_color(note.kind, note.top, note.local);
@@ -1648,7 +1788,8 @@ fn push_note(out: &mut Vec<Instance>, note: &SceneNote, surface_srgb: bool, skin
         body[1] *= 0.62;
         body[2] *= 0.62;
         body[3] *= 0.42;
-        let width = 92.0;
+        // The body width follows the object size; the length is a time measure and never scales.
+        let width = 92.0 * scale;
         let (note_x, note_y) = note_position(note);
         // The body's head end is capped underneath the head circle, like the skin sprites.
         push_rect(
@@ -1729,9 +1870,9 @@ fn push_note(out: &mut Vec<Instance>, note: &SceneNote, surface_srgb: bool, skin
                     out,
                     mark.0,
                     mark.1,
-                    56.0,
-                    56.0,
-                    28.0,
+                    56.0 * scale,
+                    56.0 * scale,
+                    28.0 * scale,
                     [color[0], color[1], color[2], body_alpha(note)],
                     surface_srgb,
                 );
@@ -1756,9 +1897,9 @@ fn push_note(out: &mut Vec<Instance>, note: &SceneNote, surface_srgb: bool, skin
                     out,
                     tx,
                     ty,
-                    64.0,
-                    32.0,
-                    14.0,
+                    64.0 * scale,
+                    32.0 * scale,
+                    14.0 * scale,
                     [
                         body[0] * 0.86,
                         body[1] * 0.86,
@@ -1778,14 +1919,14 @@ fn push_note(out: &mut Vec<Instance>, note: &SceneNote, surface_srgb: bool, skin
         1 | 3 | 4 => (72.0, 72.0, 20.0),
         _ => (72.0, 72.0, 16.0),
     };
-    let scale = if note.top { 0.88 } else { 1.0 };
+    let head_scale = scale * if note.top { 0.88 } else { 1.0 };
     push_rect(
         out,
         note_position(note).0,
         note_position(note).1,
-        w * scale,
-        h * scale,
-        r * scale,
+        w * head_scale,
+        h * head_scale,
+        r * head_scale,
         color,
         surface_srgb,
     );
@@ -1799,10 +1940,11 @@ fn push_note(out: &mut Vec<Instance>, note: &SceneNote, surface_srgb: bool, skin
         out,
         note_position(note).0,
         note_position(note).1,
-        w * scale * 0.22,
-        h.min(w) * scale * 0.22,
+        w * head_scale * 0.22,
+        h.min(w) * head_scale * 0.22,
         4.0,
         core,
         surface_srgb,
     );
+    push_douji_ring(out, note, None, surface_srgb, scale, simul);
 }

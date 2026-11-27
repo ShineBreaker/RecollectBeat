@@ -146,6 +146,20 @@ impl Viewer {
         self.render();
     }
 
+    /// Object size factor from the customize slider (音符大小): 1.0 is the arcade default.
+    /// Rendering-only, the judgement model never sees it.
+    pub fn set_object_scale(&mut self, scale: f32) {
+        self.renderer.set_object_scale(scale);
+        self.render();
+    }
+
+    /// Simultaneous-hit ring style (同時押しエフェクト): false is the flat gold ring
+    /// (スタンダード), true the radiating flare ring (クラシック).
+    pub fn set_multi_fx_classic(&mut self, classic: bool) {
+        self.renderer.set_multi_fx_classic(classic);
+        self.render();
+    }
+
     /// Run the whole chart once and return its judgement hash. Game mode only; the native
     /// `rbviewer-hash` helper prints the same value for the same chart and options.
     pub fn run_to_end(&mut self) -> Result<String, JsValue> {
