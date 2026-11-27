@@ -165,20 +165,18 @@ library.json             曲库索引（导出器生成，不入库）
 
 ### 3.3 打击音 `sfx/*.ogg`
 
-导出器把 `sys_shot_<stem>.sd9` 转成 `sys_shot_<stem>.ogg`，并按前缀归组；页面从
-`/library/sfx/<文件名>` 加载。事件键固定，自制时按这些键各给一个短音：
+导出器把 `sys_shot_<stem>.sd9` 转成 `sys_shot_<stem>.ogg`，按后缀归组；页面从
+`/library/sfx/<文件名>` 加载。一个 set 至少要同时有 `just` / `great` / `good` 才会被收录。事件键固定，
+自制时按这些键各给一个短音：
 
 | 键 | 触发时机 |
 |---|---|
-| `just` | JUST 判定 |
-| `great` | GREAT 判定 |
-| `good` | GOOD 判定 |
-| `long_tail` | 长条尾判定 |
-| `switch` | 开关长条切换点 |
+| `just` / `great` / `good` | 对应判定 |
+| `long_on` / `long_loop` / `long_end` | 长条开始 / 保持 / 结束；`long_end` 缺失时回退到 `just` |
 | `rival` | 对面侧命中 |
-| `special` | 特殊效果（导出器单独记录） |
+| `special.<stem>` | 后缀不匹配上述规则的打击音，原样记录，不参与 set |
 
-最少 3 个（`just` / `great` / `good`）就能听出判定差异；全部用合成音（正弦衰减、短噪声）即可，
+最少 3 个（`just` / `great` / `good`）就能组成一个可用 set；全部用合成音（正弦衰减、短噪声）即可，
 不需要采样原版。没有打击音时页面关闭音效并给出提示，不影响播放。
 
 ### 3.4 谱面与 `song.json`
