@@ -1,0 +1,40 @@
+# Pages response headers. The Worker sets the same values at request time; keeping them here
+# means static assets stay correct even if the Worker is removed or fails to deploy.
+
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  X-Robots-Tag: noindex, nofollow
+
+/index.html
+  Cache-Control: no-cache
+
+/main.js
+  Cache-Control: no-cache
+
+/style.css
+  Cache-Control: no-cache
+
+/pkg/*
+  Cache-Control: no-cache
+
+/api/*
+  Cache-Control: no-cache
+
+/fumens/*
+  Cache-Control: public, max-age=3600
+
+/sfx/*
+  Cache-Control: public, max-age=3600
+
+/skin/*
+  Cache-Control: public, max-age=3600
+
+/jackets/*
+  Cache-Control: public, max-age=3600
+
+/api/library.json
+  Content-Type: application/json; charset=utf-8
+
+/api/charts.json
+  Content-Type: application/json; charset=utf-8

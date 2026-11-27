@@ -69,6 +69,9 @@ RB_DATA_DIR=/path/to/recollectbeat RB_FIXTURE_DIR=/path/to/fixtures node tests/b
   `AudioContext.currentTime` 做权威时钟，不要退回 `<audio>.currentTime`（headless/无声设备会停住）。
 - `song.json` 的结构与校验以 `crates/rbchart/src/package.rs` 和
   `docs/chart-format.md` §2.6 为准；曲包里的谱面文件名固定为 `notes_<难度>.json`。
+- 部署侧（`deploy/_worker.js`、`scripts/build_site.py`）只做静态映射，URL 契约必须与
+  `scripts/serve.py` 一致；改前端请求路径时要同步 `serve.py`、`_worker.js` 与
+  `docs/verification.md` 的接口说明。
 - 浏览器测试用 Node 自带 WebSocket/fetch，不引入 npm 依赖；默认 ANGLE/SwiftShader 跑 WebGL2；
   SwiftShader 拿不到上下文时（本机 Chromium 156 实测）加 `RB_ANGLE=gl`。
 - 提交信息一个提交只做一件事；未经用户明确要求不要提交。

@@ -14,6 +14,7 @@ Thumbs.db
 
 # Viewer build output and local assets
 /viewer/www/pkg/
+/viewer/dist/
 /viewer/tests/output/
 /viewer/node_modules/
 /viewer/skin/

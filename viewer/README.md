@@ -33,8 +33,10 @@
 Pillow（导出贴图/曲绘）、ffmpeg（把 `.2dx`/`.sd9` 转成 OGG）。以下命令在 `viewer/` 目录运行。
 
 ```sh
-# 一次性安装与 wasm-bindgen 0.2.130 匹配的 CLI
-cargo install wasm-bindgen-cli --version 0.2.130 --locked
+# 安装与 wasm-bindgen 0.2.130 匹配的 CLI（装到用户缓存，不动全局 cargo prefix）
+cargo install --root "${XDG_CACHE_HOME:-$HOME/.cache}/recollectbeat/wasm-bindgen" \
+  wasm-bindgen-cli --version 0.2.130 --locked
+export WASM_BINDGEN="${XDG_CACHE_HOME:-$HOME/.cache}/recollectbeat/wasm-bindgen/bin/wasm-bindgen"
 
 # 可选：从本机原版数据导出贴图与曲库（只写仓库外）
 python3 -I scripts/export_skin.py
@@ -106,6 +108,57 @@ recollectbeat/
   `setAbLoop(a,b)`、`audio()`、`setSfxSet()`、`events()`、`tick()`、`library()`、`songs()`、
   `validateCapture()`、`validateRouteCapture()` 等。`tick()` 可在无头 Chromium 里手动推进一帧
   （headless 会节流 rAF，浏览器测试用它验证打击音事件）。
+
+## 部署（Cloudflare Pages）
+
+站点是纯静态的：Pages 直接发文件，路径映射由 `viewer/deploy/_worker.js` 完成。它把本地开发
+服务器（`serve.py`）的只读接口映射到静态文件，前端不需要区分本地与线上：
+
+| 开发服务器 | Pages 上的文件 |
+| --- | --- |
+| `/api/library` | `api/library.json` |
+| `/api/charts` | `api/charts.json` |
+| `/api/chart?path=<rel>` | `fumens/<rel>` |
+| `/library/cover/<dir>` | `fumens/<dir>/cover.png` |
+| `/library/audio/<dir>.ogg` | `fumens/<dir>/audio.ogg` |
+| `/library/sfx/<file>` | `sfx/<file>` |
+
+构建时素材只从仓库外读取，不入库：
+
+```sh
+scripts/build.sh                      # 先生成 www/pkg/
+python3 -I scripts/build_site.py      # 默认输出 $RB_DATA_DIR/.pages/site
+```
+
+`build_site.py` 在同卷时用硬链接把 `fumens/`、`sfx/`、`skin/` 接到输出目录，跨卷才复制；
+索引里的 `source` 字段（本机绝对路径）会在发布前删除。没有原版数据时只构建前端骨架：
+
+```sh
+python3 -I scripts/build_site.py --skeleton   # 输出 viewer/dist/site
+```
+
+本地预览与首次部署：
+
+```sh
+cd "${RB_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/recollectbeat}/.pages/site"
+npx wrangler@4 pages dev . --port 8790
+
+npx wrangler@4 login
+npx wrangler@4 pages project create recollectbeat --production-branch main
+scripts/deploy_pages.sh
+```
+
+`deploy_pages.sh` 先跑 `build_site.py`，再 `wrangler pages deploy`。首次上传约 1.9 GiB；之后 Pages
+按内容哈希增量上传，只传变化的文件。免费档限制：单文件 25 MiB、每个站点 20,000 个文件；当前曲库
+4,500 个文件、最大 2.4 MiB。
+
+更新曲库：重新导出 `library.json` 与 `fumens/`，重跑 `deploy_pages.sh`。输出目录不会自动删除旧文件；
+要清掉不再引用的资源，换一个空目录重建再部署。
+
+Pages 的 Range 支持不保证 206。当前播放器把音频整段读进 `AudioBuffer` 解码，不依赖 Range；如果以后
+改成 `<audio>` 流式播放，先用 `Range: bytes=0-1023` 验证线上行为。
+
+曲目、封面与音源的版权属于 KONAMI 及各素材作者。公开部署等于对外分发，请自行评估访问控制。
 
 ## 验证
 

@@ -8,10 +8,12 @@ TARGET=wasm32-unknown-unknown
 cargo build -p rbviewer-web --target "$TARGET" --profile wasm-release
 
 WASM_BINDGEN="${WASM_BINDGEN:-$(command -v wasm-bindgen || true)}"
+CACHE_ROOT="${XDG_CACHE_HOME:-$HOME/.cache}/recollectbeat/wasm-bindgen"
 if [[ -z "${WASM_BINDGEN}" ]]; then
   for candidate in \
     "${CARGO_HOME:-$HOME/.local/share/cargo}/bin/wasm-bindgen" \
-    "$HOME/.cargo/bin/wasm-bindgen"; do
+    "$HOME/.cargo/bin/wasm-bindgen" \
+    "$CACHE_ROOT/bin/wasm-bindgen"; do
     if [[ -x "$candidate" ]]; then
       WASM_BINDGEN="$candidate"
       break
@@ -19,8 +21,11 @@ if [[ -z "${WASM_BINDGEN}" ]]; then
   done
 fi
 if [[ -z "${WASM_BINDGEN}" ]]; then
-  echo "wasm-bindgen not found. Install it with:" >&2
-  echo "  cargo install wasm-bindgen-cli --version 0.2.130 --locked" >&2
+  # The CLI version must match the wasm-bindgen crate, so it cannot come from a distro
+  # package. Install it into the per-user cache instead of the global cargo prefix.
+  echo "wasm-bindgen not found. Install it without touching the global cargo prefix:" >&2
+  echo "  cargo install --root \"$CACHE_ROOT\" wasm-bindgen-cli --version 0.2.130 --locked" >&2
+  echo "  export WASM_BINDGEN=\"$CACHE_ROOT/bin/wasm-bindgen\"" >&2
   exit 1
 fi
 
