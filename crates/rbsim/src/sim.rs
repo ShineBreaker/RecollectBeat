@@ -23,11 +23,7 @@
 use rbchart::Kind;
 
 use crate::actor::Actor;
-use crate::geometry::judge_line;
-use crate::judge::{
-    bottom_passed, bucket_for, grade_for_hit, point_in_rect_with_width, top_passed, Grade,
-    WINDOWS_A,
-};
+use crate::judge::{bucket_for, grade_for_hit, point_in_rect_with_width, Grade, WINDOWS_A};
 
 use crate::runtime::{Runtime, RuntimeNote};
 use crate::score::{end_bonus, gauge_tier, PlayerState};
@@ -489,7 +485,7 @@ impl Sim {
         let is_local = note.f148 == 0;
         let kind = note.kind;
         let is_long = matches!(kind, Kind::Long | Kind::SwitchLong);
-        let line_y = judge_line(note.route_side);
+        let line_y = note.geo.judge_line(note.route_side);
         let mut events = 0;
 
         if !is_local {
@@ -497,16 +493,17 @@ impl Sim {
             if !is_long && !self.actors[actor_index].head_done && !self.actors[actor_index].waiting
             {
                 let actor = &self.actors[actor_index];
-                let passed = if note.route_side == 1 {
-                    bottom_passed(actor.y)
-                } else {
-                    top_passed(actor.y)
-                };
+                let passed = note.geo.passed(note.route_side, actor.y);
                 if passed {
                     let (c0, x, y) = (actor.c0, actor.x, actor.y);
                     events +=
                         self.record(1, note_index, EventKind::AutoMiss, Grade::Miss, c0, x, y);
                     self.actors[actor_index].alive = false;
+                    // A timed-out object is gone: its scheduled hit (the opponent policy or
+                    // AutoPlay) must not fire later, or the object would be judged twice. This
+                    // triggers when the opponent policy schedules a hit so late that the object
+                    // passes the line first, or when the policy never decides at all.
+                    self.pending.retain(|(_, idx, _)| *idx != note_index);
                 }
             }
             return events;
@@ -517,12 +514,10 @@ impl Sim {
                 return 0;
             }
             // Out of time? The captured game records the MISS on the step where the object's y
-            // is already past 1204, before any input could claim it.
-            let passed = if note.route_side == 1 {
-                bottom_passed(self.actors[actor_index].y)
-            } else {
-                top_passed(self.actors[actor_index].y)
-            };
+            // is already past the line by 106 px (y > 1204 at speed 1), before any input could
+            // claim it. The pass margin scales with the speed factor, so the timing is the same
+            // at every HI-SPEED.
+            let passed = note.geo.passed(note.route_side, self.actors[actor_index].y);
             if passed {
                 let (c0, x, y) = (
                     self.actors[actor_index].c0,
@@ -531,6 +526,7 @@ impl Sim {
                 );
                 events += self.record(0, note_index, EventKind::AutoMiss, Grade::Miss, c0, x, y);
                 self.actors[actor_index].alive = false;
+                self.pending.retain(|(_, idx, _)| *idx != note_index);
                 self.spawn_reflections(note_index, frame);
                 return events;
             }

@@ -15,7 +15,10 @@
 //! * [`judge`] — timing windows, grades, touch rectangles, timing buckets;
 //! * [`score`] — score, gauge, counters;
 //! * [`sim`] — the simulation itself, the opponent policy and the judgement log;
-//! * [`geometry`] — screen constants and the slot pixel tables;
+//! * [`geometry`] — screen constants and the slot pixel tables, plus the viewer/product HI-SPEED
+//!   scaling (`Geo`): the opponent half recedes rigidly so the entry runway multiplies by k
+//!   while the local half's lines and the flight time are unchanged. speed = 1 is the only
+//!   geometry the arcade uses;
 //! * [`rng`] — the load-time xorshift128 and destination-area maker.
 //!
 //! Explicitly not implemented:
@@ -46,7 +49,7 @@ pub mod sim;
 
 pub use actor::Actor;
 pub use geometry::{
-    entry_point, judge_line, lane_slot_from_x, slot_point, xslot, yslot, LINE_1P, LINE_2P,
+    entry_point, judge_line, lane_slot_from_x, slot_point, xslot, yslot, Geo, LINE_1P, LINE_2P,
     SCREEN_H, SCREEN_W,
 };
 pub use judge::{Grade, Windows, WINDOWS_A, WINDOWS_B};

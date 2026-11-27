@@ -194,19 +194,9 @@ pub fn point_in_rect_with_width(
     (upper..=lower).contains(&tap_y)
 }
 
-/// Whether an unhit bottom object has passed the judge line far enough to be missed
-/// (`y + 36 > bottom border + 18`, ledger K52). Measured on the 60 Hz run: the object is still
-/// alive at y = 1200 (c0 = -13) and recorded as MISS at y = 1207 (c0 = -14).
-pub fn bottom_passed(y: i32) -> bool {
-    y > 1204
-}
-
-/// The mirrored rule for objects of the upper half (their exit is at the top border). Not
-/// measured directly — the arcade CPU hits every object of its half in the verified runs — so it
-/// is only used when an external opponent policy explicitly skips an object.
-pub fn top_passed(y: i32) -> bool {
-    y < 98
-}
+// The pass-line rules (`y + 36 > bottom border + 18`, ledger K52: still alive at y = 1200,
+// recorded as MISS at y = 1207; mirrored at the top for the upper half) live on the geometry
+// as `Geo::pass_line`/`Geo::passed`, where the HI-SPEED model can scale the 106 px margin.
 
 #[cfg(test)]
 mod tests {

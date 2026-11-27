@@ -522,3 +522,114 @@ fn switch_release_and_new_press_keep_alternating_segments() {
         .iter()
         .any(|event| event.note_index == 0 && event.kind == EventKind::TailKeep));
 }
+
+fn mixed_chart() -> Chart {
+    // Local tap + opponent tap + local long note, enough variety to exercise every path.
+    chart(vec![
+        note(0, 0, 1000, 1000, 0, 0, 0x10, 0),
+        note(1, 1, 1000, 1000, 0, 0, 0x10, 0),
+        note(2, 0, 1000, 1000, 1, 0, 0x10, 1000),
+    ])
+}
+
+#[test]
+fn hi_speed_preserves_the_autoplay_log() {
+    // The HI-SPEED model scales only the entry runway: the schedule (frames, grades, c0) is
+    // untouched, and because the local half never moves, every local judgement still happens at
+    // the same screen position. Opponent judgements follow the receded opponent line, so only
+    // their y may differ. The AutoPlay log at k = 2 must therefore equal the k = 1 log event
+    // for event, byte for byte on the local side.
+    let run = |speed: f32| {
+        let runtime = Runtime::build_with_speed(&mixed_chart(), 13, 0, speed);
+        let mut sim = Sim::new_autoplay(runtime, -10);
+        for _ in 0..600 {
+            sim.step(&[]);
+        }
+        sim.log().events().to_vec()
+    };
+    let base = run(1.0);
+    let fast = run(2.0);
+    assert!(!base.is_empty());
+    assert_eq!(base.len(), fast.len(), "same event count");
+    let mut opponent_y_moved = 0;
+    for (a, b) in base.iter().zip(fast.iter()) {
+        assert_eq!(
+            (a.frame, a.player, a.note_index, a.kind, a.grade, a.c0, a.x),
+            (b.frame, b.player, b.note_index, b.kind, b.grade, b.c0, b.x),
+            "the schedule and the x geometry must not depend on the speed"
+        );
+        if a.player == 0 {
+            assert_eq!(a.y, b.y, "the local half never moves");
+        } else if a.y != b.y {
+            opponent_y_moved += 1;
+        }
+    }
+    assert!(
+        opponent_y_moved > 0,
+        "the opponent line must actually recede"
+    );
+    // Everything is perfect: no misses at any speed in AutoPlay.
+    assert!(fast
+        .iter()
+        .all(|e| e.kind != EventKind::AutoMiss && e.grade != Grade::Miss));
+}
+
+#[test]
+fn opponent_hit_scheduled_past_the_pass_line_is_cancelled() {
+    // An opponent policy may schedule a hit so late (`offset` past the arrival step) that the
+    // object crosses the pass line first. The auto-miss must cancel the scheduled hit: an
+    // object is judged exactly once. This guards the `pending` cancellation in the auto-miss
+    // branch — the same path a missed decision takes.
+    struct Late {
+        offset: i32,
+    }
+    impl OpponentPolicy for Late {
+        fn decide(&mut self, _note: &RuntimeNote) -> OpponentOutcome {
+            OpponentOutcome::Hit {
+                grade: Grade::Just,
+                offset: self.offset,
+            }
+        }
+    }
+    for speed in [1.0, 2.0] {
+        let runtime = Runtime::build_with_speed(&mixed_chart(), 13, 0, speed);
+        let mut sim = Sim::new(runtime, -10, Box::new(Late { offset: 60 }));
+        for _ in 0..600 {
+            sim.step(&[]);
+        }
+        let events: Vec<_> = sim
+            .log()
+            .events()
+            .iter()
+            .filter(|e| e.player == 1 && e.note_index == 1)
+            .collect();
+        assert_eq!(
+            events.len(),
+            1,
+            "speed {speed}: exactly one judgement for the opponent tap"
+        );
+        assert_eq!(
+            events[0].kind,
+            EventKind::AutoMiss,
+            "speed {speed}: the object times out before the late hit"
+        );
+    }
+    // On time the hit fires at the arrival step, long before the object could reach the pass
+    // line, at either speed.
+    for speed in [1.0, 2.0] {
+        let runtime = Runtime::build_with_speed(&mixed_chart(), 13, 0, speed);
+        let mut sim = Sim::new(runtime, -10, Box::new(OnTimeOpponent));
+        for _ in 0..600 {
+            sim.step(&[]);
+        }
+        let events: Vec<_> = sim
+            .log()
+            .events()
+            .iter()
+            .filter(|e| e.player == 1 && e.note_index == 1)
+            .collect();
+        assert_eq!(events.len(), 1, "speed {speed}");
+        assert_eq!(events[0].kind, EventKind::Hit);
+        assert_eq!(events[0].grade, Grade::Just);
+    }
+}

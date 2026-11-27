@@ -21,7 +21,7 @@
 
 use rbchart::{Chart, Kind};
 
-use crate::geometry::{entry_point, slot_point};
+use crate::geometry::Geo;
 use crate::rng::{AreaMaker, Rng};
 
 /// `+0x160` parser table (10 entries; the shipped bottom positions are 0..=6).
@@ -96,6 +96,8 @@ pub struct RuntimeNote {
     pub entry: (i32, i32),
     /// Screen half used by the route tables: 1 for the local player, 0 for the other side.
     pub route_side: usize,
+    /// HI-SPEED geometry this object was loaded with (`geo()` of the owning `Runtime`).
+    pub geo: Geo,
     /// `magic & 0x10`: scheduled by the chart (has the waiting phase and can spawn reflections).
     pub is_source: bool,
     /// Switch long note points: offsets in steps from the head arrival, in point order.
@@ -111,7 +113,8 @@ impl RuntimeNote {
 
     /// Target pixel point of this object.
     pub fn target_point(&self) -> (i32, i32) {
-        slot_point(self.final_slot, self.route_side, self.t190)
+        self.geo
+            .slot_point(self.final_slot, self.route_side, self.t190)
     }
 
     /// The object is the local player's (its input rectangle uses the lower judgement line).
@@ -155,16 +158,26 @@ pub struct Runtime {
     seed: u32,
     player_side: u8,
     bpm: Vec<BpmPoint>,
+    geo: Geo,
 }
 
 impl Runtime {
-    /// Build the runtime table from a validated chart.
+    /// Build the runtime table from a validated chart on the arcade geometry (`speed = 1`).
     ///
     /// `player_side` is the chart half played by the local player (`request.player_side` in the
     /// game). In the arcade data both values occur: the verified 60 Hz run used 0, the verified
     /// uncapped run used 1. `seed` is the loader's 32-bit seed (`sheet+0xa4`).
     pub fn build(chart: &Chart, seed: u32, player_side: u8) -> Runtime {
+        Runtime::build_with_speed(chart, seed, player_side, 1.0)
+    }
+
+    /// Build the runtime table on a HI-SPEED geometry. `speed` scales the flight *distance*
+    /// while every in-field line stays on its arcade pixel (see [`crate::geometry::Geo`]); the
+    /// flight time in steps is unchanged. The original game has no such feature: speed = 1 is
+    /// the only geometry the capture verification covers.
+    pub fn build_with_speed(chart: &Chart, seed: u32, player_side: u8, speed: f32) -> Runtime {
         assert!(player_side <= 1, "player_side must be 0 or 1");
+        let geo = Geo::new(speed);
         let n = chart.notes.len();
         let mut notes: Vec<RuntimeNote> = Vec::with_capacity(n);
 
@@ -238,6 +251,7 @@ impl Runtime {
                 rndpos170: -1,
                 entry: (0, 0),
                 route_side: 0,
+                geo,
                 is_source: chart_note.magicnumber & 0x10 != 0,
                 switch_points: Vec::new(),
             });
@@ -364,8 +378,8 @@ impl Runtime {
             // differs and whose slot equals the marker, then clear the outer lanes.
             let c3 = count_marker_objects(&notes, i, arrival, -3);
             let c4 = count_marker_objects(&notes, i, arrival, -4);
-            for k in 0..(c3.min(7) as usize) {
-                notes[i].mask[k] = false;
+            for masked in notes[i].mask.iter_mut().take(c3.min(7) as usize) {
+                *masked = false;
             }
             for k in 0..(c4.min(7) as usize) {
                 let j = 6 - k as i32;
@@ -539,7 +553,7 @@ impl Runtime {
             .enumerate()
             .map(|(i, note)| {
                 if note.source == -1 {
-                    entry_point(root_lane[i], note.route_side, note.t190)
+                    geo.entry_point(root_lane[i], note.route_side, note.t190)
                 } else {
                     notes[note.source as usize].target_point()
                 }
@@ -569,6 +583,7 @@ impl Runtime {
             seed,
             player_side,
             bpm,
+            geo,
         }
     }
 
@@ -594,6 +609,11 @@ impl Runtime {
 
     pub fn player_side(&self) -> u8 {
         self.player_side
+    }
+
+    /// HI-SPEED geometry the chart was loaded with (`Geo::arcade()` for `build`).
+    pub fn geo(&self) -> Geo {
+        self.geo
     }
 
     /// BPM at a logic step (the game looks the current BPM up by frame counter; ledger K44/K45

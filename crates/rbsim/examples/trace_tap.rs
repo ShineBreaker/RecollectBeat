@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use rbchart::Kind;
 use rbsim::judge::point_in_rect;
 use rbsim::sim::{OnTimeOpponent, Sim, Touch};
-use rbsim::{judge_line, Runtime};
+use rbsim::Runtime;
 
 fn table(path: &Path) -> Vec<HashMap<String, String>> {
     let text = std::fs::read_to_string(path).expect("read tsv");
@@ -132,7 +132,7 @@ fn main() {
                         a.y,
                         target.2,
                         target.3,
-                        judge_line(n.route_side),
+                        sim.runtime().geo().judge_line(n.route_side),
                     )
                 })
                 .map(|a| format!("n{} c0 {} ({}, {})", a.note_index, a.c0, a.x, a.y))

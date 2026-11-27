@@ -18,7 +18,6 @@
 
 use rbchart::Kind;
 
-use crate::geometry::slot_point;
 use crate::route::{build_route, segments, sway_slot, Route, RoutePoints, Segment};
 use crate::runtime::RuntimeNote;
 
@@ -112,6 +111,7 @@ impl Actor {
             note.kind,
             note.top,
             note.t190,
+            &note.geo,
         );
         let segs = segments(&points, &cmds, c0);
         Actor {
@@ -232,12 +232,14 @@ pub fn note_route_points(note: &RuntimeNote) -> (RoutePoints, Vec<u8>) {
         note.kind,
         note.top,
         note.t190,
+        &note.geo,
     )
 }
 
 /// Target pixel of a note's slot (for reflected-object entries).
 pub fn note_target_point(note: &RuntimeNote) -> (i32, i32) {
-    slot_point(note.final_slot, note.route_side, note.t190)
+    note.geo
+        .slot_point(note.final_slot, note.route_side, note.t190)
 }
 
 /// Whether the note kind uses the long-note body logic.

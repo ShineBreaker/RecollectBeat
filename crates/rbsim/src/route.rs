@@ -20,7 +20,7 @@
 
 use rbchart::Kind;
 
-use crate::geometry::{lane_slot_from_x, slot_point, X_LEFT, X_RIGHT, Y_BOTTOM, Y_TOP};
+use crate::geometry::{lane_slot_from_x, Geo, X_LEFT, X_RIGHT, Y_BOTTOM, Y_TOP};
 
 /// Slot difference table used by the sway-point selector (`0x10292708`).
 const SWAY_TABLE: [i32; 7] = [-2, -2, -1, 0, 1, 2, 2];
@@ -84,6 +84,7 @@ fn boundary_hit(p: (i32, i32), d: (f64, f64)) -> Option<(i32, i32)> {
 /// point; the decompiled flag is `top == false && kind != Long`, which is what is implemented.
 /// The captured 60 Hz run contains long notes without a bounce, so the flag is not contradicted
 /// by its data.)
+#[allow(clippy::too_many_arguments)]
 pub fn build_route(
     entry: (i32, i32),
     final_slot: i32,
@@ -92,14 +93,15 @@ pub fn build_route(
     kind: Kind,
     top: bool,
     t190: i32,
+    geo: &Geo,
 ) -> (RoutePoints, Vec<u8>) {
     let mut pts: RoutePoints = [None; 7];
     pts[0] = Some(entry);
-    let sway_point = sway.map(|slot| slot_point(slot, route_side, t190));
+    let sway_point = sway.map(|slot| geo.slot_point(slot, route_side, t190));
     if let Some(p) = sway_point {
         pts[1] = Some(p);
     }
-    let target = slot_point(final_slot, route_side, t190);
+    let target = geo.slot_point(final_slot, route_side, t190);
     pts[4] = Some(target);
 
     let last = sway_point.unwrap_or(entry);
@@ -126,6 +128,16 @@ pub fn build_route(
             } else {
                 pts[6] = Some(hit);
             }
+        } else {
+            // A target outside the inner border box (the border slots sit on the outer border)
+            // or one of the rare degenerate directions can leave the ray without a forward wall
+            // crossing. The fallback keeps the post-target leg flyable in those cases — an
+            // unjudged object is culled by the pass line long before the exact exit point could
+            // matter anyway. No such flight occurs in the verified captures.
+            pts[6] = Some((
+                (f64::from(target.0) + dir.0 * len) as i32,
+                (f64::from(target.1) + dir.1 * len) as i32,
+            ));
         }
     }
     cmds.push(6);
@@ -278,7 +290,16 @@ mod tests {
     #[test]
     fn straight_route_to_the_lane_arrives_on_time() {
         // local object, lane 5 -> slot 14, entering at (192, 276)
-        let (pts, cmds) = build_route((192, 276), 14, None, 1, Kind::Tap, false, -1);
+        let (pts, cmds) = build_route(
+            (192, 276),
+            14,
+            None,
+            1,
+            Kind::Tap,
+            false,
+            -1,
+            &Geo::arcade(),
+        );
         assert_eq!(pts[4], Some((192, 1098)));
         let segs = segments(&pts, &cmds, 112);
         assert!((target_time(&segs, &cmds) - 112.0).abs() < 0.01);
