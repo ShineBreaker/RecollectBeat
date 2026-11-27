@@ -10,7 +10,8 @@ pub struct SceneNote {
     pub index: u32,
     /// Chart kind: 0 tap, 1 long, 3 slide, 4 switch long.
     pub kind: u8,
-    /// Chart width flag. Values 1 and 2 select the small and big wide-note sprites.
+    /// Chart width flag (`isset`): widens the object's judgement rectangle in the arcade. It is
+    /// not a sprite selector — wide notes fly as ordinary round notes.
     pub isset: u8,
     pub top: bool,
     /// True for the local player's half (`+0x148 == 0`).
@@ -62,6 +63,33 @@ pub struct SceneNote {
     /// Switch point offsets from the head arrival, in logic steps.
     #[serde(skip_serializing)]
     pub switch_points: Vec<i32>,
+    /// Trail positions of every switch boundary point and the tail end, in point order. They
+    /// form the body's milestone chain: body segments run between consecutive chain positions
+    /// and alternate on/off starting from on at the head. Before a point's own spawn the trail
+    /// lookup pins it at the entry, which is exactly where the body grows from.
+    #[serde(skip_serializing)]
+    pub switch_chain: Vec<(f32, f32)>,
+    /// Draw positions of the boundary circles, or `None` where the circle is not visible: it
+    /// has not spawned yet (its own start time is the head start plus its offset) or it has
+    /// been consumed past the judgement line. The circle at switch point `i` displays the
+    /// state of the segment it *enters*: off (X) for even indices, on for odd ones.
+    #[serde(skip_serializing)]
+    pub switch_marks: Vec<Option<(f32, f32)>>,
+    /// Per-switch-point judgement state: `None` while the action is still undecided,
+    /// `Some(true)` once kept, `Some(false)` once missed. The renderer uses it to choose the
+    /// segment alpha — unjudged segments draw translucent, kept ones brighten, missed ones
+    /// stay dark. In preview there is no judgement log, so points count as kept once their
+    /// crossing time has passed; game mode reads the real log, including opponent play.
+    #[serde(skip_serializing)]
+    pub switch_point_kept: Vec<Option<bool>>,
+    /// Whether the head judgement is decided, and how. Same tri-state as the points:
+    /// `None` undecided, `Some(true)` hit, `Some(false)` missed.
+    #[serde(skip_serializing)]
+    pub head_kept: Option<bool>,
+    /// One-beat length in steps at the head arrival: the type 1 body window caps at this width
+    /// and longer holds slow the tail down proportionally. 0 when the chart has no BPM.
+    #[serde(skip_serializing)]
+    pub hold_beat_steps: f32,
     /// True after a switch head, point, or tail judgement has missed.
     #[serde(skip_serializing)]
     pub body_failed: bool,
@@ -69,6 +97,47 @@ pub struct SceneNote {
     /// aligns it with the final route segment while retaining the game's screen coordinates.
     #[serde(skip_serializing)]
     pub body_angle: f32,
+}
+
+/// Screen geometry of the playfield at the current HI-SPEED factor.
+///
+/// Every value is a pixel y on the 768x1360 playfield. `line_*` are the judgement lines, `aux_*`
+/// the lines the top objects arrive on, `entry_*` the horizontal bands the objects spawn in. At
+/// `hi_speed` 1 they are the arcade constants (1098/204/871/431/276/1026); higher factors recede
+/// the opponent half rigidly (by 822 * (k - 1) px) while the local half keeps its arcade pixels,
+/// stretching every bottom object's runway to 822 * k px in the same unchanged flight time — a
+/// viewer extension, not an arcade behaviour. The renderer must read the lines from here instead
+/// of hardcoding them, or the geometry and the simulation disagree as soon as the factor changes.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct SceneGeo {
+    pub hi_speed: f32,
+    pub line_local: i32,
+    pub line_opponent: i32,
+    pub aux_local: i32,
+    pub aux_opponent: i32,
+    pub entry_local: i32,
+    pub entry_opponent: i32,
+}
+
+impl From<rbsim::Geo> for SceneGeo {
+    fn from(geo: rbsim::Geo) -> SceneGeo {
+        SceneGeo {
+            hi_speed: geo.speed(),
+            line_local: geo.judge_line(1),
+            line_opponent: geo.judge_line(0),
+            aux_local: geo.aux_line(1),
+            aux_opponent: geo.aux_line(0),
+            entry_local: geo.entry_line(1),
+            entry_opponent: geo.entry_line(0),
+        }
+    }
+}
+
+impl Default for SceneGeo {
+    /// The arcade geometry (`hi_speed` 1), also the right lines for a blank, chart-less screen.
+    fn default() -> SceneGeo {
+        rbsim::Geo::arcade().into()
+    }
 }
 
 /// Everything a renderer needs for one frame.
@@ -80,6 +149,8 @@ pub struct Scene {
     pub bpm: f64,
     /// Viewer transport multiplier. The core default is one and the caller may change it.
     pub speed: f32,
+    /// HI-SPEED geometry the runtime table was built with.
+    pub geo: SceneGeo,
     /// Current opponent gauge, exposed for the special-note and HUD renderers.
     pub opponent_gauge: i32,
     /// Whether the opponent has an armed special note in this frame.

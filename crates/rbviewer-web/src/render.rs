@@ -14,7 +14,7 @@ use std::mem::size_of;
 
 use bytemuck::{Pod, Zeroable};
 use rbviewer_core::layout::{playfield_rect, view_transform, PLAY_H, PLAY_W};
-use rbviewer_core::{Scene, SceneNote};
+use rbviewer_core::{Scene, SceneGeo, SceneNote};
 use serde::Deserialize;
 use wasm_bindgen::JsValue;
 use web_sys::HtmlCanvasElement;
@@ -24,13 +24,9 @@ use crate::app::js_error;
 const BORDER_TOP: f32 = 80.0;
 const BORDER_BOTTOM: f32 = 1222.0;
 const BORDER_X: f32 = 36.0;
-const LINE_LOCAL: f32 = 1098.0;
-const AUX_LOCAL: f32 = 871.0;
-const LINE_OPPONENT: f32 = 204.0;
-const AUX_OPPONENT: f32 = 431.0;
-const HIT_ZONE_TOP: f32 = 976.0;
-const ENTRY_LOCAL: f32 = 276.0;
-const ENTRY_OPPONENT: f32 = 1026.0;
+// The hit-window top edge as an offset above the local judgement line (1098 - 976 = 122 at
+// hi-speed 1). The judgement windows scale with the geometry, so the tint does too.
+const HIT_ZONE_INSET: f32 = 122.0;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
@@ -457,14 +453,8 @@ impl Renderer {
     pub fn render(&mut self, scene: Option<&Scene>, show_opponent: bool) {
         let mut instances = Vec::with_capacity(256 + scene.map(|s| s.notes.len()).unwrap_or(0) * 2);
         let skin = self.skin.as_ref().filter(|skin| skin.enabled);
-        let speed = scene.map(|scene| scene.speed).unwrap_or(1.0);
-        build_background(
-            &mut instances,
-            show_opponent,
-            speed,
-            self.surface_srgb,
-            skin,
-        );
+        let geo = scene.map(|scene| scene.geo).unwrap_or_default();
+        build_background(&mut instances, show_opponent, geo, self.surface_srgb, skin);
         if let Some(scene) = scene {
             push_chain_links(&mut instances, scene, self.surface_srgb, skin);
             for note in &scene.notes {
@@ -816,10 +806,19 @@ fn draw_judge_line(
 fn build_background(
     out: &mut Vec<Instance>,
     show_opponent: bool,
-    speed: f32,
+    geo: SceneGeo,
     surface_srgb: bool,
     skin: Option<&Skin>,
 ) {
+    // Every gameplay line comes from the scene's HI-SPEED geometry: the in-field lines are the
+    // fixed arcade constants at every factor, only the entry bands recede with the speed.
+    let line_local = geo.line_local as f32;
+    let line_opponent = geo.line_opponent as f32;
+    let aux_local = geo.aux_local as f32;
+    let aux_opponent = geo.aux_opponent as f32;
+    let entry_local = geo.entry_local as f32;
+    let entry_opponent = geo.entry_opponent as f32;
+    let hit_zone_top = line_local - HIT_ZONE_INSET;
     let panel = [0.065, 0.075, 0.105, 1.0];
     push_rect(
         out,
@@ -861,12 +860,12 @@ fn build_background(
         push_rect(out, x, y, w, h, 0.0, [0.45, 0.52, 0.66, 0.38], surface_srgb);
     }
 
-    let opponent_line = opponent_line_y(speed);
+    let opponent_line = line_opponent;
     if let Some(skin) = skin {
         draw_judge_line(
             out,
             skin,
-            LINE_LOCAL,
+            line_local,
             "judge_bg_local",
             "judge_line_local",
             surface_srgb,
@@ -886,9 +885,9 @@ fn build_background(
         push_rect(
             out,
             PLAY_W / 2.0,
-            (HIT_ZONE_TOP + LINE_LOCAL) / 2.0,
+            (hit_zone_top + line_local) / 2.0,
             PLAY_W - 2.0 * BORDER_X,
-            LINE_LOCAL - HIT_ZONE_TOP,
+            line_local - hit_zone_top,
             0.0,
             [0.98, 0.35, 0.56, 0.045],
             surface_srgb,
@@ -896,7 +895,7 @@ fn build_background(
         push_rect(
             out,
             PLAY_W / 2.0,
-            LINE_LOCAL,
+            line_local,
             PLAY_W - 2.0 * BORDER_X,
             3.0,
             0.0,
@@ -909,7 +908,7 @@ fn build_background(
     push_rect(
         out,
         PLAY_W / 2.0,
-        AUX_LOCAL,
+        aux_local,
         PLAY_W - 2.0 * BORDER_X,
         1.5,
         0.0,
@@ -919,7 +918,7 @@ fn build_background(
     push_rect(
         out,
         PLAY_W / 2.0,
-        ENTRY_LOCAL,
+        entry_local,
         PLAY_W - 2.0 * BORDER_X,
         1.0,
         0.0,
@@ -930,7 +929,7 @@ fn build_background(
         push_rect(
             out,
             x,
-            AUX_LOCAL,
+            aux_local,
             14.0,
             14.0,
             4.0,
@@ -955,7 +954,7 @@ fn build_background(
         push_rect(
             out,
             PLAY_W / 2.0,
-            opponent_line + AUX_OPPONENT - LINE_OPPONENT,
+            aux_opponent,
             PLAY_W - 2.0 * BORDER_X,
             1.5,
             0.0,
@@ -965,7 +964,7 @@ fn build_background(
         push_rect(
             out,
             PLAY_W / 2.0,
-            opponent_line + ENTRY_OPPONENT - LINE_OPPONENT,
+            entry_opponent,
             PLAY_W - 2.0 * BORDER_X,
             1.0,
             0.0,
@@ -976,7 +975,7 @@ fn build_background(
             push_rect(
                 out,
                 x,
-                opponent_line + AUX_OPPONENT - LINE_OPPONENT,
+                aux_opponent,
                 12.0,
                 12.0,
                 4.0,
@@ -985,10 +984,6 @@ fn build_background(
             );
         }
     }
-}
-
-fn opponent_line_y(speed: f32) -> f32 {
-    LINE_OPPONENT - (speed.clamp(0.05, 8.0) - 1.0) * 900.0
 }
 
 fn push_chain_links(
@@ -1074,17 +1069,11 @@ fn push_textured_note(
 
     match note.kind {
         0 | 3 => {
-            let (role, fallback) = if note.isset == 1 {
-                (
-                    format!("wide_small_{side}"),
-                    format!("obj_bigbang_small_{colour}"),
-                )
-            } else if note.isset == 2 {
-                (
-                    format!("wide_big_{side}"),
-                    format!("obj_bigbang_big_{colour}"),
-                )
-            } else if note.gold {
+            // `isset` is the arcade's wide-note judgement width, not a sprite selector: in the
+            // original footage the wide ("bigbang") tap/slide objects fly as ordinary round
+            // notes. The `obj_bigbang_*` capsules only show up as the hit effect of a struck
+            // wide note, never as an object in flight.
+            let (role, fallback) = if note.gold {
                 (format!("gold_{side}"), format!("obj_gold_{colour}"))
             } else if note.top {
                 (format!("top_{side}"), format!("obj_top_{colour}"))
@@ -1112,17 +1101,7 @@ fn push_textured_note(
         }
         1 | 4 => {
             let is_switch = note.kind == 4;
-            let (head_role, head_fallback) = if note.isset == 1 {
-                (
-                    format!("wide_small_{side}"),
-                    format!("obj_bigbang_small_{colour}"),
-                )
-            } else if note.isset == 2 {
-                (
-                    format!("wide_big_{side}"),
-                    format!("obj_bigbang_big_{colour}"),
-                )
-            } else if is_switch {
+            let (head_role, head_fallback) = if is_switch {
                 let (role, fallback) = if note.switch_on {
                     ("switch_head_on", "swich_on")
                 } else {
@@ -1188,34 +1167,73 @@ fn push_textured_note(
             let tail = skin.role_or(&tail_role, &tail_fallback);
             let tail_bg = skin.role_or(&tail_bg_role, &tail_bg_fallback);
             if is_switch {
-                let on = skin
-                    .role("switch_body_on")
-                    .or_else(|| skin.sprites.get("swich_long_body_on"));
-                let off = skin
-                    .role("switch_body_off")
-                    .or_else(|| skin.sprites.get("swich_long_body_off"));
-                if let (Some(on), Some(off)) = (on, off) {
-                    push_switch_body(out, note, on, off, skin, surface_srgb);
-                } else if let Some(body) = body {
-                    push_body_sprite(out, note, body, skin, surface_srgb, body_alpha(note));
-                }
-                push_tail_end(out, note, tail, tail_bg, skin, surface_srgb);
+                // The body routine also draws the tail-end treatment: a semicircle cap when
+                // the final segment is on, the boundary circle otherwise.
+                push_switch_body(out, note, skin, surface_srgb);
             } else if let Some(body) = body {
                 push_body_sprite(out, note, body, skin, surface_srgb, body_alpha(note));
                 push_tail_end(out, note, tail, tail_bg, skin, surface_srgb);
             }
-            push_sprite(
-                out,
-                note_x,
-                note_y,
-                head.w as f32,
-                head.h as f32,
-                head,
-                skin.atlas_w,
-                skin.atlas_h,
-                tint,
-                surface_srgb,
-            );
+            // Every long hold carries a semicircle cap at its head end too, underneath the
+            // head sprite: the body sprite (92 px) is wider than the head circle (72 px), so
+            // the body's leading edge would otherwise show square corners. The cap is scaled
+            // to the body width and rotated PI past the chord angle — the sprite's dome
+            // points up at rotation zero, and the chord angle already aligns sprite-up with
+            // the tail-to-head direction, so the extra half turn faces the dome forward,
+            // out of the body, exactly like the tail cap faces backwards at the other end.
+            if note.body_visible_px > 1.0 {
+                let (_, angle) = body_chord(note, (note_x, note_y));
+                let tint = [1.0, 1.0, 1.0, body_alpha(note)];
+                for cap in [tail_bg, tail].into_iter().flatten() {
+                    let scale = 92.0 / cap.w as f32;
+                    push_sprite_rotated(
+                        out,
+                        note_x,
+                        note_y,
+                        cap.w as f32 * scale,
+                        cap.h as f32 * scale,
+                        cap,
+                        skin.atlas_w,
+                        skin.atlas_h,
+                        tint,
+                        surface_srgb,
+                        angle + std::f32::consts::PI,
+                    );
+                }
+            }
+            // Long-note heads carry a directional lower arc.  The atlas stores that arc in
+            // local +Y, alongside the body texture, so the head must use the same chord angle
+            // as the body.  Leaving it axis-aligned makes diagonal holds look detached and
+            // changes which side of the head the arc is drawn on.
+            if note.kind == 1 && note.isset == 0 {
+                let (_, angle) = body_chord(note, (note_x, note_y));
+                push_sprite_rotated(
+                    out,
+                    note_x,
+                    note_y,
+                    head.w as f32,
+                    head.h as f32,
+                    head,
+                    skin.atlas_w,
+                    skin.atlas_h,
+                    tint,
+                    surface_srgb,
+                    angle,
+                );
+            } else {
+                push_sprite(
+                    out,
+                    note_x,
+                    note_y,
+                    head.w as f32,
+                    head.h as f32,
+                    head,
+                    skin.atlas_w,
+                    skin.atlas_h,
+                    tint,
+                    surface_srgb,
+                );
+            }
             true
         }
         _ => false,
@@ -1255,9 +1273,21 @@ fn body_chord(note: &SceneNote, head: (f32, f32)) -> ((f32, f32), f32) {
     ((dx, dy), note.body_angle)
 }
 
-/// Tail-end cap sprites, attached at the body's actual tail end. The cap is drawn whenever the
-/// body is visible: it rides the tail while the body grows during flight and while it retracts
-/// towards the head during the hold.
+/// Tail-end cap sprites, attached at the body's *clamped* tail end: when the trail gap is
+/// longer than the one-beat body window the cap must sit at the body quad's end, not at the
+/// raw trail position, otherwise it detaches and floats as a phantom object.
+fn clamped_tail_end(note: &SceneNote, head: (f32, f32)) -> Option<(f32, f32)> {
+    let (tx, ty) = note.tail_pos?;
+    let dx = head.0 - tx;
+    let dy = head.1 - ty;
+    let len = dx.hypot(dy);
+    if len <= 0.5 {
+        return None;
+    }
+    let width = len.min(note.body_visible_px);
+    Some((head.0 - dx / len * width, head.1 - dy / len * width))
+}
+
 fn push_tail_end(
     out: &mut Vec<Instance>,
     note: &SceneNote,
@@ -1267,13 +1297,13 @@ fn push_tail_end(
     surface_srgb: bool,
 ) {
     let Some(tail) = tail else { return };
-    let Some((tx, ty)) = note.tail_pos else {
-        return;
-    };
     if note.body_visible_px <= 1.0 {
         return;
     }
     let (note_x, note_y) = note_position(note);
+    let Some((tx, ty)) = clamped_tail_end(note, (note_x, note_y)) else {
+        return;
+    };
     let (_, angle) = body_chord(note, (note_x, note_y));
     if let Some(tail_bg) = tail_bg {
         push_sprite_rotated(
@@ -1318,7 +1348,7 @@ fn push_body_sprite(
     }
     let (note_x, note_y) = note_position(note);
     let ((ux, uy), angle) = body_chord(note, (note_x, note_y));
-    let Some((tx, ty)) = note.tail_pos else {
+    let Some((tx, ty)) = clamped_tail_end(note, (note_x, note_y)) else {
         return;
     };
     // The quad spans the chord from the tail end to the head: it grows out of the entry point
@@ -1343,71 +1373,248 @@ fn push_body_sprite(
     let _ = (ux, uy);
 }
 
-fn push_switch_body(
+/// Draw a straight body piece between two screen points, rotated onto the piece's direction.
+/// The striped body textures are uniform along their long axis, so stretching keeps the
+/// stripes intact no matter how long the piece is.
+fn push_body_piece(
     out: &mut Vec<Instance>,
-    note: &SceneNote,
-    on: &Sprite,
-    off: &Sprite,
+    from: (f32, f32),
+    to: (f32, f32),
+    sprite: &Sprite,
     skin: &Skin,
     surface_srgb: bool,
+    alpha: f32,
 ) {
-    if note.body_visible_px <= 1.0 || note.body_window_steps <= 0.0 {
+    let dx = to.0 - from.0;
+    let dy = to.1 - from.1;
+    let length = dx.hypot(dy);
+    if length <= 1.0 {
         return;
     }
-    let Some((tx, ty)) = note.tail_pos else {
+    push_sprite_rotated(
+        out,
+        (from.0 + to.0) * 0.5,
+        (from.1 + to.1) * 0.5,
+        sprite.w as f32,
+        length,
+        sprite,
+        skin.atlas_w,
+        skin.atlas_h,
+        [1.0, 1.0, 1.0, alpha],
+        surface_srgb,
+        dx.atan2(dy),
+    );
+}
+
+/// Switch-long body: the head plus the milestone chain along its own trail. Segments between
+/// consecutive chain positions alternate on/off starting from on at the head; each segment is
+/// its own rotated quad, so the purple off parts show exactly where the arcade shows them and
+/// the body can bend through sway points. Every visible boundary circle is drawn on top of
+/// its joint: the circle at switch point `i` displays the state of the segment it enters —
+/// off (X) for even indices, on for odd ones. Circles still pinned at the entry overlap the
+/// leading circle and are skipped.
+///
+/// The last milestone is the tail end. When the final segment is on (an odd number of switch
+/// points, so the player is still holding when the note ends) the tail needs no release
+/// marker: the arcade draws the yellow semicircle cap there instead of a boundary circle.
+/// When the final segment is off the tail end is a re-press moment and keeps its on circle.
+fn push_switch_body(out: &mut Vec<Instance>, note: &SceneNote, skin: &Skin, surface_srgb: bool) {
+    let Some(on) = skin
+        .role("switch_body_on")
+        .or_else(|| skin.sprites.get("swich_long_body_on"))
+    else {
         return;
     };
-    let (note_x, note_y) = note_position(note);
-    let (_, angle) = body_chord(note, (note_x, note_y));
-    // The visible window covers `body_visible_px` pixels along the tail->head chord. Phases
-    // inside the window map linearly onto it: the tail end is the trailing edge of the window,
-    // which advances while the body retracts during the hold.
-    let width = (note_x - tx).hypot(note_y - ty);
-    if width <= 1.0 {
+    let Some(off) = skin
+        .role("switch_body_off")
+        .or_else(|| skin.sprites.get("swich_long_body_off"))
+    else {
         return;
+    };
+    let Some(on_circle) = skin
+        .role("switch_head_on")
+        .or_else(|| skin.sprites.get("swich_on"))
+    else {
+        return;
+    };
+    let Some(off_circle) = skin
+        .role("switch_head_off")
+        .or_else(|| skin.sprites.get("swich_off_00"))
+    else {
+        return;
+    };
+    let alpha = body_alpha(note);
+    let head = note_position(note);
+    let mut chain: Vec<(f32, f32)> = vec![head];
+    chain.extend(note.switch_chain.iter().copied());
+    // The gold/purple stripes are structural and present from the moment the body exists;
+    // alpha carries the judgement state. Unjudged segments draw translucent, a kept action
+    // lights them up, and the lighting cascades: a failed re-press means the player was not
+    // holding at all, so every later release is failed as well and the rest of the body
+    // never lights. (User-verified arcade behaviour, 2026-11-27.)
+    let mut lit = note.head_kept;
+    let mut piece_alphas: Vec<f32> = Vec::new();
+    for i in 0..chain.len().saturating_sub(1) {
+        let state = if i == 0 {
+            lit
+        } else {
+            match note.switch_point_kept.get(i - 1).copied().flatten() {
+                Some(true) => {
+                    lit = Some(true);
+                    lit
+                }
+                Some(false) => {
+                    lit = Some(false);
+                    lit
+                }
+                None => lit,
+            }
+        };
+        let factor = match state {
+            Some(true) => 1.0,
+            Some(false) => 0.31,
+            None => 0.57,
+        };
+        piece_alphas.push(alpha * factor);
     }
-    let ux = (note_x - tx) / width;
-    let uy = (note_y - ty) / width;
-    let phase = (-note.c0).max(0) as f32;
-    let visible_steps = note.body_visible_px / note.body_px.max(1.0) * note.body_window_steps;
-    let end = phase.max(visible_steps);
-    let start = (end - visible_steps).max(0.0);
-    let mut bounds = vec![start, end];
-    bounds.extend(
-        note.switch_points
-            .iter()
-            .map(|point| *point as f32)
-            .filter(|point| *point > start && *point < end),
-    );
-    bounds.sort_by(f32::total_cmp);
-    let scale = width / visible_steps.max(1.0);
-    for pair in bounds.windows(2) {
-        let a = pair[0];
-        let b = pair[1];
-        let length = (b - a) * scale;
-        if length <= 1.0 {
+    for (i, pair) in chain.windows(2).enumerate() {
+        let sprite = if i.is_multiple_of(2) { on } else { off };
+        push_body_piece(
+            out,
+            pair[0],
+            pair[1],
+            sprite,
+            skin,
+            surface_srgb,
+            piece_alphas.get(i).copied().unwrap_or(alpha),
+        );
+    }
+    let tail_index = note.switch_marks.len().saturating_sub(1);
+    let on_final = !note.switch_points.is_empty() && note.switch_points.len() % 2 == 1;
+    if on_final {
+        let tail_alpha = piece_alphas.last().copied().unwrap_or(alpha);
+        push_switch_tail_cap(out, note, head, skin, surface_srgb, tail_alpha);
+    }
+    let head_tint = if note.waiting { 0.72 } else { 1.0 };
+    let mut last_drawn: Option<(f32, f32)> = None;
+    for (i, mark) in note.switch_marks.iter().enumerate() {
+        // The on-final tail end carries the semicircle cap instead of a circle.
+        if on_final && i == tail_index {
             continue;
         }
-        let at = (a + b) * 0.5;
-        let on_state = note
-            .switch_points
-            .iter()
-            .filter(|point| **point as f32 <= at)
-            .count()
-            .is_multiple_of(2);
-        let sprite = if on_state { on } else { off };
-        // Distance of the segment centre from the tail end along the chord.
-        let distance = (at - start) * scale;
-        push_sprite_rotated(
+        let Some((mx, my)) = mark else { continue };
+        // Unspawned points sit exactly on the leading entry-clamped circle; draw only the
+        // first circle of a coincident run. The head sprite is drawn after this body, so a
+        // circle overlapping the head hides underneath and needs no skip of its own.
+        if let Some((px, py)) = last_drawn {
+            if (px - mx).hypot(py - my) <= 1.0 {
+                continue;
+            }
+        }
+        last_drawn = Some((*mx, *my));
+        let sprite = if i.is_multiple_of(2) {
+            off_circle
+        } else {
+            on_circle
+        };
+        push_sprite(
             out,
-            tx + ux * distance,
-            ty + uy * distance,
+            *mx,
+            *my,
             sprite.w as f32,
-            length,
+            sprite.h as f32,
             sprite,
             skin.atlas_w,
             skin.atlas_h,
-            [1.0, 1.0, 1.0, body_alpha(note)],
+            [1.0, 1.0, 1.0, head_tint],
+            surface_srgb,
+        );
+    }
+}
+
+/// The semicircle cap closing an on-final switch-long body: the same `long_tail_switch` sprite
+/// pair the arcade draws at the tail end of a held switch note, rotated onto the final
+/// segment's direction. The tail end of a switch long is the last milestone, which coincides
+/// with the body's clamped tail end.
+fn push_switch_tail_cap(
+    out: &mut Vec<Instance>,
+    note: &SceneNote,
+    head: (f32, f32),
+    skin: &Skin,
+    surface_srgb: bool,
+    alpha: f32,
+) {
+    if note.body_visible_px <= 1.0 {
+        return;
+    }
+    let Some(&(tx, ty)) = note.switch_chain.last() else {
+        return;
+    };
+    let tail_role = if note.top {
+        "switch_tail_top"
+    } else if note.local {
+        "switch_tail_local"
+    } else {
+        "switch_tail_opponent"
+    };
+    let bg_role = if note.top {
+        "switch_tail_bg_top"
+    } else if note.local {
+        "switch_tail_bg_local"
+    } else {
+        "switch_tail_bg_opponent"
+    };
+    let tail = skin
+        .role(tail_role)
+        .or_else(|| skin.sprites.get("long_tail_switch"));
+    let tail_bg = skin
+        .role(bg_role)
+        .or_else(|| skin.sprites.get("long_tail_bg_switch"));
+    // The cap dome faces out of the body, along the final segment direction (previous
+    // milestone towards the tail). The rotation that faces the dome along a direction
+    // (dx, dy) is atan2(-dx, -dy): sprite-up (0, -1) maps to (-sin, -cos) in the shader's
+    // rotation matrix, so the plain direction atan2 would face the dome back into the
+    // body. Falls back to the overall chord when the milestones have not separated yet;
+    // the chord points tail-to-head, which already is the correct tail-cap angle.
+    let angle = if note.switch_chain.len() >= 2 {
+        let &(px, py) = &note.switch_chain[note.switch_chain.len() - 2];
+        let dx = tx - px;
+        let dy = ty - py;
+        if dx.hypot(dy) > 1.0 {
+            (-dx).atan2(-dy)
+        } else {
+            body_chord(note, head).1
+        }
+    } else {
+        body_chord(note, head).1
+    };
+    let tint = [1.0, 1.0, 1.0, alpha];
+    if let Some(bg) = tail_bg {
+        push_sprite_rotated(
+            out,
+            tx,
+            ty,
+            bg.w as f32,
+            bg.h as f32,
+            bg,
+            skin.atlas_w,
+            skin.atlas_h,
+            tint,
+            surface_srgb,
+            angle,
+        );
+    }
+    if let Some(cap) = tail {
+        push_sprite_rotated(
+            out,
+            tx,
+            ty,
+            cap.w as f32,
+            cap.h as f32,
+            cap,
+            skin.atlas_w,
+            skin.atlas_h,
+            tint,
             surface_srgb,
             angle,
         );
@@ -1442,67 +1649,116 @@ fn push_note(out: &mut Vec<Instance>, note: &SceneNote, surface_srgb: bool, skin
         body[2] *= 0.62;
         body[3] *= 0.42;
         let width = 92.0;
-        let body_dx = note.body_angle.sin();
-        let body_dy = note.body_angle.cos();
         let (note_x, note_y) = note_position(note);
+        // The body's head end is capped underneath the head circle, like the skin sprites.
+        push_rect(
+            out,
+            note_x,
+            note_y,
+            width,
+            width,
+            width / 2.0,
+            [color[0], color[1], color[2], body_alpha(note) * 0.62],
+            surface_srgb,
+        );
         if note.kind == 4 {
-            let phase = (-note.c0).max(0) as f32;
-            let visible_steps =
-                note.body_visible_px / note.body_px.max(1.0) * note.body_window_steps.max(1.0);
-            let end = phase.max(visible_steps);
-            let start = (end - visible_steps).max(0.0);
-            let scale = note.body_px / note.body_window_steps.max(1.0);
-            let mut bounds = vec![start, end];
-            bounds.extend(
-                note.switch_points
-                    .iter()
-                    .map(|point| *point as f32)
-                    .filter(|point| *point > start && *point < end),
-            );
-            bounds.sort_by(f32::total_cmp);
-            for pair in bounds.windows(2) {
-                let a = pair[0];
-                let b = pair[1];
-                let length = (b - a) * scale;
+            // Geometric twin of `push_switch_body`: alternating segments along the milestone
+            // chain, boundary circles as solid dots at the visible joints. An on-final tail
+            // end drops its dot and closes the last segment with a rounded cap instead. The
+            // alpha cascade mirrors the textured path: unjudged translucent, kept lit,
+            // failed dark.
+            let on_final = !note.switch_points.is_empty() && note.switch_points.len() % 2 == 1;
+            let tail_index = note.switch_marks.len().saturating_sub(1);
+            let mut chain: Vec<(f32, f32)> = vec![(note_x, note_y)];
+            chain.extend(note.switch_chain.iter().copied());
+            let mut lit = note.head_kept;
+            for (i, pair) in chain.windows(2).enumerate() {
+                let dx = pair[1].0 - pair[0].0;
+                let dy = pair[1].1 - pair[0].1;
+                let length = dx.hypot(dy);
                 if length <= 1.0 {
                     continue;
                 }
-                let at = (a + b) * 0.5;
-                let on_state = note
-                    .switch_points
-                    .iter()
-                    .filter(|point| **point as f32 <= at)
-                    .count()
-                    .is_multiple_of(2);
+                if i >= 1 {
+                    if let Some(kept) = note.switch_point_kept.get(i - 1).copied().flatten() {
+                        lit = Some(kept);
+                    }
+                }
+                let factor = match lit {
+                    Some(true) => 1.0,
+                    Some(false) => 0.31,
+                    None => 0.57,
+                };
                 let mut segment = body;
-                if !on_state {
+                if !i.is_multiple_of(2) {
                     segment[0] *= 0.58;
                     segment[1] *= 0.58;
                     segment[2] *= 0.58;
                 }
-                segment[3] = body_alpha(note);
-                let distance = (start + end - a - b) * 0.5 * scale;
+                segment[3] = body_alpha(note) * factor;
+                let cap = if on_final && i + 2 == chain.len() {
+                    width / 2.0
+                } else {
+                    10.0
+                };
                 push_rotated_rect(
                     out,
-                    note_x - body_dx * distance,
-                    note_y - body_dy * distance,
+                    (pair[0].0 + pair[1].0) * 0.5,
+                    (pair[0].1 + pair[1].1) * 0.5,
+                    width,
+                    length,
+                    cap,
+                    segment,
+                    surface_srgb,
+                    dx.atan2(dy),
+                );
+            }
+            let mut last_drawn: Option<(f32, f32)> = None;
+            for (i, mark) in note.switch_marks.iter().enumerate() {
+                if on_final && i == tail_index {
+                    continue;
+                }
+                let Some(mark) = mark else { continue };
+                if let Some((px, py)) = last_drawn {
+                    if (px - mark.0).hypot(py - mark.1) <= 1.0 {
+                        continue;
+                    }
+                }
+                last_drawn = Some(*mark);
+                push_rect(
+                    out,
+                    mark.0,
+                    mark.1,
+                    56.0,
+                    56.0,
+                    28.0,
+                    [color[0], color[1], color[2], body_alpha(note)],
+                    surface_srgb,
+                );
+            }
+        } else if let Some((tx, ty)) = clamped_tail_end(note, (note_x, note_y)) {
+            let dx = note_x - tx;
+            let dy = note_y - ty;
+            let length = dx.hypot(dy);
+            if length > 1.0 {
+                push_rotated_rect(
+                    out,
+                    (note_x + tx) * 0.5,
+                    (note_y + ty) * 0.5,
                     width,
                     length,
                     10.0,
-                    segment,
+                    body,
                     surface_srgb,
-                    note.body_angle,
+                    dx.atan2(dy),
                 );
-            }
-            if note.body_visible_px + 1.0 >= note.body_px {
-                let tail_distance = note.body_px + 36.0 - 8.0;
                 push_rotated_rect(
                     out,
-                    note_x - body_dx * tail_distance,
-                    note_y - body_dy * tail_distance,
-                    72.0,
-                    72.0,
-                    18.0,
+                    tx,
+                    ty,
+                    64.0,
+                    32.0,
+                    14.0,
                     [
                         body[0] * 0.86,
                         body[1] * 0.86,
@@ -1510,35 +1766,17 @@ fn push_note(out: &mut Vec<Instance>, note: &SceneNote, surface_srgb: bool, skin
                         body_alpha(note),
                     ],
                     surface_srgb,
-                    note.body_angle,
+                    dx.atan2(dy),
                 );
             }
-        } else {
-            let center_x = note_x - body_dx * note.body_visible_px * 0.5;
-            let center_y = note_y - body_dy * note.body_visible_px * 0.5;
-            push_rotated_rect(
-                out,
-                center_x,
-                center_y,
-                width,
-                note.body_visible_px,
-                10.0,
-                body,
-                surface_srgb,
-                note.body_angle,
-            );
         }
     }
     // The exported arcade heads are 72x72 for taps, slides, long notes and switch notes. The
-    // slide's wider judgement rectangle is an input rule, so it does not widen the sprite.
+    // slide's wider judgement rectangle is an input rule, so it does not widen the sprite;
+    // neither does `isset` — wide notes fly as ordinary round notes in the original game.
     let (w, h, r) = match note.kind {
         1 | 3 | 4 => (72.0, 72.0, 20.0),
         _ => (72.0, 72.0, 16.0),
-    };
-    let (w, h, r) = match note.isset {
-        1 => (240.0, 72.0, 22.0),
-        2 => (360.0, 72.0, 22.0),
-        _ => (w, h, r),
     };
     let scale = if note.top { 0.88 } else { 1.0 };
     push_rect(

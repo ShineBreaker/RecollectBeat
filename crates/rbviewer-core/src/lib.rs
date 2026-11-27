@@ -29,7 +29,7 @@ pub mod scene;
 
 pub use info::{ChartInfo, KindCounts};
 pub use playback::{CaptureObs, CaptureReport, Mode, Options, Playback, DEFAULT_SEED};
-pub use scene::{Scene, SceneNote};
+pub use scene::{Scene, SceneGeo, SceneNote};
 
 /// The arcade game's logic rate. Every step is 1/60 s of chart time.
 pub const LOGIC_HZ: f64 = 60.0;
