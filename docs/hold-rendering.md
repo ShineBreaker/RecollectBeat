@@ -6,7 +6,7 @@ rbviewer 实现模型。区别于 `verification.md`(逐帧对拍统计),这里�
 
 - `[录屏]` `/home/brokenshine/Downloads/Screenrecorder-2026-11-25-22-35-39-992.mp4`
   (Broken WHITE HARD,864x1920,29.83fps,118.5s,玩家基本全程漏拍——反而能干净观察物体行为)
-- `[compare]` 仓库根 `compare.mp4`(左原版右 rbviewer)
+- `[compare]` 本机仓库根 `compare.mp4`(左原版右 rbviewer;本地未跟踪文件,不入库)
 - `[谱面]` ply 语料全库扫描 + `rbtools ply2json` 转换结果
 - `[规则]` 用户逐字给出的原版行为规则
 - `[推断]` 未经实测确认的实现选择
