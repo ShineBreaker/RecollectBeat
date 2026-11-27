@@ -58,7 +58,12 @@ Web 端为了兼容性使用 wgpu 的 **WebGL2** 后端；Android 端使用 wgpu
 - 曲目音频经 WebAudio `AudioBuffer` 播放，谱面时间由 `AudioContext.currentTime` 推导；打击音按
   `rbsim` 判定日志增量触发，headless 下可用 `tick()` 验证；
 - 播放条的密度时间轴由 `Playback::note_density` 生成，与渲染/判定使用同一份 runtime 表；拖动
-  seek、A–B 循环与调速不改变判定日志。
+  seek、A–B 循环与调速不改变判定日志；
+- HI-SPEED（流速）几何管线：`rbsim::Geo` 把对方半场作为刚性整体后移 `round(822·(k−1))` px，
+  本地半场线系固定、入场线跟随对侧判定线内缩 72 px，runway 恰好 ×k 而时间轴不变；
+  `Runtime::build_with_speed` / `Options::hi_speed` / `Scene.geo` / wasm
+  `set_options` 第 5 参是同一条链，wasm 与原生判定哈希在 k=2 下一致。正式游戏可直接复用该模型
+  做流速设置。
 
 ## 4. 本工具不验证什么
 
@@ -70,6 +75,8 @@ Web 端为了兼容性使用 wgpu 的 **WebGL2** 后端；Android 端使用 wgpu
   没有做逐帧绘制矩形比对；
 - 两次原地路线改写的触发条件（run1a 的 note 200 / 883：模板头改成当前像素、摆动点重算；普通反弹
   对象的头点等于源对象目标点，468 张表里 467 张）；
+- HI-SPEED 的原版依据：流速缩放模型是 viewer 扩展，没有任何原版采样背书（原版只有一个 `hi_speed=1`
+  几何）；与原版的唯一对应关系是"流速提升时对方判定线后移"这条行为描述；
 - AutoPlay 与原版街机自身 AutoPlay（stage+0x5c=1，EDX=1 判定路径）的逐事件对拍；本工具的
   AutoPlay 是共享核心的独立实现，不宣称与原版同一套调度；
 - 曲库元数据/曲绘的版权与完整性：它们只从本机原版数据导出到仓库外，供预览使用；正式 Android

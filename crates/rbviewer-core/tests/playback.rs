@@ -8,6 +8,8 @@ use rbviewer_core::{frame_at_time, time_at_frame, Mode, Options, Playback};
 
 const FIXTURE: &str = include_str!("../../../tests/fixtures/synthetic.json");
 const PINNED: &str = include_str!("../../../tests/fixtures/synthetic.game-hash.txt");
+const PINNED_HISPEED2: &str =
+    include_str!("../../../tests/fixtures/synthetic.game-hash-hispeed2.txt");
 
 #[test]
 fn fixture_hash_matches_the_pinned_native_value() {
@@ -24,6 +26,87 @@ fn fixture_hash_matches_the_pinned_native_value() {
         playback.game_state().unwrap().events,
         pinned["events"].as_u64().unwrap() as usize
     );
+}
+
+#[test]
+fn hi_speed2_hash_matches_the_pinned_native_value() {
+    let pinned: serde_json::Value = serde_json::from_str(PINNED_HISPEED2).unwrap();
+    let mut playback = Playback::new(
+        chart(),
+        Options {
+            hi_speed: 2.0,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    let hash = playback.run_to_end().expect("game mode hash");
+    assert_eq!(
+        format!("0x{hash:016x}"),
+        pinned["hash"].as_str().unwrap(),
+        "regenerate tests/fixtures/synthetic.game-hash-hispeed2.txt only for an intended rule change"
+    );
+    assert_eq!(playback.frame(), pinned["frame"].as_i64().unwrap() as i32);
+    assert_eq!(
+        playback.game_state().unwrap().events,
+        pinned["events"].as_u64().unwrap() as usize,
+        "the event count is speed-independent (same objects, same schedule)"
+    );
+}
+
+#[test]
+fn hi_speed2_recedes_the_opponent_half_and_scales_the_runway() {
+    let playback = Playback::new(
+        chart(),
+        Options {
+            hi_speed: 2.0,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    let geo = playback.scene().geo;
+    assert_eq!(geo.hi_speed, 2.0);
+    // The local half never moves: the aux/judgement spacing stays the arcade 227 at every
+    // factor.
+    assert_eq!(geo.line_local, 1098);
+    assert_eq!(geo.aux_local, 871);
+    assert_eq!(geo.line_local - geo.aux_local, 227);
+    // The opponent half recedes rigidly by 822 * (k - 1), keeping its own 227 spacing.
+    assert_eq!(geo.line_opponent, 204 - 822);
+    assert_eq!(geo.aux_opponent, 431 - 822);
+    assert_eq!(geo.line_opponent - geo.aux_opponent, -227);
+    // The local entry line follows the receded opposing line (inset 72); the opponent entry
+    // stays on the fixed local line.
+    assert_eq!(geo.entry_local, -546);
+    assert_eq!(geo.entry_opponent, 1026);
+    // hi_speed 1 is the arcade geometry.
+    let arcade = Playback::new(chart(), Options::default())
+        .unwrap()
+        .scene()
+        .geo;
+    assert_eq!(arcade.line_local, 1098);
+    assert_eq!(arcade.line_opponent, 204);
+    assert_eq!(arcade.entry_local, 276);
+    assert_eq!(arcade.entry_opponent, 1026);
+}
+
+#[test]
+fn invalid_hi_speed_is_rejected() {
+    assert!(Playback::new(
+        chart(),
+        Options {
+            hi_speed: 0.5,
+            ..Options::default()
+        }
+    )
+    .is_err());
+    assert!(Playback::new(
+        chart(),
+        Options {
+            hi_speed: f32::NAN,
+            ..Options::default()
+        }
+    )
+    .is_err());
 }
 
 fn chart() -> Chart {

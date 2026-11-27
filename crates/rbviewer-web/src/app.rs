@@ -62,23 +62,30 @@ impl Viewer {
         self.render();
     }
 
-    /// Change seed / player side / mode, keeping the current play time.
+    /// Change seed / player side / mode / HI-SPEED factor, keeping the current play time.
+    /// `hi_speed` scales the entry runway by receding the opponent half (1.0 is the
+    /// arcade geometry); the transport speed is a separate control, see `set_speed`.
     pub fn set_options(
         &mut self,
         seed: u32,
         player_side: u8,
         show_opponent: bool,
         mode: &str,
+        hi_speed: f32,
     ) -> Result<String, JsValue> {
         let mode = Mode::parse(mode).ok_or_else(|| js_error(format!("unknown mode {mode}")))?;
         if player_side > 1 {
             return Err(js_error("player_side must be 0 or 1"));
+        }
+        if !hi_speed.is_finite() || !(1.0..=4.0).contains(&hi_speed) {
+            return Err(js_error("hi_speed must be in 1.0..=4.0"));
         }
         let options = Options {
             seed,
             player_side,
             show_opponent,
             mode,
+            hi_speed,
         };
         if let Some(playback) = &mut self.playback {
             playback.rebuild(options).map_err(js_error)?;
@@ -359,6 +366,7 @@ impl Viewer {
             "player_side": self.options.player_side,
             "show_opponent": self.options.show_opponent,
             "mode": self.options.mode.as_str(),
+            "hi_speed": self.options.hi_speed,
         })
     }
 

@@ -118,8 +118,21 @@
                     <option value="1">side 1</option>
                   </select>
                 </div>
-                <label class="check"><input id="showOpponent" type="checkbox" checked> 绘制对面半场</label>
+                <label class="check"><input id="showOpponent" type="checkbox"> 绘制对面半场</label>
                 <label class="check"><input id="useSkin" type="checkbox" disabled> 原版贴图</label>
+                <div class="row gap">
+                  <label for="hiSpeed" class="grow">流速 HI-SPEED</label>
+                  <select id="hiSpeed" class="short">
+                    <option value="1" selected>1.0</option>
+                    <option value="1.5">1.5</option>
+                    <option value="2">2.0</option>
+                    <option value="2.5">2.5</option>
+                    <option value="3">3.0</option>
+                    <option value="3.5">3.5</option>
+                    <option value="4">4.0</option>
+                  </select>
+                </div>
+                <p class="hint">流速把对方半场整体后移（与原版一致）：本地判定线/辅助线固定不动、线间距不变，时间轴不变，对象用相同的飞行时间跑 k 倍的入场路程。k=2 起对方半场完全出屏，这也是默认不绘制对面半场的原因。原版街机恒为 1.0，对拍验证也只覆盖 1.0。</p>
                 <div class="row gap">
                   <label for="seed" class="grow">随机种子</label>
                   <input id="seed" class="mono seed" type="text" value="0x6b04d9dc" spellcheck="false">

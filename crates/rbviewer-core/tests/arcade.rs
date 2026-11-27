@@ -77,6 +77,9 @@ fn web_viewer_core_matches_the_arcade_run4_capture() {
                 player_side,
                 show_opponent: true,
                 mode: Mode::Game,
+                // Arcade comparisons are pinned to the original geometry: the
+                // capture verification only covers hi_speed 1.0.
+                hi_speed: 1.0,
             },
         )
         .expect("playback");

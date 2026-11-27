@@ -12,7 +12,7 @@ use serde_json::json;
 
 fn usage() -> ! {
     eprintln!(
-        "usage: rbviewer-hash <chart.json> [--seed N|0xN] [--side 0|1] [--opponent] [--preview]"
+        "usage: rbviewer-hash <chart.json> [--seed N|0xN] [--side 0|1] [--opponent] [--preview] [--hi-speed K]"
     );
     std::process::exit(2);
 }
@@ -66,6 +66,16 @@ fn main() {
                 options.mode = Mode::Preview;
                 i += 1;
             }
+            "--hi-speed" => {
+                let Some(value) = args.get(i + 1) else {
+                    usage()
+                };
+                options.hi_speed = value.parse::<f32>().unwrap_or_else(|_| {
+                    eprintln!("invalid hi-speed: {value}");
+                    std::process::exit(2);
+                });
+                i += 2;
+            }
             other => {
                 eprintln!("unknown argument: {other}");
                 usage();
@@ -94,6 +104,7 @@ fn main() {
             "player_side": options.player_side,
             "show_opponent": options.show_opponent,
             "mode": options.mode.as_str(),
+            "hi_speed": options.hi_speed,
         },
     });
     println!("{}", serde_json::to_string_pretty(&value).unwrap());

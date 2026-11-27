@@ -129,11 +129,15 @@ async function main() {
       if (!song) throw new Error(`unknown song ${id}`);
       return loadSong(song, diff);
     },
-    async setOptions(seedHex, side, opponent, mode) {
+    async setOptions(seedHex, side, opponent, mode, hiSpeed) {
       $('seed').value = seedHex;
       $('playerSide').value = String(side);
       $('showOpponent').checked = Boolean(opponent);
       $('mode').value = MODES.includes(mode) ? mode : 'auto';
+      if (hiSpeed != null) {
+        const hs = Number(hiSpeed);
+        if (Number.isFinite(hs) && hs >= 1 && hs <= 4) $('hiSpeed').value = String(hs);
+      }
       return applyOptions();
     },
     setTime(t) {
@@ -246,6 +250,10 @@ async function handleUrlParams() {
   if (params.has('opponent')) $('showOpponent').checked = params.get('opponent') !== '0';
   if (params.get('settings') === '1') setSettingsOpen(true);
   if (params.has('speed')) setSpeed(params.get('speed'));
+  if (params.has('hispeed')) {
+    const hs = Number(params.get('hispeed'));
+    if (Number.isFinite(hs) && hs >= 1 && hs <= 4) $('hiSpeed').value = String(hs);
+  }
   if (params.has('q')) {
     $('search').value = params.get('q');
     state.filters.query = $('search').value;
@@ -508,7 +516,7 @@ function syncOptionsBeforeLoad() {
   if (!state.viewer) return;
   try {
     const options = readOptions();
-    state.viewer.set_options(options.seed, options.side, options.opponent, options.mode);
+    state.viewer.set_options(options.seed, options.side, options.opponent, options.mode, options.hiSpeed);
   } catch {
     /* an invalid seed keeps the previous viewer options; set_chart reports no error for that */
   }
@@ -531,6 +539,7 @@ function applyLoaded(loaded, keepTime = false) {
 
   $('seed').value = loaded.options.seed_hex;
   $('playerSide').value = String(loaded.options.player_side);
+  $('hiSpeed').value = String(loaded.options.hi_speed ?? 1);
   $('showOpponent').checked = loaded.options.show_opponent;
   $('mode').value = loaded.options.mode;
 
@@ -905,6 +914,7 @@ function readOptions() {
     side: Number($('playerSide').value) === 1 ? 1 : 0,
     opponent: $('showOpponent').checked,
     mode: $('mode').value,
+    hiSpeed: Number($('hiSpeed').value) || 1,
   };
 }
 
@@ -923,7 +933,7 @@ async function applyOptions() {
   if (wasPlaying) stopClock();
   try {
     const loaded = JSON.parse(
-      state.viewer.set_options(options.seed, options.side, options.opponent, options.mode),
+      state.viewer.set_options(options.seed, options.side, options.opponent, options.mode, options.hiSpeed),
     );
     state.viewer.set_speed(state.speed);
     if (state.loaded) {
@@ -1560,6 +1570,7 @@ function bindUi() {
   });
   $('playerSide').addEventListener('change', applyOptions);
   $('showOpponent').addEventListener('change', applyOptions);
+  $('hiSpeed').addEventListener('change', applyOptions);
   $('useSkin').addEventListener('change', () => {
     state.viewer.set_skin_enabled($('useSkin').checked);
     state.viewer.advance(state.time);

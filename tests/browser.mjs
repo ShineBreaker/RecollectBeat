@@ -23,6 +23,9 @@ const CHROMIUM = process.env.CHROMIUM || 'chromium';
 const PINNED = JSON.parse(
   fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'synthetic.game-hash.txt'), 'utf8'),
 );
+const PINNED_HISPEED2 = JSON.parse(
+  fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'synthetic.game-hash-hispeed2.txt'), 'utf8'),
+);
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -80,7 +83,9 @@ async function startChrome(profile) {
       '--no-sandbox',
       '--disable-dev-shm-usage',
       '--use-gl=angle',
-      '--use-angle=swiftshader',
+      // SwiftShader is the GPU-less default; some drivers return a null WebGL2 context for it,
+      // so RB_ANGLE can select another ANGLE backend (for example `gl`) on those machines.
+      `--use-angle=${process.env.RB_ANGLE || 'swiftshader'}`,
       '--enable-unsafe-swiftshader',
       '--remote-debugging-port=0',
       `--user-data-dir=${profile}`,
@@ -400,7 +405,7 @@ async function main() {
     await waitFor(cdp, sessionId, 'window.__rbViewer && window.__rbViewer.ready');
     const defaultState = await evaluate(cdp, sessionId, 'window.__rbViewer.state()');
     assert.equal(defaultState.options.mode, 'auto', 'the web page defaults to AutoPlay');
-    assert.equal(defaultState.options.show_opponent, true, 'both halves are drawn by default');
+    assert.equal(defaultState.options.show_opponent, false, 'the opponent half is hidden by default');
 
     const library = await evaluate(cdp, sessionId, 'window.__rbViewer.library()');
     assert.equal(library.source, 'arcade');
@@ -682,6 +687,46 @@ async function main() {
       events: auto.state.game.events,
     };
 
+    // ---- hi-speed 2: scaled geometry, same schedule, pinned wasm hash -------------------------
+    await cdp.send(
+      'Page.navigate',
+      { url: `${base}?chart=synthetic.json&paused=1&mode=game&hispeed=2` },
+      sessionId,
+    );
+    await waitFor(
+      cdp,
+      sessionId,
+      `window.__rbViewer && window.__rbViewer.ready && window.__rbViewer.loaded().loaded && window.__rbViewer.state().options.hi_speed === 2`,
+    );
+    const hsState = await evaluate(cdp, sessionId, 'window.__rbViewer.state()');
+    assert.equal(hsState.options.hi_speed, 2, 'the hi-speed select must feed the viewer options');
+    const hsDebug = await evaluate(cdp, sessionId, 'window.__rbViewer.debug()');
+    const geo = hsDebug.scene.geo;
+    assert.equal(geo.hi_speed, 2);
+    assert.equal(geo.line_local, 1098, 'the local judgement line never moves');
+    assert.equal(geo.aux_local, 871, 'the local aux line keeps its arcade pixel');
+    assert.equal(geo.line_local - geo.aux_local, 227, 'the local line spacing is fixed');
+    assert.equal(geo.line_opponent, 204 - 822, 'the opponent line recedes off-screen');
+    assert.equal(geo.aux_opponent, 431 - 822, 'the opponent aux line recedes with it');
+    assert.equal(geo.line_opponent - geo.aux_opponent, -227, 'the opponent spacing is fixed too');
+    assert.equal(geo.entry_local, -546, 'the local entry follows the receded opposing line');
+    assert.equal(geo.entry_opponent, 1026, 'the opponent entry stays on the fixed local line');
+    // The flight *time* is unchanged: note 1 still arrives on its arcade frame.
+    const hsRun = await evaluate(cdp, sessionId, 'window.__rbViewer.runToEnd()');
+    assert.equal(hsRun.hash, PINNED_HISPEED2.hash, 'wasm hi-speed hash must match the pinned native hash');
+    assert.equal(hsRun.events, PINNED_HISPEED2.events, 'the event count is speed-independent');
+    assert.equal(hsRun.frame, PINNED_HISPEED2.frame);
+    assert.notEqual(hsRun.hash, PINNED.hash, 'hi-speed moves the event pixels, so the hash differs');
+    const hsShot = await cdp.send('Page.captureScreenshot', { format: 'png' }, sessionId);
+    fs.writeFileSync(path.join(OUT, 'browser-hispeed.png'), Buffer.from(hsShot.data, 'base64'));
+    results.hispeed = { hash: hsRun.hash, events: hsRun.events, geo };
+    // Back to the arcade geometry for the rest of the checks.
+    await evaluate(
+      cdp,
+      sessionId,
+      `window.__rbViewer.setOptions('0x6b04d9dc', 0, true, 'auto', 1)`,
+    );
+
     // ---- preview mode: every object, and a reflected object at its target pixel -----------------
     await cdp.send(
       'Page.navigate',
@@ -804,12 +849,12 @@ async function main() {
       assert.equal(report.route_waiting_ok, 6860);
       assert.equal(report.route_waiting_bad, 0);
       assert.equal(report.route_unexplained, 0);
-      assert.equal(report.exact, 31840);
-      assert.equal(report.late_one, 442);
+      assert.equal(report.exact, 31850);
+      assert.equal(report.late_one, 441);
       assert.equal(report.early_one, 14);
       assert.equal(report.subpixel, 61);
       assert.equal(report.missing, 198);
-      assert.equal(report.unexplained, 141);
+      assert.equal(report.unexplained, 132);
       results.arcade = {
         chart: arcade.chart,
         seed: arcade.seed,
