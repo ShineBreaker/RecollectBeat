@@ -55,12 +55,15 @@ class Linker:
     def __init__(self) -> None:
         self.linked = 0
         self.copied = 0
+        self.skipped = 0
         self.bytes = 0
 
     def file(self, src: Path, dst: Path) -> None:
         dst.parent.mkdir(parents=True, exist_ok=True)
         try:
             if dst.exists() and os.path.samefile(src, dst):
+                self.skipped += 1
+                self.bytes += src.stat().st_size
                 return
         except OSError:
             pass
@@ -203,8 +206,8 @@ def main() -> int:
     print(
         f"site: {out}\n"
         f"  songs={len(songs)} charts={len(chart_list)} "
-        f"files={linker.linked + linker.copied} "
-        f"(hard-linked={linker.linked} copied={linker.copied})\n"
+        f"files={linker.linked + linker.copied + linker.skipped} "
+        f"(hard-linked={linker.linked} copied={linker.copied} skipped={linker.skipped})\n"
         f"  size={linker.bytes / (1 << 30):.2f} GiB"
     )
     if linker.copied:
