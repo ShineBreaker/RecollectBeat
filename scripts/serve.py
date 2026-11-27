@@ -56,6 +56,7 @@ class Handler(SimpleHTTPRequestHandler):
     jacket_names: frozenset[str]
     sfx_files: frozenset[str]
     chart_files: list[dict[str, object]]
+    ui_sprites: frozenset[str]
 
     def __init__(self, *args, **kwargs):
         self._cache_seconds = 0
@@ -194,16 +195,30 @@ class Handler(SimpleHTTPRequestHandler):
         if self.skin is None:
             self.send_text("no skin directory configured\n", HTTPStatus.NOT_FOUND)
             return
-        if relative not in ("atlas.json", "atlas.png"):
+        if relative in ("atlas.json", "atlas.png"):
+            allowed = True
+            target = self.skin / relative
+        elif relative == "ui/ui.json":
+            allowed = True
+            target = self.skin / relative
+        elif relative.startswith("ui/"):
+            # UI chrome images are whitelisted by the exported manifest's file names; arbitrary
+            # files under ui/ stay unreachable.
+            allowed = relative[len("ui/"):] in self.ui_sprites
+            target = self.skin / relative
+        else:
+            allowed = False
+            target = self.skin / relative
+        if not allowed:
             self.send_text("skin file not allowed\n", HTTPStatus.NOT_FOUND)
             return
         try:
-            target = (self.skin / relative).resolve()
+            target = target.resolve()
             target.relative_to(self.skin)
         except (OSError, ValueError):
             self.send_text("invalid skin path\n", HTTPStatus.BAD_REQUEST)
             return
-        self.send_file(target, self.guess_type(str(target)))
+        self.send_file(target, self.guess_type(str(target)), CACHE_ASSET)
 
     def send_file(self, target: Path, content_type: str, cache_seconds: int = 0):
         if not target.is_file():
@@ -511,6 +526,20 @@ def main() -> int:
             file=sys.stderr,
         )
 
+    ui_sprites: frozenset[str] = frozenset()
+    ui_manifest = skin / "ui" / "ui.json" if skin is not None else None
+    if ui_manifest is not None and ui_manifest.is_file():
+        try:
+            ui_data = json.loads(ui_manifest.read_text(encoding="utf-8"))
+            sprites = ui_data.get("sprites") if isinstance(ui_data, dict) else None
+            if isinstance(sprites, dict):
+                ui_sprites = frozenset(
+                    str(entry.get("file")) if isinstance(entry, dict) and entry.get("file") else f"{name}.png"
+                    for name, entry in sprites.items()
+                )
+        except (OSError, ValueError) as exc:
+            print(f"cannot read ui manifest: {exc}", file=sys.stderr)
+
     Handler.root = root
     Handler.charts = charts
     Handler.skin = skin
@@ -522,6 +551,7 @@ def main() -> int:
     Handler.audio_names = audio_names
     Handler.jacket_names = jacket_names
     Handler.sfx_files = sfx_files
+    Handler.ui_sprites = ui_sprites
     Handler.chart_files = scan_charts(fumens) if fumens else (scan_charts(charts) if charts else [])
     if charts:
         print(f"charts: {len(Handler.chart_files)} JSON files", file=sys.stderr)

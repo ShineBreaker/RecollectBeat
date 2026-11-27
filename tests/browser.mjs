@@ -534,7 +534,7 @@ async function main() {
         window.__rbViewer.setSpeed(1);
         const resetSpeed = window.__rbViewer.transport().speed;
         window.__rbViewer.openSettings(true);
-        const settingsOpen = !document.getElementById('settingsPanel').classList.contains('hidden');
+        const settingsOpen = !document.getElementById('settingsOverlay').classList.contains('hidden');
         window.__rbViewer.openSettings(false);
         return { ab, label, playing, after, resetSpeed, settingsOpen };
       })()`,

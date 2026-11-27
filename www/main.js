@@ -31,6 +31,8 @@ const state = {
   librarySource: '',
   songs: [],
   selection: null,
+  browse: null,
+  bpmCache: new Map(),
   trackMeta: null,
   density: null,
   playing: false,
@@ -63,6 +65,8 @@ const state = {
   sfxToken: 0,
   sfxLoading: null,
   audioCtx: null,
+  masterGain: null,
+  volume: 0.8,
   eventCursor: null,
   sfxPlayed: 0,
   lastStatus: '',
@@ -105,7 +109,9 @@ async function main() {
   sizeTimeline();
   bindUi();
   updateModeUi();
+  renderDetail();
   await loadSkin();
+  softenCardSelect();
   await initLibrary();
   await applyOptions();
 
@@ -475,7 +481,10 @@ async function loadChartFromPath(path, meta = null) {
         path,
       };
       state.selection = { id: found.song.id, diff: found.diff };
+      state.browse = { id: found.song.id, diff: found.diff };
       markSelection();
+      refreshCards(found.song.id);
+      renderDetail();
     }
   }
   state.trackMeta = meta;
@@ -489,6 +498,7 @@ async function loadSong(song, diff) {
   if (!target) return null;
   const chart = song.charts[target];
   state.selection = { id: song.id, diff: target };
+  state.browse = { id: song.id, diff: target };
   state.trackMeta = {
     id: song.id,
     title: song.title,
@@ -498,6 +508,8 @@ async function loadSong(song, diff) {
     path: chart.path,
   };
   markSelection();
+  refreshCards(song.id);
+  renderDetail();
   updateTrackLabel();
   const row = document.querySelector(`.song[data-song="${cssEscape(song.id)}"]`);
   if (row) row.scrollIntoView({ block: 'nearest' });
@@ -635,6 +647,43 @@ async function loadSkin() {
   } catch (error) {
     $('skinStats').textContent = '未导出（几何示意）';
     console.warn('skin not loaded:', error);
+  }
+}
+
+/// card_select.png 的内区蒙着一层 alpha≈40% 的洋红染色,原样盖在卡内容上太重。
+/// 这里把那层染色(alpha<200 的洋红像素)降到 1/4,金饰框与上下横杠不动,
+/// 处理后缓存成 blob URL 写进 --card-select-url 给 .song.active::after 用。
+async function softenCardSelect() {
+  try {
+    const response = await fetch('/skin/ui/card_select.png', { cache: 'force-cache' });
+    if (!response.ok) return;
+    const bitmap = await createImageBitmap(await response.blob());
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    if (!context) return;
+    context.drawImage(bitmap, 0, 0);
+    const image = context.getImageData(0, 0, bitmap.width, bitmap.height);
+    const data = image.data;
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      const a = data[i + 3];
+      if (a > 20 && a < 200 && r > 150 && b > 100 && g < r - 40) {
+        data[i + 3] = Math.round(a * 0.25);
+      }
+    }
+    context.putImageData(image, 0, 0);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+    if (!blob) return;
+    document.documentElement.style.setProperty(
+      '--card-select-url',
+      `url("${URL.createObjectURL(blob)}")`,
+    );
+  } catch {
+    /* 失败就用原贴图 */
   }
 }
 
@@ -816,6 +865,29 @@ function renderLibrary() {
     ? `${list.length} / ${state.songs.length} 首`
     : `${state.songs.length} 首`;
   markSelection();
+  // 横向压缩需要布局完成后才能量 scrollWidth
+  requestAnimationFrame(() => {
+    for (const row of $('songList').children) {
+      squeezeText(row.querySelector('.song-title'));
+      squeezeText(row.querySelector('.song-artist'));
+    }
+  });
+}
+
+function songDiffs(song) {
+  const diffs = DIFFS.filter((diff) => song.charts[diff]);
+  if (diffs.length === 0 && song.charts.x) diffs.push('x');
+  return diffs;
+}
+
+/// 原版的曲名/艺术家不省略,而是横向压缩到框内(天ノ弱 vs KOROBUSHKA 的字宽差可见)。
+/// 用 scaleX 实现,压缩下限 55%,再压不住才截断。
+function squeezeText(el) {
+  el.style.transform = '';
+  const overflow = el.scrollWidth - el.clientWidth;
+  if (overflow <= 0) return;
+  const ratio = Math.max(0.55, el.clientWidth / el.scrollWidth);
+  el.style.transform = `scaleX(${ratio.toFixed(3)})`;
 }
 
 function songRow(song) {
@@ -825,14 +897,13 @@ function songRow(song) {
   row.tabIndex = 0;
   row.setAttribute('role', 'listitem');
 
-  let jacket;
   const coverUrl = song.cover && song.dir
     ? '/library/cover/' + encodeURIComponent(song.dir)
     : song.jacket
       ? '/library/jacket/' + encodeURIComponent(song.jacket) + '.png'
       : null;
   if (coverUrl) {
-    jacket = document.createElement('img');
+    const jacket = document.createElement('img');
     jacket.className = 'jacket';
     jacket.loading = 'lazy';
     jacket.alt = '';
@@ -840,13 +911,13 @@ function songRow(song) {
     jacket.addEventListener('error', () => {
       const placeholder = document.createElement('div');
       placeholder.className = 'jacket';
-      placeholder.textContent = song.id.slice(0, 4);
       jacket.replaceWith(placeholder);
     });
+    row.appendChild(jacket);
   } else {
-    jacket = document.createElement('div');
+    const jacket = document.createElement('div');
     jacket.className = 'jacket';
-    jacket.textContent = song.id.slice(0, 4);
+    row.appendChild(jacket);
   }
 
   const main = document.createElement('div');
@@ -860,36 +931,58 @@ function songRow(song) {
   artist.textContent = song.artist || '—';
   const meta = document.createElement('div');
   meta.className = 'song-meta';
-  meta.textContent = [song.id, song.version_name, song.hasType4 ? 'type 4' : null]
-    .filter(Boolean)
-    .join(' · ');
   main.append(title, artist, meta);
+  row.appendChild(main);
 
-  const levels = document.createElement('div');
-  levels.className = 'levels';
-  const diffs = DIFFS.filter((diff) => song.charts[diff]);
-  if (diffs.length === 0 && song.charts.x) diffs.push('x');
-  for (const diff of diffs) {
-    const chart = song.charts[diff];
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = diff === 'x' ? 'lv lv-none' : `lv lv-${diff}`;
-    button.dataset.diff = diff;
-    button.textContent = chart.level != null ? String(chart.level) : diff === 'x' ? '载入' : '–';
-    button.title = diff === 'x' ? '载入谱面' : `${DIFF_NAMES[diff]} · level ${chart.level ?? '?'}`;
-    if (chart.type4) {
-      button.classList.add('lv-type4');
-      button.title += ' · type 4（开关长条）';
-    }
-    levels.appendChild(button);
+  const diffLabel = document.createElement('div');
+  diffLabel.className = 'card-diff-label';
+  row.appendChild(diffLabel);
+
+  const orb = document.createElement('div');
+  orb.className = 'card-orb';
+  row.appendChild(orb);
+
+  // browser.mjs 用 lv-type4 计数含开关长条的难度数;视觉上是宝珠右上角的金点。
+  for (const diff of songDiffs(song)) {
+    if (!song.charts[diff]?.type4) continue;
+    const mark = document.createElement('span');
+    mark.className = 'lv-type4';
+    mark.dataset.diff = diff;
+    row.appendChild(mark);
   }
 
-  row.append(jacket, main, levels);
+  updateCard(row, song);
   return row;
 }
 
+/// Repaint one card's difficulty-dependent chrome without rebuilding the row, so the grid
+/// keeps its scroll position and image elements when the displayed difficulty cycles.
+function updateCard(row, song) {
+  const diff = displayDiff(song);
+  const chart = song.charts[diff];
+  row.classList.remove('diff-b', 'diff-m', 'diff-h', 'diff-w', 'diff-s', 'diff-x');
+  row.classList.add(`diff-${diff}`);
+  row.dataset.diff = diff;
+  const orb = row.querySelector('.card-orb');
+  orb.className = `card-orb ${diff}`;
+  orb.classList.toggle('has-type4', Boolean(chart?.type4));
+  const digits = difDigits(diff, chart?.level);
+  orb.replaceChildren(digits);
+  const label = row.querySelector('.card-diff-label');
+  label.className = `card-diff-label ${diff}`;
+  label.textContent = diff === 'x' ? '' : DIFF_NAMES[diff] || diff;
+}
+
+/// The difficulty a card currently displays: the browse selection's diff while the song is
+/// selected, otherwise the preferred one.
+function displayDiff(song) {
+  if (state.browse?.id === song.id && song.charts[state.browse.diff]) return state.browse.diff;
+  if (state.selection?.id === song.id && song.charts[state.selection.diff]) return state.selection.diff;
+  return preferredDiff(song) ?? 'x';
+}
+
 function markSelection() {
-  const selected = state.selection;
+  const selected = state.browse;
   for (const row of $('songList').children) {
     row.classList.toggle('active', Boolean(selected && row.dataset.song === selected.id));
   }
@@ -897,6 +990,236 @@ function markSelection() {
 
 function chartPathFromSong(song, diff) {
   return song?.charts?.[diff]?.path ?? null;
+}
+
+// ---------------------------------------------------------------- detail panel
+
+/// Select a song in the music-select sense: the card highlights, the detail panel shows it and
+/// the decision button arms. Nothing loads until the decide button or Enter; tapping the same
+/// card again cycles its difficulty instead, mirroring the arcade flow.
+function selectBrowse(song) {
+  if (!song) return;
+  const diffs = songDiffs(song);
+  if (diffs.length === 0) return;
+  if (state.browse?.id === song.id) {
+    const index = diffs.indexOf(state.browse.diff);
+    const next = diffs[(index + 1) % diffs.length];
+    state.browse = { id: song.id, diff: next };
+  } else {
+    const keep = state.selection?.id === song.id && diffs.includes(state.selection.diff)
+      ? state.selection.diff
+      : null;
+    state.browse = {
+      id: song.id,
+      diff: keep ?? (diffs.includes(preferredDiff(song)) ? preferredDiff(song) : diffs[0]),
+    };
+  }
+  markSelection();
+  refreshCards(song.id);
+  renderDetail();
+  const row = document.querySelector(`.song[data-song="${cssEscape(song.id)}"]`);
+  if (row) row.scrollIntoView({ block: 'nearest' });
+}
+
+function refreshCards(songId) {
+  const song = findSong(songId);
+  const row = document.querySelector(`.song[data-song="${cssEscape(songId)}"]`);
+  if (song && row) updateCard(row, song);
+}
+
+/// 贴图族名: BASIC/MEDIUM/HARD 用单字母,WHITE HARD 一族全部是 ``wh`` 后缀
+/// (宝珠底 main_dif_base_wh、大字 main_dif_wh、数字 main_difas_wh_NN);
+/// SPECIAL 与文件谱面没有字形,归入白紫族。
+function difasKey(diff) {
+  return diff === 'b' || diff === 'm' || diff === 'h' ? diff : 'wh';
+}
+
+/// 原版宝珠里的等级数字是烘焙字形: ``main_difas_<族>_NN`` 是等级 NN+1 的完整数字
+/// (一张图,不用拼接),文件里没有 level 1 的字形(difas_00 就是「1」)。
+function difDigits(diff, level) {
+  const holder = document.createElement('span');
+  holder.className = 'lv-digits';
+  if (!Number.isFinite(level) || level < 1 || level > 15) return holder;
+  const family = difasKey(diff);
+  const img = document.createElement('img');
+  img.alt = String(level);
+  img.src = `/skin/ui/main_difas_${family}_${String(level - 1).padStart(2, '0')}.png`;
+  holder.appendChild(img);
+  return holder;
+}
+
+function renderDetail() {
+  const song = state.browse ? findSong(state.browse.id) : null;
+  const detail = $('detail');
+  detail.classList.toggle('empty-detail', !song);
+  $('decide').disabled = !song;
+
+  const diffnameImg = $('detailDiffname');
+  const jacketBox = $('detailJacket');
+  jacketBox.replaceChildren();
+  if (song) {
+    const coverUrl = song.cover && song.dir
+      ? '/library/cover/' + encodeURIComponent(song.dir)
+      : song.jacket
+        ? '/library/jacket/' + encodeURIComponent(song.jacket) + '.png'
+        : null;
+    if (coverUrl) {
+      const img = document.createElement('img');
+      img.alt = '';
+      img.src = coverUrl;
+      img.addEventListener('error', () => img.remove());
+      jacketBox.appendChild(img);
+    }
+    $('detailTitle').textContent = song.title;
+    $('detailArtist').textContent = song.artist || '—';
+    $('detailBpm').textContent = '…';
+    fillDetailBpm(song, state.browse.diff);
+    // 原版大字: WHITE HARD 就是紫色的 HARD,文件名后缀是 wh
+    const nameKey = ['b', 'm', 'h'].includes(state.browse.diff) ? state.browse.diff : 'wh';
+    diffnameImg.src = `/skin/ui/main_dif_${nameKey}.png`;
+    diffnameImg.alt = DIFF_NAMES[state.browse.diff] || '';
+    diffnameImg.classList.remove('hidden');
+  } else {
+    $('detailTitle').textContent = '从下方选择乐曲';
+    $('detailArtist').textContent = '—';
+    $('detailBpm').textContent = '—';
+    diffnameImg.classList.add('hidden');
+  }
+
+  // 原版只有三个宝珠槽: BASIC / MEDIUM / HARD。WHITE HARD 不是第四个槽,
+  // 而是 HARD 槽的切换态——再点一次已选中的 HARD 宝珠在两者之间翻转。
+  const orbs = $('detailOrbs');
+  orbs.replaceChildren();
+  if (!song) return;
+  const slots = [
+    { diffs: ['b'], name: 'b' },
+    { diffs: ['m'], name: 'm' },
+    { diffs: ['h', 'w'], name: 'h' },
+  ];
+  if (!slots.some(({ diffs }) => diffs.some((diff) => song.charts[diff])) && song.charts.x) {
+    slots[2] = { diffs: ['x'], name: 'h' };
+  }
+  for (const slot of slots) {
+    const available = slot.diffs.filter((diff) => song.charts[diff]);
+    const current = available.includes(state.browse.diff);
+    // HARD 槽未选中时总是显示红色 HARD;只有选中后循环到 WHITE HARD 才变白紫
+    const shownDiff = current ? state.browse.diff : slot.diffs[0] && song.charts[slot.diffs[0]] ? slot.diffs[0] : available[0];
+    const chart = shownDiff ? song.charts[shownDiff] : null;
+    const key = difasKey(shownDiff ?? slot.diffs[0]);
+    // 有 WHITE HARD 的曲子,HARD 槽交错叠放两颗宝珠:备用珠缩小退到左后方露出一截,
+    // 一眼可知还有另一个难度(原版做法)。前台珠全尺寸,选中哪个哪个在前。
+    const stacked = slot.name === 'h' && song.charts.h && song.charts.w;
+    const frontDiff = stacked && current && state.browse.diff === 'w' ? 'w' : 'h';
+    const backDiff = frontDiff === 'w' ? 'h' : 'w';
+
+    const orb = document.createElement('button');
+    orb.type = 'button';
+    orb.className = `dslot ${key}${stacked ? ' stacked' : ''}`;
+    orb.dataset.diff = shownDiff ?? slot.diffs[0];
+    orb.disabled = !chart;
+    orb.classList.toggle('available', Boolean(chart));
+    orb.classList.toggle('current', current);
+    orb.title = chart
+      ? `${DIFF_NAMES[shownDiff] || shownDiff} · level ${chart.level ?? '?'}`
+      : `${DIFF_NAMES[slot.diffs[0]]} · 无此难度`;
+
+    if (stacked) {
+      const backChart = song.charts[backDiff];
+      const backKey = difasKey(backDiff);
+      const back = document.createElement('span');
+      back.className = 'dslot-back';
+      back.title = `${DIFF_NAMES[backDiff]} · level ${backChart.level ?? '?'}`;
+      const backBanner = document.createElement('img');
+      backBanner.className = 'dslot-back-banner';
+      backBanner.alt = '';
+      backBanner.src = `/skin/ui/main_dif_title_${backKey === 'wh' ? 'wh' : backKey}.png`;
+      back.appendChild(backBanner);
+      const backBall = document.createElement('span');
+      backBall.className = 'dslot-back-orb';
+      backBall.style.backgroundImage = `url("/skin/ui/main_dif_base_${backKey}.png")`;
+      back.appendChild(backBall);
+      const backDigits = difDigits(backDiff, backChart.level);
+      backDigits.classList.add('dslot-back-digits');
+      back.appendChild(backDigits);
+      orb.appendChild(back);
+    }
+
+    const banner = document.createElement('img');
+    banner.className = 'dslot-banner';
+    banner.alt = '';
+    banner.src = `/skin/ui/main_dif_title_${key === 'wh' ? 'wh' : slot.name}.png`;
+    orb.appendChild(banner);
+
+    const ball = document.createElement('span');
+    ball.className = 'dslot-orb';
+    ball.style.backgroundImage = `url("/skin/ui/main_dif_base_${key}.png")`;
+    orb.appendChild(ball);
+
+    const digits = difDigits(shownDiff ?? slot.diffs[0], chart?.level);
+    digits.classList.add('dslot-digits');
+    orb.appendChild(digits);
+
+    if (chart?.type4) {
+      const mark = document.createElement('span');
+      mark.className = 'lv-type4-mark';
+      mark.title = 'type 4（开关长条）';
+      orb.appendChild(mark);
+    }
+    if (chart) {
+      orb.addEventListener('click', (event) => {
+        if (!state.browse || state.browse.id !== song.id) return;
+        let next = available[0];
+        if (available.includes(state.browse.diff)) {
+          next = available[(available.indexOf(state.browse.diff) + 1) % available.length];
+        }
+        if (stacked) {
+          // 点中后方露出的一截(前台珠左缘 0.3H 之前)直接选中那个难度,不必先翻过前台
+          const rect = orb.getBoundingClientRect();
+          if (event.clientX - rect.left < rect.height * 0.3 && state.browse.diff !== backDiff) {
+            next = backDiff;
+          }
+        }
+        state.browse = { id: song.id, diff: next };
+        markSelection();
+        refreshCards(song.id);
+        renderDetail();
+      });
+      orb.addEventListener('dblclick', () => decidePlay());
+    }
+    orbs.appendChild(orb);
+  }
+}
+
+/// The chart JSON carries the BPM table; read it once per path and cache it so the detail panel
+/// can show BPM before the chart is loaded.
+async function fillDetailBpm(song, diff) {
+  const path = song.charts?.[diff]?.path;
+  const box = $('detailBpm');
+  const apply = (bpm) => {
+    if (state.browse?.id === song.id) box.textContent = bpm != null ? String(Math.round(bpm)) : '—';
+  };
+  if (!path) {
+    apply(state.trackMeta?.id === song.id ? state.loaded?.info?.start_bpm : null);
+    return;
+  }
+  if (!state.bpmCache.has(path)) {
+    state.bpmCache.set(
+      path,
+      fetch('/api/chart?path=' + encodeURIComponent(path))
+        .then((response) => (response.ok ? response.json() : null))
+        .then((data) => (data && Number.isFinite(data.startbpm) ? data.startbpm : null))
+        .catch(() => null),
+    );
+  }
+  apply(await state.bpmCache.get(path));
+}
+
+function decidePlay() {
+  const song = state.browse ? findSong(state.browse.id) : null;
+  if (!song) return;
+  loadSong(song, state.browse.diff).then((loaded) => {
+    if (loaded) startClock();
+  });
 }
 
 // ---------------------------------------------------------------- options
@@ -1091,11 +1414,11 @@ function drawTimeline() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   ctx.clearRect(0, 0, width, height);
 
-  ctx.fillStyle = '#0a0d14';
+  ctx.fillStyle = '#14100a';
   ctx.fillRect(0, 0, width, height);
 
   if (!state.density || !Array.isArray(state.density.counts) || state.density.counts.length === 0) {
-    ctx.strokeStyle = '#202533';
+    ctx.strokeStyle = '#3a2c14';
     ctx.lineWidth = Math.max(1, dpr);
     ctx.beginPath();
     ctx.moveTo(0, height / 2);
@@ -1117,7 +1440,7 @@ function drawTimeline() {
   if (state.ab.a != null && state.ab.b != null && state.ab.b > state.ab.a) {
     const x1 = xAtTime(state.ab.a, width);
     const x2 = xAtTime(state.ab.b, width);
-    ctx.fillStyle = 'rgba(255, 179, 71, 0.10)';
+    ctx.fillStyle = 'rgba(240, 200, 90, 0.12)';
     ctx.fillRect(x1, 0, x2 - x1, height);
   }
 
@@ -1128,21 +1451,21 @@ function drawTimeline() {
     const norm = Math.log1p(count) / logMax;
     const barH = 2 * dpr + norm * usable;
     const x = i * barW;
-    ctx.fillStyle = t <= state.time ? '#ffb347' : '#3a4154';
+    ctx.fillStyle = t <= state.time ? '#f0c55e' : '#4a3a1c';
     ctx.fillRect(x, baseline - barH, Math.max(1, barW - gap), barH);
   }
 
   // A / B markers.
   if (state.ab.a != null) {
     const x = xAtTime(state.ab.a, width);
-    ctx.fillStyle = '#7ed957';
+    ctx.fillStyle = '#8cd060';
     ctx.fillRect(x, 0, 2 * dpr, height);
     ctx.font = `${10 * dpr}px monospace`;
     ctx.fillText('A', Math.min(width - 10 * dpr, x + 4 * dpr), 11 * dpr);
   }
   if (state.ab.b != null) {
     const x = xAtTime(state.ab.b, width);
-    ctx.fillStyle = '#ff6b6b';
+    ctx.fillStyle = '#ff7a6b';
     ctx.fillRect(x, 0, 2 * dpr, height);
     ctx.font = `${10 * dpr}px monospace`;
     ctx.fillText('B', Math.max(0, x - 12 * dpr), 11 * dpr);
@@ -1150,13 +1473,13 @@ function drawTimeline() {
 
   if (state.hoverTime != null && !state.timelineDragging) {
     const x = xAtTime(state.hoverTime, width);
-    ctx.fillStyle = 'rgba(255,255,255,0.18)';
+    ctx.fillStyle = 'rgba(255,255,255,0.16)';
     ctx.fillRect(x, 0, Math.max(1, dpr), height);
   }
 
   // Playhead.
   const px = xAtTime(state.time, width);
-  ctx.fillStyle = '#55d6e8';
+  ctx.fillStyle = '#ffe9a8';
   ctx.fillRect(px - Math.max(1, dpr), 0, Math.max(2, 2 * dpr), height);
   ctx.beginPath();
   ctx.moveTo(px - 4 * dpr, 0);
@@ -1177,7 +1500,14 @@ function updateTimelineTip(event, wrap) {
   const x = clamp(event.clientX - rect.left, 0, rect.width);
   state.hoverTime = timeAtX(x, rect.width);
   const tip = $('timelineTip');
-  tip.textContent = formatClock(state.hoverTime);
+  let text = formatClock(state.hoverTime);
+  if (state.density?.counts?.length) {
+    const span = Math.max(1e-9, state.end - state.first);
+    const bin = Math.floor(((state.hoverTime - state.first) / span) * state.density.counts.length);
+    const count = state.density.counts[bin];
+    if (count) text += ` · ${count} obj`;
+  }
+  tip.textContent = text;
   tip.style.left = `${clamp(x, 36, rect.width - 36)}px`;
   tip.classList.remove('hidden');
 }
@@ -1234,11 +1564,19 @@ function ensureAudioContext() {
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return null;
     state.audioCtx = new Ctx();
+    // 主音量: 曲目音频与打击音都经过同一个 GainNode,滑条实时生效
+    state.masterGain = state.audioCtx.createGain();
+    state.masterGain.gain.value = state.volume;
+    state.masterGain.connect(state.audioCtx.destination);
   }
   if (state.audioCtx.state === 'suspended') {
     state.audioCtx.resume().catch(() => {});
   }
   return state.audioCtx;
+}
+
+function masterOutput(ctx) {
+  return state.masterGain || ctx.destination;
 }
 
 function loadAudioFile(file) {
@@ -1311,7 +1649,7 @@ function startAudioAt(time) {
   const source = ctx.createBufferSource();
   source.buffer = buffer;
   source.playbackRate.value = state.speed;
-  source.connect(ctx.destination);
+  source.connect(masterOutput(ctx));
   source.onended = () => {
     if (state.audioSource === source) state.audioSource = null;
   };
@@ -1465,7 +1803,7 @@ function playEvent(row) {
   source.buffer = buffer;
   const gain = ctx.createGain();
   gain.gain.value = player === 0 ? 0.75 : 0.45;
-  source.connect(gain).connect(ctx.destination);
+  source.connect(gain).connect(masterOutput(ctx));
   source.start();
   state.sfxPlayed += 1;
 }
@@ -1474,7 +1812,7 @@ function playEvent(row) {
 
 function setSettingsOpen(open) {
   state.settingsOpen = Boolean(open);
-  $('settingsPanel').classList.toggle('hidden', !state.settingsOpen);
+  $('settingsOverlay').classList.toggle('hidden', !state.settingsOpen);
   $('settingsToggle').setAttribute('aria-expanded', String(state.settingsOpen));
 }
 
@@ -1619,9 +1957,16 @@ function bindUi() {
     const row = event.target.closest('.song');
     if (!row) return;
     const song = findSong(row.dataset.song);
-    if (!song) return;
-    const chip = event.target.closest('[data-diff]');
-    loadSong(song, chip ? chip.dataset.diff : preferredDiff(song));
+    if (song) selectBrowse(song);
+  });
+  $('songList').addEventListener('dblclick', (event) => {
+    const row = event.target.closest('.song');
+    if (!row) return;
+    const song = findSong(row.dataset.song);
+    if (song) {
+      if (state.browse?.id !== song.id) selectBrowse(song);
+      decidePlay();
+    }
   });
   $('songList').addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -1629,15 +1974,18 @@ function bindUi() {
     if (!row) return;
     event.preventDefault();
     const song = findSong(row.dataset.song);
-    if (song) loadSong(song, preferredDiff(song));
+    if (!song) return;
+    if (event.key === 'Enter' && state.browse?.id === song.id) decidePlay();
+    else selectBrowse(song);
   });
 
+  $('decide').addEventListener('click', decidePlay);
   $('settingsToggle').addEventListener('click', () => setSettingsOpen(!state.settingsOpen));
   $('settingsClose').addEventListener('click', () => setSettingsOpen(false));
-  $('libraryToggle').addEventListener('click', toggleLibrary);
-  document.addEventListener('pointerdown', (event) => {
-    if (state.settingsOpen && !event.target.closest('#settings')) setSettingsOpen(false);
+  $('settingsOverlay').addEventListener('pointerdown', (event) => {
+    if (event.target === $('settingsOverlay')) setSettingsOpen(false);
   });
+  $('libraryToggle').addEventListener('click', toggleLibrary);
 
   $('useSongAudio').addEventListener('change', () => {
     state.useSongAudio = $('useSongAudio').checked;
@@ -1673,6 +2021,27 @@ function bindUi() {
       else stopAudioSource();
     }
   });
+  $('volume').addEventListener('input', () => {
+    state.volume = clamp((Number($('volume').value) || 0) / 100, 0, 1);
+    $('volumeValue').textContent = String(Number($('volume').value) || 0);
+    if (state.masterGain) state.masterGain.gain.value = state.volume;
+  });
+
+  // 音符大小(オブジェクトサイズ): 原版滑条 -3(MINI)…0…+1(MAX),线性 10%/档,只影响绘制
+  $('objectSize').addEventListener('input', () => {
+    const steps = clamp(Number($('objectSize').value) || 0, -3, 1);
+    $('objectSizeValue').textContent = String(steps);
+    state.viewer?.set_object_scale(1 + steps * 0.1);
+  });
+  // 多押特效(同時押しエフェクト): 标准=扁平金环,经典=放射光芒环
+  for (const button of document.querySelectorAll('.cseg-btn[data-fx]')) {
+    button.addEventListener('click', () => {
+      for (const other of document.querySelectorAll('.cseg-btn[data-fx]')) {
+        other.classList.toggle('on', other === button);
+      }
+      state.viewer?.set_multi_fx_classic(button.dataset.fx === 'classic');
+    });
+  }
 
   $('runToEnd').addEventListener('click', runToEnd);
 
@@ -1693,11 +2062,47 @@ function bindUi() {
     } else if (event.key === 'ArrowRight') {
       event.preventDefault();
       seekBy(event.shiftKey ? 1 / 60 : 2);
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      seekBy(-10);
+    } else if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      seekBy(10);
     } else if (event.key === 'Home') {
       event.preventDefault();
       seekTo(state.first);
+    } else if (event.key === 'Enter') {
+      if (!state.settingsOpen && state.browse) {
+        event.preventDefault();
+        decidePlay();
+      }
     } else if (event.key.toLowerCase() === 'r') {
       seekTo(state.first);
+    } else if (event.key.toLowerCase() === 'a') {
+      if (state.loaded) cycleAb();
+    } else if (event.key.toLowerCase() === 'c') {
+      setSettingsOpen(!state.settingsOpen);
+    } else if (event.key.toLowerCase() === 'l') {
+      toggleLibrary();
+    } else if (event.key.toLowerCase() === 'o') {
+      $('showOpponent').checked = !$('showOpponent').checked;
+      applyOptions();
+    } else if (event.key.toLowerCase() === 'h') {
+      const values = ['1', '1.5', '2', '2.5', '3', '3.5', '4'];
+      const index = values.indexOf($('hiSpeed').value);
+      const step = event.shiftKey ? -1 : 1;
+      const next = values[(index + step + values.length) % values.length];
+      $('hiSpeed').value = next;
+      applyOptions();
+    } else if (['1', '2', '3', '4'].includes(event.key)) {
+      const song = state.browse ? findSong(state.browse.id) : null;
+      const diff = ['b', 'm', 'h', 'w'][Number(event.key) - 1];
+      if (song?.charts?.[diff]) {
+        state.browse = { id: song.id, diff };
+        markSelection();
+        refreshCards(song.id);
+        renderDetail();
+      }
     }
   });
 
