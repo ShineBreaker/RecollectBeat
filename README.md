@@ -51,8 +51,6 @@ viewer/scripts/dev.sh                       # 构建并启动 http://127.0.0.1:8
 ## 数据与版权
 
 仓库**不含**任何原版贴图、曲绘、音频、字体或反编译产物，也不含参考项目 `rbsimulator` 的代码。
-原版数据一律由环境变量指向本机目录（`RB_ARCADE_PLY_DIR`、`RB_CHART_DIR`、`RB_SKIN_DIR`、
-`RB_LIBRARY_DIR` 等），没有数据时测试自动跳过、网页回退到几何示意。
 
 网页端需要哪些素材、各自什么规格、缺失时如何降级、如何用自制素材替代，见
 [docs/assets.md](docs/assets.md)。
@@ -71,4 +69,4 @@ viewer/scripts/dev.sh                       # 构建并启动 http://127.0.0.1:8
 
 ## 许可
 
-代码以 MIT OR Apache-2.0 发布。原版游戏素材的版权归其权利人所有，不在本仓库的分发范围内。
+代码以 MIT 发布。原版游戏素材的版权归其权利人所有，不在本仓库的分发范围内。
