@@ -4,13 +4,23 @@ members = [
     "crates/rbchart",
     "crates/rbtools",
     "crates/rbsim",
+    "crates/rbviewer-core",
+    "crates/rbviewer-web",
 ]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
+publish = false
 
 [profile.release]
 opt-level = 3
 lto = true
+
+# The browser build ships a single multi-megabyte module, so it optimises for size.
+[profile.wasm-release]
+inherits = "release"
+opt-level = "s"
+codegen-units = 1
+panic = "abort"

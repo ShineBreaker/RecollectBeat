@@ -1311,8 +1311,10 @@ mod tests {
 
     #[test]
     fn long_body_speed_uses_the_route_polyline() {
-        let chart =
-            Chart::from_json(include_str!("../../../tests/fixtures/synthetic.json")).unwrap();
+        let chart = Chart::from_json(include_str!(
+            "../../../viewer/tests/fixtures/synthetic.json"
+        ))
+        .unwrap();
         let runtime = Runtime::build(&chart, DEFAULT_SEED, 0);
         let note = runtime.note(2);
         let (points, cmds) = rbsim::actor::note_route_points(note);
@@ -1340,8 +1342,10 @@ mod tests {
 
     #[test]
     fn long_body_angle_follows_the_final_route_segment() {
-        let chart =
-            Chart::from_json(include_str!("../../../tests/fixtures/synthetic.json")).unwrap();
+        let chart = Chart::from_json(include_str!(
+            "../../../viewer/tests/fixtures/synthetic.json"
+        ))
+        .unwrap();
         let runtime = Runtime::build(&chart, DEFAULT_SEED, 0);
         let note = runtime.note(2);
         let (points, cmds) = rbsim::actor::note_route_points(note);
@@ -1362,8 +1366,10 @@ mod tests {
 
     #[test]
     fn switch_body_state_alternates_at_scheduled_points() {
-        let chart =
-            Chart::from_json(include_str!("../../../tests/fixtures/synthetic.json")).unwrap();
+        let chart = Chart::from_json(include_str!(
+            "../../../viewer/tests/fixtures/synthetic.json"
+        ))
+        .unwrap();
         let runtime = Runtime::build(&chart, DEFAULT_SEED, 0);
         let note = runtime.note(4);
         let mut actor = Actor::spawn(note, note.start_frames);
@@ -1381,8 +1387,10 @@ mod tests {
 
     #[test]
     fn long_visual_window_is_one_beat_and_reflections_start_empty() {
-        let chart =
-            Chart::from_json(include_str!("../../../tests/fixtures/synthetic.json")).unwrap();
+        let chart = Chart::from_json(include_str!(
+            "../../../viewer/tests/fixtures/synthetic.json"
+        ))
+        .unwrap();
         let runtime = Runtime::build(&chart, DEFAULT_SEED, 0);
         let long = &NoteVisual::new(runtime.note(2), runtime.bpm_at(runtime.note(2).arrival()));
         // 120 BPM: one beat is 30 steps; the type 1 body window caps there while the full

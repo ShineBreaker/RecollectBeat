@@ -11,3 +11,12 @@ Thumbs.db
 
 # Rust build output
 /target/
+
+# Viewer build output and local assets
+/viewer/www/pkg/
+/viewer/tests/output/
+/viewer/node_modules/
+/viewer/skin/
+__pycache__/
+*.pyc
+*.log

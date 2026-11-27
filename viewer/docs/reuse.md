@@ -2,15 +2,15 @@
 
 > 最后核对：2026-11-24。
 
-本仓库不是正式游戏，唯一的目的是把正式游戏的**核心技术路线**提前放到浏览器里验证。下面的表说明
+viewer 不是正式游戏，唯一的目的是把正式游戏的**核心技术路线**提前放到浏览器里验证。下面的表说明
 哪些代码会原样复用、哪些是 Web 专用胶水。
 
 ## 1. 分层
 
-| 层 | 本仓库 | 正式 Android 工程 | 复用方式 |
+| 层 | viewer | 正式 Android 工程 | 复用方式 |
 |---|---|---|---|
-| 谱面格式/校验 | `../RecollectBeat/crates/rbchart` | 同一 crate | 路径依赖/同 workspace，原样 |
-| 装载、路线、判定、计分 | `../RecollectBeat/crates/rbsim` | 同一 crate | 路径依赖/同 workspace，原样 |
+| 谱面格式/校验 | `crates/rbchart` | 同一 crate | 路径依赖/同 workspace，原样 |
+| 装载、路线、判定、计分 | `crates/rbsim` | 同一 crate | 路径依赖/同 workspace，原样 |
 | 播放光标、场景提取、布局变换、街机比对 | `rbviewer-core` | 同层 | 原样（不依赖 wasm/设备） |
 | 渲染 | `rbviewer-web` 的 wgpu 30.0.2 + WGSL | 同一套管线，Vulkan/GLES surface | 管线、着色器、实例格式、768×1360 变换原样；surface 创建替换 |
 | 皮肤/贴图 | `scripts/export_skin.py` + atlas/roles + wgpu 纹理绑定 | 同一 atlas/manifest 格式，Vulkan/GLES 纹理 | 导出脚本、atlas 格式、角色映射、采样管线原样；资源由正式工程自行导出/打包 |

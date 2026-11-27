@@ -1,9 +1,0 @@
-/target
-/www/pkg
-/node_modules
-/tests/output
-*.log
-/skin
-__pycache__/
-*.pyc
-/compare.mp4

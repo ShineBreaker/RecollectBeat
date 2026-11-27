@@ -169,8 +169,7 @@ python3 -I scripts/export_skin.py
 python3 -I scripts/export_library.py
 scripts/dev.sh
 
-# 正式游戏侧的曲包解析器校验（RecollectBeat 仓库）
-cd ../RecollectBeat
+# 正式游戏侧的曲包解析器校验（同一 workspace，在仓库内运行）
 RB_LIBRARY_DIR=/path/to/recollectbeat cargo test -p rbchart
 ```
 
@@ -242,7 +241,7 @@ AutoPlay 只作为读谱、截图和街机侦查工具。
 
 曲包按社区惯例排布：`fumens/<歌曲名>/song.json + cover.png + audio.ogg + notes_basic.json +
 notes_medium.json + notes_hard.json + notes_white_hard.json`（SPECIAL 存在时多一张
-`notes_special.json`）。`song.json` 的格式与校验在 `RecollectBeat/docs/chart-format.md` §2.6，
+`notes_special.json`）。`song.json` 的格式与校验在 `docs/chart-format.md` §2.6，
 `rbchart::SongManifest` 是正式游戏和查看器共用的解析器。谱面/曲绘用硬链接，音频逐首转码。
 
 canonical 数据根为 `~/.local/share/recollectbeat`，其中 `charts/<版本>/community/` 保存社区语料，`skin/` 保存 atlas，

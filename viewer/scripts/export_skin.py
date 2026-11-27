@@ -186,7 +186,7 @@ def main() -> int:
         or Path(os.environ.get("XDG_DATA_HOME", home / ".local/share")) / "recollectbeat"
     )
     default_game = home / "Games/Reflecbeat/contents/data/graphics_rb6"
-    default_decoder = REPO.parent / "RecollectBeat/.agents/workfile/scout/ifs-decoder"
+    default_decoder = REPO.parent / ".agents/workfile/scout/ifs-decoder"
     default_out = Path(os.environ.get("RB_SKIN_DIR") or data_root / "skin")
 
     parser = argparse.ArgumentParser(description=__doc__)

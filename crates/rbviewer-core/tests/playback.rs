@@ -6,10 +6,10 @@ use std::path::PathBuf;
 use rbchart::Chart;
 use rbviewer_core::{frame_at_time, time_at_frame, Mode, Options, Playback};
 
-const FIXTURE: &str = include_str!("../../../tests/fixtures/synthetic.json");
-const PINNED: &str = include_str!("../../../tests/fixtures/synthetic.game-hash.txt");
+const FIXTURE: &str = include_str!("../../../viewer/tests/fixtures/synthetic.json");
+const PINNED: &str = include_str!("../../../viewer/tests/fixtures/synthetic.game-hash.txt");
 const PINNED_HISPEED2: &str =
-    include_str!("../../../tests/fixtures/synthetic.game-hash-hispeed2.txt");
+    include_str!("../../../viewer/tests/fixtures/synthetic.game-hash-hispeed2.txt");
 
 #[test]
 fn fixture_hash_matches_the_pinned_native_value() {

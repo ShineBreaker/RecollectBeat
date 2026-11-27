@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Build the wasm module and generate the JS bindings under www/pkg/.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+cd "$ROOT"
 
 TARGET=wasm32-unknown-unknown
-cargo build -p rbviewer-web --target "$TARGET" --release
+cargo build -p rbviewer-web --target "$TARGET" --profile wasm-release
 
 WASM_BINDGEN="${WASM_BINDGEN:-$(command -v wasm-bindgen || true)}"
 if [[ -z "${WASM_BINDGEN}" ]]; then
@@ -23,8 +24,8 @@ if [[ -z "${WASM_BINDGEN}" ]]; then
   exit 1
 fi
 
-mkdir -p www/pkg
-"$WASM_BINDGEN" --target web --out-dir www/pkg --out-name rbviewer \
-  "target/$TARGET/release/rbviewer_web.wasm"
+mkdir -p viewer/www/pkg
+"$WASM_BINDGEN" --target web --out-dir viewer/www/pkg --out-name rbviewer \
+  "target/$TARGET/wasm-release/rbviewer_web.wasm"
 
-echo "built www/pkg/ (wasm $(du -h www/pkg/rbviewer_bg.wasm | cut -f1))"
+echo "built viewer/www/pkg/ (wasm $(du -h viewer/www/pkg/rbviewer_bg.wasm | cut -f1))"

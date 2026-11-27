@@ -588,7 +588,7 @@ def main() -> int:
     parser.add_argument(
         "--ifs-decoder",
         type=Path,
-        default=REPO.parent / "RecollectBeat/.agents/workfile/scout/ifs-decoder",
+        default=REPO.parent / ".agents/workfile/scout/ifs-decoder",
         help="local IFS decoder directory",
     )
     parser.add_argument("--out", type=Path, default=default_out, help="output library directory")

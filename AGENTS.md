@@ -5,7 +5,8 @@
 REFLEC BEAT 悠久のリフレシア 的 Android 纯玩法模拟器（对标 AstroDX 之于 maimai）：应用自带皮肤与选曲层，
 玩家导入自制谱；判定、计分、对象运动按原版引擎的行为重写。目标 Android 10+（API 29），先做 1P。
 谱面源文件采用自制谱社区的 JSON 格式（与参考项目 `rbsimulator` 的 `fumens/*.json` 对齐），
-仓库内的 `rbtools` 负责把游戏内 `.ply` 无损转换过去。
+仓库内的 `rbtools` 负责把游戏内 `.ply` 无损转换过去。同一 workspace 还带一个网页端预览器
+（`crates/rbviewer-*` + `viewer/`），复用 `rbsim` 在浏览器里验证谱面与渲染。
 
 ## 仓库结构
 
@@ -14,8 +15,15 @@ REFLEC BEAT 悠久のリフレシア 的 Android 纯玩法模拟器（对标 Ast
 | `crates/rbchart` | 谱面模型、社区 JSON（serde）、校验与展开视图 |
 | `crates/rbtools` | 开发工具 CLI：`ply2json` / `verify` / `golden` / `batch` / `stats` |
 | `crates/rbsim` | 玩法模拟核心：60Hz 定步长、装载、运动、判定、计分、对手 |
+| `crates/rbviewer-core` | 网页端/原生共用的播放核心：场景提取、布局变换、街机比对 |
+| `crates/rbviewer-web` | wasm 绑定与 wgpu 渲染（平台依赖只在 wasm32 下编译） |
+| `viewer/www` | 网页静态资产（HTML/CSS/JS）；`www/pkg/` 是 wasm 构建产物，不入库 |
+| `viewer/scripts` | 本地服务 `serve.py` 与素材导出器 `export_*.py`（只写仓库外） |
+| `viewer/tests` | 浏览器端到端测试与合成谱面 fixture |
+| `viewer/docs` | viewer 的复用边界、逐帧对拍方法与长条渲染说明 |
 | `docs/tech-profile.md` | 原版技术画像：程序结构、格式、游玩规则、测量结果、未解问题 |
 | `docs/chart-format.md` | 谱面规范：社区 JSON 字段、`.ply` 字节布局、校验与全量验证 |
+| `docs/assets.md` | 素材清单：仓库外素材的种类、规格、替代实现要求与缺失降级 |
 | `docs/` 其余内容 | 只放事实类参考文档；计划、任务契约、进度与工作记录一律放 `.agents/workfile/`（不入库） |
 
 `.agents/workfile/` 是本地工作区（知识台账、采样日志、计划与脚本），**不入库**；`.agents/skills/` 放项目技能。
@@ -26,7 +34,8 @@ REFLEC BEAT 悠久のリフレシア 的 Android 纯玩法模拟器（对标 Ast
    它没有 LICENSE，只作为只读参考（谱面格式与公开行为的对齐对象），不得复制其实现。
 2. **游戏数据不进库**：测试用的原版数据一律从环境变量指向的本机目录读取（如 `RB_ARCADE_PLY_DIR`）；
    没有数据时测试跳过，不内置任何游戏数据。
-3. **不提交生成物**：`target/`、`.direnv/`、`.agents/workfile/`、日志与本地配置都不入库。
+3. **不提交生成物**：`target/`、`.direnv/`、`.agents/workfile/`、`viewer/www/pkg/`、
+   `viewer/tests/output/`、日志与本地配置都不入库。
 4. **不执行 `sudo`**：环境里 sudo 被冻结；需要提权时停下来请用户手动操作。
 
 ## 构建与测试
@@ -38,7 +47,14 @@ cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test                                  # 无游戏数据时 real-data 测试自动跳过
 RB_ARCADE_PLY_DIR=/path/to/data/sound/ply2 cargo test   # 真数据 golden（数据版本固定）
+
+# 网页端（wasm 构建需要 wasm32-unknown-unknown 与 wasm-bindgen 0.2.130）
+viewer/scripts/build.sh                     # 产物写入 viewer/www/pkg/，不入库
+cargo test -p rbviewer-core
+viewer/scripts/dev.sh                       # 本地服务 http://127.0.0.1:8787/
 ```
+
+浏览器端到端测试与逐帧对拍命令见 `viewer/AGENTS.md`；素材规格与缺失降级见 `docs/assets.md`。
 
 真数据测试带数据版本指纹（2315 张、1,818,146 个对象、FNV-1a），换数据版本会显式失败而不是悄悄通过。
 模拟核心的真实数据测试用 `RB_FIXTURE_DIR` 指向本地导出的 fixture 目录（同样不入库）。

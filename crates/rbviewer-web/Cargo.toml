@@ -9,10 +9,8 @@ publish.workspace = true
 [lib]
 crate-type = ["cdylib", "rlib"]
 
-[dependencies]
-rbviewer-core = { path = "../rbviewer-core" }
-
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+rbviewer-core = { path = "../rbviewer-core" }
 bytemuck = { version = "1", features = ["derive"] }
 console_error_panic_hook = "0.1"
 serde = { version = "1", features = ["derive"] }

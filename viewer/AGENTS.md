@@ -2,7 +2,7 @@
 
 ## 概述
 
-REFLEC BEAT 悠久のリフレシア 的网页端谱面播放验证器。正式游戏的计划栈是 Rust + wgpu；本仓库用
+REFLEC BEAT 悠久のリフレシア 的网页端谱面播放验证器。正式游戏的计划栈是 Rust + wgpu；viewer 用
 同一份 `rbchart` / `rbsim` 核心和同一套 wgpu 渲染管线，在浏览器里先验证谱面解析、装载、对象运动、
 60 Hz 步进与帧率无关性，并与原版街机采样逐帧对拍。网页端默认 AutoPlay，带全量原版曲库、原版
 曲绘/贴图/曲目音频/打击音、密度时间轴与 A–B/调速播放条；设置收在右下角悬浮面板里。曲库按
@@ -10,8 +10,8 @@ REFLEC BEAT 悠久のリフレシア 的网页端谱面播放验证器。正式�
 
 ## 依赖边界
 
-- `rbchart`、`rbsim` 通过 `../RecollectBeat/crates/...` 路径依赖引用。核心变更应在主仓库完成并跑
-  主仓库测试；本仓库不复制它们的实现。
+- `rbchart`、`rbsim` 与 `rbviewer-*` 同属根 workspace，通过 `../rbchart` 这类路径依赖引用。核心
+  变更应在 `crates/` 完成并跑根 workspace 测试；viewer 不复制它们的实现。
 - 仓库不得出现原版贴图/音频/字体/反编译产物，也不得出现参考项目 `rbsimulator` 的代码。
 - 原版采样与真实谱面语料一律通过环境变量指向本机目录（`RB_FIXTURE_DIR`、`RB_CHART_DIR`）；没有
   数据时测试跳过。`tests/fixtures/synthetic.json` 是自制数据。
@@ -25,6 +25,8 @@ REFLEC BEAT 悠久のリフレシア 的网页端谱面播放验证器。正式�
 - 不执行 `sudo`；不做 `rm -rf` / `git clean -fd` / `git checkout HEAD -- .` 这类全量破坏操作。
 
 ## 构建与测试
+
+以下命令在 `viewer/` 目录运行（cargo 会向上找到根 workspace）：
 
 ```sh
 cargo fmt --all --check
@@ -65,13 +67,13 @@ RB_DATA_DIR=/path/to/recollectbeat RB_FIXTURE_DIR=/path/to/fixtures node tests/b
 - 曲库的谱面路径相对 `fumens/`，封面/音频按 `library.json` 的 `dir` 白名单提供；没有索引时由
   `song.json` 生成同样的白名单；不要允许任意 `/library/` 路径读取。音频用 WebAudio `AudioBuffer` +
   `AudioContext.currentTime` 做权威时钟，不要退回 `<audio>.currentTime`（headless/无声设备会停住）。
-- `song.json` 的结构与校验以 `RecollectBeat/crates/rbchart/src/package.rs` 和
-  `RecollectBeat/docs/chart-format.md` §2.6 为准；曲包里的谱面文件名固定为 `notes_<难度>.json`。
-- 浏览器测试用 Node 自带 WebSocket/fetch，不引入 npm 依赖；Chromium 用 SwiftShader，保证无 GPU
-  的环境也能跑 WebGL2。
+- `song.json` 的结构与校验以 `crates/rbchart/src/package.rs` 和
+  `docs/chart-format.md` §2.6 为准；曲包里的谱面文件名固定为 `notes_<难度>.json`。
+- 浏览器测试用 Node 自带 WebSocket/fetch，不引入 npm 依赖；默认 ANGLE/SwiftShader 跑 WebGL2；
+  SwiftShader 拿不到上下文时（本机 Chromium 156 实测）加 `RB_ANGLE=gl`。
 - 提交信息一个提交只做一件事；未经用户明确要求不要提交。
 
 ## 参考
 
 版本化事实见 `docs/verification.md`、`docs/reuse.md`。更上游的原版技术画像与谱面格式在
-`../RecollectBeat/docs/`。
+仓库根的 `docs/`。
