@@ -474,12 +474,11 @@ def place(src: Path, dst: Path, copy: bool, counts: dict[str, int]) -> None:
         os.link(src, dst)
         counts["link"] += 1
     except OSError:
-        try:
-            os.symlink(src.resolve(), dst)
-            counts["symlink"] += 1
-        except OSError:
-            shutil.copy2(src, dst)
-            counts["copy"] += 1
+        # Hard-linking is impossible across filesystems. Copy instead of symlinking: the dev
+        # server resolves symlinks and would have to trust an escape target, which weakens the
+        # package whitelist.
+        shutil.copy2(src, dst)
+        counts["copy"] += 1
 
 
 def materialize_song(
