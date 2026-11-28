@@ -179,7 +179,7 @@ node tests/browser.mjs
 - 曲包 `audio.ogg` 经 WebAudio 解码为 AudioBuffer（`audio().kind === "song"`），打击音 5 个 buffer
   可解码；手动 `tick()` 推进时间后 `sfxPlayed > 0`（headless 没有 rAF，故用 tick）；
 - 播放条 DOM（播放/暂停、时间标签、点击时间轴中点 seek）与 A–B/调速调试 API；
-- wasm 哈希与原生哈希 `0xb5c7b505f69a83b6` 完全一致；
+- wasm 哈希与原生哈希 `0xf88b55bc149ec173` 完全一致；
 - AutoPlay 下本侧 11 个、对面 9 个对象的头部全部 JUST，长条 tick/尾和开关长条点全部 KEEP，
   0 MISS，判定日志与 Game 模式不同。
 
@@ -235,8 +235,7 @@ run4 只有底部 tap/long/slide，没有顶部、链、反弹和随机 lane。�
 RB_CHART_DIR=/home/.../community cargo test -p rbviewer-core --test playback
 ```
 
-浏览器端还实测了 2,200 对象的 `4t96_v2_w.json`：载入约 0.3 s、整曲跑完约 0.13 s，判定哈希
-`0xd8e04be39c4669aa` 与原生 `rbviewer-hash` 相同。
+浏览器端性能基线使用 `tests/performance.mjs`；严格压力样本命令为 `RB_ANGLE=gl RB_BENCH_CHARTS=$HOME/.local/share/recollectbeat/fumens RB_BENCH_CHART='V2/notes_white_hard.json' RB_BENCH_START=49.37 RB_BENCH_CALLS=2000 node tests/performance.mjs`。它固定 Chromium GL 后端、谱面、起始时间和调用次数，输出暂停重复调用、真实逐逻辑帧播放、状态与 renderer diagnostics；本次本机对 2,200 对象压力谱面约 1.80k 帧/秒。该数值随浏览器、GPU、窗口尺寸和负载变化，不是硬件承诺。判定哈希 `0xba9a3f0622099772` 与原生 `rbviewer-hash` 相同。
 
 ## 目录
 
@@ -252,6 +251,7 @@ RB_CHART_DIR=/home/.../community cargo test -p rbviewer-core --test playback
 | `crates/rbviewer-core/tests/arcade_run1.rs` | run1a 的路线级覆盖（滑/顶部/链/反弹/随机 lane）                                       |
 | `tests/fixtures/synthetic.json`             | 自制测试谱面（不是游戏数据）                                                          |
 | `tests/browser.mjs`                         | 无 npm 依赖的 CDP 端到端测试（含测试曲库）                                            |
+| `tests/performance.mjs`                     | 无 npm 依赖的 CDP 性能基线与 renderer diagnostics                                    |
 | `docs/verification.md`                      | 原版对拍方法与结果                                                                    |
 | `docs/reuse.md`                             | 与正式 Android 工程的复用边界                                                         |
 

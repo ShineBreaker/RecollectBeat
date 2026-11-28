@@ -22,6 +22,7 @@ pub struct Viewer {
     options: Options,
     chart_name: String,
     last_scene: Option<Scene>,
+    render_dirty: bool,
 }
 
 #[wasm_bindgen]
@@ -34,6 +35,7 @@ pub async fn create_viewer(canvas: HtmlCanvasElement) -> Result<Viewer, JsValue>
         options: Options::default(),
         chart_name: String::new(),
         last_scene: None,
+        render_dirty: true,
     };
     viewer.render();
     Ok(viewer)
@@ -44,6 +46,11 @@ impl Viewer {
     /// Adapter/backend description, shown in the sidebar and used by the smoke test.
     pub fn backend(&self) -> String {
         self.renderer.backend().to_owned()
+    }
+
+    /// Renderer diagnostics, including recoverable surface errors and device-loss context.
+    pub fn diagnostics_json(&self) -> String {
+        self.renderer.diagnostics_json()
     }
 
     /// Parse, validate and load a community JSON chart. Returns the loaded-state JSON.
@@ -95,12 +102,21 @@ impl Viewer {
         Ok(self.loaded_json())
     }
 
+    /// Whether the last render needs another submission attempt.
+    pub fn needs_render(&self) -> bool {
+        self.render_dirty
+    }
+
     /// Set the authoritative play time and draw. The caller may pass the same time while paused.
     pub fn advance(&mut self, time_s: f64) {
+        let previous_frame = self.playback.as_ref().map(Playback::frame);
         if let Some(playback) = &mut self.playback {
             playback.advance_to(time_s);
+            self.render_dirty |= previous_frame != Some(playback.frame());
         }
-        self.render();
+        if self.render_dirty {
+            self.render();
+        }
     }
 
     /// Set the transport multiplier used for the visual scene and opponent guide line.
@@ -389,7 +405,8 @@ impl Viewer {
         // Preview mode always shows both halves, so both judgement lines are visible even though
         // the "show opponent" product option is off.
         let show_opponent = self.options.show_opponent || self.options.mode == Mode::Preview;
-        self.renderer
+        self.render_dirty = !self
+            .renderer
             .render(self.last_scene.as_ref(), show_opponent);
     }
 }

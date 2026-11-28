@@ -323,6 +323,14 @@ impl Sim {
         &self.actors
     }
 
+    /// Remove actors that finished before the next simulation step.
+    ///
+    /// The playback layer calls this only after recording the dead actor's final trail entry;
+    /// direct simulation callers keep the full actor history for inspection.
+    pub fn compact_dead_actors(&mut self) {
+        self.actors.retain(|actor| actor.alive);
+    }
+
     /// The judgement units of one chart side (used by the end bonus).
     pub fn units(&self, chart_side: usize) -> u32 {
         self.units[chart_side]

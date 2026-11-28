@@ -193,8 +193,8 @@ RB_LIBRARY_DIR=/path/to/recollectbeat cargo test -p rbchart
 
 - 全量语料 2,315 张：`RB_CHART_DIR=… cargo test -p rbviewer-core --test playback` 抽样 3 张，
   均解析、跑完并产生判定哈希。
-- 浏览器实测 2,200 对象的 `4t96_v2_w.json`：载入约 315 ms、整曲 131 ms；wasm 哈希
-  `0xd8e04be39c4669aa` 与原生 `rbviewer-hash` 相同。该检查证明 wasm 大谱面路径与原生一致。
+- 浏览器性能基线：严格压力样本命令为 `RB_ANGLE=gl RB_BENCH_CHARTS=$HOME/.local/share/recollectbeat/fumens RB_BENCH_CHART='V2/notes_white_hard.json' RB_BENCH_START=49.37 RB_BENCH_CALLS=2000 node tests/performance.mjs`。它固定调用次数、谱面、Chromium 后端和运行状态，输出暂停重复调用、真实逐逻辑帧播放、可见对象状态与 renderer diagnostics。本次本机对 2,200 对象压力谱面约 1.80k 帧/秒；结果随浏览器、GPU、窗口尺寸和负载变化，不是硬件承诺。
+- 同一压力谱面的 AutoPlay 判定哈希为 `0xba9a3f0622099772`，与原生 `rbviewer-hash` 相同；该检查证明 wasm 大谱面路径与原生一致。
 
 ## 7. AutoPlay 模式
 

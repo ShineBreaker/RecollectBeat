@@ -77,6 +77,10 @@ const state = {
   hoverTime: null,
   settingsOpen: false,
   libraryCollapsed: false,
+  lastRenderedTime: null,
+  lastTimelineTime: null,
+  lastDiagnostics: null,
+  lastReportedDiagnostic: '',
 };
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -123,7 +127,14 @@ async function main() {
     state: () => JSON.parse(state.viewer.state_json()),
     loaded: () => JSON.parse(state.viewer.loaded_json()),
     debug: () => JSON.parse(state.viewer.debug_json()),
+    diagnostics: () => JSON.parse(state.viewer.diagnostics_json()),
     runToEnd: () => JSON.parse(state.viewer.run_to_end()),
+    metrics: () => ({
+      fps: state.fps,
+      frames: state.frames,
+      lastRenderedTime: state.lastRenderedTime,
+      diagnostics: state.lastDiagnostics,
+    }),
     async loadChartText(text, name) {
       return loadChartText(text, name);
     },
@@ -347,9 +358,18 @@ function stepFrame(now) {
     }
   }
 
-  state.viewer.advance(state.time);
-  pollJudgements();
-  drawTimeline();
+  const frame = Math.floor(state.time * 60 + 1e-9);
+  const renderRetry = state.viewer.needs_render();
+  if (frame !== state.lastRenderedTime || renderRetry) {
+    state.viewer.advance(state.time);
+    pollJudgements();
+    state.lastRenderedTime = frame;
+  }
+  const timelineFrame = Math.floor(state.time * 60 + 1e-9);
+  if (timelineFrame !== state.lastTimelineTime) {
+    drawTimeline();
+    state.lastTimelineTime = timelineFrame;
+  }
 
   state.frames += 1;
   if (now - state.fpsAt >= 500) {
@@ -362,6 +382,20 @@ function stepFrame(now) {
   if (now - state.hudAt >= 100) {
     state.hudAt = now;
     updateHud();
+    try {
+      state.lastDiagnostics = state.viewer.diagnostics();
+      const diagnosticMessage =
+        state.lastDiagnostics.device_lost_message ||
+        state.lastDiagnostics.last_uncaptured_error ||
+        state.lastDiagnostics.last_surface_error ||
+        '';
+      if (diagnosticMessage && diagnosticMessage !== state.lastReportedDiagnostic) {
+        state.lastReportedDiagnostic = diagnosticMessage;
+        setStatus(`渲染异常：${diagnosticMessage}`, true, true);
+      }
+    } catch {
+      state.lastDiagnostics = { error: 'diagnostics unavailable' };
+    }
   }
 }
 
@@ -405,8 +439,12 @@ function seekTo(time, keepPlaying = false) {
     }
   }
   state.eventCursor = null;
+  state.lastRenderedTime = null;
+  state.lastTimelineTime = null;
   state.lastNow = performance.now();
   state.viewer.advance(state.time);
+  state.eventCursor = JSON.parse(state.viewer.events_json(0)).total;
+  state.lastRenderedTime = Math.floor(state.time * 60 + 1e-9);
   updateHud();
   drawTimeline();
   if (keepPlaying && !state.playing) startClock();
@@ -542,6 +580,8 @@ function applyLoaded(loaded, keepTime = false) {
   state.time = clamp(state.time, state.first, state.end);
   state.hud = null;
   state.eventCursor = null;
+  state.lastRenderedTime = null;
+  state.lastTimelineTime = null;
 
   $('playPause').disabled = false;
   $('restart').disabled = false;
@@ -1262,7 +1302,12 @@ async function applyOptions() {
     if (state.loaded) {
       applyLoaded(loaded, true);
       state.time = clamp(time, state.first, state.end);
+      state.eventCursor = null;
+      state.lastRenderedTime = null;
+      state.lastTimelineTime = null;
       state.viewer.advance(state.time);
+      state.eventCursor = JSON.parse(state.viewer.events_json(0)).total;
+      state.lastRenderedTime = Math.floor(state.time * 60 + 1e-9);
       updateHud();
       drawTimeline();
       if (wasPlaying) startClock();
@@ -1392,6 +1437,7 @@ function sizeTimeline() {
   if (canvas.width === w && canvas.height === h) return;
   canvas.width = w;
   canvas.height = h;
+  state.lastTimelineTime = null;
 }
 
 function timeAtX(x, width) {
@@ -1510,11 +1556,13 @@ function updateTimelineTip(event, wrap) {
   tip.textContent = text;
   tip.style.left = `${clamp(x, 36, rect.width - 36)}px`;
   tip.classList.remove('hidden');
+  drawTimeline();
 }
 
 function hideTimelineTip() {
   state.hoverTime = null;
   $('timelineTip').classList.add('hidden');
+  drawTimeline();
 }
 
 // ---------------------------------------------------------------- A-B loop

@@ -9,8 +9,10 @@
 //! the same shader, pipeline layout and instance data are what the Android game will use with a
 //! Vulkan/GLES surface.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::mem::size_of;
+use std::sync::{Arc, Mutex};
 
 use bytemuck::{Pod, Zeroable};
 use rbviewer_core::layout::{playfield_rect, view_transform, PLAY_H, PLAY_W};
@@ -45,11 +47,11 @@ struct Instance {
     uv_min: [f32; 2],
     uv_max: [f32; 2],
     flags: u32,
-    rotation: f32,
-    _pad: f32,
+    rotation_sin: f32,
+    rotation_cos: f32,
 }
 
-const INSTANCE_ATTRS: [wgpu::VertexAttribute; 8] = [
+const INSTANCE_ATTRS: [wgpu::VertexAttribute; 9] = [
     wgpu::VertexAttribute {
         format: wgpu::VertexFormat::Float32x2,
         offset: 0,
@@ -89,6 +91,11 @@ const INSTANCE_ATTRS: [wgpu::VertexAttribute; 8] = [
         format: wgpu::VertexFormat::Float32,
         offset: 56,
         shader_location: 7,
+    },
+    wgpu::VertexAttribute {
+        format: wgpu::VertexFormat::Float32,
+        offset: 60,
+        shader_location: 8,
     },
 ];
 
@@ -154,11 +161,36 @@ pub struct Renderer {
     sampler: wgpu::Sampler,
     instances: wgpu::Buffer,
     instance_capacity: usize,
+    instance_data: Vec<Instance>,
+    background_instances: Vec<Instance>,
+    background_key: Option<BackgroundKey>,
+    uploaded_background_key: Option<BackgroundKey>,
+    chain_positions: HashMap<u32, ((f32, f32), bool, bool)>,
+    simultaneous_groups: HashMap<(bool, bool, i32), u32>,
     skin: Option<Skin>,
     surface_srgb: bool,
     backend: String,
     object_scale: f32,
     multi_fx: MultiFx,
+    diagnostics: Arc<Mutex<Diagnostics>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct BackgroundKey {
+    show_opponent: bool,
+    geo: [i32; 6],
+    skin_enabled: bool,
+    surface_srgb: bool,
+}
+
+#[derive(Debug, Default)]
+struct Diagnostics {
+    render_errors: u32,
+    last_surface_error: Option<String>,
+    uncaptured_errors: u32,
+    last_uncaptured_error: Option<String>,
+    device_lost: bool,
+    device_lost_message: Option<String>,
 }
 
 impl Renderer {
@@ -197,6 +229,27 @@ impl Renderer {
             })
             .await
             .map_err(|e| js_error(format!("device request: {e}")))?;
+        let diagnostics = Arc::new(Mutex::new(Diagnostics::default()));
+        let error_diagnostics = Arc::clone(&diagnostics);
+        device.on_uncaptured_error(Arc::new(move |error| {
+            if let Ok(mut diagnostics) = error_diagnostics.lock() {
+                diagnostics.uncaptured_errors = diagnostics.uncaptured_errors.saturating_add(1);
+                diagnostics.last_uncaptured_error = Some(error.to_string());
+            }
+            web_sys::console::error_1(&JsValue::from_str(&format!(
+                "wgpu uncaptured error: {error}"
+            )));
+        }));
+        let lost_diagnostics = Arc::clone(&diagnostics);
+        device.set_device_lost_callback(move |reason, message| {
+            if let Ok(mut diagnostics) = lost_diagnostics.lock() {
+                diagnostics.device_lost = true;
+                diagnostics.device_lost_message = Some(format!("{reason:?}: {message}"));
+            }
+            web_sys::console::error_1(&JsValue::from_str(&format!(
+                "wgpu device lost ({reason:?}): {message}"
+            )));
+        });
 
         let mut config = surface
             .get_default_config(&adapter, width, height)
@@ -332,11 +385,18 @@ impl Renderer {
             sampler,
             instances,
             instance_capacity,
+            instance_data: Vec::with_capacity(instance_capacity),
+            background_instances: Vec::with_capacity(64),
+            background_key: None,
+            uploaded_background_key: None,
+            chain_positions: HashMap::new(),
+            simultaneous_groups: HashMap::new(),
             skin: None,
             surface_srgb,
             backend,
             object_scale: 1.0,
             multi_fx: MultiFx::Standard,
+            diagnostics,
         })
     }
 
@@ -443,6 +503,7 @@ impl Renderer {
 
         let sprite_count = manifest.sprites.len();
         let role_count = manifest.roles.len();
+        self.background_key = None;
         self.skin = Some(Skin {
             sprites: manifest.sprites,
             roles: manifest.roles,
@@ -460,7 +521,10 @@ impl Renderer {
 
     pub fn set_skin_enabled(&mut self, enabled: bool) {
         if let Some(skin) = &mut self.skin {
-            skin.enabled = enabled;
+            if skin.enabled != enabled {
+                skin.enabled = enabled;
+                self.background_key = None;
+            }
         }
     }
 
@@ -478,30 +542,68 @@ impl Renderer {
 
     /// Draw one scene. `show_opponent` controls the upper-half guide lines; the scene itself has
     /// already been filtered by the playback layer.
-    pub fn render(&mut self, scene: Option<&Scene>, show_opponent: bool) {
-        let mut instances = Vec::with_capacity(256 + scene.map(|s| s.notes.len()).unwrap_or(0) * 2);
+    pub fn render(&mut self, scene: Option<&Scene>, show_opponent: bool) -> bool {
+        self.instance_data.clear();
+        let instances = &mut self.instance_data;
         let skin = self.skin.as_ref().filter(|skin| skin.enabled);
         let geo = scene.map(|scene| scene.geo).unwrap_or_default();
-        build_background(&mut instances, show_opponent, geo, self.surface_srgb, skin);
+        let background_key = BackgroundKey {
+            show_opponent,
+            geo: [
+                geo.line_local,
+                geo.line_opponent,
+                geo.aux_local,
+                geo.aux_opponent,
+                geo.entry_local,
+                geo.entry_opponent,
+            ],
+            skin_enabled: skin.is_some(),
+            surface_srgb: self.surface_srgb,
+        };
+        if self.background_key != Some(background_key) {
+            self.background_instances.clear();
+            build_background(
+                &mut self.background_instances,
+                show_opponent,
+                geo,
+                self.surface_srgb,
+                skin,
+            );
+            self.background_key = Some(background_key);
+        }
+        instances.extend_from_slice(&self.background_instances);
         if let Some(scene) = scene {
-            push_chain_links(&mut instances, scene, self.surface_srgb, skin);
+            self.chain_positions.clear();
+            for note in &scene.notes {
+                self.chain_positions
+                    .insert(note.index, (note_position(note), note.local, note.top));
+            }
+            push_chain_links(
+                instances,
+                scene,
+                self.surface_srgb,
+                skin,
+                &self.chain_positions,
+            );
             // Simultaneous-hit groups (同時押し): same side, same top/bottom lane layer and the
             // same head-arrival frame (`frame + c0` is the step the object reaches the line).
             // Groups of two or more get the gold ring overlay.
-            let mut groups: HashMap<(bool, bool, i32), u32> = HashMap::new();
+            self.simultaneous_groups.clear();
             for note in &scene.notes {
-                *groups
+                *self
+                    .simultaneous_groups
                     .entry((note.local, note.top, scene.frame + note.c0))
                     .or_insert(0) += 1;
             }
             for note in &scene.notes {
-                let simul = groups
+                let simul = self
+                    .simultaneous_groups
                     .get(&(note.local, note.top, scene.frame + note.c0))
                     .copied()
                     .unwrap_or(0)
                     > 1;
                 push_note(
-                    &mut instances,
+                    instances,
                     note,
                     self.surface_srgb,
                     skin,
@@ -514,9 +616,21 @@ impl Renderer {
         if instances.len() > self.instance_capacity {
             self.instance_capacity = instances.len().next_power_of_two();
             self.instances = create_instance_buffer(&self.device, self.instance_capacity);
+            self.uploaded_background_key = None;
         }
-        self.queue
-            .write_buffer(&self.instances, 0, bytemuck::cast_slice(&instances));
+        if self.uploaded_background_key != self.background_key {
+            self.queue.write_buffer(
+                &self.instances,
+                0,
+                bytemuck::cast_slice(&self.background_instances),
+            );
+            self.uploaded_background_key = self.background_key;
+        }
+        self.queue.write_buffer(
+            &self.instances,
+            (self.background_instances.len() * size_of::<Instance>()) as u64,
+            bytemuck::cast_slice(&instances[self.background_instances.len()..]),
+        );
 
         let (scale, offset) = view_transform(self.config.width, self.config.height);
         let globals = Globals { scale, offset };
@@ -527,12 +641,22 @@ impl Renderer {
             wgpu::CurrentSurfaceTexture::Success(texture) => texture,
             wgpu::CurrentSurfaceTexture::Suboptimal(texture) => texture,
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                self.record_surface_error("surface needs reconfiguration");
                 self.surface.configure(&self.device, &self.config);
-                return;
+                return false;
             }
-            wgpu::CurrentSurfaceTexture::Timeout
-            | wgpu::CurrentSurfaceTexture::Occluded
-            | wgpu::CurrentSurfaceTexture::Validation => return,
+            wgpu::CurrentSurfaceTexture::Timeout => {
+                self.record_surface_error("surface acquisition timed out");
+                return false;
+            }
+            wgpu::CurrentSurfaceTexture::Occluded => {
+                self.record_surface_error("surface is occluded");
+                return false;
+            }
+            wgpu::CurrentSurfaceTexture::Validation => {
+                self.record_surface_error("surface validation failed");
+                return false;
+            }
         };
         let view = texture
             .texture
@@ -571,6 +695,34 @@ impl Renderer {
         }
         self.queue.submit(Some(encoder.finish()));
         self.queue.present(texture);
+        true
+    }
+
+    fn record_surface_error(&self, message: &str) {
+        let mut should_log = false;
+        if let Ok(mut diagnostics) = self.diagnostics.lock() {
+            should_log = diagnostics.last_surface_error.as_deref() != Some(message);
+            diagnostics.render_errors = diagnostics.render_errors.saturating_add(1);
+            diagnostics.last_surface_error = Some(message.to_owned());
+        }
+        if should_log {
+            web_sys::console::warn_1(&JsValue::from_str(&format!("wgpu surface: {message}")));
+        }
+    }
+
+    pub fn diagnostics_json(&self) -> String {
+        let Ok(diagnostics) = self.diagnostics.lock() else {
+            return serde_json::json!({"error": "diagnostics lock poisoned"}).to_string();
+        };
+        serde_json::json!({
+            "render_errors": diagnostics.render_errors,
+            "last_surface_error": diagnostics.last_surface_error,
+            "uncaptured_errors": diagnostics.uncaptured_errors,
+            "last_uncaptured_error": diagnostics.last_uncaptured_error,
+            "device_lost": diagnostics.device_lost,
+            "device_lost_message": diagnostics.device_lost_message,
+        })
+        .to_string()
     }
 }
 
@@ -628,17 +780,32 @@ fn srgb_to_linear(c: f32) -> f32 {
     }
 }
 
+thread_local! {
+    static SRGB_CACHE: RefCell<Vec<([f32; 3], [f32; 3])>> = const { RefCell::new(Vec::new()) };
+}
+
 fn encode(color: [f32; 4], surface_srgb: bool) -> [f32; 4] {
-    if surface_srgb {
-        [
-            srgb_to_linear(color[0]),
-            srgb_to_linear(color[1]),
-            srgb_to_linear(color[2]),
-            color[3],
-        ]
-    } else {
-        color
+    if !surface_srgb {
+        return color;
     }
+    let rgb = [color[0], color[1], color[2]];
+    let linear = SRGB_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some((_, value)) = cache.iter().find(|(key, _)| *key == rgb) {
+            return *value;
+        }
+        let value = [
+            srgb_to_linear(rgb[0]),
+            srgb_to_linear(rgb[1]),
+            srgb_to_linear(rgb[2]),
+        ];
+        if cache.len() >= 32 {
+            cache.remove(0);
+        }
+        cache.push((rgb, value));
+        value
+    });
+    [linear[0], linear[1], linear[2], color[3]]
 }
 
 fn clear_color(surface_srgb: bool) -> wgpu::Color {
@@ -673,8 +840,8 @@ fn push_rect(
         uv_min: [0.0; 2],
         uv_max: [0.0; 2],
         flags: 0,
-        rotation: 0.0,
-        _pad: 0.0,
+        rotation_sin: 0.0,
+        rotation_cos: 1.0,
     });
 }
 
@@ -701,8 +868,8 @@ fn push_rotated_rect(
         uv_min: [0.0; 2],
         uv_max: [0.0; 2],
         flags: 0,
-        rotation,
-        _pad: 0.0,
+        rotation_sin: rotation.sin(),
+        rotation_cos: rotation.cos(),
     });
 }
 
@@ -763,8 +930,8 @@ fn push_sprite_rotated(
         uv_min: [u0, v0],
         uv_max: [u1, v1],
         flags: 1,
-        rotation,
-        _pad: 0.0,
+        rotation_sin: rotation.sin(),
+        rotation_cos: rotation.cos(),
     });
 }
 
@@ -1040,23 +1207,21 @@ fn push_chain_links(
     scene: &Scene,
     surface_srgb: bool,
     skin: Option<&Skin>,
+    positions: &HashMap<u32, ((f32, f32), bool, bool)>,
 ) {
     for note in &scene.notes {
         if note.chain_next < 0 || note.chain_next as u32 <= note.index {
             continue;
         }
-        let Some(next) = scene
-            .notes
-            .iter()
-            .find(|candidate| candidate.index == note.chain_next as u32)
+        let Some(&((next_x, next_y), next_local, next_top)) =
+            positions.get(&(note.chain_next as u32))
         else {
             continue;
         };
-        if next.local != note.local || next.top != note.top {
+        if next_local != note.local || next_top != note.top {
             continue;
         }
         let (note_x, note_y) = note_position(note);
-        let (next_x, next_y) = note_position(next);
         let dx = next_x - note_x;
         let dy = next_y - note_y;
         let length = (dx.hypot(dy) - 72.0).max(10.0);

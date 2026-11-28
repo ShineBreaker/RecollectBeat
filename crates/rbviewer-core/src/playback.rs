@@ -323,6 +323,7 @@ impl Engine {
                 while sim.frame() < target {
                     sim.step(&[]);
                     trails.record(sim.frame(), sim.actors());
+                    sim.compact_dead_actors();
                 }
             }
             Engine::Preview(preview) => {
@@ -344,7 +345,13 @@ impl Engine {
 #[derive(Default)]
 struct TrailStore {
     /// note index -> per-step entries, ordered by frame.
-    trails: HashMap<usize, Vec<(i32, i32, i32)>>,
+    trails: HashMap<usize, Trail>,
+}
+
+#[derive(Default)]
+struct Trail {
+    entries: Vec<(i32, i32, i32)>,
+    start: usize,
 }
 
 impl TrailStore {
@@ -358,11 +365,16 @@ impl TrailStore {
                 self.trails.remove(&actor.note_index);
                 continue;
             }
-            let entries = self.trails.entry(actor.note_index).or_default();
-            entries.push((frame, actor.x, actor.y));
-            if entries.len() > Self::MAX_ENTRIES {
-                let overflow = entries.len() - Self::MAX_ENTRIES;
-                entries.drain(..overflow);
+            let trail = self.trails.entry(actor.note_index).or_default();
+            trail.entries.push((frame, actor.x, actor.y));
+            if trail.entries.len() - trail.start > Self::MAX_ENTRIES {
+                trail.start += 1;
+            }
+            // Keep the retained window contiguous often enough to bound storage, but avoid
+            // moving the retained entries on every frame once the window is full.
+            if trail.start >= Self::MAX_ENTRIES {
+                trail.entries.drain(..trail.start);
+                trail.start = 0;
             }
         }
     }
@@ -375,7 +387,8 @@ impl TrailStore {
     /// the head had not spawned, so the tail waits at the head's first recorded position —
     /// which is how the body grows out of the entry point.
     fn at(&self, note_index: usize, frame: i32) -> Option<(i32, i32)> {
-        let entries = self.trails.get(&note_index)?;
+        let trail = self.trails.get(&note_index)?;
+        let entries = &trail.entries[trail.start..];
         if entries.is_empty() {
             return None;
         }
@@ -440,6 +453,8 @@ pub struct Playback {
     end_frame: i32,
     time_s: f64,
     visual_speed: f32,
+    point_events: HashMap<usize, Vec<bool>>,
+    point_event_cursor: usize,
 }
 
 impl Playback {
@@ -488,6 +503,8 @@ impl Playback {
             end_frame,
             time_s: time_at_frame(first_frame),
             visual_speed: 1.0,
+            point_events: HashMap::new(),
+            point_event_cursor: 0,
         };
         playback.advance_to(playback.first_time());
         Ok(playback)
@@ -521,18 +538,24 @@ impl Playback {
         if target < self.engine.frame() {
             self.engine = Engine::build(&self.runtime, self.first_frame, self.options.mode);
             self.trails.clear();
+            self.point_events.clear();
+            self.point_event_cursor = 0;
         }
         self.engine.step_to(target, &self.runtime, &mut self.trails);
         self.time_s = time_s;
+        self.refresh_point_events();
     }
 
     /// Go back to the first playable frame.
     pub fn restart(&mut self) {
         self.engine = Engine::build(&self.runtime, self.first_frame, self.options.mode);
         self.trails.clear();
+        self.point_events.clear();
+        self.point_event_cursor = 0;
         self.time_s = self.first_time();
         self.engine
             .step_to(self.first_frame, &self.runtime, &mut self.trails);
+        self.refresh_point_events();
     }
 
     /// Set the viewer transport multiplier used by the scene and opponent guide line.
@@ -541,6 +564,25 @@ impl Playback {
         if speed.is_finite() && speed > 0.0 {
             self.visual_speed = speed.clamp(0.05, 8.0);
         }
+    }
+
+    fn refresh_point_events(&mut self) {
+        let events = match &self.engine {
+            Engine::Game(sim) => sim.log().events(),
+            Engine::Preview(_) => return,
+        };
+        for event in &events[self.point_event_cursor..] {
+            let kept = match event.kind {
+                rbsim::EventKind::PointKeep => true,
+                rbsim::EventKind::PointMiss => false,
+                _ => continue,
+            };
+            self.point_events
+                .entry(event.note_index)
+                .or_default()
+                .push(kept);
+        }
+        self.point_event_cursor = events.len();
     }
 
     /// Run from the first frame to the end without sampling the clock. Used by the determinism
@@ -573,18 +615,6 @@ impl Playback {
                     None
                 };
                 let frame = sim.frame();
-                // Per-note switch-point outcomes from the judgement log, in point order: the
-                // sim processes the points strictly in order, so the n-th Point event of one
-                // note is its n-th boundary.
-                let mut point_events: HashMap<usize, Vec<bool>> = HashMap::new();
-                for event in sim.log().events() {
-                    let kept = match event.kind {
-                        rbsim::EventKind::PointKeep => true,
-                        rbsim::EventKind::PointMiss => false,
-                        _ => continue,
-                    };
-                    point_events.entry(event.note_index).or_default().push(kept);
-                }
                 for actor in sim.actors() {
                     if !actor.alive {
                         continue;
@@ -600,7 +630,7 @@ impl Playback {
                         gold_index == Some(actor.note_index),
                         &self.trails,
                         frame,
-                        point_events.get(&actor.note_index).map(Vec::as_slice),
+                        self.point_events.get(&actor.note_index).map(Vec::as_slice),
                     ));
                 }
             }
@@ -1307,6 +1337,25 @@ mod tests {
         assert_eq!(Mode::parse("replay"), None);
         assert_eq!(Mode::Game.as_str(), "game");
         assert_eq!(Mode::Auto.as_str(), "auto");
+    }
+
+    #[test]
+    fn trail_window_preserves_latest_position_lookup() {
+        let chart = Chart::from_json(include_str!(
+            "../../../viewer/tests/fixtures/synthetic.json"
+        ))
+        .unwrap();
+        let runtime = Runtime::build(&chart, DEFAULT_SEED, 0);
+        let mut store = TrailStore::default();
+        let first = Actor::spawn(runtime.note(0), 0);
+        let expected = (first.x, first.y);
+        for frame in 0..(TrailStore::MAX_ENTRIES as i32 + 10) {
+            let actor = Actor::spawn(runtime.note(0), frame);
+            store.record(frame, std::slice::from_ref(&actor));
+        }
+        assert_eq!(store.at(0, 9), Some(expected));
+        assert_eq!(store.at(0, 729), Some(expected));
+        assert!(store.trails[&0].entries.len() <= TrailStore::MAX_ENTRIES * 2);
     }
 
     #[test]

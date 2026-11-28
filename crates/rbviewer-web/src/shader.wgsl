@@ -37,7 +37,8 @@ fn vs_main(
     @location(4) uv_min: vec2<f32>,
     @location(5) uv_max: vec2<f32>,
     @location(6) flags: u32,
-    @location(7) rotation: f32,
+    @location(7) rotation_sin: f32,
+    @location(8) rotation_cos: f32,
 ) -> VertexOut {
     var corners = array<vec2<f32>, 6>(
         vec2<f32>(-1.0, -1.0),
@@ -50,8 +51,8 @@ fn vs_main(
     let corner = corners[vertex_index];
     let local = corner * half_size;
     let rotation_matrix = mat2x2<f32>(
-        vec2<f32>(cos(rotation), -sin(rotation)),
-        vec2<f32>(sin(rotation), cos(rotation)),
+        vec2<f32>(rotation_cos, -rotation_sin),
+        vec2<f32>(rotation_sin, rotation_cos),
     );
     let logical = center + rotation_matrix * local;
     var out: VertexOut;
@@ -72,18 +73,18 @@ fn rounded_box_sdf(p: vec2<f32>, half_size: vec2<f32>, radius: f32) -> f32 {
 
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
-    // Sample unconditionally: WGSL requires textureSample in uniform control flow. Solid
-    // instances use uv (0, 0), which is the white texel in the fallback texture.
-    let texel = textureSample(atlas, atlas_sampler, in.uv);
-    if ((in.flags & 1u) != 0u) {
-        return vec4<f32>(texel.rgb * in.color.rgb, texel.a * in.color.a);
+    if ((in.flags & 1u) == 0u) {
+        // One logical pixel of anti-aliasing; the playfield is scaled to the canvas as a whole.
+        let distance = rounded_box_sdf(in.local, in.half_size, in.radius);
+        let coverage = 1.0 - smoothstep(-1.0, 0.0, distance);
+        if (coverage <= 0.0) {
+            discard;
+        }
+        return vec4<f32>(in.color.rgb, in.color.a * coverage);
     }
 
-    // One logical pixel of anti-aliasing; the playfield is scaled to the canvas as a whole.
-    let distance = rounded_box_sdf(in.local, in.half_size, in.radius);
-    let coverage = 1.0 - smoothstep(-1.0, 0.0, distance);
-    if (coverage <= 0.0) {
-        discard;
-    }
-    return vec4<f32>(in.color.rgb, in.color.a * coverage);
+    // Explicit LOD keeps this sample legal in non-uniform control flow while preserving the
+    // atlas's level-0 filtering for textured instances.
+    let texel = textureSampleLevel(atlas, atlas_sampler, in.uv, 0.0);
+    return vec4<f32>(texel.rgb * in.color.rgb, texel.a * in.color.a);
 }
