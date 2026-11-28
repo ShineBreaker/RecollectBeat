@@ -152,40 +152,6 @@ scripts/deploy_pages.sh
 按内容哈希增量上传，只传变化的文件。免费档限制：单文件 25 MiB、每个站点 20,000 个文件；当前曲库
 4,500 个文件、最大 2.4 MiB。
 
-### 自动部署（R2 + GitHub Actions）
-
-Git 仓库不含素材，Pages 的 Git 集成构建不出完整站点。需要 push 自动部署时，用
-`.github/workflows/deploy.yml`：CI 从私有 R2 bucket 拉素材，编译 wasm，组装站点并发布。
-
-一次性准备：
-
-1. Cloudflare 控制台创建 R2 bucket，保持私有（素材属于 KONAMI，bucket 不能公开）。
-2. R2 → Manage R2 API Tokens：创建 Object Read & Write token，只授权该 bucket。
-3. My Profile → API Tokens：创建 token，权限 `Cloudflare Pages:Edit` 与 `Account:Read`。
-4. 仓库 Settings → Secrets and variables → Actions 添加五个 secret：
-
-   | Secret | 值 |
-   | --- | --- |
-   | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare 账户 ID |
-   | `CLOUDFLARE_API_TOKEN` | 第 3 步的 token |
-   | `R2_BUCKET` | bucket 名 |
-   | `R2_ACCESS_KEY_ID` | 第 2 步的 Access Key ID |
-   | `R2_SECRET_ACCESS_KEY` | 第 2 步的 Secret Access Key |
-
-5. 本机首次上传素材（`rclone` 不必全局安装）：
-
-   ```sh
-   export CLOUDFLARE_ACCOUNT_ID=... R2_ACCESS_KEY_ID=... R2_SECRET_ACCESS_KEY=... R2_BUCKET=...
-   guix shell rclone -- viewer/scripts/sync_library_r2.sh
-   ```
-
-之后 push 到 `main` 会自动部署，也可以在工作流页面手动触发。素材更新时先重跑同步脚本再 push，
-否则 CI 部署的仍是 R2 里的旧曲库。CI 每次从空目录同步，要拉约 1.85 GiB；R2 免费额度是 10 GB
-存储和每月 1000 万次读操作。
-
-未配置 secret 时工作流会直接跳过（不会报红）。手动部署与自动部署写同一个 Pages 项目，以最后一次
-部署为准。
-
 更新曲库：重新导出 `library.json` 与 `fumens/`，重跑 `deploy_pages.sh`。输出目录不会自动删除旧文件；
 要清掉不再引用的资源，换一个空目录重建再部署。
 
