@@ -1,0 +1,112 @@
+name: Deploy to Cloudflare Pages
+
+# The repository carries no game data, so CI pulls the external library from a private R2
+# bucket, builds the wasm viewer, assembles the static site, and publishes it to Pages.
+# Secrets required (Settings -> Secrets and variables -> Actions):
+#   CLOUDFLARE_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY
+#   CLOUDFLARE_API_TOKEN
+# Upload the library once with viewer/scripts/sync_library_r2.sh before the first run.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-deploy
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # Keep the workflow green before the R2/Pages secrets are configured: the first push
+      # should not fail just because the one-time setup has not been done yet.
+      - name: Check deployment secrets
+        id: guard
+        env:
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          if [ -z "$R2_BUCKET" ]; then
+            echo "R2_BUCKET is not set; skipping deployment." >&2
+            echo "See viewer/README.md section '自动部署（R2 + GitHub Actions）'." >&2
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Third-party actions are pinned to commit SHAs: tags can move, SHAs cannot.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.2.0
+        if: steps.guard.outputs.ready == 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-
+
+      - name: Add wasm target
+        if: steps.guard.outputs.ready == 'true'
+        run: rustup target add wasm32-unknown-unknown
+
+      # Prebuilt CLI instead of `cargo install`: same version, seconds instead of minutes.
+      - name: Install wasm-bindgen-cli
+        if: steps.guard.outputs.ready == 'true'
+        run: |
+          curl -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.130/wasm-bindgen-0.2.130-x86_64-unknown-linux-musl.tar.gz" \
+            | tar xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/wasm-bindgen-0.2.130-x86_64-unknown-linux-musl" >> "$GITHUB_PATH"
+
+      - name: Install rclone
+        if: steps.guard.outputs.ready == 'true'
+        run: |
+          if ! command -v rclone >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq rclone
+          fi
+
+      # The bucket is a mirror of the data root: library.json plus fumens/, sfx/, skin/.
+      - name: Download library from R2
+        if: steps.guard.outputs.ready == 'true'
+        env:
+          RCLONE_CONFIG_R2_TYPE: s3
+          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          RCLONE_CONFIG_R2_ENDPOINT: https://${{ secrets.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
+        run: |
+          set -euo pipefail
+          dest="$RUNNER_TEMP/recollectbeat"
+          mkdir -p "$dest"
+          rclone copyto "r2:${{ secrets.R2_BUCKET }}/library.json" "$dest/library.json" --retries 3
+          for part in fumens sfx skin; do
+            rclone sync "r2:${{ secrets.R2_BUCKET }}/$part" "$dest/$part" \
+              --fast-list --transfers 16 --retries 3
+          done
+
+      - name: Build static site
+        if: steps.guard.outputs.ready == 'true'
+        env:
+          RB_DATA_DIR: ${{ runner.temp }}/recollectbeat
+        run: |
+          viewer/scripts/build.sh
+          python3 -I viewer/scripts/build_site.py
+
+      - name: Deploy to Pages
+        if: steps.guard.outputs.ready == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx --yes wrangler@4.169.0 pages project create recollectbeat \
+            --production-branch main || true
+          npx --yes wrangler@4.169.0 pages deploy "$RUNNER_TEMP/recollectbeat/.pages/site" \
+            --project-name recollectbeat \
+            --branch main \
+            --commit-dirty=true
