@@ -13,10 +13,13 @@
       <header class="library-head">
         <div class="brand">
           <h1>MUSIC <span>SELECT</span></h1>
-          <div class="badges">
-            <span id="backend" class="badge">renderer…</span>
-            <span id="modeBadge" class="badge accent">auto</span>
-            <span id="skinBadge" class="badge">geometry</span>
+          <div class="brand-side">
+            <div class="badges">
+              <span id="backend" class="badge">renderer…</span>
+              <span id="modeBadge" class="badge accent">auto</span>
+              <span id="skinBadge" class="badge">geometry</span>
+            </div>
+            <button id="libraryClose" class="drawer-close" type="button" title="收起曲库 (L)" aria-label="收起曲库">×</button>
           </div>
         </div>
         <div class="search-row">
@@ -26,6 +29,7 @@
         </div>
       </header>
 
+      <div class="select-side">
       <section id="detail" class="detail empty-detail" aria-label="谱面详情">
         <div class="detail-frame">
           <div class="detail-jacket" id="detailJacket"></div>
@@ -72,6 +76,7 @@
         <span id="libraryCount">读取曲库…</span>
         <span id="librarySource" class="muted"></span>
       </div>
+      </div>
 
       <div id="songList" class="song-list" role="list"></div>
       <div id="libraryEmpty" class="library-empty hidden">
@@ -83,6 +88,9 @@
     <main id="stage" class="stage">
       <section id="viewport" class="viewport">
         <canvas id="canvas" aria-label="谱面播放画面"></canvas>
+
+        <button id="libraryTab" class="tab-handle tab-library" type="button" title="展开曲库 (L)" aria-label="展开曲库">‹ MUSIC SELECT</button>
+        <button id="transportTab" class="tab-handle tab-transport" type="button" title="展开播放条" aria-label="展开播放条">▴</button>
 
         <div class="hud hud-left">
           <div id="hudTrack" class="hud-track"></div>
@@ -132,6 +140,7 @@
             </select>
           </label>
           <button id="settingsToggle" class="ctl customize" type="button" title="设置 (C)" aria-label="设置" aria-expanded="false">设置</button>
+          <button id="transportClose" class="ctl icon" type="button" title="收起播放条" aria-label="收起播放条">▾</button>
         </div>
         <div id="timelineWrap" class="timeline-wrap">
           <canvas id="timeline" aria-label="谱面时间轴"></canvas>

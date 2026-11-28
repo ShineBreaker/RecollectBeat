@@ -50,24 +50,47 @@ body {
 .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 code { font-family: var(--mono); font-size: .92em; color: #4a5a2e; }
 
+/* 布局骨架: 曲库与播放条都是 fixed 抽屉,主区永远是单一全幅网格,
+   用 margin/padding 给展开的抽屉让位并随抽屉动画同步过渡。
+   --lib-push / --tp-push 表示让位量;抽屉自身宽度用 --lib-w(clamp 静态),
+   播放条高度由 JS 实测(移动窄屏按钮换行后高度会变)。 */
+:root {
+  --lib-w: clamp(500px, 36vw, 640px);
+  --lib-push: var(--lib-w);
+  --tp-push: 0px;
+  --drawer-ease: cubic-bezier(.33, 1, .68, 1);
+}
+
 .app {
   display: grid;
-  grid-template-columns: clamp(500px, 36vw, 640px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   height: 100%;
 }
+
+body.library-collapsed { --lib-push: 0px; }
+/* --tp-push 由 JS 唯一写入: 展开时写入实测播放条高度,收起时写 0 */
 
 /* ---------------------------------------------------------------- library */
 
 .library {
-  min-width: 0;
+  position: fixed;
+  z-index: 30;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: var(--lib-w);
+  max-width: 100vw;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: linear-gradient(180deg, rgba(38, 30, 16, .42), rgba(24, 20, 12, .55));
+  background: linear-gradient(180deg, rgba(38, 30, 16, .42), rgba(24, 20, 12, .55)),
+    linear-gradient(180deg, #2a2118, #1a150e);
   border-right: 3px solid var(--wood-line);
   box-shadow: 4px 0 18px rgba(0, 0, 0, .35);
   backdrop-filter: blur(2px);
+  transition: transform .25s var(--drawer-ease);
 }
+body.library-collapsed .library { transform: translateX(calc(-100% - 24px)); }
 
 /* 菜单带 menu_up_base / menu_under_base 是 768x156 / 768x128 的固定机位贴图(木纹+卷草+
    右侧宝石),只有按原生尺寸才不被压扁;页头实际只有 40px 高,强行拉伸会把宝石拉成椭圆,
@@ -82,6 +105,25 @@ code { font-family: var(--mono); font-size: .92em; color: #4a5a2e; }
 }
 
 .brand { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+/* 嵌套 flex 的固有最小宽度在窄屏不会自动收缩(标题会换行、徽章把关闭钮挤出画面),
+   逐层显式 min-width:0 让徽章省略号收缩,h1 不换行,关闭钮永远可点。 */
+.brand h1 { white-space: nowrap; }
+.brand-side { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.badges { min-width: 0; }
+.drawer-close {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid rgba(240, 212, 137, .4);
+  border-radius: 999px;
+  background: rgba(20, 12, 4, .55);
+  color: #d8c9a0;
+  font-size: 14px;
+  line-height: 1;
+  transition: filter .12s ease, color .12s ease;
+}
+.drawer-close:hover { filter: brightness(1.3); color: #ffd98a; }
 .brand h1 {
   margin: 0;
   font-size: 21px;
@@ -579,8 +621,12 @@ button:disabled { cursor: default; }
   min-width: 0;
   min-height: 0;
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
   background: #07070c;
+  overflow: hidden;
+  margin-left: var(--lib-push);
+  padding-bottom: var(--tp-push);
+  transition: margin-left .25s var(--drawer-ease), padding-bottom .25s var(--drawer-ease);
 }
 
 .viewport {
@@ -672,12 +718,61 @@ button:disabled { cursor: default; }
 /* ---------------------------------------------------------------- transport */
 
 .transport {
-  flex: none;
+  position: fixed;
+  z-index: 25;
+  left: var(--lib-push);
+  right: 0;
+  bottom: 0;
   border-top: 2px solid var(--gold);
   background: linear-gradient(180deg, rgba(20, 12, 4, .3), rgba(20, 12, 4, .55)),
     linear-gradient(180deg, #4e3316, #33200e);
-  padding: 8px 12px 10px;
+  padding: 8px 12px calc(10px + env(safe-area-inset-bottom));
+  transition: transform .25s var(--drawer-ease), left .25s var(--drawer-ease);
 }
+body.transport-collapsed .transport { transform: translateY(calc(100% + 6px)); }
+
+/* 抽屉收起后留在视口上的展开手柄:曲库的在左缘,播放条的在右下角。 */
+.tab-handle {
+  display: none;
+  position: absolute;
+  z-index: 10;
+  border: 1px solid rgba(240, 212, 137, .55);
+  background: linear-gradient(180deg, rgba(78, 51, 22, .88), rgba(51, 32, 14, .88));
+  color: #f0d489;
+  font-family: var(--serif);
+  font-style: italic;
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: .04em;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .8);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, .5);
+  cursor: pointer;
+  transition: filter .12s ease;
+}
+.tab-handle:hover { filter: brightness(1.2); }
+.tab-library {
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 10px 7px 10px 4px;
+  writing-mode: vertical-rl;
+  border-left: 0;
+  border-radius: 0 8px 8px 0;
+}
+.tab-transport {
+  right: 10px;
+  bottom: calc(10px + env(safe-area-inset-bottom));
+  width: 40px;
+  height: 30px;
+  padding: 0;
+  border-radius: 999px;
+  font-style: normal;
+  font-size: 13px;
+  opacity: .78;
+}
+.tab-transport:hover { opacity: 1; }
+body.library-collapsed .tab-library,
+body.transport-collapsed .tab-transport { display: block; }
 .transport-main { display: flex; align-items: center; gap: 7px; min-height: 46px; }
 
 .ctl {
@@ -786,7 +881,7 @@ button:disabled { cursor: default; }
 .settings-overlay {
   position: fixed;
   inset: 0;
-  z-index: 20;
+  z-index: 40;
   display: grid;
   place-items: center;
   background: rgba(10, 8, 4, .55);
@@ -999,15 +1094,12 @@ kbd {
 }
 .settings-close:hover { transform: scale(1.04); filter: brightness(1.1); }
 
-/* ---------------------------------------------------------------- collapsed / misc */
-
-body.library-collapsed .app { grid-template-columns: minmax(0, 1fr); }
-body.library-collapsed .library { display: none; }
+/* ---------------------------------------------------------------- misc */
 
 .boot-error {
   position: fixed;
   inset: 0;
-  z-index: 30;
+  z-index: 50;
   display: grid;
   place-items: center;
   padding: 24px;
@@ -1025,25 +1117,131 @@ body.library-collapsed .library { display: none; }
 
 /* ---------------------------------------------------------------- responsive */
 
+/* 窄桌面窗口里曲库抽屉相应变窄,卡片退回单列(原行为)。 */
 @media (max-width: 1180px) {
-  .app { grid-template-columns: 460px minmax(0, 1fr); }
+  :root { --lib-w: 460px; }
   .song-list { grid-template-columns: 1fr; }
 }
 
+/* 移动端:曲库抽屉全屏覆盖(选曲即全屏,不再与画面分高),不再给播放条让位——
+   播放条也改为覆盖在画面底部,需要时一键收起。 --mobile 断点与 main.js 里
+   自动收起的 matchMedia 保持一致。 */
 @media (max-width: 900px) {
-  .app {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 44vh) minmax(0, 1fr);
-  }
-  body.library-collapsed .app { grid-template-rows: minmax(0, 1fr); }
-  .library { border-right: 0; border-bottom: 3px solid var(--wood-line); }
+  :root { --lib-w: 100vw; --lib-push: 0px; }
+  .transport { left: 0; }
+  .library { border-right: 0; }
+  /* 触控目标: 抽屉关闭钮与展开手柄在手机上放大到可点尺寸 */
+  .drawer-close { width: 34px; height: 34px; font-size: 18px; }
+  .tab-transport { width: 46px; height: 36px; }
   .hud-left { max-width: 60%; }
   .hud-time { font-size: 19px; }
+
+  /* 移动端选曲网格照抄街机布局: 水平滚动、列方向延展;
+     行(非滚动轴)必须完整不裁剪——JS 按容器高度把行数对齐整数,
+     卡片高度随之 = (容器高 - 行间缝隙)/行数,宽度保持街机卡片比例 ~2.14:1。
+     flex-flow: column wrap 先纵向后横向排布,溢出列向右滚;
+     卡片贴左缘吸附,滚动后右缘自然露出下一列一部分作滚动提示。 */
+  .song-list {
+    display: flex;
+    flex-flow: column wrap;
+    /* column wrap 下: 主轴纵向,行靠顶排布,列靠左排布,溢出的列向右滚;
+       row-gap 是纵向行缝,column-gap 是横向列缝。
+       放不下的行会自动换到下一列,行永远不会被裁剪,无需任何 JS 拟合;
+       容器高度不是行高整数倍时,justify-content:center 把余量平分到上下,
+       行栈在容器里垂直居中而不是贴顶留底部死区。 */
+    justify-content: center;
+    align-content: flex-start;
+    gap: 6px 8px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-bottom: 6px;
+    scroll-snap-type: x proximity;
+    scroll-padding-left: 10px;
+    grid-template-columns: none;
+  }
+  .song-list .song {
+    flex: none;
+    width: auto;
+    /* 街机卡片宽 38.4% 屏宽(像素实测 299/778),宽高比沿用皮肤 322/152,
+       高 = 38.4/2.12 ≈ 18.1vw——卡片与详情面板(同为宽度等比)在感官尺度上
+       保持一致,这是街机布局和谐感的来源。
+       --sel-scale 是整个选曲界面的缩放参考: 默认 = 视口宽(100vw),
+       平板宽度下界面按 560px 列宽封顶居中(见下方媒体查询),参考也随之封顶,
+       卡片/控件回到手机尺度而不是随平板宽度失控放大。
+       横屏/超宽时 22vh 上限避免卡片随宽度放得过大。 */
+    height: min(calc(var(--sel-scale, 100vw) * 0.181), 22vh);
+    aspect-ratio: 322 / 152;
+    scroll-snap-align: start;
+    contain-intrinsic-size: auto 60px;
+  }
+  /* 选曲层其余组件同步随 --sel-scale 等比(街机整个界面按屏宽缩放),
+     clamp 下限保住极小屏可读性 */
+  .library-head { padding: clamp(6px, calc(var(--sel-scale, 100vw) * .02), 12px) clamp(8px, calc(var(--sel-scale, 100vw) * .026), 14px) clamp(5px, calc(var(--sel-scale, 100vw) * .016), 10px); }
+  .brand h1 { font-size: clamp(17px, calc(var(--sel-scale, 100vw) * .05), 30px); }
+  .badge { font-size: clamp(8.5px, calc(var(--sel-scale, 100vw) * .024), 12px); }
+  .search-row { margin-top: clamp(5px, calc(var(--sel-scale, 100vw) * .016), 10px); }
+  .search-row input, .filter-row select { font-size: clamp(11px, calc(var(--sel-scale, 100vw) * .03), 15px); padding: clamp(4px, calc(var(--sel-scale, 100vw) * .012), 8px) clamp(8px, calc(var(--sel-scale, 100vw) * .024), 12px); }
+  .filter-row { gap: clamp(4px, calc(var(--sel-scale, 100vw) * .012), 8px); padding: clamp(4px, calc(var(--sel-scale, 100vw) * .014), 8px) clamp(8px, calc(var(--sel-scale, 100vw) * .026), 12px) 2px; }
+  .library-meta { font-size: clamp(10px, calc(var(--sel-scale, 100vw) * .028), 13px); padding: clamp(3px, calc(var(--sel-scale, 100vw) * .01), 6px) clamp(9px, calc(var(--sel-scale, 100vw) * .028), 13px) 3px; }
+  .library-meta .muted { font-size: clamp(9px, calc(var(--sel-scale, 100vw) * .026), 12px); }
+  .pill-small { font-size: clamp(11px, calc(var(--sel-scale, 100vw) * .03), 15px); padding: clamp(3px, calc(var(--sel-scale, 100vw) * .01), 6px) clamp(8px, calc(var(--sel-scale, 100vw) * .022), 12px); }
+  .song-list {
+    gap: clamp(5px, calc(var(--sel-scale, 100vw) * .015), 9px) clamp(6px, calc(var(--sel-scale, 100vw) * .02), 12px);
+    padding: 6px clamp(8px, calc(var(--sel-scale, 100vw) * .024), 12px) clamp(8px, calc(var(--sel-scale, 100vw) * .02), 12px);
+  }
+}
+
+/* select-side 平时不参与布局(display: contents),只在横屏双栏里作为左栏容器 */
+.select-side { display: contents; }
+
+/* 平板宽度的竖屏(561-900): 界面整体当作放大的手机——缩放参考封顶 620px,
+   内容列宽随之封顶居中,卡片/控件保持手机尺度,列数自然增加。
+   网格本身保持全幅滚动(街机感),只是首列内边距对齐居中列。 */
+@media (min-width: 561px) and (max-width: 900px) and (min-height: 521px) {
+  :root { --sel-scale: 620px; }
+  .library-head, .detail, .filter-row, .library-meta {
+    width: min(100%, 620px);
+    margin-inline: auto;
+  }
+  .library-head { box-sizing: border-box; }
+  .song-list { padding-left: calc((100vw - 620px) / 2 + 10px); }
+}
+
+/* 手机横屏/超短屏: 竖向空间太少,单列排布下详情面板会把网格高度吃光。
+   改为双栏——左栏是头栏+详情+筛选(纵向可滚),右栏网格占满全高横滚。 */
+@media (max-width: 900px) and (max-height: 520px) {
+  .library {
+    display: grid;
+    grid-template-columns: minmax(0, 46%) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .library-head { grid-column: 1; grid-row: 1; padding-top: 5px; padding-bottom: 4px; }
+  /* 横屏头栏只剩半宽,徽章放不下,隐藏保住标题与关闭钮 */
+  .badges { display: none; }
+  .brand h1 { font-size: 16px; }
+  .search-row { margin-top: 4px; }
+  .select-side {
+    display: block;
+    grid-column: 1;
+    grid-row: 2;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .detail { padding-top: 4px; }
+  .library-meta { padding-top: 2px; padding-bottom: 1px; }
+  /* 横屏左栏半宽: 版本下拉独占一行,难度+排序+重置按钮第二行 */
+  .filter-row { padding-top: 3px; grid-template-columns: 1fr 1fr auto; }
+  .filter-row select:nth-of-type(1) { grid-column: 1 / -1; }
+  .song-list { grid-column: 2; grid-row: 1 / -1; }
+  .library-empty { grid-column: 1 / -1; }
 }
 
 @media (max-width: 640px) {
+  /* 窄到头栏只剩一字符宽时,开发用徽章纯噪声,隐藏保住标题与关闭钮 */
+  .badges { display: none; }
   .filter-row { grid-template-columns: 1fr 1fr 1fr auto; }
-  .transport { padding: 6px 8px 8px; }
+  .transport { padding: 6px 8px calc(8px + env(safe-area-inset-bottom)); }
   .transport-main { gap: 5px; flex-wrap: wrap; }
   .track { display: none; }
   .time { font-size: 11px; }

@@ -21,6 +21,8 @@ const DIFF_NAMES = {
 };
 const MODES = ['game', 'auto', 'preview'];
 const collator = new Intl.Collator('ja', { numeric: true, sensitivity: 'base' });
+// 与 style.css 的移动端断点一致: 该宽度以下曲库是全屏覆盖抽屉,载入谱面后自动收起
+const mobileQuery = window.matchMedia('(max-width: 900px)');
 
 const state = {
   viewer: null,
@@ -77,6 +79,7 @@ const state = {
   hoverTime: null,
   settingsOpen: false,
   libraryCollapsed: false,
+  transportCollapsed: false,
   lastRenderedTime: null,
   lastTimelineTime: null,
   lastDiagnostics: null,
@@ -109,8 +112,10 @@ async function main() {
 
   new ResizeObserver(sizeCanvas).observe($('viewport'));
   new ResizeObserver(sizeTimeline).observe($('timelineWrap'));
+  new ResizeObserver(measureLayout).observe($('transport'));
   sizeCanvas();
   sizeTimeline();
+  measureLayout();
   bindUi();
   updateModeUi();
   renderDetail();
@@ -496,6 +501,9 @@ async function loadChartText(text, name) {
   applyLoaded(loaded);
   refreshDensity();
   updateTrackLabel();
+  // 移动端曲库是全屏覆盖: 谱面一载入就收起它露出画面(桌面并排布局不需要)。
+  // 每次新谱面都收——覆盖 decide 播放、双击卡片、拖入文件与深链进入。
+  if (mobileQuery.matches) setLibraryCollapsed(true);
   setStatus(`已载入 ${name} · ${loaded.info.notes} 个对象`, false);
   return loaded;
 }
@@ -1864,15 +1872,29 @@ function setSettingsOpen(open) {
   $('settingsToggle').setAttribute('aria-expanded', String(state.settingsOpen));
 }
 
+// 两块抽屉共用一套开合状态: body class 驱动 CSS 位移,画布尺寸由
+// viewport/timelineWrap 上的 ResizeObserver 随布局动画持续跟进。
+function setLibraryCollapsed(collapsed) {
+  state.libraryCollapsed = Boolean(collapsed);
+  document.body.classList.toggle('library-collapsed', state.libraryCollapsed);
+  $('libraryToggle').textContent = state.libraryCollapsed ? '›' : '‹';
+}
+
 function toggleLibrary() {
-  const collapsed = document.body.classList.toggle('library-collapsed');
-  state.libraryCollapsed = collapsed;
-  $('libraryToggle').textContent = collapsed ? '›' : '‹';
-  requestAnimationFrame(() => {
-    sizeCanvas();
-    sizeTimeline();
-    drawTimeline();
-  });
+  setLibraryCollapsed(!state.libraryCollapsed);
+}
+
+function setTransportCollapsed(collapsed) {
+  state.transportCollapsed = Boolean(collapsed);
+  document.body.classList.toggle('transport-collapsed', state.transportCollapsed);
+  measureLayout();
+}
+
+/// 播放条高度用 JS 实测(窄屏按钮换行后高度不固定),展开时把实测值写进
+/// --tp-push 让主区同步让位;曲库宽度是 clamp 静态值,纯 CSS 处理,不用量。
+function measureLayout() {
+  const push = state.transportCollapsed ? 0 : $('transport').offsetHeight;
+  document.documentElement.style.setProperty('--tp-push', push + 'px');
 }
 
 // ---------------------------------------------------------------- UI wiring
@@ -2034,6 +2056,10 @@ function bindUi() {
     if (event.target === $('settingsOverlay')) setSettingsOpen(false);
   });
   $('libraryToggle').addEventListener('click', toggleLibrary);
+  $('libraryClose').addEventListener('click', () => setLibraryCollapsed(true));
+  $('libraryTab').addEventListener('click', () => setLibraryCollapsed(false));
+  $('transportClose').addEventListener('click', () => setTransportCollapsed(true));
+  $('transportTab').addEventListener('click', () => setTransportCollapsed(false));
 
   $('useSongAudio').addEventListener('change', () => {
     state.useSongAudio = $('useSongAudio').checked;
