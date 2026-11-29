@@ -15,6 +15,48 @@ pub(crate) fn js_error(message: impl Into<String>) -> JsValue {
     JsValue::from_str(&message.into())
 }
 
+#[derive(Clone, Copy)]
+enum CaptureCoordinates {
+    /// The frame-level capture already contains integer pixel coordinates.
+    Pixel,
+    /// The route-level capture carries float positions and needs pixel rounding for `x`/`y`.
+    Float,
+}
+
+impl CaptureCoordinates {
+    fn pixels(self, row: &[f64; 7]) -> (i32, i32) {
+        match self {
+            CaptureCoordinates::Pixel => (row[2] as i32, row[3] as i32),
+            CaptureCoordinates::Float => (row[2].round() as i32, row[3].round() as i32),
+        }
+    }
+}
+
+fn parse_capture_rows(
+    observations_json: &str,
+    coordinates: CaptureCoordinates,
+) -> Result<Vec<CaptureObs>, JsValue> {
+    let rows: Vec<[f64; 7]> = serde_json::from_str(observations_json)
+        .map_err(|e| js_error(format!("invalid capture rows: {e}")))?;
+    Ok(rows
+        .iter()
+        .map(|row| {
+            let (x, y) = coordinates.pixels(row);
+            CaptureObs {
+                frame: row[0] as i32,
+                note: row[1] as u32,
+                x,
+                y,
+                ax: row[2] as f32,
+                ay: row[3] as f32,
+                c0m: row[4],
+                counter: row[5] as i32,
+                judged: row[6] != 0.0,
+            }
+        })
+        .collect())
+}
+
 #[wasm_bindgen]
 pub struct Viewer {
     renderer: Renderer,
@@ -294,22 +336,7 @@ impl Viewer {
             .playback
             .as_mut()
             .ok_or_else(|| js_error("no chart loaded"))?;
-        let rows: Vec<[f64; 7]> = serde_json::from_str(observations_json)
-            .map_err(|e| js_error(format!("invalid capture rows: {e}")))?;
-        let observations: Vec<CaptureObs> = rows
-            .iter()
-            .map(|row| CaptureObs {
-                frame: row[0] as i32,
-                note: row[1] as u32,
-                x: row[2] as i32,
-                y: row[3] as i32,
-                ax: row[2] as f32,
-                ay: row[3] as f32,
-                c0m: row[4],
-                counter: row[5] as i32,
-                judged: row[6] != 0.0,
-            })
-            .collect();
+        let observations = parse_capture_rows(observations_json, CaptureCoordinates::Pixel)?;
         let report = playback.compare_capture(&observations, frame_offset);
         self.render();
         serde_json::to_string(&report).map_err(|e| js_error(e.to_string()))
@@ -324,22 +351,7 @@ impl Viewer {
             .playback
             .as_mut()
             .ok_or_else(|| js_error("no chart loaded"))?;
-        let rows: Vec<[f64; 7]> = serde_json::from_str(observations_json)
-            .map_err(|e| js_error(format!("invalid capture rows: {e}")))?;
-        let observations: Vec<CaptureObs> = rows
-            .iter()
-            .map(|row| CaptureObs {
-                frame: row[0] as i32,
-                note: row[1] as u32,
-                x: row[2].round() as i32,
-                y: row[3].round() as i32,
-                ax: row[2] as f32,
-                ay: row[3] as f32,
-                c0m: row[4],
-                counter: row[5] as i32,
-                judged: row[6] != 0.0,
-            })
-            .collect();
+        let observations = parse_capture_rows(observations_json, CaptureCoordinates::Float)?;
         let report = playback.compare_route_float(&observations);
         self.render();
         serde_json::to_string(&report).map_err(|e| js_error(e.to_string()))
