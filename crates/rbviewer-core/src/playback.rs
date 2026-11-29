@@ -77,6 +77,19 @@ impl Default for Options {
     }
 }
 
+impl Options {
+    /// Validate values that are shared by every playback entry point.
+    pub fn validate(self) -> Result<(), String> {
+        if self.player_side > 1 {
+            return Err("player_side must be 0 or 1".to_owned());
+        }
+        if !self.hi_speed.is_finite() || !(1.0..=4.0).contains(&self.hi_speed) {
+            return Err("hi_speed must be in 1.0..=4.0".to_owned());
+        }
+        Ok(())
+    }
+}
+
 /// One object position read from the original arcade game's capture (one sampler frame).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CaptureObs {
@@ -462,12 +475,7 @@ impl Playback {
     /// `Chart::from_json` already validated it, so a caller that constructed a `Chart` directly
     /// cannot skip the checks.
     pub fn new(chart: Chart, options: Options) -> Result<Playback, String> {
-        if options.player_side > 1 {
-            return Err(format!("player_side {} is not 0 or 1", options.player_side));
-        }
-        if !options.hi_speed.is_finite() || !(1.0..=4.0).contains(&options.hi_speed) {
-            return Err(format!("hi_speed {} is not in 1.0..=4.0", options.hi_speed));
-        }
+        options.validate()?;
         let problems = chart.validate();
         if !problems.is_empty() {
             return Err(format!("chart validation failed:\n{problems}"));
@@ -1337,6 +1345,27 @@ mod tests {
         assert_eq!(Mode::parse("replay"), None);
         assert_eq!(Mode::Game.as_str(), "game");
         assert_eq!(Mode::Auto.as_str(), "auto");
+    }
+
+    #[test]
+    fn options_validation_has_one_authoritative_rule() {
+        assert!(Options::default().validate().is_ok());
+        assert_eq!(
+            Options {
+                player_side: 2,
+                ..Options::default()
+            }
+            .validate(),
+            Err("player_side must be 0 or 1".to_owned())
+        );
+        assert_eq!(
+            Options {
+                hi_speed: 0.5,
+                ..Options::default()
+            }
+            .validate(),
+            Err("hi_speed must be in 1.0..=4.0".to_owned())
+        );
     }
 
     #[test]

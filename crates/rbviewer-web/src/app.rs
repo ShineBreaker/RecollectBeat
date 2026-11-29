@@ -81,12 +81,6 @@ impl Viewer {
         hi_speed: f32,
     ) -> Result<String, JsValue> {
         let mode = Mode::parse(mode).ok_or_else(|| js_error(format!("unknown mode {mode}")))?;
-        if player_side > 1 {
-            return Err(js_error("player_side must be 0 or 1"));
-        }
-        if !hi_speed.is_finite() || !(1.0..=4.0).contains(&hi_speed) {
-            return Err(js_error("hi_speed must be in 1.0..=4.0"));
-        }
         let options = Options {
             seed,
             player_side,
@@ -94,6 +88,7 @@ impl Viewer {
             mode,
             hi_speed,
         };
+        options.validate().map_err(js_error)?;
         if let Some(playback) = &mut self.playback {
             playback.rebuild(options).map_err(js_error)?;
         }

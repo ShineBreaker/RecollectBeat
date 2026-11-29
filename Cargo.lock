@@ -503,7 +503,6 @@ name = "rbtools"
 version = "0.1.0"
 dependencies = [
  "rbchart",
- "serde_json",
 ]
 
 [[package]]

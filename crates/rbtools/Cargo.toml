@@ -7,7 +7,6 @@ license.workspace = true
 
 [dependencies]
 rbchart = { path = "../rbchart" }
-serde_json = { version = "1", features = ["float_roundtrip"] }
 
 [lib]
 name = "rbtools"
