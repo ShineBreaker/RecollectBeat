@@ -5,47 +5,13 @@
 //! The capture supplies the chart JSON, the loader seed and the per-frame object positions.
 
 use std::fs;
-use std::path::PathBuf;
 
 use rbchart::Chart;
-use rbviewer_core::{CaptureObs, Mode, Options, Playback};
+use rbviewer_core::{Mode, Options, Playback};
 
-fn fixture_dir() -> Option<PathBuf> {
-    std::env::var_os("RB_FIXTURE_DIR").map(PathBuf::from)
-}
+mod common;
 
-fn load_observations(path: &PathBuf) -> Vec<CaptureObs> {
-    let text = fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let mut lines = text.lines();
-    let header: Vec<&str> = lines.next().expect("header").split('\t').collect();
-    let col = |name: &str| {
-        header
-            .iter()
-            .position(|c| *c == name)
-            .unwrap_or_else(|| panic!("column {name}"))
-    };
-    let (frame, note, x, y) = (col("frame"), col("idx"), col("x"), col("y"));
-    let (c0m, counter, judged) = (col("c0m"), col("counter"), col("judged19c"));
-    let mut out = Vec::new();
-    for line in lines {
-        if line.is_empty() {
-            continue;
-        }
-        let cells: Vec<&str> = line.split('\t').collect();
-        out.push(CaptureObs {
-            frame: cells[frame].parse().unwrap(),
-            note: cells[note].parse().unwrap(),
-            x: cells[x].parse().unwrap(),
-            y: cells[y].parse().unwrap(),
-            ax: cells[x].parse().unwrap(),
-            ay: cells[y].parse().unwrap(),
-            c0m: cells[c0m].parse().unwrap(),
-            counter: cells[counter].parse().unwrap(),
-            judged: cells[judged].parse::<i32>().unwrap() != 0,
-        });
-    }
-    out
-}
+use common::{fixture_dir, load_observations};
 
 #[test]
 fn web_viewer_core_matches_the_arcade_run4_capture() {
