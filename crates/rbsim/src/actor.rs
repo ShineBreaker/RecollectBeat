@@ -210,11 +210,6 @@ impl Actor {
     pub fn route_counter(&self) -> i32 {
         self.route.counter()
     }
-
-    /// Point 4's pixel (the target) of the built template.
-    pub fn target_pixel(&self) -> (i32, i32) {
-        self.target_point()
-    }
 }
 
 /// Build the route template of a note without an actor (verification use).
@@ -236,13 +231,7 @@ pub fn note_route_points(note: &RuntimeNote) -> (RoutePoints, Vec<u8>) {
     )
 }
 
-/// Target pixel of a note's slot (for reflected-object entries).
-pub fn note_target_point(note: &RuntimeNote) -> (i32, i32) {
-    note.geo
-        .slot_point(note.final_slot, note.route_side, note.t190)
-}
-
 /// Whether the note kind uses the long-note body logic.
-pub fn has_long_body(kind: Kind) -> bool {
+fn has_long_body(kind: Kind) -> bool {
     matches!(kind, Kind::Long | Kind::SwitchLong)
 }
