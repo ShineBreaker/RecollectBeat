@@ -1119,15 +1119,7 @@ fn round_px(value: f64) -> i32 {
 /// Position of a note's route after `steps` route steps, rebuilt with `c0m` remaining steps at
 /// the target. Mirrors the native `motion_real` verification.
 fn route_position(note: &rbsim::RuntimeNote, c0m: i32, steps: i32) -> Option<(i32, i32)> {
-    if steps < 0 {
-        return None;
-    }
-    let (points, cmds) = rbsim::actor::note_route_points(note);
-    let segments = rbsim::route::segments(&points, &cmds, c0m);
-    let trajectory = rbsim::route::trajectory(note.entry, &segments, steps);
-    trajectory
-        .get(steps as usize)
-        .map(|&(x, y)| (round_px(x), round_px(y)))
+    route_position_float(note, c0m, steps).map(|(x, y)| (round_px(x), round_px(y)))
 }
 
 fn route_position_float(note: &rbsim::RuntimeNote, c0m: i32, steps: i32) -> Option<(f64, f64)> {
