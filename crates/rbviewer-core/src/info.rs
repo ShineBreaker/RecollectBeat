@@ -58,26 +58,24 @@ impl ChartInfo {
         let mut bpm_changes = 0;
         let mut time_markers = 0;
 
-        for note in &chart.notes {
-            match Kind::from_code(note.kind) {
-                Some(Kind::Tap) => kinds.tap += 1,
-                Some(Kind::Long) => kinds.long += 1,
-                Some(Kind::Slide) => kinds.slide += 1,
-                Some(Kind::SwitchLong) => kinds.switch_long += 1,
-                None => {}
+        for note in chart.ordered_views() {
+            match note.kind {
+                Kind::Tap => kinds.tap += 1,
+                Kind::Long => kinds.long += 1,
+                Kind::Slide => kinds.slide += 1,
+                Kind::SwitchLong => kinds.switch_long += 1,
             }
-            sides[usize::from(note.side)] += 1;
-            top += usize::from(note.istop == 1);
-            sources += usize::from(note.magicnumber & 0x10 != 0);
-            reflected += usize::from(note.source != -1);
-            chained += usize::from(note.magicnumber & 0x08 != 0);
-            random_lane += usize::from(note.istop == 0 && note.position < 0);
-            first_note_ms = first_note_ms.min(note.starttime);
-            last_note_ms = last_note_ms.max(note.starttime.saturating_add(note.flytime));
+            sides[note.side.index()] += 1;
+            top += usize::from(note.top);
+            sources += usize::from(note.source);
+            reflected += usize::from(note.reflected_from.is_some());
+            chained += usize::from(note.chained);
+            random_lane += usize::from(!note.top && note.lane.is_none());
+            first_note_ms = first_note_ms.min(note.start_ms);
+            last_note_ms = last_note_ms.max(note.arrival_ms);
         }
         for point in &chart.sopoints {
-            if let Some(note) = chart.notes.get(usize::from(point.noteid)) {
-                let _ = note;
+            if chart.notes.get(usize::from(point.noteid)).is_some() {
                 last_note_ms = last_note_ms.max(point.starttime.saturating_add(point.flytime));
             }
         }

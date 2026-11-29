@@ -51,6 +51,10 @@ impl Side {
             _ => None,
         }
     }
+
+    pub const fn index(self) -> usize {
+        self as usize
+    }
 }
 
 /// A note plus everything that is a pure function of its fields.
@@ -76,6 +80,8 @@ pub struct NoteView {
     pub source: bool,
     /// `source` field as an index into the notes array, for reflected objects.
     pub reflected_from: Option<u16>,
+    /// `magicnumber & 0x08`: this note participates in a chain.
+    pub chained: bool,
     /// Chain successor for chained notes (`magicnumber & 0x08`).
     pub chain_next: Option<u16>,
 }
@@ -112,6 +118,7 @@ impl NoteView {
             } else {
                 None
             },
+            chained: n.magicnumber & 0x08 != 0,
             chain_next: if n.magicnumber & 0x08 != 0 && n.chainnextid >= 0 {
                 Some(n.chainnextid as u16)
             } else {
