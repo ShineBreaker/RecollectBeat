@@ -53,18 +53,7 @@ impl Runtime {
             let mut slot = if top {
                 i32::from(chart_note.position) + 7
             } else {
-                match chart_note.position {
-                    -2 | -1 => -2,
-                    -3 => -4,
-                    -4 => -3,
-                    p => {
-                        let mut u = p as i32 & 0xFFFF;
-                        if u > 9 {
-                            u = 0;
-                        }
-                        SLOT_MAP[u as usize]
-                    }
-                }
+                normalized_slot(chart_note.position)
             };
             let mut t190 = -1;
             if kind == Kind::Slide {
@@ -362,18 +351,7 @@ impl Runtime {
             // guards, so the chain folds to the three simple terms below (same truth table).
             let cond = notes[i].top || notes[i].kind == Kind::Slide || u < 10 && !isset_b1;
             if cond {
-                let iv = match u {
-                    0xFFFF_FFFE | 0xFFFF_FFFF => -2,
-                    0xFFFF_FFFD => -4,
-                    0xFFFF_FFFC => -3,
-                    _ => {
-                        let mut uu = if slot <= 9 { slot } else { 0 };
-                        if !(0..=9).contains(&uu) {
-                            uu = 0;
-                        }
-                        SLOT_MAP[uu as usize]
-                    }
-                };
+                let iv = special_slot(slot).unwrap_or_else(|| mapped_slot(slot));
                 let mut iv2 = if !(0..10).contains(&iv) { 0 } else { iv };
                 if iv2 < 0 {
                     iv2 = 0;
@@ -454,6 +432,31 @@ impl Runtime {
     }
 }
 
+/// Convert the chart's signed bottom position to the parser slot while preserving the four
+/// special route markers.
+fn normalized_slot(position: i16) -> i32 {
+    special_slot(i32::from(position)).unwrap_or_else(|| mapped_slot(i32::from(position)))
+}
+
+/// Recognise the signed position markers after the arcade record has been widened to `i32`.
+fn special_slot(value: i32) -> Option<i32> {
+    match value as u32 {
+        0xFFFF_FFFE | 0xFFFF_FFFF => Some(-2),
+        0xFFFF_FFFD => Some(-4),
+        0xFFFF_FFFC => Some(-3),
+        _ => None,
+    }
+}
+
+/// Apply the parser table with the same unsigned 16-bit fallback used by the arcade loader.
+fn mapped_slot(value: i32) -> i32 {
+    let mut index = value & 0xFFFF;
+    if index > 9 {
+        index = 0;
+    }
+    SLOT_MAP[index as usize]
+}
+
 /// The loader's `FUN_10149b20` walk for the -3/-4 position markers. This branch is dead in the
 /// shipped data, but it is reproduced for completeness. Returns how many matching objects were
 /// found (capped at 64 steps, like the loader's loop).
@@ -505,4 +508,29 @@ fn count_marker_objects(
         }
     }
     count
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{mapped_slot, normalized_slot, special_slot};
+
+    #[test]
+    fn slot_markers_and_table_fallbacks_are_canonical() {
+        assert_eq!(special_slot(-1), Some(-2));
+        assert_eq!(special_slot(-2), Some(-2));
+        assert_eq!(special_slot(-3), Some(-4));
+        assert_eq!(special_slot(-4), Some(-3));
+        assert_eq!(special_slot(0), None);
+
+        assert_eq!(normalized_slot(-1), -2);
+        assert_eq!(normalized_slot(-3), -4);
+        assert_eq!(normalized_slot(0), 6);
+        assert_eq!(normalized_slot(6), 0);
+        assert_eq!(normalized_slot(99), 6);
+
+        assert_eq!(mapped_slot(-2), 6);
+        assert_eq!(mapped_slot(0), 6);
+        assert_eq!(mapped_slot(6), 0);
+        assert_eq!(mapped_slot(99), 6);
+    }
 }
