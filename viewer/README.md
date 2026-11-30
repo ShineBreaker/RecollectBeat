@@ -178,6 +178,7 @@ node tests/transport.mjs
 node tests/difficulty.mjs
 node tests/cards.mjs
 node tests/keyboard.mjs
+node tests/files.mjs
 node tests/architecture.mjs
 node tests/browser.mjs
 ```
@@ -200,6 +201,7 @@ node tests/browser.mjs
 - `tests/difficulty.mjs` 验证卡片和详情共用的难度族名与等级字形映射；
 - `tests/cards.mjs` 验证曲库卡片的可用难度和显示难度选择规则；
 - `tests/keyboard.mjs` 验证快捷键映射、输入控件屏蔽和难度选择 payload；
+- `tests/files.mjs` 验证拖放文件的音频扩展名、JSON 谱面和 Files payload 识别；
 - `tests/architecture.mjs` 集中扫描页面与曲库、音频、皮肤、wasm、时间轴、选项、URL、循环、运输和详情模块的源码边界；
 
 - 页面默认模式是 `auto`，双侧默认绘制；

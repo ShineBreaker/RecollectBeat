@@ -47,6 +47,9 @@ const ownedByModules = [
   ['function availableDiffs', 'cards.mjs'],
   ['function displayedDiff', 'cards.mjs'],
   ['function keyboardShortcut', 'keyboard.mjs'],
+  ['function hasFilePayload', 'files.mjs'],
+  ['function isAudioFile', 'files.mjs'],
+  ['function droppedFiles', 'files.mjs'],
   ['function findSong(', 'library.mjs'],
   ['function findSongByPath(', 'library.mjs'],
   ['function filteredSongs(', 'library.mjs'],
@@ -56,11 +59,11 @@ for (const [needle, owner] of ownedByModules) {
   assert.equal(main.includes(needle), false, `main.js must not own ${needle}; use ${owner}`);
 }
 
-for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs', 'options.mjs', 'url.mjs', 'loop.mjs', 'transport.mjs', 'keyboard.mjs']) {
+for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs', 'options.mjs', 'url.mjs', 'loop.mjs', 'transport.mjs', 'keyboard.mjs', 'files.mjs']) {
   assert.equal(read(module).includes('document'), false, `${module} must remain DOM-free`);
 }
 
-for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs', 'options.mjs', 'url.mjs', 'loop.mjs', 'transport.mjs', 'detail.mjs', 'cards.mjs', 'keyboard.mjs']) {
+for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs', 'options.mjs', 'url.mjs', 'loop.mjs', 'transport.mjs', 'detail.mjs', 'cards.mjs', 'keyboard.mjs', 'files.mjs']) {
   assert.equal(main.includes(`from './${module}'`), true, `main.js must import ${module}`);
 }
 
@@ -68,6 +71,8 @@ assert.equal(read('detail.mjs').includes("from './difficulty.mjs'"), true, 'deta
 assert.equal(read('cards.mjs').includes("from './difficulty.mjs'"), true, 'cards.mjs must use difficulty.mjs');
 assert.equal(main.includes("event.key.toLowerCase()"), false, 'main.js must use keyboard.keyboardShortcut');
 assert.equal(main.includes("['b', 'm', 'h', 'w']"), false, 'main.js must use keyboard difficulty mapping');
+assert.equal(main.includes('file.type.startsWith'), false, 'main.js must use files.isAudioFile');
+assert.equal(main.includes("endsWith('.json')"), false, 'main.js must use files.droppedFiles');
 
 for (const needle of [
   'const MODES =',

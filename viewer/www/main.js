@@ -20,6 +20,7 @@ import { SkinCatalog, uiUrl } from './skin.mjs';
 import { DetailView } from './detail.mjs';
 import { SongCardView, availableDiffs } from './cards.mjs';
 import { keyboardShortcut } from './keyboard.mjs';
+import { droppedFiles, hasFilePayload } from './files.mjs';
 import { ViewerBridge } from './viewer.mjs';
 import { binAtTime, densityFromChart, frameAtTime, timeAtX, xAtTime } from './timeline.mjs';
 import { cycleLoop, normalizeLoop } from './loop.mjs';
@@ -1534,15 +1535,14 @@ function bindUi() {
   });
 
   let dragDepth = 0;
-  const hasFiles = (event) => [...(event.dataTransfer?.types ?? [])].includes('Files');
   window.addEventListener('dragenter', (event) => {
-    if (!hasFiles(event)) return;
+    if (!hasFilePayload(event)) return;
     event.preventDefault();
     dragDepth += 1;
     $('dragOverlay').classList.remove('hidden');
   });
   window.addEventListener('dragover', (event) => {
-    if (hasFiles(event)) event.preventDefault();
+    if (hasFilePayload(event)) event.preventDefault();
   });
   window.addEventListener('dragleave', () => {
     dragDepth -= 1;
@@ -1555,11 +1555,7 @@ function bindUi() {
     event.preventDefault();
     dragDepth = 0;
     $('dragOverlay').classList.add('hidden');
-    const files = [...(event.dataTransfer?.files ?? [])];
-    const audio = files.find(
-      (file) => file.type.startsWith('audio/') || /\.(wav|ogg|mp3|flac|m4a|aac)$/i.test(file.name),
-    );
-    const json = files.find((file) => file.name.toLowerCase().endsWith('.json'));
+    const { audio, chart: json } = droppedFiles(event.dataTransfer?.files);
     if (audio) loadAudioFile(audio);
     if (json) {
       try {
