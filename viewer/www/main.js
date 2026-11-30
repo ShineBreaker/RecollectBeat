@@ -19,7 +19,7 @@ import {
 import { AudioEngine } from './audio.mjs';
 import { SkinCatalog, uiUrl } from './skin.mjs';
 import { ViewerBridge } from './viewer.mjs';
-import { binAtTime, densityFromChart, timeAtX, xAtTime } from './timeline.mjs';
+import { binAtTime, densityFromChart, frameAtTime, timeAtX, xAtTime } from './timeline.mjs';
 import {
   controlsFromSnapshot,
   normalizeMode,
@@ -339,14 +339,14 @@ function stepFrame(now) {
     }
   }
 
-  const frame = Math.floor(state.time * 60 + 1e-9);
+  const frame = frameAtTime(state.time);
   const renderRetry = state.viewer.needsRender();
   if (frame !== state.lastRenderedTime || renderRetry) {
     state.viewer.advance(state.time);
     pollJudgements();
     state.lastRenderedTime = frame;
   }
-  const timelineFrame = Math.floor(state.time * 60 + 1e-9);
+  const timelineFrame = frameAtTime(state.time);
   if (timelineFrame !== state.lastTimelineTime) {
     drawTimeline();
     state.lastTimelineTime = timelineFrame;
@@ -405,7 +405,7 @@ function synchronizeViewerAt(time) {
   state.lastTimelineTime = null;
   state.viewer.advance(time);
   state.eventCursor = state.viewer.events(0).total;
-  state.lastRenderedTime = Math.floor(time * 60 + 1e-9);
+  state.lastRenderedTime = frameAtTime(time);
 }
 
 function seekTo(time, keepPlaying = false) {

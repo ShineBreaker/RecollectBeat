@@ -31,6 +31,7 @@ const ownedByModules = [
   ['set_chart', 'viewer.mjs'],
   ['set_options', 'viewer.mjs'],
   ['function densityFromChart', 'timeline.mjs'],
+  ['function frameAtTime', 'timeline.mjs'],
   ['function timeAtX', 'timeline.mjs'],
   ['function xAtTime', 'timeline.mjs'],
   ['function findSong(', 'library.mjs'],
@@ -65,4 +66,6 @@ assert.equal(main.includes('new AudioContext'), false, 'main.js must not constru
 assert.equal(main.includes('createBufferSource'), false, 'main.js must not create WebAudio sources');
 assert.equal(main.includes('decodeAudioData'), false, 'main.js must not decode WebAudio buffers');
 assert.equal(main.includes('fetch('), false, 'main.js must not own resource reads');
+assert.equal(main.includes('Math.floor(state.time * 60'), false, 'main.js must use timeline.frameAtTime');
+assert.equal(main.includes('Math.floor(time * 60'), false, 'main.js must use timeline.frameAtTime');
 console.log('viewer architecture boundary tests passed');

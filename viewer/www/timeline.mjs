@@ -5,6 +5,12 @@
 
 const clamp = (value, lo, hi) => Math.min(hi, Math.max(lo, value));
 
+export const LOGIC_FPS = 60;
+
+export function frameAtTime(time) {
+  return Math.floor(Number(time) * LOGIC_FPS + 1e-9);
+}
+
 export function densityFromChart(chart, first, end, bins) {
   const counts = new Array(bins).fill(0);
   const span = Math.max(1e-9, end - first);

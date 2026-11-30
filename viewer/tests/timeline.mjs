@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { binAtTime, densityFromChart, timeAtX, xAtTime } from '../www/timeline.mjs';
+import { binAtTime, densityFromChart, frameAtTime, timeAtX, xAtTime } from '../www/timeline.mjs';
 
 function density() {
   const result = densityFromChart(
@@ -36,6 +36,13 @@ function mapping() {
   assert.equal(binAtTime(2, -0.1, 2, 4), 4);
 }
 
+function frames() {
+  assert.equal(frameAtTime(0), 0);
+  assert.equal(frameAtTime(1 / 60), 1);
+  assert.equal(frameAtTime(2.5), 150);
+}
+
 density();
 mapping();
+frames();
 console.log('timeline tests passed');
