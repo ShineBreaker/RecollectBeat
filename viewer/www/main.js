@@ -10,7 +10,6 @@
 
 import init, { create_viewer } from './pkg/rbviewer.js';
 import {
-  DIFFS,
   DIFF_NAMES,
   LibraryCatalog,
   coverUrl,
@@ -18,7 +17,8 @@ import {
 } from './library.mjs';
 import { AudioEngine } from './audio.mjs';
 import { SkinCatalog, uiUrl } from './skin.mjs';
-import { createDifficultyDigits, DetailView } from './detail.mjs';
+import { DetailView } from './detail.mjs';
+import { SongCardView, availableDiffs } from './cards.mjs';
 import { ViewerBridge } from './viewer.mjs';
 import { binAtTime, densityFromChart, frameAtTime, timeAtX, xAtTime } from './timeline.mjs';
 import { cycleLoop, normalizeLoop } from './loop.mjs';
@@ -92,6 +92,7 @@ const detailView = new DetailView({
   },
   onDecide: decidePlay,
 });
+const cardView = new SongCardView({ coverUrl, uiUrl });
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
@@ -744,7 +745,7 @@ function scheduleRender() {
 function renderLibrary() {
   const list = catalog.filtered(state.filters);
   const fragment = document.createDocumentFragment();
-  for (const song of list) fragment.appendChild(songRow(song));
+  for (const song of list) fragment.appendChild(cardView.create(song, state.browse, state.selection));
   $('songList').replaceChildren(fragment);
   $('libraryEmpty').classList.toggle('hidden', list.length > 0);
   const filtered = state.filters.query || state.filters.version || state.filters.diff;
@@ -761,12 +762,6 @@ function renderLibrary() {
   });
 }
 
-function songDiffs(song) {
-  const diffs = DIFFS.filter((diff) => song.charts[diff]);
-  if (diffs.length === 0 && song.charts.x) diffs.push('x');
-  return diffs;
-}
-
 /// 原版的曲名/艺术家不省略,而是横向压缩到框内(天ノ弱 vs KOROBUSHKA 的字宽差可见)。
 /// 用 scaleX 实现,压缩下限 55%,再压不住才截断。
 function squeezeText(el) {
@@ -775,93 +770,6 @@ function squeezeText(el) {
   if (overflow <= 0) return;
   const ratio = Math.max(0.55, el.clientWidth / el.scrollWidth);
   el.style.transform = `scaleX(${ratio.toFixed(3)})`;
-}
-
-function songRow(song) {
-  const row = document.createElement('article');
-  row.className = 'song';
-  row.dataset.song = song.id;
-  row.tabIndex = 0;
-  row.setAttribute('role', 'listitem');
-
-  const jacketUrl = coverUrl(song);
-  if (jacketUrl) {
-    const jacket = document.createElement('img');
-    jacket.className = 'jacket';
-    jacket.loading = 'lazy';
-    jacket.alt = '';
-    jacket.src = jacketUrl;
-    jacket.addEventListener('error', () => {
-      const placeholder = document.createElement('div');
-      placeholder.className = 'jacket';
-      jacket.replaceWith(placeholder);
-    });
-    row.appendChild(jacket);
-  } else {
-    const jacket = document.createElement('div');
-    jacket.className = 'jacket';
-    row.appendChild(jacket);
-  }
-
-  const main = document.createElement('div');
-  main.className = 'song-main';
-  const title = document.createElement('div');
-  title.className = 'song-title';
-  title.textContent = song.title;
-  if (song.title_source === 'chart_stem') title.title = '原版曲名缺失，使用谱面文件名';
-  const artist = document.createElement('div');
-  artist.className = 'song-artist';
-  artist.textContent = song.artist || '—';
-  const meta = document.createElement('div');
-  meta.className = 'song-meta';
-  main.append(title, artist, meta);
-  row.appendChild(main);
-
-  const diffLabel = document.createElement('div');
-  diffLabel.className = 'card-diff-label';
-  row.appendChild(diffLabel);
-
-  const orb = document.createElement('div');
-  orb.className = 'card-orb';
-  row.appendChild(orb);
-
-  // browser.mjs 用 lv-type4 计数含开关长条的难度数;视觉上是宝珠右上角的金点。
-  for (const diff of songDiffs(song)) {
-    if (!song.charts[diff]?.type4) continue;
-    const mark = document.createElement('span');
-    mark.className = 'lv-type4';
-    mark.dataset.diff = diff;
-    row.appendChild(mark);
-  }
-
-  updateCard(row, song);
-  return row;
-}
-
-/// Repaint one card's difficulty-dependent chrome without rebuilding the row, so the grid
-/// keeps its scroll position and image elements when the displayed difficulty cycles.
-function updateCard(row, song) {
-  const diff = displayDiff(song);
-  const chart = song.charts[diff];
-  row.classList.remove('diff-b', 'diff-m', 'diff-h', 'diff-w', 'diff-s', 'diff-x');
-  row.classList.add(`diff-${diff}`);
-  row.dataset.diff = diff;
-  const orb = row.querySelector('.card-orb');
-  orb.className = `card-orb ${diff}`;
-  orb.classList.toggle('has-type4', Boolean(chart?.type4));
-  const digits = createDifficultyDigits(document, uiUrl, diff, chart?.level);
-  orb.replaceChildren(digits);
-  const label = row.querySelector('.card-diff-label');
-  label.className = `card-diff-label ${diff}`;
-  label.textContent = diff === 'x' ? '' : DIFF_NAMES[diff] || diff;
-}
-
-/// The difficulty a card currently displays: the browse selection's diff while the song is
-/// selected, otherwise the preferred one.
-function displayDiff(song) {
-  if (state.browse?.id === song.id && song.charts[state.browse.diff]) return state.browse.diff;
-  if (state.selection?.id === song.id && song.charts[state.selection.diff]) return state.selection.diff;
-  return preferredDiff(song) ?? 'x';
 }
 
 function markSelection() {
@@ -878,7 +786,7 @@ function markSelection() {
 /// card again cycles its difficulty instead, mirroring the arcade flow.
 function selectBrowse(song) {
   if (!song) return;
-  const diffs = songDiffs(song);
+  const diffs = availableDiffs(song);
   if (diffs.length === 0) return;
   if (state.browse?.id === song.id) {
     const index = diffs.indexOf(state.browse.diff);
@@ -903,7 +811,7 @@ function selectBrowse(song) {
 function refreshCards(songId) {
   const song = catalog.findSong(songId);
   const row = document.querySelector(`.song[data-song="${cssEscape(songId)}"]`);
-  if (song && row) updateCard(row, song);
+  if (song && row) cardView.update(row, song, state.browse, state.selection);
 }
 
 function decidePlay() {

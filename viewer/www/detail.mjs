@@ -1,20 +1,10 @@
 // DOM view for the selected song and difficulty.
 //
+import { createDifficultyDigits, difficultyFamily } from './difficulty.mjs';
+
 // This module owns the arcade-style difficulty slots, stacked HARD/WHITE HARD presentation,
 // detail artwork and BPM lookup. Playback and selection state remain in the page and are exposed
 // through the small callbacks below.
-
-export function createDifficultyDigits(documentRef, uiUrl, diff, level) {
-  const holder = documentRef.createElement('span');
-  holder.className = 'lv-digits';
-  if (!Number.isFinite(level) || level < 1 || level > 15) return holder;
-  const family = difasKey(diff);
-  const img = documentRef.createElement('img');
-  img.alt = String(level);
-  img.src = uiUrl(`main_difas_${family}_${String(level - 1).padStart(2, '0')}`);
-  holder.appendChild(img);
-  return holder;
-}
 
 export class DetailView {
   constructor({
@@ -103,7 +93,7 @@ export class DetailView {
           ? slot.diffs[0]
           : available[0];
       const chart = shownDiff ? song.charts[shownDiff] : null;
-      const key = difasKey(shownDiff ?? slot.diffs[0]);
+      const key = difficultyFamily(shownDiff ?? slot.diffs[0]);
       // 有 WHITE HARD 的曲子,HARD 槽交错叠放两颗宝珠:备用珠缩小退到左后方露出一截,
       // 一眼可知还有另一个难度(原版做法)。前台珠全尺寸,选中哪个哪个在前。
       const stacked = slot.name === 'h' && song.charts.h && song.charts.w;
@@ -123,7 +113,7 @@ export class DetailView {
 
       if (stacked) {
         const backChart = song.charts[backDiff];
-        const backKey = difasKey(backDiff);
+        const backKey = difficultyFamily(backDiff);
         const back = this.document.createElement('span');
         back.className = 'dslot-back';
         back.title = `${this.diffNames[backDiff]} · level ${backChart.level ?? '?'}`;
@@ -205,8 +195,4 @@ export class DetailView {
     }
     apply(await this.catalog.chartBpm(path));
   }
-}
-
-function difasKey(diff) {
-  return diff === 'b' || diff === 'm' || diff === 'h' ? diff : 'wh';
 }

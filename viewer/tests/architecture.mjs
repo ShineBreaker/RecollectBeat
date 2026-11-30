@@ -41,7 +41,11 @@ const ownedByModules = [
   ['function advanceClock', 'transport.mjs'],
   ['function resolveBoundary', 'transport.mjs'],
   ['class DetailView', 'detail.mjs'],
-  ['function createDifficultyDigits', 'detail.mjs'],
+  ['function createDifficultyDigits', 'difficulty.mjs'],
+  ['function difficultyFamily', 'difficulty.mjs'],
+  ['class SongCardView', 'cards.mjs'],
+  ['function availableDiffs', 'cards.mjs'],
+  ['function displayedDiff', 'cards.mjs'],
   ['function findSong(', 'library.mjs'],
   ['function findSongByPath(', 'library.mjs'],
   ['function filteredSongs(', 'library.mjs'],
@@ -55,9 +59,12 @@ for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'tim
   assert.equal(read(module).includes('document'), false, `${module} must remain DOM-free`);
 }
 
-for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs', 'options.mjs', 'url.mjs', 'loop.mjs', 'transport.mjs', 'detail.mjs']) {
+for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs', 'options.mjs', 'url.mjs', 'loop.mjs', 'transport.mjs', 'detail.mjs', 'cards.mjs']) {
   assert.equal(main.includes(`from './${module}'`), true, `main.js must import ${module}`);
 }
+
+assert.equal(read('detail.mjs').includes("from './difficulty.mjs'"), true, 'detail.mjs must use difficulty.mjs');
+assert.equal(read('cards.mjs').includes("from './difficulty.mjs'"), true, 'cards.mjs must use difficulty.mjs');
 
 for (const needle of [
   'const MODES =',
@@ -82,7 +89,7 @@ assert.equal(main.includes('state.time + 0.05'), false, 'main.js must use loop.c
 assert.equal(main.includes('lo + 0.01'), false, 'main.js must use loop.normalizeLoop');
 assert.equal(main.includes('clamp((now - last) / 1000'), false, 'main.js must use transport.advanceClock');
 assert.equal(main.includes('else if (state.time >= state.end)'), false, 'main.js must use transport.resolveBoundary');
-for (const needle of ['function renderDetail(', 'function difasKey(', 'function difDigits(', 'function fillDetailBpm(']) {
+for (const needle of ['function renderDetail(', 'function difasKey(', 'function difDigits(', 'function fillDetailBpm(', 'function songRow(', 'function updateCard(', 'function displayDiff(']) {
   assert.equal(main.includes(needle), false, `main.js must use detail.DetailView for ${needle}`);
 }
 assert.equal(main.includes('class DetailView'), false, 'main.js must not own detail rendering');
