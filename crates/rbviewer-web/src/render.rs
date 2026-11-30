@@ -10,7 +10,6 @@
 //! Vulkan/GLES surface.
 
 use std::mem::size_of;
-use std::sync::{Arc, Mutex};
 
 use bytemuck::{Pod, Zeroable};
 use rbviewer_core::layout::{playfield_rect, view_transform};
@@ -21,11 +20,13 @@ use web_sys::HtmlCanvasElement;
 use crate::app::js_error;
 
 mod background;
+mod diagnostics;
 mod notes;
 mod primitives;
 mod scene_instances;
 mod skin;
 use background::build_background;
+use diagnostics::DiagnosticsHandle;
 use primitives::clear_color;
 use scene_instances::SceneInstanceBuilder;
 use skin::{Skin, SkinManifest, Sprite};
@@ -129,7 +130,7 @@ pub struct Renderer {
     backend: String,
     object_scale: f32,
     multi_fx: MultiFx,
-    diagnostics: Arc<Mutex<Diagnostics>>,
+    diagnostics: DiagnosticsHandle,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -138,16 +139,6 @@ struct BackgroundKey {
     geo: [i32; 6],
     skin_enabled: bool,
     surface_srgb: bool,
-}
-
-#[derive(Debug, Default)]
-struct Diagnostics {
-    render_errors: u32,
-    last_surface_error: Option<String>,
-    uncaptured_errors: u32,
-    last_uncaptured_error: Option<String>,
-    device_lost: bool,
-    device_lost_message: Option<String>,
 }
 
 impl Renderer {
@@ -186,27 +177,7 @@ impl Renderer {
             })
             .await
             .map_err(|e| js_error(format!("device request: {e}")))?;
-        let diagnostics = Arc::new(Mutex::new(Diagnostics::default()));
-        let error_diagnostics = Arc::clone(&diagnostics);
-        device.on_uncaptured_error(Arc::new(move |error| {
-            if let Ok(mut diagnostics) = error_diagnostics.lock() {
-                diagnostics.uncaptured_errors = diagnostics.uncaptured_errors.saturating_add(1);
-                diagnostics.last_uncaptured_error = Some(error.to_string());
-            }
-            web_sys::console::error_1(&JsValue::from_str(&format!(
-                "wgpu uncaptured error: {error}"
-            )));
-        }));
-        let lost_diagnostics = Arc::clone(&diagnostics);
-        device.set_device_lost_callback(move |reason, message| {
-            if let Ok(mut diagnostics) = lost_diagnostics.lock() {
-                diagnostics.device_lost = true;
-                diagnostics.device_lost_message = Some(format!("{reason:?}: {message}"));
-            }
-            web_sys::console::error_1(&JsValue::from_str(&format!(
-                "wgpu device lost ({reason:?}): {message}"
-            )));
-        });
+        let diagnostics = DiagnosticsHandle::new(&device);
 
         let mut config = surface
             .get_default_config(&adapter, width, height)
@@ -598,30 +569,11 @@ impl Renderer {
     }
 
     fn record_surface_error(&self, message: &str) {
-        let mut should_log = false;
-        if let Ok(mut diagnostics) = self.diagnostics.lock() {
-            should_log = diagnostics.last_surface_error.as_deref() != Some(message);
-            diagnostics.render_errors = diagnostics.render_errors.saturating_add(1);
-            diagnostics.last_surface_error = Some(message.to_owned());
-        }
-        if should_log {
-            web_sys::console::warn_1(&JsValue::from_str(&format!("wgpu surface: {message}")));
-        }
+        self.diagnostics.record_surface_error(message);
     }
 
     pub fn diagnostics_json(&self) -> String {
-        let Ok(diagnostics) = self.diagnostics.lock() else {
-            return serde_json::json!({"error": "diagnostics lock poisoned"}).to_string();
-        };
-        serde_json::json!({
-            "render_errors": diagnostics.render_errors,
-            "last_surface_error": diagnostics.last_surface_error,
-            "uncaptured_errors": diagnostics.uncaptured_errors,
-            "last_uncaptured_error": diagnostics.last_uncaptured_error,
-            "device_lost": diagnostics.device_lost,
-            "device_lost_message": diagnostics.device_lost_message,
-        })
-        .to_string()
+        self.diagnostics.json()
     }
 }
 
