@@ -154,8 +154,11 @@ impl Runtime {
                         // Chain root: follow chain_next to the visual tail.
                         let mut cur = i;
                         let mut seen = 0;
-                        while notes[cur].chain_next != -1 && seen < 64 {
-                            cur = notes[cur].chain_next as usize;
+                        while seen < 64 {
+                            let Some(next) = notes[cur].chain_next_index() else {
+                                break;
+                            };
+                            cur = next;
                             seen += 1;
                         }
                         let delta = (notes[cur].fly_frames - notes[i].fly_frames)
@@ -272,7 +275,9 @@ impl Runtime {
         let mut maker = AreaMaker::new(seed, 7);
         for i in 0..n {
             if notes[i].is_chain_member() {
-                let root = notes[i].chain_last as usize;
+                let root = notes[i]
+                    .chain_last_index()
+                    .expect("chain member without a preceding note");
                 notes[i].final_slot = notes[root].final_slot;
                 continue;
             }
@@ -399,8 +404,11 @@ impl Runtime {
             .map(|i| {
                 let mut j = i;
                 let mut seen = 0;
-                while notes[j].is_chain_member() && seen < 64 {
-                    j = notes[j].chain_last as usize;
+                while seen < 64 {
+                    let Some(previous) = notes[j].chain_last_index() else {
+                        break;
+                    };
+                    j = previous;
                     seen += 1;
                 }
                 notes[j].rndpos170

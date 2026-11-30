@@ -125,9 +125,13 @@ fn runtime_note_exposes_canonical_semantics() {
     assert!(runtime.note(0).is_chained());
     assert!(runtime.note(0).is_chain_root());
     assert!(!runtime.note(0).is_chain_member());
+    assert_eq!(runtime.note(0).chain_last_index(), None);
+    assert_eq!(runtime.note(0).chain_next_index(), Some(1));
     assert!(runtime.note(1).is_chained());
     assert!(!runtime.note(1).is_chain_root());
     assert!(runtime.note(1).is_chain_member());
+    assert_eq!(runtime.note(1).chain_last_index(), Some(0));
+    assert_eq!(runtime.note(1).chain_next_index(), None);
     assert_eq!(runtime.note(0).body_frames(), 0);
     assert!(!runtime.note(0).is_long());
     assert!(!runtime.note(0).is_switch_long());

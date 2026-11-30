@@ -127,6 +127,16 @@ impl RuntimeNote {
         self.is_chained() && self.chain_last != -1
     }
 
+    /// Preceding note index for a chained member, or `None` for chain roots and ordinary notes.
+    pub fn chain_last_index(&self) -> Option<usize> {
+        self.is_chain_member().then_some(self.chain_last as usize)
+    }
+
+    /// Following note index for a chained note, or `None` when the chain ends here.
+    pub fn chain_next_index(&self) -> Option<usize> {
+        (self.is_chained() && self.chain_next != -1).then_some(self.chain_next as usize)
+    }
+
     /// Length of the playable body in logic steps, excluding the head.
     ///
     /// Ordinary long notes use their loaded hold length. Switch-long notes use the final
