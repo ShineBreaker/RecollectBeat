@@ -399,7 +399,7 @@ impl Sim {
             if self.runtime.note(index).start_frames > frame {
                 break;
             }
-            if !self.spawned[index] && self.runtime.note(index).source == -1 {
+            if !self.spawned[index] && self.runtime.note(index).source_index().is_none() {
                 self.spawn_note(index, frame);
                 report.spawned += 1;
             }

@@ -127,6 +127,11 @@ impl RuntimeNote {
         usize::from(!self.is_local())
     }
 
+    /// Source note index for a reflected object, or `None` for a chart-scheduled object.
+    pub fn source_index(&self) -> Option<usize> {
+        (self.source >= 0).then_some(self.source as usize)
+    }
+
     /// Number of judgement units this object contributes, excluding the tail event. Long notes
     /// include their periodic hold ticks. Switch-long notes include their periodic ticks and SO
     /// points (ledger K49/K51).
@@ -490,7 +495,7 @@ impl Runtime {
                     target.rnd16c = bit;
                 }
             }
-            if notes[i].source != -1 {
+            if notes[i].source_index().is_some() {
                 continue;
             }
             let b = rng.next_u32();
@@ -557,10 +562,10 @@ impl Runtime {
             .iter()
             .enumerate()
             .map(|(i, note)| {
-                if note.source == -1 {
-                    geo.entry_point(root_lane[i], note.route_side, note.t190)
+                if let Some(source) = note.source_index() {
+                    notes[source].target_point()
                 } else {
-                    notes[note.source as usize].target_point()
+                    geo.entry_point(root_lane[i], note.route_side, note.t190)
                 }
             })
             .collect();

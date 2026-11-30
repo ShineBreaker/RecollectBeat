@@ -304,7 +304,7 @@ impl Playback {
             //
             // Classify those rows separately and expose the affected note set; the popcount is
             // pinned in the tests so a broader regression cannot hide here.
-            if note.source != -1 {
+            if note.source_index().is_some() {
                 report.route_rewrite_rows += 1;
                 if !report.route_rewrite_notes.contains(&observation.note) {
                     report.route_rewrite_notes.push(observation.note);
