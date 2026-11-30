@@ -16,12 +16,14 @@ import {
   coverUrl,
   preferredDiff,
 } from './library.mjs';
+import { AudioEngine } from './audio.mjs';
 
 const $ = (id) => document.getElementById(id);
 const MODES = ['game', 'auto', 'preview'];
 // 与 style.css 的移动端断点一致: 该宽度以下曲库是全屏覆盖抽屉,载入谱面后自动收起
 const mobileQuery = window.matchMedia('(max-width: 900px)');
 const catalog = new LibraryCatalog();
+const audio = new AudioEngine(catalog);
 
 const state = {
   viewer: null,
@@ -44,27 +46,9 @@ const state = {
   fpsAt: 0,
   frames: 0,
   hudAt: 0,
-  audioBuffer: null,
-  audioSource: null,
-  audioSrc: null,
-  audioKind: null,
-  audioOk: false,
-  audioPending: false,
-  audioToken: 0,
-  audioStartCtx: 0,
-  audioStartOffset: 0,
-  audioOffset: 0,
   useSongAudio: true,
   useSfx: true,
-  sfxSet: 'default1',
-  sfxBuffers: new Map(),
-  sfxToken: 0,
-  sfxLoading: null,
-  audioCtx: null,
-  masterGain: null,
-  volume: 0.8,
   eventCursor: null,
-  sfxPlayed: 0,
   lastStatus: '',
   skin: null,
   ab: { a: null, b: null },
@@ -163,7 +147,10 @@ async function main() {
     },
     tick(now) {
       stepFrame(Number.isFinite(now) ? now : performance.now());
-      return { transport: { playing: state.playing, time: state.time }, sfxPlayed: state.sfxPlayed };
+      return {
+        transport: { playing: state.playing, time: state.time },
+        sfxPlayed: audio.sfxPlayedCount(),
+      };
     },
     setSpeed(value) {
       setSpeed(value);
@@ -173,26 +160,11 @@ async function main() {
       setAbLoop(a, b);
       return { ...state.ab };
     },
-    audio: () => ({
-      kind: state.audioKind,
-      src: state.audioSrc,
-      ok: state.audioOk,
-      pending: state.audioPending,
-      playing: Boolean(state.audioSource),
-      duration: state.audioBuffer?.duration ?? null,
-      startOffset: state.audioStartOffset,
-      context: state.audioCtx?.state ?? null,
-      contextTime: state.audioCtx?.currentTime ?? null,
-      sfxSet: state.sfxSet,
-      sfxLoaded: state.sfxBuffers.size,
-      sfxPlayed: state.sfxPlayed,
-      useSongAudio: state.useSongAudio,
-      useSfx: state.useSfx,
-    }),
+    audio: () => audio.snapshot(state.useSongAudio, state.useSfx),
     setSfxSet(name) {
-      state.sfxSet = String(name);
-      $('sfxSet').value = state.sfxSet;
-      return loadSfxSet(state.sfxSet).then(() => state.sfxBuffers.size);
+      const set = String(name);
+      $('sfxSet').value = set;
+      return audio.loadSfxSet(set, catalog.sfxManifest?.sets?.[set]).then(() => audio.sfxCount());
     },
     events: () =>
       state.viewer && typeof state.viewer.events_json === 'function'
@@ -333,8 +305,8 @@ function stepFrame(now) {
   if (!state.viewer) return;
 
   if (state.playing) {
-    if (state.audioBuffer && state.audioSource && state.time >= 0) {
-      state.time = audioClockTime();
+    if (audio.hasBuffer() && audio.isPlaying() && state.time >= 0) {
+      state.time = audio.clockTime(state.time, state.speed);
     } else {
       const last = state.lastNow || now;
       const dt = clamp((now - last) / 1000, 0, 0.25);
@@ -342,9 +314,8 @@ function stepFrame(now) {
       state.lastNow = now;
     }
 
-    if (state.audioPending && state.audioBuffer && state.time >= 0) {
-      state.audioPending = false;
-      startAudioAt(state.time);
+    if (audio.isPending() && audio.hasBuffer() && state.time >= 0) {
+      audio.startAt(state.time, state.speed);
     }
 
     if (state.ab.a != null && state.ab.b != null && state.time >= state.ab.b) {
@@ -403,40 +374,24 @@ function startClock() {
   if (state.time >= state.end - 1e-6) seekTo(state.first, true);
   state.playing = true;
   state.lastNow = performance.now();
-  ensureAudioContext();
-  ensureSfxLoaded();
-  if (state.audioBuffer) {
-    if (state.time >= 0) startAudioAt(state.time);
-    else state.audioPending = true;
+  audio.ensureContext();
+  audio.ensureSfxLoaded(state.useSfx, audio.sfxSetName(), catalog.sfxManifest?.sets?.[audio.sfxSetName()]);
+  if (audio.hasBuffer()) {
+    audio.startAt(state.time, state.speed);
   }
   updateTransport();
 }
 
 function stopClock() {
   state.playing = false;
-  stopAudioSource();
+  audio.stopSource();
   updateTransport();
 }
 
 function seekTo(time, keepPlaying = false) {
   if (!state.loaded) return;
   state.time = clamp(Number.isFinite(time) ? time : state.first, state.first, state.end);
-  if (state.audioBuffer) {
-    if (state.time < 0) {
-      stopAudioSource();
-      state.audioPending = state.playing;
-    } else if (state.playing) {
-      startAudioAt(state.time);
-    } else {
-      stopAudioSource();
-      state.audioStartOffset = Math.max(
-        0,
-        Math.min(state.time - state.audioOffset, state.audioBuffer.duration),
-      );
-      state.audioStartCtx = state.audioCtx ? state.audioCtx.currentTime : 0;
-      state.audioPending = false;
-    }
-  }
+  audio.seek(state.time, state.playing, state.speed);
   state.eventCursor = null;
   state.lastRenderedTime = null;
   state.lastTimelineTime = null;
@@ -474,7 +429,7 @@ function updateTransport() {
 async function loadChartText(text, name) {
   if (!state.viewer) throw new Error('renderer not ready');
   stopClock();
-  if (state.audioKind === 'song') clearAudio();
+  if (audio.kindName() === 'song') audio.clear();
   state.eventCursor = null;
   syncOptionsBeforeLoad();
   setStatus('解析谱面…');
@@ -1462,137 +1417,43 @@ function setAbLoop(a, b) {
 
 // ---------------------------------------------------------------- audio
 
-function ensureAudioContext() {
-  if (!state.audioCtx) {
-    const Ctx = window.AudioContext || window.webkitAudioContext;
-    if (!Ctx) return null;
-    state.audioCtx = new Ctx();
-    // 主音量: 曲目音频与打击音都经过同一个 GainNode,滑条实时生效
-    state.masterGain = state.audioCtx.createGain();
-    state.masterGain.gain.value = state.volume;
-    state.masterGain.connect(state.audioCtx.destination);
-  }
-  if (state.audioCtx.state === 'suspended') {
-    state.audioCtx.resume().catch(() => {});
-  }
-  return state.audioCtx;
-}
-
-function masterOutput(ctx) {
-  return state.masterGain || ctx.destination;
-}
-
 function loadAudioFile(file) {
-  const token = ++state.audioToken;
-  file
-    .arrayBuffer()
-    .then((buffer) => loadAudioBuffer(buffer, 'file', file.name, null, token))
-    .catch((error) => setStatus('临时音频读取失败：' + errorText(error), true));
+  return audio.loadFile(file, {
+    time: state.time,
+    speed: state.speed,
+    playing: state.playing,
+    onReadError: (error) => setStatus('临时音频读取失败：' + errorText(error), true),
+    onDecodeError: (label, error) =>
+      setStatus(`${label} 音频解码失败，使用墙钟：${errorText(error)}`, true),
+  });
 }
 
 function loadSongAudio(song) {
   if (!state.useSongAudio || !song?.audio || !song.dir) return null;
-  const token = ++state.audioToken;
-  return catalog
-    .audioData(song)
-    .then(({ data, url }) => loadAudioBuffer(data, 'song', song.title, url, token))
-    .catch((error) => {
-      if (token !== state.audioToken) return;
-      state.audioOk = false;
+  return audio.loadSong(song, {
+    time: state.time,
+    speed: state.speed,
+    playing: state.playing,
+    onReadError: (error) => {
       setStatus(`${song.title} 曲目音频加载失败，使用墙钟`, true);
       console.warn('song audio:', error);
-    });
-}
-
-async function loadAudioBuffer(arrayBuffer, kind, label, src, token) {
-  const ctx = ensureAudioContext();
-  if (!ctx) return;
-  try {
-    const buffer = await ctx.decodeAudioData(arrayBuffer);
-    if (token !== state.audioToken) return;
-    stopAudioSource();
-    state.audioBuffer = buffer;
-    state.audioKind = kind;
-    state.audioSrc = src;
-    state.audioOk = true;
-    state.audioPending = false;
-    state.audioStartOffset = Math.max(0, Math.min(state.time, buffer.duration));
-    state.audioStartCtx = ctx.currentTime;
-    if (state.playing) startAudioAt(state.time);
-  } catch (error) {
-    if (token !== state.audioToken) return;
-    state.audioOk = false;
-    setStatus(`${label} 音频解码失败，使用墙钟：${errorText(error)}`, true);
-  }
-}
-
-function audioClockTime() {
-  if (!state.audioCtx) return state.time;
-  return (
-    state.audioStartOffset +
-    (state.audioCtx.currentTime - state.audioStartCtx) * state.speed +
-    state.audioOffset
-  );
-}
-
-function startAudioAt(time) {
-  const ctx = ensureAudioContext();
-  const buffer = state.audioBuffer;
-  if (!ctx || !buffer) return;
-  stopAudioSource();
-  if (time < 0) {
-    state.audioPending = true;
-    return;
-  }
-  const offset = Math.max(0, Math.min(time - state.audioOffset, buffer.duration));
-  const source = ctx.createBufferSource();
-  source.buffer = buffer;
-  source.playbackRate.value = state.speed;
-  source.connect(masterOutput(ctx));
-  source.onended = () => {
-    if (state.audioSource === source) state.audioSource = null;
-  };
-  source.start(0, offset);
-  state.audioSource = source;
-  state.audioStartOffset = offset;
-  state.audioStartCtx = ctx.currentTime;
-  state.audioPending = false;
-}
-
-function stopAudioSource() {
-  const source = state.audioSource;
-  state.audioSource = null;
-  if (source) {
-    try {
-      source.onended = null;
-      source.stop();
-    } catch {
-      /* already stopped */
-    }
-    source.disconnect();
-  }
-}
-
-function clearAudio() {
-  state.audioToken += 1;
-  stopAudioSource();
-  state.audioBuffer = null;
-  state.audioSrc = null;
-  state.audioKind = null;
-  state.audioOk = false;
-  state.audioPending = false;
+    },
+    onDecodeError: (label, error) => {
+      setStatus(`${label} 音频解码失败，使用墙钟：${errorText(error)}`, true);
+    },
+  });
 }
 
 function setSpeed(value) {
   const speed = Number(value);
   if (!Number.isFinite(speed) || speed <= 0) return;
-  if (state.playing && state.audioSource) {
-    const now = audioClockTime();
-    stopAudioSource();
+  if (state.playing && audio.isPlaying()) {
+    const now = audio.clockTime(state.time, state.speed);
+    audio.stopSource();
     state.speed = speed;
     $('speed').value = String(speed);
     state.time = clamp(now, state.first, state.end);
-    startAudioAt(state.time);
+    audio.startAt(state.time, state.speed);
   } else {
     state.speed = speed;
     $('speed').value = String(speed);
@@ -1622,41 +1483,10 @@ function populateSfxSets() {
   }
   select.disabled = false;
   $('useSfx').disabled = false;
-  if (!sets.includes(state.sfxSet)) {
-    state.sfxSet = sets.includes('default1') ? 'default1' : sets[0];
+  if (!sets.includes(audio.sfxSetName())) {
+    audio.setSfxSetName(sets.includes('default1') ? 'default1' : sets[0]);
   }
-  select.value = state.sfxSet;
-}
-
-async function loadSfxSet(set) {
-  const manifest = catalog.sfxManifest?.sets?.[set];
-  const ctx = ensureAudioContext();
-  if (!manifest || !ctx) {
-    state.sfxBuffers = new Map();
-    return;
-  }
-  const token = ++state.sfxToken;
-  const entries = await Promise.all(
-    Object.entries(manifest).map(async ([key, file]) => {
-      try {
-        const data = await catalog.sfxData(file);
-        const buffer = await ctx.decodeAudioData(data);
-        return [key, buffer];
-      } catch {
-        return null;
-      }
-    }),
-  );
-  if (state.sfxToken !== token) return;
-  state.sfxBuffers = new Map(entries.filter(Boolean));
-  state.sfxSet = set;
-}
-
-function ensureSfxLoaded() {
-  if (!state.useSfx || state.sfxBuffers.size > 0 || state.sfxLoading) return;
-  state.sfxLoading = loadSfxSet(state.sfxSet).finally(() => {
-    state.sfxLoading = null;
-  });
+  select.value = audio.sfxSetName();
 }
 
 function pollJudgements() {
@@ -1675,32 +1505,8 @@ function pollJudgements() {
     state.eventCursor = data.total;
     return;
   }
-  for (const row of data.events) playEvent(row);
+  for (const row of data.events) audio.playEvent(row, state.useSfx);
   state.eventCursor = data.total;
-}
-
-function playEvent(row) {
-  if (!state.useSfx || !state.audioCtx || state.sfxBuffers.size === 0) return;
-  const [, player, , kind, grade] = row;
-  let key = null;
-  if (kind === 'hit') key = ['just', 'great', 'good'][grade] ?? null;
-  else if (kind === 'tail-keep') key = 'long_end';
-  else if (kind === 'point-keep') key = 'just';
-  if (!key) return;
-  let buffer = state.sfxBuffers.get(key) || null;
-  if (!buffer && key === 'long_end') buffer = state.sfxBuffers.get('just') || null;
-  if (!buffer) return;
-  if (player === 1 && kind === 'hit') {
-    buffer = state.sfxBuffers.get('rival') || buffer;
-  }
-  const ctx = state.audioCtx;
-  const source = ctx.createBufferSource();
-  source.buffer = buffer;
-  const gain = ctx.createGain();
-  gain.gain.value = player === 0 ? 0.75 : 0.45;
-  source.connect(gain).connect(masterOutput(ctx));
-  source.start();
-  state.sfxPlayed += 1;
 }
 
 // ---------------------------------------------------------------- settings
@@ -1902,7 +1708,7 @@ function bindUi() {
 
   $('useSongAudio').addEventListener('change', () => {
     state.useSongAudio = $('useSongAudio').checked;
-    if (!state.useSongAudio && state.audioKind === 'song') clearAudio();
+    if (!state.useSongAudio && audio.kindName() === 'song') audio.clear();
     if (state.useSongAudio) {
       const song = state.selection ? findSong(state.selection.id) : null;
       if (song) loadSongAudio(song);
@@ -1910,12 +1716,15 @@ function bindUi() {
   });
   $('useSfx').addEventListener('change', () => {
     state.useSfx = $('useSfx').checked;
-    if (state.useSfx) ensureSfxLoaded();
+    if (state.useSfx) {
+      const set = audio.sfxSetName();
+      audio.ensureSfxLoaded(state.useSfx, set, catalog.sfxManifest?.sets?.[set]);
+    }
   });
   $('sfxSet').addEventListener('change', () => {
-    state.sfxSet = $('sfxSet').value;
-    state.sfxBuffers = new Map();
-    loadSfxSet(state.sfxSet);
+    const set = $('sfxSet').value;
+    audio.clearSfx();
+    audio.loadSfxSet(set, catalog.sfxManifest?.sets?.[set]);
   });
 
   $('audioFile').addEventListener('change', () => {
@@ -1923,21 +1732,21 @@ function bindUi() {
     if (file) loadAudioFile(file);
   });
   $('clearAudio').addEventListener('click', () => {
-    clearAudio();
+    audio.clear();
     $('audioFile').value = '';
     setStatus('已移除音频，使用墙钟');
   });
   $('audioOffset').addEventListener('change', () => {
-    state.audioOffset = (Number($('audioOffset').value) || 0) / 1000;
-    if (state.audioBuffer) {
-      if (state.playing) startAudioAt(state.time);
-      else stopAudioSource();
+    audio.setOffset((Number($('audioOffset').value) || 0) / 1000);
+    if (audio.hasBuffer()) {
+      if (state.playing) audio.startAt(state.time, state.speed);
+      else audio.stopSource();
     }
   });
   $('volume').addEventListener('input', () => {
-    state.volume = clamp((Number($('volume').value) || 0) / 100, 0, 1);
+    const volume = clamp((Number($('volume').value) || 0) / 100, 0, 1);
+    audio.setVolume(volume);
     $('volumeValue').textContent = String(Number($('volume').value) || 0);
-    if (state.masterGain) state.masterGain.gain.value = state.volume;
   });
 
   // 音符大小(オブジェクトサイズ): 原版滑条 -3(MINI)…0…+1(MAX),线性 10%/档,只影响绘制
