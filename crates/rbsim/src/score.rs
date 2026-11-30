@@ -69,7 +69,6 @@ impl PlayerState {
     pub(crate) fn apply(
         &mut self,
         grade: Grade,
-        c0: i32,
         bucket: usize,
         note_is_long: bool,
         judgement_kind: JudgementKind,
@@ -85,7 +84,6 @@ impl PlayerState {
             self.combo2 += 1;
             self.max_combo = self.max_combo.max(self.combo);
         }
-        let _ = c0;
         let add = self.score + grade.score_value();
         self.score = add.min(9999);
         let skip_gauge = grade == Grade::Miss && (note_is_long || judgement_kind.is_tick());
@@ -137,7 +135,7 @@ mod tests {
     fn score_and_gauge_tier_zero() {
         let mut p = PlayerState::default();
         for _ in 0..23 {
-            p.apply(Grade::Just, 0, 4, false, JudgementKind::Hit, 0);
+            p.apply(Grade::Just, 4, false, JudgementKind::Hit, 0);
         }
         assert_eq!(p.counters[0], 23);
         assert_eq!(p.score, 138);
@@ -149,13 +147,13 @@ mod tests {
     fn long_misses_do_not_move_the_gauge() {
         let mut p = PlayerState::default();
         // type 1 head miss: no gauge, no +0x14 event
-        p.apply(Grade::Miss, 0, 0, true, JudgementKind::Head, 0);
+        p.apply(Grade::Miss, 0, true, JudgementKind::Head, 0);
         // tick miss: no gauge, one +0x14 event
-        p.apply(Grade::Miss, 0, 0, true, JudgementKind::Tick, 0);
+        p.apply(Grade::Miss, 0, true, JudgementKind::Tick, 0);
         // tail miss: no gauge, one +0x14 event
-        p.apply(Grade::Miss, 0, 0, true, JudgementKind::Tail, 0);
+        p.apply(Grade::Miss, 0, true, JudgementKind::Tail, 0);
         // switch-long head miss is a normal miss for the gauge
-        p.apply(Grade::Miss, 0, 0, false, JudgementKind::Head, 0);
+        p.apply(Grade::Miss, 0, false, JudgementKind::Head, 0);
         assert_eq!(p.counters[4], 4);
         assert_eq!(p.gauge, 5);
         assert_eq!(p.long_events, 2);
