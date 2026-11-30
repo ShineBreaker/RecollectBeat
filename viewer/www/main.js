@@ -393,17 +393,21 @@ function stopClock() {
   updateTransport();
 }
 
+function synchronizeViewerAt(time) {
+  state.eventCursor = null;
+  state.lastRenderedTime = null;
+  state.lastTimelineTime = null;
+  state.viewer.advance(time);
+  state.eventCursor = state.viewer.events(0).total;
+  state.lastRenderedTime = Math.floor(time * 60 + 1e-9);
+}
+
 function seekTo(time, keepPlaying = false) {
   if (!state.loaded) return;
   state.time = clamp(Number.isFinite(time) ? time : state.first, state.first, state.end);
   audio.seek(state.time, state.playing, state.speed);
-  state.eventCursor = null;
-  state.lastRenderedTime = null;
-  state.lastTimelineTime = null;
   state.lastNow = performance.now();
-  state.viewer.advance(state.time);
-  state.eventCursor = state.viewer.events(0).total;
-  state.lastRenderedTime = Math.floor(state.time * 60 + 1e-9);
+  synchronizeViewerAt(state.time);
   updateHud();
   drawTimeline();
   if (keepPlaying && !state.playing) startClock();
@@ -1100,12 +1104,7 @@ async function applyOptions() {
     if (state.loaded) {
       applyLoaded(loaded, true);
       state.time = clamp(time, state.first, state.end);
-      state.eventCursor = null;
-      state.lastRenderedTime = null;
-      state.lastTimelineTime = null;
-      state.viewer.advance(state.time);
-      state.eventCursor = state.viewer.events(0).total;
-      state.lastRenderedTime = Math.floor(state.time * 60 + 1e-9);
+      synchronizeViewerAt(state.time);
       updateHud();
       drawTimeline();
       if (wasPlaying) startClock();
