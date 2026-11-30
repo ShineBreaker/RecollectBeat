@@ -1,0 +1,94 @@
+//! Stable playback contract types shared by native and web callers.
+//!
+//! These values describe playback configuration and observable game state. The cursor and engine
+//! implementations stay in the parent module.
+
+use serde::Serialize;
+
+/// Seed used by the RecollectBeat verification runs. Random-lane assignment is a load-time
+/// function of the seed; the same seed reproduces the same lanes.
+pub const DEFAULT_SEED: u32 = 0x6b04_d9dc;
+
+/// Playback mode. See the crate docs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// Real `rbsim::Sim` with no local input: the local objects miss, the opponent hits on time.
+    Game,
+    /// All-perfect AutoPlay: both halves are judged at arrival, every long/switch body is kept.
+    Auto,
+    /// Chart reader: every object is generated, nothing is judged or removed.
+    Preview,
+}
+
+impl Mode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Mode::Game => "game",
+            Mode::Auto => "auto",
+            Mode::Preview => "preview",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Mode> {
+        match s {
+            "game" => Some(Mode::Game),
+            "auto" => Some(Mode::Auto),
+            "preview" => Some(Mode::Preview),
+            _ => None,
+        }
+    }
+}
+
+/// Playback options. Changing any of these rebuilds the runtime table.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Options {
+    pub seed: u32,
+    /// Chart half played by the local player (`request.player_side`): 0 or 1.
+    pub player_side: u8,
+    /// Draw the opponent's half too (viewer-only; the game product hides it).
+    pub show_opponent: bool,
+    pub mode: Mode,
+    /// HI-SPEED factor in `1.0..=4.0`: recedes the opponent half rigidly so the entry runway
+    /// (and therefore the visual object speed) scales by the factor while the local half's
+    /// lines and the flight time in steps are unchanged. This is a viewer extension — the
+    /// arcade has no such feature, so 1.0 is the only factor the capture comparisons cover.
+    pub hi_speed: f32,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options {
+            seed: DEFAULT_SEED,
+            player_side: 0,
+            show_opponent: false,
+            mode: Mode::Game,
+            hi_speed: 1.0,
+        }
+    }
+}
+
+impl Options {
+    /// Validate values that are shared by every playback entry point.
+    pub fn validate(self) -> Result<(), String> {
+        if self.player_side > 1 {
+            return Err("player_side must be 0 or 1".to_owned());
+        }
+        if !self.hi_speed.is_finite() || !(1.0..=4.0).contains(&self.hi_speed) {
+            return Err("hi_speed must be in 1.0..=4.0".to_owned());
+        }
+        Ok(())
+    }
+}
+
+/// A short snapshot of the judgement state, available in game mode only.
+#[derive(Debug, Clone, Serialize)]
+pub struct GameState {
+    pub frame: i32,
+    pub score: [i32; 2],
+    pub combo: [u32; 2],
+    pub max_combo: [u32; 2],
+    pub gauge: [i32; 2],
+    pub counters: [[u32; 5]; 2],
+    pub events: usize,
+    pub hash: u64,
+}
