@@ -90,8 +90,7 @@ pub(super) struct PreviewEngine {
 
 impl PreviewEngine {
     fn new(runtime: &Runtime, first_frame: i32) -> PreviewEngine {
-        let mut spawn_order: Vec<usize> = (0..runtime.len()).collect();
-        spawn_order.sort_by_key(|&i| (runtime.note(i).start_frames, i));
+        let spawn_order = runtime.spawn_order();
         PreviewEngine {
             actors: Vec::with_capacity(runtime.len()),
             spawn_order,

@@ -90,6 +90,21 @@ fn legacy_bpm_events_use_the_canonical_timeline_semantics() {
 }
 
 #[test]
+fn runtime_spawn_order_is_time_sorted_and_file_stable() {
+    let runtime = Runtime::build(
+        &chart(vec![
+            note(0, 0, 300, 0, 0, 0, 0x10, 0),
+            note(1, 0, 100, 0, 0, 1, 0x10, 0),
+            note(2, 0, 300, 0, 0, 2, 0x10, 0),
+        ]),
+        1,
+        0,
+    );
+
+    assert_eq!(runtime.spawn_order(), [1, 0, 2]);
+}
+
+#[test]
 fn runtime_note_exposes_canonical_semantics() {
     let mut chart = tap_chart();
     chart.notes[0].magicnumber = 0x18;

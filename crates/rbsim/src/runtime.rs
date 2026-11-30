@@ -59,6 +59,14 @@ impl Runtime {
         self.notes.is_empty()
     }
 
+    /// Note indices in the order the runtime spawner consumes them. Equal start frames retain
+    /// file order, which makes source scheduling deterministic across simulation and preview.
+    pub fn spawn_order(&self) -> Vec<usize> {
+        let mut order: Vec<usize> = (0..self.notes.len()).collect();
+        order.sort_by_key(|&index| (self.notes[index].start_frames, index));
+        order
+    }
+
     pub fn seed(&self) -> u32 {
         self.seed
     }

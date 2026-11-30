@@ -93,8 +93,7 @@ impl Sim {
             gauge_tier(runtime.base_object_count(0)),
             gauge_tier(runtime.base_object_count(1)),
         ];
-        let mut spawn_order: Vec<usize> = (0..n).collect();
-        spawn_order.sort_by_key(|&i| (runtime.note(i).start_frames, i));
+        let spawn_order = runtime.spawn_order();
         Sim {
             runtime,
             actors: Vec::new(),
