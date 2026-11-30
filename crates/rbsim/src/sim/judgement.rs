@@ -7,6 +7,13 @@ use crate::actor::Actor;
 use crate::judge::{bucket_for, grade_for_hit, point_in_rect_with_width, Grade, WINDOWS_A};
 use crate::runtime::{hold_tick_count, RuntimeNote};
 
+#[derive(Clone, Copy)]
+enum BodyPolicy<'a> {
+    Local { touches: &'a [Touch], line_y: i32 },
+    Auto,
+    Opponent { holds: bool },
+}
+
 impl Sim {
     /// Record one event for `player` and update the score/gauge. The argument list mirrors the
     /// event fields; splitting it into a struct would only move the same data around.
@@ -52,7 +59,6 @@ impl Sim {
         let note_index = self.actors[actor_index].note_index;
         let note = self.runtime.note(note_index).clone();
         let is_local = note.is_local();
-        let kind = note.kind;
         let is_long = note.is_long();
         let line_y = note.geo.judge_line(note.route_side);
         let mut events = 0;
@@ -115,7 +121,8 @@ impl Sim {
             return events;
         }
 
-        // Long notes and switch long notes: head, then body.
+        // Long notes and switch long notes: judge the head first, then share the body state
+        // machine with AutoPlay and the opponent policy.
         if !self.actors[actor_index].head_done {
             let c0 = self.actors[actor_index].c0;
             if c0 <= -10 {
@@ -142,33 +149,49 @@ impl Sim {
             return events;
         }
 
-        // Hold state: a contact inside the object's rectangle right now. A missed head can never
-        // be held (nothing was pressed on it).
-        let held = !self.actors[actor_index].long.head_missed
-            && touches.iter().any(|t| {
-                point_in_rect_with_width(
-                    kind,
-                    note.top,
-                    note.t190,
-                    note.isset,
-                    self.actors[actor_index].x,
-                    self.actors[actor_index].y,
-                    t.x,
-                    t.y,
-                    line_y,
-                )
-            });
+        events + self.judge_long_body(actor_index, &note, 0, BodyPolicy::Local { touches, line_y })
+    }
+
+    fn judge_long_body(
+        &mut self,
+        actor_index: usize,
+        note: &RuntimeNote,
+        player: usize,
+        policy: BodyPolicy<'_>,
+    ) -> usize {
+        let (held, new_press, is_local) = match policy {
+            BodyPolicy::Local { touches, line_y } => {
+                let actor = &self.actors[actor_index];
+                let contact = touches.iter().any(|t| {
+                    point_in_rect_with_width(
+                        note.kind, note.top, note.t190, note.isset, actor.x, actor.y, t.x, t.y,
+                        line_y,
+                    )
+                });
+                let new_press = touches.iter().any(|t| {
+                    t.is_new
+                        && point_in_rect_with_width(
+                            note.kind, note.top, note.t190, note.isset, actor.x, actor.y, t.x, t.y,
+                            line_y,
+                        )
+                });
+                (contact, new_press, true)
+            }
+            BodyPolicy::Auto => (true, true, false),
+            BodyPolicy::Opponent { holds } => (holds, holds, false),
+        };
+        let mut events = 0;
+        let c0 = self.actors[actor_index].c0;
 
         if !note.is_switch_long() {
-            let lol = note.lol_frames;
-            let ticks = hold_tick_count(lol);
-            let c0 = self.actors[actor_index].c0;
+            let body_frames = note.body_frames();
+            let ticks = hold_tick_count(body_frames);
             while self.actors[actor_index].long.ticks_done < ticks {
                 let next = -15 - 10 * self.actors[actor_index].long.ticks_done;
                 if c0 > next {
                     break;
                 }
-                if !held && !self.actors[actor_index].long.head_missed {
+                if is_local && !held && !self.actors[actor_index].long.head_missed {
                     // Head hit but the note is not held: the tick event is discarded (no MISS,
                     // no score). Ledger K49 and the special-objects report.
                     self.actors[actor_index].long.ticks_done += 1;
@@ -180,148 +203,163 @@ impl Sim {
                 } else {
                     (EventKind::TickMiss, Grade::Miss)
                 };
-                events += self.record(0, note_index, event_kind, grade, c0, x, y);
+                events += self.record(player, note.index, event_kind, grade, c0, x, y);
                 if grade == Grade::Miss {
                     self.actors[actor_index].long.body_missed = true;
                 }
                 self.actors[actor_index].long.ticks_done += 1;
             }
-            let tail_keep = -(lol + 1);
-            let tail_miss = -(lol + 6);
+            let tail_keep = -(body_frames + 1);
+            let tail_miss = -(body_frames + 6);
             if !self.actors[actor_index].long.ended && held && c0 <= tail_keep {
                 let (x, y) = (self.actors[actor_index].x, self.actors[actor_index].y);
-                events += self.record(0, note_index, EventKind::TailKeep, Grade::Keep, c0, x, y);
+                events += self.record(
+                    player,
+                    note.index,
+                    EventKind::TailKeep,
+                    Grade::Keep,
+                    c0,
+                    x,
+                    y,
+                );
                 self.actors[actor_index].long.ended = true;
                 self.actors[actor_index].alive = false;
             } else if !self.actors[actor_index].long.ended && !held && c0 <= tail_miss {
                 let (x, y) = (self.actors[actor_index].x, self.actors[actor_index].y);
-                events += self.record(0, note_index, EventKind::TailMiss, Grade::Miss, c0, x, y);
+                events += self.record(
+                    player,
+                    note.index,
+                    EventKind::TailMiss,
+                    Grade::Miss,
+                    c0,
+                    x,
+                    y,
+                );
                 self.actors[actor_index].long.body_missed = true;
                 self.actors[actor_index].long.ended = true;
                 self.actors[actor_index].alive = false;
             }
-        } else {
-            // Switch long note: on segments require contact, off segments require release. The
-            // boundaries use the B window, and periodic body ticks use their segment state.
-            let points = note.switch_points.clone();
-            let c0 = self.actors[actor_index].c0;
-            let body_ticks = hold_tick_count(points.last().copied().unwrap_or(0));
-            while self.actors[actor_index].long.body_ticks_done < body_ticks {
-                let tick = self.actors[actor_index].long.body_ticks_done;
-                let due = -15 - 10 * tick;
+            return events;
+        }
+
+        // Switch long note: on segments require contact, off segments require release. The
+        // boundaries use the B window, and periodic body ticks use their segment state.
+        let points = &note.switch_points;
+        let body_ticks = hold_tick_count(note.body_frames());
+        while self.actors[actor_index].long.body_ticks_done < body_ticks {
+            let tick = self.actors[actor_index].long.body_ticks_done;
+            let due = -15 - 10 * tick;
+            if c0 > due {
+                break;
+            }
+            let required_on = match policy {
+                BodyPolicy::Local { .. } => note.switch_segment_on((-c0).max(0)),
+                BodyPolicy::Auto | BodyPolicy::Opponent { .. } => {
+                    note.switch_segment_on((-due).max(0))
+                }
+            };
+            let kept = match policy {
+                BodyPolicy::Local { .. } => held == required_on,
+                BodyPolicy::Auto => true,
+                BodyPolicy::Opponent { holds } => !required_on || holds,
+            };
+            let (x, y) = (self.actors[actor_index].x, self.actors[actor_index].y);
+            let (event_kind, grade) = if kept {
+                (EventKind::TickKeep, Grade::Keep)
+            } else {
+                (EventKind::TickMiss, Grade::Miss)
+            };
+            events += self.record(player, note.index, event_kind, grade, c0, x, y);
+            if grade == Grade::Miss {
+                self.actors[actor_index].long.body_missed = true;
+            }
+            self.actors[actor_index].long.body_ticks_done += 1;
+        }
+        while self.actors[actor_index].long.ticks_done < points.len() as i32 {
+            let index = self.actors[actor_index].long.ticks_done as usize;
+            let due = -points[index];
+            if matches!(policy, BodyPolicy::Auto) {
                 if c0 > due {
                     break;
                 }
-                let required_on = note.switch_segment_on((-c0).max(0));
-                let contact = touches.iter().any(|t| {
-                    point_in_rect_with_width(
-                        kind,
-                        note.top,
-                        note.t190,
-                        note.isset,
-                        self.actors[actor_index].x,
-                        self.actors[actor_index].y,
-                        t.x,
-                        t.y,
-                        line_y,
-                    )
-                });
                 let (x, y) = (self.actors[actor_index].x, self.actors[actor_index].y);
-                let (event_kind, grade) = if contact == required_on {
-                    (EventKind::TickKeep, Grade::Keep)
-                } else {
-                    (EventKind::TickMiss, Grade::Miss)
-                };
-                events += self.record(0, note_index, event_kind, grade, c0, x, y);
-                if grade == Grade::Miss {
-                    self.actors[actor_index].long.body_missed = true;
-                }
-                self.actors[actor_index].long.body_ticks_done += 1;
+                events += self.record(
+                    player,
+                    note.index,
+                    EventKind::PointKeep,
+                    Grade::Keep,
+                    c0,
+                    x,
+                    y,
+                );
+                self.actors[actor_index].long.ticks_done += 1;
+                continue;
             }
-            while self.actors[actor_index].long.ticks_done < points.len() as i32 {
-                let idx = self.actors[actor_index].long.ticks_done as usize;
-                let due = -points[idx];
-                // Every switch-long point uses the B window (ledger K51).
-                let point_c0 = c0 - due;
-                if point_c0 > 5 {
-                    break;
-                }
-                let required_on = note.switch_segment_on(points[idx]);
-                let contact = touches.iter().any(|t| {
-                    point_in_rect_with_width(
-                        kind,
-                        note.top,
-                        note.t190,
-                        note.isset,
-                        self.actors[actor_index].x,
-                        self.actors[actor_index].y,
-                        t.x,
-                        t.y,
-                        line_y,
-                    )
-                });
-                let new_press = touches.iter().any(|t| {
-                    t.is_new
-                        && point_in_rect_with_width(
-                            kind,
-                            note.top,
-                            note.t190,
-                            note.isset,
-                            self.actors[actor_index].x,
-                            self.actors[actor_index].y,
-                            t.x,
-                            t.y,
-                            line_y,
-                        )
-                });
-                let within = (-9..=9).contains(&point_c0);
-                let ok = if required_on { new_press } else { !contact };
-                let (x, y) = (self.actors[actor_index].x, self.actors[actor_index].y);
-                if within && ok {
-                    events += self.record(
-                        0,
-                        note_index,
-                        EventKind::PointKeep,
-                        Grade::Keep,
-                        point_c0,
-                        x,
-                        y,
-                    );
-                    self.actors[actor_index].long.ticks_done += 1;
-                } else if point_c0 < -9 {
-                    events += self.record(
-                        0,
-                        note_index,
-                        EventKind::PointMiss,
-                        Grade::Miss,
-                        point_c0,
-                        x,
-                        y,
-                    );
-                    self.actors[actor_index].long.body_missed = true;
-                    self.actors[actor_index].long.ticks_done += 1;
-                } else {
-                    break;
-                }
+            // Every switch-long point uses the B window (ledger K51).
+            let point_c0 = c0 - due;
+            if point_c0 > 5 {
+                break;
             }
-            let last = points.last().copied().unwrap_or(0);
-            if !self.actors[actor_index].long.ended && c0 <= -(last + 6) {
-                let (x, y) = (self.actors[actor_index].x, self.actors[actor_index].y);
-                let required_on = note.switch_segment_on(last);
-                let kept = held == required_on;
-                let grade = if kept { Grade::Keep } else { Grade::Miss };
-                let event_kind = if kept {
-                    EventKind::TailKeep
-                } else {
-                    EventKind::TailMiss
-                };
-                events += self.record(0, note_index, event_kind, grade, c0, x, y);
-                if grade == Grade::Miss {
-                    self.actors[actor_index].long.body_missed = true;
+            let required_on = note.switch_segment_on(points[index]);
+            let kept = match policy {
+                BodyPolicy::Local { .. } => {
+                    if required_on {
+                        new_press
+                    } else {
+                        !held
+                    }
                 }
-                self.actors[actor_index].long.ended = true;
-                self.actors[actor_index].alive = false;
+                BodyPolicy::Opponent { holds } => !required_on || holds,
+                BodyPolicy::Auto => unreachable!("AutoPlay points are handled above"),
+            };
+            let (x, y) = (self.actors[actor_index].x, self.actors[actor_index].y);
+            if (-9..=9).contains(&point_c0) && kept {
+                events += self.record(
+                    player,
+                    note.index,
+                    EventKind::PointKeep,
+                    Grade::Keep,
+                    point_c0,
+                    x,
+                    y,
+                );
+                self.actors[actor_index].long.ticks_done += 1;
+            } else if point_c0 < -9 {
+                events += self.record(
+                    player,
+                    note.index,
+                    EventKind::PointMiss,
+                    Grade::Miss,
+                    point_c0,
+                    x,
+                    y,
+                );
+                self.actors[actor_index].long.body_missed = true;
+                self.actors[actor_index].long.ticks_done += 1;
+            } else {
+                break;
             }
+        }
+        let last = points.last().copied().unwrap_or(0);
+        if !self.actors[actor_index].long.ended && c0 <= -(last + 6) {
+            let required_on = note.switch_segment_on(last);
+            let kept = match policy {
+                BodyPolicy::Local { .. } => held == required_on,
+                BodyPolicy::Auto => true,
+                BodyPolicy::Opponent { holds } => !required_on || holds,
+            };
+            let (x, y) = (self.actors[actor_index].x, self.actors[actor_index].y);
+            let (event_kind, grade) = if kept {
+                (EventKind::TailKeep, Grade::Keep)
+            } else {
+                (EventKind::TailMiss, Grade::Miss)
+            };
+            events += self.record(player, note.index, event_kind, grade, c0, x, y);
+            if grade == Grade::Miss {
+                self.actors[actor_index].long.body_missed = true;
+            }
+            self.actors[actor_index].long.ended = true;
+            self.actors[actor_index].alive = false;
         }
         events
     }
@@ -370,96 +408,8 @@ impl Sim {
         for i in indices {
             let note_index = self.actors[i].note_index;
             let note = self.runtime.note(note_index).clone();
-            let player = note.player_index();
-            let c0 = self.actors[i].c0;
-            if note.kind == Kind::Long {
-                let lol = note.lol_frames;
-                let ticks = hold_tick_count(lol);
-                while self.actors[i].long.ticks_done < ticks {
-                    let next = -15 - 10 * self.actors[i].long.ticks_done;
-                    if c0 > next {
-                        break;
-                    }
-                    let (x, y) = (self.actors[i].x, self.actors[i].y);
-                    events += self.record(
-                        player,
-                        note_index,
-                        EventKind::TickKeep,
-                        Grade::Keep,
-                        c0,
-                        x,
-                        y,
-                    );
-                    self.actors[i].long.ticks_done += 1;
-                }
-                let tail = -(lol + 1);
-                if !self.actors[i].long.ended && c0 <= tail {
-                    let (x, y) = (self.actors[i].x, self.actors[i].y);
-                    events += self.record(
-                        player,
-                        note_index,
-                        EventKind::TailKeep,
-                        Grade::Keep,
-                        c0,
-                        x,
-                        y,
-                    );
-                    self.actors[i].long.ended = true;
-                    self.actors[i].alive = false;
-                }
-            } else if note.kind == Kind::SwitchLong {
-                let points = note.switch_points.clone();
-                let body_ticks = hold_tick_count(points.last().copied().unwrap_or(0));
-                while self.actors[i].long.body_ticks_done < body_ticks {
-                    let tick = self.actors[i].long.body_ticks_done;
-                    let due = -15 - 10 * tick;
-                    if c0 > due {
-                        break;
-                    }
-                    let (x, y) = (self.actors[i].x, self.actors[i].y);
-                    events += self.record(
-                        player,
-                        note_index,
-                        EventKind::TickKeep,
-                        Grade::Keep,
-                        c0,
-                        x,
-                        y,
-                    );
-                    self.actors[i].long.body_ticks_done += 1;
-                }
-                while self.actors[i].long.ticks_done < points.len() as i32 {
-                    let due = -points[self.actors[i].long.ticks_done as usize];
-                    if c0 > due {
-                        break;
-                    }
-                    let (x, y) = (self.actors[i].x, self.actors[i].y);
-                    events += self.record(
-                        player,
-                        note_index,
-                        EventKind::PointKeep,
-                        Grade::Keep,
-                        c0,
-                        x,
-                        y,
-                    );
-                    self.actors[i].long.ticks_done += 1;
-                }
-                let last = points.last().copied().unwrap_or(0);
-                if !self.actors[i].long.ended && c0 <= -(last + 6) {
-                    let (x, y) = (self.actors[i].x, self.actors[i].y);
-                    events += self.record(
-                        player,
-                        note_index,
-                        EventKind::TailKeep,
-                        Grade::Keep,
-                        c0,
-                        x,
-                        y,
-                    );
-                    self.actors[i].long.ended = true;
-                    self.actors[i].alive = false;
-                }
+            if note.is_long() {
+                events += self.judge_long_body(i, &note, note.player_index(), BodyPolicy::Auto);
             }
         }
         events
@@ -467,7 +417,9 @@ impl Sim {
 
     /// Body events of the opponent's long notes. The CPU holds after a successful head.
     pub(super) fn judge_opponent_bodies(&mut self) -> usize {
-        let hold = self.opponent.holds_long();
+        let policy = BodyPolicy::Opponent {
+            holds: self.opponent.holds_long(),
+        };
         let indices: Vec<usize> = self
             .actors
             .iter()
@@ -484,121 +436,8 @@ impl Sim {
         for i in indices {
             let note_index = self.actors[i].note_index;
             let note = self.runtime.note(note_index).clone();
-            let c0 = self.actors[i].c0;
-            if note.kind == Kind::Long {
-                let lol = note.lol_frames;
-                let ticks = hold_tick_count(lol);
-                while self.actors[i].long.ticks_done < ticks {
-                    let next = -15 - 10 * self.actors[i].long.ticks_done;
-                    if c0 > next {
-                        break;
-                    }
-                    let (x, y) = (self.actors[i].x, self.actors[i].y);
-                    let (event_kind, grade) = if hold {
-                        (EventKind::TickKeep, Grade::Keep)
-                    } else {
-                        (EventKind::TickMiss, Grade::Miss)
-                    };
-                    events += self.record(1, note_index, event_kind, grade, c0, x, y);
-                    if grade == Grade::Miss {
-                        self.actors[i].long.body_missed = true;
-                    }
-                    self.actors[i].long.ticks_done += 1;
-                }
-                let tail_keep = -(lol + 1);
-                let tail_miss = -(lol + 6);
-                if !self.actors[i].long.ended
-                    && ((hold && c0 <= tail_keep) || (!hold && c0 <= tail_miss))
-                {
-                    let (x, y) = (self.actors[i].x, self.actors[i].y);
-                    if hold {
-                        events +=
-                            self.record(1, note_index, EventKind::TailKeep, Grade::Keep, c0, x, y);
-                    } else {
-                        events +=
-                            self.record(1, note_index, EventKind::TailMiss, Grade::Miss, c0, x, y);
-                        self.actors[i].long.body_missed = true;
-                    }
-                    self.actors[i].long.ended = true;
-                    self.actors[i].alive = false;
-                }
-            } else if note.kind == Kind::SwitchLong {
-                let points = note.switch_points.clone();
-                let body_ticks = hold_tick_count(points.last().copied().unwrap_or(0));
-                while self.actors[i].long.body_ticks_done < body_ticks {
-                    let tick = self.actors[i].long.body_ticks_done;
-                    let due = -15 - 10 * tick;
-                    if c0 > due {
-                        break;
-                    }
-                    let required_on = note.switch_segment_on((-due).max(0));
-                    let kept = if required_on { hold } else { true };
-                    let (x, y) = (self.actors[i].x, self.actors[i].y);
-                    let (event_kind, grade) = if kept {
-                        (EventKind::TickKeep, Grade::Keep)
-                    } else {
-                        (EventKind::TickMiss, Grade::Miss)
-                    };
-                    events += self.record(1, note_index, event_kind, grade, c0, x, y);
-                    if grade == Grade::Miss {
-                        self.actors[i].long.body_missed = true;
-                    }
-                    self.actors[i].long.body_ticks_done += 1;
-                }
-                while self.actors[i].long.ticks_done < points.len() as i32 {
-                    let index = self.actors[i].long.ticks_done as usize;
-                    let due = -points[index];
-                    let point_c0 = c0 - due;
-                    if point_c0 > 5 {
-                        break;
-                    }
-                    let required_on = note.switch_segment_on(points[index]);
-                    let kept = if required_on { hold } else { true };
-                    let (x, y) = (self.actors[i].x, self.actors[i].y);
-                    if (-9..=9).contains(&point_c0) && kept {
-                        events += self.record(
-                            1,
-                            note_index,
-                            EventKind::PointKeep,
-                            Grade::Keep,
-                            point_c0,
-                            x,
-                            y,
-                        );
-                        self.actors[i].long.ticks_done += 1;
-                    } else if point_c0 < -9 {
-                        events += self.record(
-                            1,
-                            note_index,
-                            EventKind::PointMiss,
-                            Grade::Miss,
-                            point_c0,
-                            x,
-                            y,
-                        );
-                        self.actors[i].long.body_missed = true;
-                        self.actors[i].long.ticks_done += 1;
-                    } else {
-                        break;
-                    }
-                }
-                let last = points.last().copied().unwrap_or(0);
-                if !self.actors[i].long.ended && c0 <= -(last + 6) {
-                    let required_on = note.switch_segment_on(last);
-                    let kept = if required_on { hold } else { true };
-                    let (x, y) = (self.actors[i].x, self.actors[i].y);
-                    let (event_kind, grade) = if kept {
-                        (EventKind::TailKeep, Grade::Keep)
-                    } else {
-                        (EventKind::TailMiss, Grade::Miss)
-                    };
-                    events += self.record(1, note_index, event_kind, grade, c0, x, y);
-                    if grade == Grade::Miss {
-                        self.actors[i].long.body_missed = true;
-                    }
-                    self.actors[i].long.ended = true;
-                    self.actors[i].alive = false;
-                }
+            if note.is_long() {
+                events += self.judge_long_body(i, &note, 1, policy);
             }
         }
         events
