@@ -38,12 +38,25 @@ pub fn frames_from_millis(ms: i64) -> i32 {
 /// final 15 frames are reserved for the tail event, so a body shorter than 30 frames has no tick.
 pub(crate) fn hold_tick_count(body_frames: i32) -> i32 {
     let mut count = 0;
-    let mut elapsed = 15;
-    while body_frames - elapsed > 14 {
+    while body_frames + hold_tick_c0(count) > 14 {
         count += 1;
-        elapsed += 10;
     }
     count
+}
+
+/// C0 value at which the periodic hold tick with this zero-based index is due.
+pub(crate) fn hold_tick_c0(tick_index: i32) -> i32 {
+    -15 - 10 * tick_index
+}
+
+/// C0 value at which a held ordinary long note records its tail.
+pub(crate) fn tail_keep_c0(body_frames: i32) -> i32 {
+    -(body_frames + 1)
+}
+
+/// C0 value at which an unheld ordinary long note records its missed tail.
+pub(crate) fn tail_miss_c0(body_frames: i32) -> i32 {
+    -(body_frames + 6)
 }
 
 /// The loaded chart: per-note runtime records plus the play-time constants.
@@ -120,7 +133,7 @@ impl Runtime {
 
 #[cfg(test)]
 mod tests {
-    use super::{frames_from_millis, hold_tick_count};
+    use super::{frames_from_millis, hold_tick_c0, hold_tick_count, tail_keep_c0, tail_miss_c0};
 
     #[test]
     fn milliseconds_use_truncation_toward_zero() {
@@ -136,5 +149,9 @@ mod tests {
         assert_eq!(hold_tick_count(30), 1);
         assert_eq!(hold_tick_count(39), 1);
         assert_eq!(hold_tick_count(40), 2);
+        assert_eq!(hold_tick_c0(0), -15);
+        assert_eq!(hold_tick_c0(1), -25);
+        assert_eq!(tail_keep_c0(40), -41);
+        assert_eq!(tail_miss_c0(40), -46);
     }
 }

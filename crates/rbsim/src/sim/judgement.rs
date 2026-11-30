@@ -5,7 +5,7 @@ use rbchart::Kind;
 use super::{EventKind, JudgementEvent, Sim, Touch};
 use crate::actor::Actor;
 use crate::judge::{bucket_for, grade_for_hit, point_in_rect_with_width, Grade, WINDOWS_A};
-use crate::runtime::{hold_tick_count, RuntimeNote};
+use crate::runtime::{hold_tick_c0, hold_tick_count, tail_keep_c0, tail_miss_c0, RuntimeNote};
 
 #[derive(Clone, Copy)]
 enum BodyPolicy<'a> {
@@ -187,7 +187,7 @@ impl Sim {
             let body_frames = note.body_frames();
             let ticks = hold_tick_count(body_frames);
             while self.actors[actor_index].long.ticks_done < ticks {
-                let next = -15 - 10 * self.actors[actor_index].long.ticks_done;
+                let next = hold_tick_c0(self.actors[actor_index].long.ticks_done);
                 if c0 > next {
                     break;
                 }
@@ -209,8 +209,8 @@ impl Sim {
                 }
                 self.actors[actor_index].long.ticks_done += 1;
             }
-            let tail_keep = -(body_frames + 1);
-            let tail_miss = -(body_frames + 6);
+            let tail_keep = tail_keep_c0(body_frames);
+            let tail_miss = tail_miss_c0(body_frames);
             if !self.actors[actor_index].long.ended && held && c0 <= tail_keep {
                 let (x, y) = (self.actors[actor_index].x, self.actors[actor_index].y);
                 events += self.record(
@@ -248,7 +248,7 @@ impl Sim {
         let body_ticks = hold_tick_count(note.body_frames());
         while self.actors[actor_index].long.body_ticks_done < body_ticks {
             let tick = self.actors[actor_index].long.body_ticks_done;
-            let due = -15 - 10 * tick;
+            let due = hold_tick_c0(tick);
             if c0 > due {
                 break;
             }

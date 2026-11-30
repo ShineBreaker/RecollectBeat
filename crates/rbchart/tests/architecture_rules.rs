@@ -67,6 +67,21 @@ const RULES: &[Rule] = &[
         needle: "chain_next < 0",
         allowed_files: &[],
     },
+    Rule {
+        label: "hold tick timing",
+        needle: "-15 - 10 *",
+        allowed_files: &["crates/rbsim/src/runtime.rs"],
+    },
+    Rule {
+        label: "long tail keep timing",
+        needle: "-(body_frames + 1)",
+        allowed_files: &["crates/rbsim/src/runtime.rs"],
+    },
+    Rule {
+        label: "long tail miss timing",
+        needle: "-(body_frames + 6)",
+        allowed_files: &["crates/rbsim/src/runtime.rs"],
+    },
 ];
 
 #[test]
