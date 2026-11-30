@@ -95,6 +95,16 @@ impl RuntimeNote {
         (self.source >= 0).then_some(self.source as usize)
     }
 
+    /// Whether this object has a long-note body, including switch-long notes.
+    pub fn is_long(&self) -> bool {
+        matches!(self.kind, Kind::Long | Kind::SwitchLong)
+    }
+
+    /// Whether this object uses the alternating switch-long body rules.
+    pub fn is_switch_long(&self) -> bool {
+        self.kind == Kind::SwitchLong
+    }
+
     /// Whether this object carries the chart's chain extension fields.
     pub fn is_chained(&self) -> bool {
         self.magic & 0x08 != 0

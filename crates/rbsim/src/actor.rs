@@ -16,8 +16,6 @@
 //! simulation has a single step clock, so those six frames are the only source of one-step
 //! position differences against that run (see the crate tests).
 
-use rbchart::Kind;
-
 use crate::route::{build_route, segments, sway_slot, Route, RoutePoints, Segment};
 use crate::runtime::RuntimeNote;
 
@@ -132,7 +130,7 @@ impl Actor {
             extra_step_pending: false,
             entry: note.entry,
             pinned: false,
-            pins_at_target: has_long_body(note.kind),
+            pins_at_target: note.is_long(),
         }
     }
 
@@ -229,9 +227,4 @@ pub fn note_route_points(note: &RuntimeNote) -> (RoutePoints, Vec<u8>) {
         note.t190,
         &note.geo,
     )
-}
-
-/// Whether the note kind uses the long-note body logic.
-fn has_long_body(kind: Kind) -> bool {
-    matches!(kind, Kind::Long | Kind::SwitchLong)
 }

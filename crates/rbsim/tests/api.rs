@@ -87,6 +87,8 @@ fn runtime_note_exposes_canonical_semantics() {
     assert!(!runtime.note(1).is_chain_root());
     assert!(runtime.note(1).is_chain_member());
     assert_eq!(runtime.note(0).body_frames(), 0);
+    assert!(!runtime.note(0).is_long());
+    assert!(!runtime.note(0).is_switch_long());
     assert!(runtime.note(0).switch_segment_on(0));
 }
 
@@ -127,6 +129,10 @@ fn runtime_note_body_frames_use_the_canonical_end_rule() {
     }];
     chart.numsopoints = 1;
     let runtime = Runtime::build(&chart, 1, 0);
+    assert!(runtime.note(0).is_long());
+    assert!(!runtime.note(0).is_switch_long());
+    assert!(runtime.note(1).is_long());
+    assert!(runtime.note(1).is_switch_long());
     assert_eq!(runtime.note(0).body_frames(), 60);
     assert_eq!(runtime.note(1).body_frames(), 30);
     assert!(runtime.note(1).switch_segment_on(0));

@@ -53,7 +53,7 @@ impl Sim {
         let note = self.runtime.note(note_index).clone();
         let is_local = note.is_local();
         let kind = note.kind;
-        let is_long = matches!(kind, Kind::Long | Kind::SwitchLong);
+        let is_long = note.is_long();
         let line_y = note.geo.judge_line(note.route_side);
         let mut events = 0;
 
@@ -159,7 +159,7 @@ impl Sim {
                 )
             });
 
-        if kind == Kind::Long {
+        if !note.is_switch_long() {
             let lol = note.lol_frames;
             let ticks = hold_tick_count(lol);
             let c0 = self.actors[actor_index].c0;
@@ -345,7 +345,7 @@ impl Sim {
             .find(|a| a.note_index == note_index && a.alive)
         {
             actor.head_done = true;
-            if matches!(note.kind, Kind::Long | Kind::SwitchLong) {
+            if note.is_long() {
                 actor.long.head = Some(grade.index() as u8);
             } else {
                 actor.alive = false;
