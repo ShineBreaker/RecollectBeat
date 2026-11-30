@@ -32,18 +32,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 DEPLOY = REPO / "viewer" / "deploy"
 
-
-def env_path(name: str, default: Path | None = None) -> Path | None:
-    value = os.environ.get(name)
-    if value:
-        return Path(value).expanduser()
-    return default
-
-
-def data_root() -> Path:
-    base = env_path("XDG_DATA_HOME", Path.home() / ".local" / "share")
-    assert base is not None
-    return env_path("RB_DATA_DIR", base / "recollectbeat")  # type: ignore[return-value]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from config import data_root, env_path  # noqa: E402
 
 
 def default_out() -> Path:

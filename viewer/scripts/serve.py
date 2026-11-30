@@ -20,12 +20,14 @@ from __future__ import annotations
 import argparse
 import json
 import mimetypes
-import os
 import sys
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from config import data_root, env_path, env_value  # noqa: E402
 
 MIME = {
     ".wasm": "application/wasm",
@@ -428,25 +430,36 @@ def scan_packages(root: Path, sfx_dir: Path | None) -> dict[str, object]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", default="www", help="static site root (default: www)")
-    data_dir = Path(
-        os.environ.get("RB_DATA_DIR")
-        or Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "recollectbeat"
+    data_dir = data_root()
+    chart_version_name = env_value("RB_CHART_VERSION", "MBR-J-A-A-2019121100")
+    default_charts = env_path(
+        "RB_CHART_DIR", data_dir / "charts" / chart_version_name / "community"
     )
-    chart_version = os.environ.get("RB_CHART_VERSION", "MBR-J-A-A-2019121100")
-    default_charts = os.environ.get("RB_CHART_DIR") or str(
-        data_dir / "charts" / chart_version / "community"
+    default_skin = env_path("RB_SKIN_DIR", data_dir / "skin")
+    default_library = env_path("RB_LIBRARY_DIR", data_dir)
+    default_manifest = env_path("RB_LIBRARY_MANIFEST")
+    default_fumens = env_path("RB_FUMENS_DIR")
+    default_sfx = env_path("RB_SFX_DIR")
+    parser.add_argument("--charts", default=str(default_charts), help="flat chart corpus")
+    parser.add_argument("--skin", default=str(default_skin), help="exported skin directory")
+    parser.add_argument(
+        "--library", default=str(default_library), help="canonical RecollectBeat data root"
     )
-    default_skin = os.environ.get("RB_SKIN_DIR") or str(data_dir / "skin")
-    default_library = os.environ.get("RB_LIBRARY_DIR") or str(data_dir)
-    default_manifest = os.environ.get("RB_LIBRARY_MANIFEST")
-    default_fumens = os.environ.get("RB_FUMENS_DIR")
-    default_sfx = os.environ.get("RB_SFX_DIR")
-    parser.add_argument("--charts", default=default_charts, help="flat chart corpus")
-    parser.add_argument("--skin", default=default_skin, help="exported skin directory")
-    parser.add_argument("--library", default=default_library, help="canonical RecollectBeat data root")
-    parser.add_argument("--manifest", default=default_manifest, help="library manifest path")
-    parser.add_argument("--fumens", default=default_fumens, help="song package root")
-    parser.add_argument("--sfx", default=default_sfx, help="hit sound directory")
+    parser.add_argument(
+        "--manifest",
+        default=str(default_manifest) if default_manifest else None,
+        help="library manifest path",
+    )
+    parser.add_argument(
+        "--fumens",
+        default=str(default_fumens) if default_fumens else None,
+        help="song package root",
+    )
+    parser.add_argument(
+        "--sfx",
+        default=str(default_sfx) if default_sfx else None,
+        help="hit sound directory",
+    )
     parser.add_argument("--port", type=int, default=8787)
     args = parser.parse_args()
 

@@ -29,7 +29,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import sys
 from pathlib import Path
 
@@ -37,6 +36,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from arcade_ifs import decode_ifs, load_decoder  # noqa: E402
+from config import data_root, env_path  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -181,13 +181,10 @@ def pack(images: dict[str, Image.Image], width: int, padding: int = 2):
 
 def main() -> int:
     home = Path.home()
-    data_root = Path(
-        os.environ.get("RB_DATA_DIR")
-        or Path(os.environ.get("XDG_DATA_HOME", home / ".local/share")) / "recollectbeat"
-    )
+    root = data_root()
     default_game = home / "Games/Reflecbeat/contents/data/graphics_rb6"
     default_decoder = REPO.parent / ".agents/workfile/scout/ifs-decoder"
-    default_out = Path(os.environ.get("RB_SKIN_DIR") or data_root / "skin")
+    default_out = env_path("RB_SKIN_DIR", root / "skin")
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gmobject", type=Path, default=default_game / "gmobject.ifs")

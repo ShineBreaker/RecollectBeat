@@ -59,6 +59,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from arcade_ifs import decode_ifs, load_decoder  # noqa: E402
+from config import data_root, env_path  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 DATA_VERSION = "MBR:J:A:A:2019121100"
@@ -546,14 +547,12 @@ def write_song_manifest(
 
 def main() -> int:
     home = Path.home()
-    xdg = Path(os.environ.get("XDG_DATA_HOME", home / ".local/share"))
     default_game = home / "Games/Reflecbeat"
-    data_root = Path(os.environ.get("RB_DATA_DIR") or xdg / "recollectbeat")
+    root = data_root()
     default_charts = Path(
-        os.environ.get("RB_CHART_DIR")
-        or data_root / f"charts/{DATA_VERSION.replace(':', '-')}/community"
+        env_path("RB_CHART_DIR", root / f"charts/{DATA_VERSION.replace(':', '-')}/community")
     )
-    default_out = Path(os.environ.get("RB_LIBRARY_DIR") or data_root)
+    default_out = env_path("RB_LIBRARY_DIR", root)
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
