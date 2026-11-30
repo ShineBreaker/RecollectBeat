@@ -352,12 +352,12 @@ impl Runtime {
             }
             let arrival = notes[i].arrival();
             let end = arrival + notes[i].dur154;
-            let side = notes[i].f148;
+            let side = notes[i].player_index();
             notes[i].mask = [
                 true, true, true, true, true, true, true, false, false, false,
             ];
             for o in 0..n {
-                if o == i || notes[o].f148 != side {
+                if o == i || notes[o].player_index() != side {
                     continue;
                 }
                 let oa = notes[o].arrival();
@@ -432,7 +432,7 @@ impl Runtime {
                 };
                 if (0..=2).contains(&p) {
                     let arrival = notes[i].arrival();
-                    maker.reserve(p, arrival, notes[i].dur154, notes[i].f148 as usize, false);
+                    maker.reserve(p, arrival, notes[i].dur154, notes[i].player_index(), false);
                 }
                 continue;
             }
@@ -442,7 +442,7 @@ impl Runtime {
                 let mut first = -1i32;
                 let lim = arrival + notes[i].lol_frames;
                 for o in &notes[i..] {
-                    if o.f148 != notes[i].f148 {
+                    if o.player_index() != notes[i].player_index() {
                         continue;
                     }
                     let oa = o.arrival();
@@ -463,7 +463,7 @@ impl Runtime {
                             p as i32,
                             arrival,
                             notes[i].dur154,
-                            notes[i].f148 as usize,
+                            notes[i].player_index(),
                             true,
                         );
                     }
@@ -472,7 +472,7 @@ impl Runtime {
             let lane = maker.select(
                 notes[i].dur154,
                 arrival,
-                notes[i].f148 as usize,
+                notes[i].player_index(),
                 false,
                 &notes[i].mask,
             );
@@ -521,7 +521,7 @@ impl Runtime {
                     iv2 = 0;
                 }
                 lane = RNDPOS_BASE[iv2 as usize];
-                if notes[i].f148 == 1 {
+                if notes[i].player_index() == 1 {
                     if lane >= 7 {
                         lane = 0;
                     }
@@ -535,7 +535,7 @@ impl Runtime {
         // The route tables use screen half 1 for the local player's objects (ledger K46/K37
         // measured: the local objects arrive on the lower line regardless of the chart half).
         for note in notes.iter_mut() {
-            note.route_side = usize::from(note.f148 == 0);
+            note.route_side = usize::from(note.is_local());
         }
         // Entry lanes: a source object enters at its own random lane, a chain member at its
         // chain root's lane (measured on the uncapped run: following `chainlast` backwards gives
@@ -659,7 +659,7 @@ fn count_marker_objects(
         steps += 1;
         let mut found = None;
         for (k, o) in notes.iter().enumerate().skip(cur) {
-            if o.f148 != notes[start].f148 {
+            if o.player_index() != notes[start].player_index() {
                 continue;
             }
             if o.magic & 8 != 0 && o.chain_last != -1 {
