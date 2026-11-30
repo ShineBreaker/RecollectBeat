@@ -14,12 +14,21 @@ fn read_ply(path: &Path) -> Result<Chart, String> {
     parse_ply(&bytes).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-pub fn ply2json(src: &Path, dst: &Path) -> Result<(), String> {
-    let chart = read_ply(src)?;
-    if let Some(parent) = dst.parent() {
+fn read_json_chart(path: &Path) -> Result<Chart, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    Chart::from_json(&text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn write_json_chart(path: &Path, chart: &Chart) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
     }
-    std::fs::write(dst, chart.to_json()).map_err(|e| format!("{}: {e}", dst.display()))?;
+    std::fs::write(path, chart.to_json()).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+pub fn ply2json(src: &Path, dst: &Path) -> Result<(), String> {
+    let chart = read_ply(src)?;
+    write_json_chart(dst, &chart)?;
     println!(
         "{} -> {} ({} notes, {} so points, {} bpm changes, version {})",
         src.display(),
@@ -33,8 +42,7 @@ pub fn ply2json(src: &Path, dst: &Path) -> Result<(), String> {
 }
 
 pub fn verify(path: &Path) -> Result<(), String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let chart = Chart::from_json(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    let chart = read_json_chart(path)?;
     println!("{}: OK", path.display());
     print_summary(&chart);
     Ok(())
@@ -42,9 +50,7 @@ pub fn verify(path: &Path) -> Result<(), String> {
 
 pub fn golden(ply_path: &Path, json_path: &Path) -> Result<(), String> {
     let from_ply = read_ply(ply_path)?;
-    let text =
-        std::fs::read_to_string(json_path).map_err(|e| format!("{}: {e}", json_path.display()))?;
-    let from_json = Chart::from_json(&text).map_err(|e| format!("{}: {e}", json_path.display()))?;
+    let from_json = read_json_chart(json_path)?;
     if from_ply == from_json {
         println!(
             "golden OK: {} == {}",
@@ -112,12 +118,7 @@ pub fn batch(src: &Path, dst: &Path) -> Result<(), String> {
     for f in &files {
         let rel = f.strip_prefix(src).map_err(|e| e.to_string())?;
         let out = dst.join(rel).with_extension("json");
-        let converted = read_ply(f).and_then(|chart| {
-            if let Some(p) = out.parent() {
-                std::fs::create_dir_all(p).map_err(|e| format!("{}: {e}", p.display()))?;
-            }
-            std::fs::write(&out, chart.to_json()).map_err(|e| format!("{}: {e}", out.display()))
-        });
+        let converted = read_ply(f).and_then(|chart| write_json_chart(&out, &chart));
         match converted {
             Ok(()) => ok += 1,
             Err(e) => failures.push(e),
@@ -171,9 +172,7 @@ pub fn stats(src: &Path, as_ply: bool) -> Result<(), String> {
         let chart = if as_ply {
             read_ply(f)
         } else {
-            std::fs::read_to_string(f)
-                .map_err(|e| format!("{}: {e}", f.display()))
-                .and_then(|t| Chart::from_json(&t).map_err(|e| format!("{}: {e}", f.display())))
+            read_json_chart(f)
         };
         let c = match chart {
             Ok(c) => c,
