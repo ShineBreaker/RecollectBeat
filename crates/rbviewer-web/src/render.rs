@@ -22,12 +22,14 @@ use crate::app::js_error;
 mod background;
 mod background_cache;
 mod diagnostics;
+mod instance_buffer;
 mod notes;
 mod primitives;
 mod scene_instances;
 mod skin;
 use background_cache::BackgroundCache;
 use diagnostics::DiagnosticsHandle;
+use instance_buffer::InstanceBuffer;
 use primitives::clear_color;
 use scene_instances::SceneInstanceBuilder;
 use skin::{Skin, SkinManifest, Sprite};
@@ -38,7 +40,6 @@ struct Globals {
     scale: [f32; 2],
     offset: [f32; 2],
 }
-
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 struct Instance {
@@ -119,9 +120,7 @@ pub struct Renderer {
     bind_group_layout: wgpu::BindGroupLayout,
     globals: wgpu::Buffer,
     sampler: wgpu::Sampler,
-    instances: wgpu::Buffer,
-    instance_capacity: usize,
-    instance_data: Vec<Instance>,
+    instance_buffer: InstanceBuffer,
     background_cache: BackgroundCache,
     scene_instances: SceneInstanceBuilder,
     skin: Option<Skin>,
@@ -274,8 +273,7 @@ impl Renderer {
         let white_view = white.create_view(&wgpu::TextureViewDescriptor::default());
         let bind_group =
             create_bind_group(&device, &bind_group_layout, &globals, &sampler, &white_view);
-        let instance_capacity = 1024;
-        let instances = create_instance_buffer(&device, instance_capacity);
+        let instance_buffer = InstanceBuffer::new(&device, 1024);
 
         Ok(Renderer {
             surface,
@@ -287,9 +285,7 @@ impl Renderer {
             bind_group_layout,
             globals,
             sampler,
-            instances,
-            instance_capacity,
-            instance_data: Vec::with_capacity(instance_capacity),
+            instance_buffer,
             background_cache: BackgroundCache::new(),
             scene_instances: SceneInstanceBuilder::new(),
             skin: None,
@@ -432,36 +428,33 @@ impl Renderer {
     /// Draw one scene. `show_opponent` controls the upper-half guide lines; the scene itself has
     /// already been filtered by the playback layer.
     pub fn render(&mut self, scene: Option<&Scene>, show_opponent: bool) -> bool {
-        self.instance_data.clear();
-        let instances = &mut self.instance_data;
-        let skin = self.skin.as_ref().filter(|_| self.skin_enabled);
-        let geo = scene.map(|scene| scene.geo).unwrap_or_default();
-        self.background_cache
-            .prepare(show_opponent, geo, self.surface_srgb, skin);
-        instances.extend_from_slice(self.background_cache.instances());
-        if let Some(scene) = scene {
-            self.scene_instances.push_scene_instances(
-                instances,
-                scene,
-                self.surface_srgb,
-                skin,
-                self.object_scale,
-                self.multi_fx,
-            );
+        self.instance_buffer.clear();
+        {
+            let instances = self.instance_buffer.data_mut();
+            let skin = self.skin.as_ref().filter(|_| self.skin_enabled);
+            let geo = scene.map(|scene| scene.geo).unwrap_or_default();
+            self.background_cache
+                .prepare(show_opponent, geo, self.surface_srgb, skin);
+            instances.extend_from_slice(self.background_cache.instances());
+            if let Some(scene) = scene {
+                self.scene_instances.push_scene_instances(
+                    instances,
+                    scene,
+                    self.surface_srgb,
+                    skin,
+                    self.object_scale,
+                    self.multi_fx,
+                );
+            }
         }
 
-        if instances.len() > self.instance_capacity {
-            self.instance_capacity = instances.len().next_power_of_two();
-            self.instances = create_instance_buffer(&self.device, self.instance_capacity);
+        if self.instance_buffer.ensure_capacity(&self.device) {
             self.background_cache.invalidate_upload();
         }
         self.background_cache
-            .upload_if_changed(&self.queue, &self.instances);
-        self.queue.write_buffer(
-            &self.instances,
-            (self.background_cache.len() * size_of::<Instance>()) as u64,
-            bytemuck::cast_slice(&instances[self.background_cache.len()..]),
-        );
+            .upload_if_changed(&self.queue, self.instance_buffer.buffer());
+        self.instance_buffer
+            .upload_dynamic(&self.queue, self.background_cache.len());
 
         let (scale, offset) = view_transform(self.config.width, self.config.height);
         let globals = Globals { scale, offset };
@@ -519,9 +512,9 @@ impl Renderer {
             pass.set_scissor_rect(sx, sy, sw, sh);
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.bind_group, &[]);
-            pass.set_vertex_buffer(0, self.instances.slice(..));
-            if !instances.is_empty() {
-                pass.draw(0..6, 0..instances.len() as u32);
+            pass.set_vertex_buffer(0, self.instance_buffer.buffer().slice(..));
+            if !self.instance_buffer.is_empty() {
+                pass.draw(0..6, 0..self.instance_buffer.len() as u32);
             }
         }
         self.queue.submit(Some(encoder.finish()));
@@ -599,14 +592,5 @@ fn create_bind_group(
                 resource: wgpu::BindingResource::Sampler(sampler),
             },
         ],
-    })
-}
-
-fn create_instance_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("rbviewer instances"),
-        size: (capacity * size_of::<Instance>()) as u64,
-        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
     })
 }
