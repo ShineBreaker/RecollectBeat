@@ -18,6 +18,7 @@ import {
 } from './library.mjs';
 import { AudioEngine } from './audio.mjs';
 import { SkinCatalog, uiUrl } from './skin.mjs';
+import { ViewerBridge } from './viewer.mjs';
 
 const $ = (id) => document.getElementById(id);
 const MODES = ['game', 'auto', 'preview'];
@@ -79,13 +80,14 @@ async function main() {
     return;
   }
 
-  let viewer;
+  let rawViewer;
   try {
-    viewer = await create_viewer($('canvas'));
+    rawViewer = await create_viewer($('canvas'));
   } catch (error) {
     showBootError(error);
     return;
   }
+  const viewer = new ViewerBridge(rawViewer);
   state.viewer = viewer;
   $('backend').textContent = viewer.backend();
   $('backend').title = viewer.backend();
@@ -109,11 +111,11 @@ async function main() {
       return state.viewer !== null;
     },
     backend: () => state.viewer.backend(),
-    state: () => JSON.parse(state.viewer.state_json()),
-    loaded: () => JSON.parse(state.viewer.loaded_json()),
-    debug: () => JSON.parse(state.viewer.debug_json()),
-    diagnostics: () => JSON.parse(state.viewer.diagnostics_json()),
-    runToEnd: () => JSON.parse(state.viewer.run_to_end()),
+    state: () => state.viewer.state(),
+    loaded: () => state.viewer.loaded(),
+    debug: () => state.viewer.debug(),
+    diagnostics: () => state.viewer.diagnostics(),
+    runToEnd: () => state.viewer.runToEnd(),
     metrics: () => ({
       fps: state.fps,
       frames: state.frames,
@@ -145,7 +147,7 @@ async function main() {
     setTime(t) {
       stopClock();
       seekTo(t);
-      return JSON.parse(state.viewer.state_json());
+      return state.viewer.state();
     },
     tick(now) {
       stepFrame(Number.isFinite(now) ? now : performance.now());
@@ -169,8 +171,8 @@ async function main() {
       return audio.loadSfxSet(set, catalog.sfxManifest?.sets?.[set]).then(() => audio.sfxCount());
     },
     events: () =>
-      state.viewer && typeof state.viewer.events_json === 'function'
-        ? JSON.parse(state.viewer.events_json(0))
+      state.viewer
+        ? state.viewer.events(0)
         : { total: 0, events: [] },
     timeline: () => state.density,
     transport: () => ({
@@ -205,14 +207,14 @@ async function main() {
       })),
     song: (id) => findSong(id) ?? null,
     validateCapture(observationsJson, frameOffset = 0) {
-      const report = JSON.parse(state.viewer.validate_capture(observationsJson, frameOffset));
+      const report = state.viewer.validateCapture(observationsJson, frameOffset);
       state.eventCursor = null;
       updateHud();
       drawTimeline();
       return report;
     },
     validateRouteCapture(observationsJson) {
-      const report = JSON.parse(state.viewer.validate_route_capture(observationsJson));
+      const report = state.viewer.validateRouteCapture(observationsJson);
       state.eventCursor = null;
       updateHud();
       drawTimeline();
@@ -331,7 +333,7 @@ function stepFrame(now) {
   }
 
   const frame = Math.floor(state.time * 60 + 1e-9);
-  const renderRetry = state.viewer.needs_render();
+  const renderRetry = state.viewer.needsRender();
   if (frame !== state.lastRenderedTime || renderRetry) {
     state.viewer.advance(state.time);
     pollJudgements();
@@ -399,7 +401,7 @@ function seekTo(time, keepPlaying = false) {
   state.lastTimelineTime = null;
   state.lastNow = performance.now();
   state.viewer.advance(state.time);
-  state.eventCursor = JSON.parse(state.viewer.events_json(0)).total;
+  state.eventCursor = state.viewer.events(0).total;
   state.lastRenderedTime = Math.floor(state.time * 60 + 1e-9);
   updateHud();
   drawTimeline();
@@ -438,8 +440,8 @@ async function loadChartText(text, name) {
   await nextFrame();
   let loaded;
   try {
-    loaded = JSON.parse(state.viewer.set_chart(text, name));
-    state.viewer.set_speed(state.speed);
+    loaded = state.viewer.setChart(text, name);
+    state.viewer.setSpeed(state.speed);
   } catch (error) {
     setStatus('谱面载入失败：' + errorText(error), true, true);
     throw error;
@@ -521,9 +523,9 @@ function syncOptionsBeforeLoad() {
   if (!state.viewer) return;
   try {
     const options = readOptions();
-    state.viewer.set_options(options.seed, options.side, options.opponent, options.mode, options.hiSpeed);
+    state.viewer.setOptions(options.seed, options.side, options.opponent, options.mode, options.hiSpeed);
   } catch {
-    /* an invalid seed keeps the previous viewer options; set_chart reports no error for that */
+    /* an invalid seed keeps the previous viewer options; chart loading reports no error for that */
   }
 }
 
@@ -627,9 +629,7 @@ async function loadSkin() {
     context.drawImage(bitmap, 0, 0);
     const image = context.getImageData(0, 0, bitmap.width, bitmap.height);
     const pixels = new Uint8Array(image.data.buffer);
-    const report = JSON.parse(
-      state.viewer.set_skin(asset.manifest, pixels, bitmap.width, bitmap.height),
-    );
+    const report = state.viewer.setSkin(asset.manifest, pixels, bitmap.width, bitmap.height);
     state.skin = report;
     $('skinBadge').textContent = `skin ${report.sprites}`;
     $('skinStats').textContent = `${report.sprites} sprites · ${bitmap.width}×${bitmap.height}`;
@@ -1092,22 +1092,26 @@ function readOptions() {
 
 async function applyOptions() {
   updateModeUi();
-  if (!state.viewer) return JSON.parse(JSON.stringify({ loaded: false }));
+  if (!state.viewer) return { loaded: false };
   let options;
   try {
     options = readOptions();
   } catch (error) {
     setStatus(errorText(error), true);
-    return JSON.parse(state.viewer.loaded_json());
+    return state.viewer.loaded();
   }
   const time = state.loaded ? state.time : 0;
   const wasPlaying = state.playing;
   if (wasPlaying) stopClock();
   try {
-    const loaded = JSON.parse(
-      state.viewer.set_options(options.seed, options.side, options.opponent, options.mode, options.hiSpeed),
+    const loaded = state.viewer.setOptions(
+      options.seed,
+      options.side,
+      options.opponent,
+      options.mode,
+      options.hiSpeed,
     );
-    state.viewer.set_speed(state.speed);
+    state.viewer.setSpeed(state.speed);
     if (state.loaded) {
       applyLoaded(loaded, true);
       state.time = clamp(time, state.first, state.end);
@@ -1115,7 +1119,7 @@ async function applyOptions() {
       state.lastRenderedTime = null;
       state.lastTimelineTime = null;
       state.viewer.advance(state.time);
-      state.eventCursor = JSON.parse(state.viewer.events_json(0)).total;
+      state.eventCursor = state.viewer.events(0).total;
       state.lastRenderedTime = Math.floor(state.time * 60 + 1e-9);
       updateHud();
       drawTimeline();
@@ -1127,7 +1131,7 @@ async function applyOptions() {
     return loaded;
   } catch (error) {
     setStatus('选项应用失败：' + errorText(error), true, true);
-    return JSON.parse(state.viewer.loaded_json());
+    return state.viewer.loaded();
   }
 }
 
@@ -1154,7 +1158,7 @@ function updateHud() {
   }
   let hud;
   try {
-    hud = JSON.parse(state.viewer.state_json());
+    hud = state.viewer.state();
   } catch {
     return;
   }
@@ -1202,11 +1206,9 @@ function refreshDensity() {
   }
   let data = null;
   try {
-    if (typeof state.viewer.timeline_json === 'function') {
-      data = JSON.parse(state.viewer.timeline_json(480));
-    }
+    data = state.viewer.timeline(480);
   } catch (error) {
-    console.warn('timeline_json failed:', error);
+    console.warn('timeline read failed:', error);
   }
   if (!data && state.chartJson?.notes) {
     data = densityFromChart(state.chartJson, state.first, state.end, 480);
@@ -1457,7 +1459,7 @@ function setSpeed(value) {
     state.speed = speed;
     $('speed').value = String(speed);
   }
-  if (state.viewer) state.viewer.set_speed(speed);
+  if (state.viewer) state.viewer.setSpeed(speed);
   state.lastNow = performance.now();
 }
 
@@ -1489,10 +1491,10 @@ function populateSfxSets() {
 }
 
 function pollJudgements() {
-  if (!state.loaded || !state.viewer || typeof state.viewer.events_json !== 'function') return;
+  if (!state.loaded || !state.viewer) return;
   let data;
   try {
-    data = JSON.parse(state.viewer.events_json(state.eventCursor ?? 0));
+    data = state.viewer.events(state.eventCursor ?? 0);
   } catch {
     return;
   }
@@ -1624,7 +1626,7 @@ function bindUi() {
   $('showOpponent').addEventListener('change', applyOptions);
   $('hiSpeed').addEventListener('change', applyOptions);
   $('useSkin').addEventListener('change', () => {
-    state.viewer.set_skin_enabled($('useSkin').checked);
+    state.viewer.setSkinEnabled($('useSkin').checked);
     state.viewer.advance(state.time);
     drawTimeline();
   });
@@ -1752,7 +1754,7 @@ function bindUi() {
   $('objectSize').addEventListener('input', () => {
     const steps = clamp(Number($('objectSize').value) || 0, -3, 1);
     $('objectSizeValue').textContent = String(steps);
-    state.viewer?.set_object_scale(1 + steps * 0.1);
+    state.viewer?.setObjectScale(1 + steps * 0.1);
   });
   // 多押特效(同時押しエフェクト): 标准=扁平金环,经典=放射光芒环
   for (const button of document.querySelectorAll('.cseg-btn[data-fx]')) {
@@ -1760,7 +1762,7 @@ function bindUi() {
       for (const other of document.querySelectorAll('.cseg-btn[data-fx]')) {
         other.classList.toggle('on', other === button);
       }
-      state.viewer?.set_multi_fx_classic(button.dataset.fx === 'classic');
+      state.viewer?.setMultiFxClassic(button.dataset.fx === 'classic');
     });
   }
 
@@ -1878,7 +1880,7 @@ async function runToEnd() {
   setStatus('运行到结尾…');
   await nextFrame();
   try {
-    const result = JSON.parse(state.viewer.run_to_end());
+    const result = state.viewer.runToEnd();
     state.time = result.time;
     state.eventCursor = null;
     state.lastNow = performance.now();

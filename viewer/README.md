@@ -169,6 +169,7 @@ cargo test
 node tests/library.mjs
 node tests/audio.mjs
 node tests/skin.mjs
+node tests/viewer.mjs
 node tests/browser.mjs
 ```
 
@@ -181,6 +182,7 @@ node tests/browser.mjs
 - `tests/audio.mjs` 使用 fake AudioContext 验证音频加载、播放时钟、偏移、旧请求淘汰、SFX 和
   `main.js` 的 WebAudio 状态边界；
 - `tests/skin.mjs` 使用注入式 fetch 验证 atlas/UI 资源读取、缓存策略和 `/skin` URL 边界；
+- `tests/viewer.mjs` 使用 fake wasm binding 验证 JSON 快照解析、可选导出回退和生成绑定边界；
 
 - 页面默认模式是 `auto`，双侧默认绘制；
 - `/api/library` 返回曲包条目，封面 `/library/cover/<歌曲目录>` 可加载；
