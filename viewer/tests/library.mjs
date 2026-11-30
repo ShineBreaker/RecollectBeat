@@ -116,6 +116,28 @@ async function chartText() {
   assert.equal(await catalog.chartText('folder/chart.json'), '{"header":1}');
 }
 
+async function mediaResources() {
+  const calls = [];
+  const catalog = new LibraryCatalog(async (url, options) => {
+    calls.push([url, options]);
+    return {
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer,
+    };
+  });
+  const song = { dir: 'folder/song', audio: 'folder/song/audio.ogg' };
+  const audio = await catalog.audioData(song);
+  const sfx = await catalog.sfxData('hit.ogg');
+  assert.equal(audio.url, '/library/audio/folder%2Fsong.ogg');
+  assert.deepEqual([...new Uint8Array(audio.data)], [1, 2, 3]);
+  assert.deepEqual([...new Uint8Array(sfx)], [1, 2, 3]);
+  assert.deepEqual(calls, [
+    ['/library/audio/folder%2Fsong.ogg', { cache: 'force-cache' }],
+    ['/library/sfx/hit.ogg', { cache: 'force-cache' }],
+  ]);
+}
+
 function architectureBoundary() {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const main = fs.readFileSync(path.join(root, 'www', 'main.js'), 'utf8');
@@ -130,6 +152,7 @@ await arcadeCatalog();
 await fileFallback();
 await bpmCache();
 await chartText();
+await mediaResources();
 architectureBoundary();
 assert.equal(coverUrl({ dir: 'A/B', cover: 'A/B/cover.png' }), '/library/cover/A%2FB');
 assert.equal(audioUrl({ dir: 'A/B', audio: 'A/B/audio.ogg' }), '/library/audio/A%2FB.ogg');

@@ -13,10 +13,8 @@ import {
   DIFFS,
   DIFF_NAMES,
   LibraryCatalog,
-  audioUrl,
   coverUrl,
   preferredDiff,
-  sfxUrl,
 } from './library.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -1494,14 +1492,10 @@ function loadAudioFile(file) {
 
 function loadSongAudio(song) {
   if (!state.useSongAudio || !song?.audio || !song.dir) return null;
-  const url = audioUrl(song);
   const token = ++state.audioToken;
-  return fetch(url, { cache: 'force-cache' })
-    .then((response) => {
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return response.arrayBuffer();
-    })
-    .then((buffer) => loadAudioBuffer(buffer, 'song', song.title, url, token))
+  return catalog
+    .audioData(song)
+    .then(({ data, url }) => loadAudioBuffer(data, 'song', song.title, url, token))
     .catch((error) => {
       if (token !== state.audioToken) return;
       state.audioOk = false;
@@ -1645,11 +1639,7 @@ async function loadSfxSet(set) {
   const entries = await Promise.all(
     Object.entries(manifest).map(async ([key, file]) => {
       try {
-        const response = await fetch(sfxUrl(file), {
-          cache: 'force-cache',
-        });
-        if (!response.ok) return null;
-        const data = await response.arrayBuffer();
+        const data = await catalog.sfxData(file);
         const buffer = await ctx.decodeAudioData(data);
         return [key, buffer];
       } catch {

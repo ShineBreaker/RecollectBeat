@@ -116,6 +116,22 @@ export class LibraryCatalog {
     return response.text();
   }
 
+  async readBytes(url, cache = 'force-cache') {
+    const response = await this.fetchImpl(url, { cache });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.arrayBuffer();
+  }
+
+  async audioData(song) {
+    const url = audioUrl(song);
+    if (!url) return null;
+    return { url, data: await this.readBytes(url) };
+  }
+
+  sfxData(file) {
+    return this.readBytes(sfxUrl(file));
+  }
+
   async load() {
     this.reset();
     const arcade = await this.readJson('/api/library');
