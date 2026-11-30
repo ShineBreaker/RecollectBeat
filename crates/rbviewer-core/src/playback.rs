@@ -19,7 +19,7 @@ use crate::{frame_at_time, time_at_frame, LOGIC_HZ};
 mod capture;
 pub use capture::{CaptureObs, CaptureReport};
 mod contract;
-pub use contract::{GameState, Mode, Options, DEFAULT_SEED};
+pub use contract::{GameState, Mode, Options, OptionsSnapshot, DEFAULT_SEED};
 mod engine;
 mod scene_render;
 use engine::Engine;

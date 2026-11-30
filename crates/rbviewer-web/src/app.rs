@@ -341,7 +341,7 @@ impl Viewer {
             return json!({
                 "loaded": false,
                 "backend": self.renderer.backend(),
-                "options": self.options_json(),
+                "options": self.options.snapshot(),
             })
             .to_string();
         };
@@ -355,7 +355,7 @@ impl Viewer {
             "time": playback.time_s(),
             "frame": playback.frame(),
             "info": playback.info(),
-            "options": self.options_json(),
+            "options": self.options.snapshot(),
         })
         .to_string()
     }
@@ -367,7 +367,7 @@ impl Viewer {
             "loaded": self.playback.is_some(),
             "name": self.chart_name,
             "backend": self.renderer.backend(),
-            "options": self.options_json(),
+            "options": self.options.snapshot(),
         });
         let Some(playback) = &self.playback else {
             return value;
@@ -398,17 +398,6 @@ impl Viewer {
             None => Value::Null,
         };
         value
-    }
-
-    fn options_json(&self) -> Value {
-        json!({
-            "seed": self.options.seed,
-            "seed_hex": format!("0x{:08x}", self.options.seed),
-            "player_side": self.options.player_side,
-            "show_opponent": self.options.show_opponent,
-            "mode": self.options.mode.as_str(),
-            "hi_speed": self.options.hi_speed,
-        })
     }
 
     fn render(&mut self) {

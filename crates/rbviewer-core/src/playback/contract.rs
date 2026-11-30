@@ -55,6 +55,17 @@ pub struct Options {
     pub hi_speed: f32,
 }
 
+/// Stable serialized view of playback options shared by native and web callers.
+#[derive(Debug, Clone, Serialize)]
+pub struct OptionsSnapshot {
+    pub seed: u32,
+    pub seed_hex: String,
+    pub player_side: u8,
+    pub show_opponent: bool,
+    pub mode: &'static str,
+    pub hi_speed: f32,
+}
+
 impl Default for Options {
     fn default() -> Self {
         Options {
@@ -68,6 +79,17 @@ impl Default for Options {
 }
 
 impl Options {
+    pub fn snapshot(self) -> OptionsSnapshot {
+        OptionsSnapshot {
+            seed: self.seed,
+            seed_hex: format!("0x{:08x}", self.seed),
+            player_side: self.player_side,
+            show_opponent: self.show_opponent,
+            mode: self.mode.as_str(),
+            hi_speed: self.hi_speed,
+        }
+    }
+
     /// Validate values that are shared by every playback entry point.
     pub fn validate(self) -> Result<(), String> {
         if self.player_side > 1 {
@@ -77,6 +99,28 @@ impl Options {
             return Err("hi_speed must be in 1.0..=4.0".to_owned());
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn snapshot_matches_the_public_option_shape() {
+        let snapshot = Options {
+            seed: 0x12ab_34cd,
+            player_side: 1,
+            show_opponent: true,
+            mode: Mode::Preview,
+            hi_speed: 2.0,
+        }
+        .snapshot();
+        assert_eq!(snapshot.seed_hex, "0x12ab34cd");
+        assert_eq!(snapshot.mode, "preview");
+        assert_eq!(snapshot.player_side, 1);
+        assert!(snapshot.show_opponent);
+        assert_eq!(snapshot.hi_speed, 2.0);
     }
 }
 
