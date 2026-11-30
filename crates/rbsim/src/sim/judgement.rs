@@ -4,7 +4,10 @@ use rbchart::Kind;
 
 use super::{EventKind, JudgementEvent, Sim, Touch};
 use crate::actor::Actor;
-use crate::judge::{bucket_for, grade_for_hit, point_in_rect_with_width, Grade, WINDOWS_A};
+use crate::judge::{
+    bucket_for, grade_for_hit, point_in_rect_with_width, Grade, SWITCH_POINT_WINDOW, WINDOWS_A,
+    WINDOWS_B,
+};
 use crate::runtime::{hold_tick_c0, hold_tick_count, tail_keep_c0, tail_miss_c0, RuntimeNote};
 
 #[derive(Clone, Copy)]
@@ -297,7 +300,7 @@ impl Sim {
             }
             // Every switch-long point uses the B window (ledger K51).
             let point_c0 = c0 - due;
-            if point_c0 > 5 {
+            if point_c0 > WINDOWS_B.great.max {
                 break;
             }
             let required_on = note.switch_segment_on(points[index]);
@@ -313,7 +316,7 @@ impl Sim {
                 BodyPolicy::Auto => unreachable!("AutoPlay points are handled above"),
             };
             let (x, y) = (self.actors[actor_index].x, self.actors[actor_index].y);
-            if (-9..=9).contains(&point_c0) && kept {
+            if SWITCH_POINT_WINDOW.contains(point_c0) && kept {
                 events += self.record(
                     player,
                     note.index,
@@ -324,7 +327,7 @@ impl Sim {
                     y,
                 );
                 self.actors[actor_index].long.ticks_done += 1;
-            } else if point_c0 < -9 {
+            } else if point_c0 < SWITCH_POINT_WINDOW.min {
                 events += self.record(
                     player,
                     note.index,

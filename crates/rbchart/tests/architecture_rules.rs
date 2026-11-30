@@ -87,6 +87,16 @@ const RULES: &[Rule] = &[
         needle: "822.0",
         allowed_files: &[],
     },
+    Rule {
+        label: "switch point B upper bound",
+        needle: "point_c0 > 5",
+        allowed_files: &[],
+    },
+    Rule {
+        label: "switch point timing range",
+        needle: "(-9..=9)",
+        allowed_files: &[],
+    },
 ];
 
 #[test]
