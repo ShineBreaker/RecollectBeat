@@ -390,7 +390,7 @@ impl Viewer {
         self.last_scene = self.playback.as_ref().map(|p| p.scene());
         // Preview mode always shows both halves, so both judgement lines are visible even though
         // the "show opponent" product option is off.
-        let show_opponent = self.options.show_opponent || self.options.mode == Mode::Preview;
+        let show_opponent = self.options.shows_opponent();
         self.render_dirty = !self
             .renderer
             .render(self.last_scene.as_ref(), show_opponent);

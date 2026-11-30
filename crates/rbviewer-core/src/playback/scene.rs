@@ -28,11 +28,12 @@ impl Playback {
             None
         };
         let frame = self.engine.frame();
+        let show_opponent = self.options.shows_opponent();
         for actor in actors {
             let note = self.runtime.note(actor.note_index);
             let visual = &self.visuals[actor.note_index];
             let visible = if game_mode {
-                actor.alive && (visual.local || self.options.show_opponent)
+                actor.alive && (visual.local || show_opponent)
             } else {
                 preview_visible(actor, note)
             };

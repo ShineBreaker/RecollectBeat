@@ -79,6 +79,12 @@ impl Default for Options {
 }
 
 impl Options {
+    /// Whether the viewer should draw the opponent half. Preview always exposes both halves so
+    /// chart reading remains complete even when the explicit display option is off.
+    pub const fn shows_opponent(self) -> bool {
+        self.show_opponent || matches!(self.mode, Mode::Preview)
+    }
+
     pub fn snapshot(self) -> OptionsSnapshot {
         OptionsSnapshot {
             seed: self.seed,
@@ -121,6 +127,21 @@ mod tests {
         assert_eq!(snapshot.player_side, 1);
         assert!(snapshot.show_opponent);
         assert_eq!(snapshot.hi_speed, 2.0);
+    }
+
+    #[test]
+    fn preview_always_shows_the_opponent_half() {
+        assert!(!Options::default().shows_opponent());
+        assert!(Options {
+            show_opponent: true,
+            ..Options::default()
+        }
+        .shows_opponent());
+        assert!(Options {
+            mode: Mode::Preview,
+            ..Options::default()
+        }
+        .shows_opponent());
     }
 }
 
