@@ -168,6 +168,7 @@ Pages 的 Range 支持不保证 206。当前播放器把音频整段读进 `Audi
 cargo test
 node tests/library.mjs
 node tests/audio.mjs
+node tests/skin.mjs
 node tests/browser.mjs
 ```
 
@@ -179,6 +180,7 @@ node tests/browser.mjs
   `main.js` 不重新拥有曲库端点，曲库模块保持无 DOM 依赖；
 - `tests/audio.mjs` 使用 fake AudioContext 验证音频加载、播放时钟、偏移、旧请求淘汰、SFX 和
   `main.js` 的 WebAudio 状态边界；
+- `tests/skin.mjs` 使用注入式 fetch 验证 atlas/UI 资源读取、缓存策略和 `/skin` URL 边界；
 
 - 页面默认模式是 `auto`，双侧默认绘制；
 - `/api/library` 返回曲包条目，封面 `/library/cover/<歌曲目录>` 可加载；

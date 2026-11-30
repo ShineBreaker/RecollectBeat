@@ -17,6 +17,7 @@ import {
   preferredDiff,
 } from './library.mjs';
 import { AudioEngine } from './audio.mjs';
+import { SkinCatalog, uiUrl } from './skin.mjs';
 
 const $ = (id) => document.getElementById(id);
 const MODES = ['game', 'auto', 'preview'];
@@ -24,6 +25,7 @@ const MODES = ['game', 'auto', 'preview'];
 const mobileQuery = window.matchMedia('(max-width: 900px)');
 const catalog = new LibraryCatalog();
 const audio = new AudioEngine(catalog);
+const skinCatalog = new SkinCatalog();
 
 const state = {
   viewer: null,
@@ -614,12 +616,9 @@ function updateInfo(loaded) {
 /// directory outside the repo; a 404 simply keeps the geometry fallback.
 async function loadSkin() {
   try {
-    const metaResponse = await fetch('/skin/atlas.json', { cache: 'no-store' });
-    if (!metaResponse.ok) return;
-    const manifest = await metaResponse.text();
-    const imageResponse = await fetch('/skin/atlas.png', { cache: 'no-store' });
-    if (!imageResponse.ok) return;
-    const bitmap = await createImageBitmap(await imageResponse.blob());
+    const asset = await skinCatalog.readAtlas();
+    if (!asset) return;
+    const bitmap = await createImageBitmap(asset.blob);
     const canvas = document.createElement('canvas');
     canvas.width = bitmap.width;
     canvas.height = bitmap.height;
@@ -629,7 +628,7 @@ async function loadSkin() {
     const image = context.getImageData(0, 0, bitmap.width, bitmap.height);
     const pixels = new Uint8Array(image.data.buffer);
     const report = JSON.parse(
-      state.viewer.set_skin(manifest, pixels, bitmap.width, bitmap.height),
+      state.viewer.set_skin(asset.manifest, pixels, bitmap.width, bitmap.height),
     );
     state.skin = report;
     $('skinBadge').textContent = `skin ${report.sprites}`;
@@ -648,9 +647,9 @@ async function loadSkin() {
 /// 处理后缓存成 blob URL 写进 --card-select-url 给 .song.active::after 用。
 async function softenCardSelect() {
   try {
-    const response = await fetch('/skin/ui/card_select.png', { cache: 'force-cache' });
-    if (!response.ok) return;
-    const bitmap = await createImageBitmap(await response.blob());
+    const sourceBlob = await skinCatalog.readUi('card_select');
+    if (!sourceBlob) return;
+    const bitmap = await createImageBitmap(sourceBlob);
     const canvas = document.createElement('canvas');
     canvas.width = bitmap.width;
     canvas.height = bitmap.height;
@@ -906,7 +905,7 @@ function difDigits(diff, level) {
   const family = difasKey(diff);
   const img = document.createElement('img');
   img.alt = String(level);
-  img.src = `/skin/ui/main_difas_${family}_${String(level - 1).padStart(2, '0')}.png`;
+  img.src = uiUrl(`main_difas_${family}_${String(level - 1).padStart(2, '0')}`);
   holder.appendChild(img);
   return holder;
 }
@@ -935,7 +934,7 @@ function renderDetail() {
     fillDetailBpm(song, state.browse.diff);
     // 原版大字: WHITE HARD 就是紫色的 HARD,文件名后缀是 wh
     const nameKey = ['b', 'm', 'h'].includes(state.browse.diff) ? state.browse.diff : 'wh';
-    diffnameImg.src = `/skin/ui/main_dif_${nameKey}.png`;
+    diffnameImg.src = uiUrl(`main_dif_${nameKey}`);
     diffnameImg.alt = DIFF_NAMES[state.browse.diff] || '';
     diffnameImg.classList.remove('hidden');
   } else {
@@ -991,11 +990,11 @@ function renderDetail() {
       const backBanner = document.createElement('img');
       backBanner.className = 'dslot-back-banner';
       backBanner.alt = '';
-      backBanner.src = `/skin/ui/main_dif_title_${backKey === 'wh' ? 'wh' : backKey}.png`;
+      backBanner.src = uiUrl(`main_dif_title_${backKey === 'wh' ? 'wh' : backKey}`);
       back.appendChild(backBanner);
       const backBall = document.createElement('span');
       backBall.className = 'dslot-back-orb';
-      backBall.style.backgroundImage = `url("/skin/ui/main_dif_base_${backKey}.png")`;
+      backBall.style.backgroundImage = `url("${uiUrl(`main_dif_base_${backKey}`)}")`;
       back.appendChild(backBall);
       const backDigits = difDigits(backDiff, backChart.level);
       backDigits.classList.add('dslot-back-digits');
@@ -1006,12 +1005,12 @@ function renderDetail() {
     const banner = document.createElement('img');
     banner.className = 'dslot-banner';
     banner.alt = '';
-    banner.src = `/skin/ui/main_dif_title_${key === 'wh' ? 'wh' : slot.name}.png`;
+    banner.src = uiUrl(`main_dif_title_${key === 'wh' ? 'wh' : slot.name}`);
     orb.appendChild(banner);
 
     const ball = document.createElement('span');
     ball.className = 'dslot-orb';
-    ball.style.backgroundImage = `url("/skin/ui/main_dif_base_${key}.png")`;
+    ball.style.backgroundImage = `url("${uiUrl(`main_dif_base_${key}`)}")`;
     orb.appendChild(ball);
 
     const digits = difDigits(shownDiff ?? slot.diffs[0], chart?.level);
