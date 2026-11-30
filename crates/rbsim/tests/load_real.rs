@@ -13,7 +13,7 @@ fn check_song(dir: &std::path::Path, song: &common::SongInfo) {
     let rows = common::notes(dir, &song.key);
     assert_eq!(rows.len(), song.numnotes, "{}: note count", song.key);
 
-    let has_random_lanes = chart.notes.iter().any(|n| n.istop == 0 && n.position < 0);
+    let has_random_lanes = chart.notes.iter().any(|n| !n.is_top() && n.position < 0);
     let seed = match song.seed {
         Some(s) => s,
         None => {

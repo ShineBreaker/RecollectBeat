@@ -121,7 +121,7 @@ impl NoteView {
     pub fn from_note(index: usize, n: &Note) -> NoteView {
         let kind = Kind::from_code(n.kind).expect("validated chart");
         let side = Side::from_code(n.side).expect("validated chart");
-        let top = n.istop == 1;
+        let top = n.is_top();
         // Bottom: `position` 0..=6 counts from the right, so the lane is 6 - position (the reflec
         // simulator's mapping and the arcade data agree). Top: position 0..=2 selects the slot.
         let (lane, top_slot) = if top {
@@ -143,17 +143,9 @@ impl NoteView {
             lane,
             top_slot,
             source: n.is_source(),
-            reflected_from: if n.source >= 0 {
-                Some(n.source as u16)
-            } else {
-                None
-            },
+            reflected_from: n.source_index().map(|index| index as u16),
             chained: n.is_chained(),
-            chain_next: if n.is_chained() && n.chainnextid >= 0 {
-                Some(n.chainnextid as u16)
-            } else {
-                None
-            },
+            chain_next: n.chain_next_index().map(|index| index as u16),
         }
     }
 }

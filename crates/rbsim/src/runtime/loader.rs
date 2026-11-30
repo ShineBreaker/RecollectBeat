@@ -44,7 +44,7 @@ impl Runtime {
         for (index, chart_note) in chart.notes.iter().enumerate() {
             let kind = Kind::from_code(chart_note.kind)
                 .unwrap_or_else(|| panic!("note {index}: unknown kind {}", chart_note.kind));
-            let top = chart_note.istop == 1;
+            let top = chart_note.is_top();
             let mut start_frames = frames_from_millis(i64::from(chart_note.starttime));
             start_frames = start_frames.max(-150);
             let fly_frames = frames_from_millis(i64::from(chart_note.flytime));

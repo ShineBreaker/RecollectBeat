@@ -76,6 +76,11 @@ pub struct Note {
 }
 
 impl Note {
+    /// Whether this object uses the upper three-lane route.
+    pub const fn is_top(&self) -> bool {
+        self.istop == 1
+    }
+
     /// Whether the chart schedules this object directly.
     pub const fn is_source(&self) -> bool {
         self.magicnumber & 0x10 != 0
@@ -84,6 +89,16 @@ impl Note {
     /// Whether this object carries the chain extension fields.
     pub const fn is_chained(&self) -> bool {
         self.magicnumber & 0x08 != 0
+    }
+
+    /// Source note index for a reflected object, or `None` for a source object.
+    pub fn source_index(&self) -> Option<usize> {
+        (self.source >= 0).then_some(self.source as usize)
+    }
+
+    /// Following note index for a chained object, or `None` when the chain ends here.
+    pub fn chain_next_index(&self) -> Option<usize> {
+        (self.is_chained() && self.chainnextid >= 0).then_some(self.chainnextid as usize)
     }
 }
 
@@ -175,10 +190,31 @@ mod tests {
 
     #[test]
     fn note_magic_semantics_are_canonical() {
-        assert!(note(0x10).is_source());
-        assert!(!note(0x08).is_source());
-        assert!(note(0x08).is_chained());
-        assert!(!note(0x10).is_chained());
+        let source = note(0x10);
+        assert!(source.is_source());
+        assert!(!source.is_chained());
+
+        let chained = note(0x08);
+        assert!(!chained.is_source());
+        assert!(chained.is_chained());
+    }
+
+    #[test]
+    fn note_structural_semantics_are_canonical() {
+        let mut top = note(0);
+        top.istop = 1;
+        assert!(top.is_top());
+
+        let mut reflected = note(0);
+        reflected.source = 7;
+        assert_eq!(reflected.source_index(), Some(7));
+
+        let mut chained = note(0x08);
+        chained.chainnextid = 9;
+        assert_eq!(chained.chain_next_index(), Some(9));
+
+        chained.chainnextid = -1;
+        assert_eq!(chained.chain_next_index(), None);
     }
 
     fn event(kind: u16) -> BpmChange {
