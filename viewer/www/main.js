@@ -88,6 +88,16 @@ const state = {
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
+function chartApiUrl(path) {
+  return '/api/chart?path=' + encodeURIComponent(path);
+}
+
+function coverUrl(song) {
+  if (song.cover && song.dir) return '/library/cover/' + encodeURIComponent(song.dir);
+  if (song.jacket) return '/library/jacket/' + encodeURIComponent(song.jacket) + '.png';
+  return null;
+}
+
 main().catch(showBootError);
 
 async function main() {
@@ -509,7 +519,7 @@ async function loadChartText(text, name) {
 }
 
 async function loadChartFromPath(path, meta = null) {
-  const response = await fetch('/api/chart?path=' + encodeURIComponent(path), { cache: 'no-store' });
+  const response = await fetch(chartApiUrl(path), { cache: 'no-store' });
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200)}`);
   }
@@ -945,17 +955,13 @@ function songRow(song) {
   row.tabIndex = 0;
   row.setAttribute('role', 'listitem');
 
-  const coverUrl = song.cover && song.dir
-    ? '/library/cover/' + encodeURIComponent(song.dir)
-    : song.jacket
-      ? '/library/jacket/' + encodeURIComponent(song.jacket) + '.png'
-      : null;
-  if (coverUrl) {
+  const jacketUrl = coverUrl(song);
+  if (jacketUrl) {
     const jacket = document.createElement('img');
     jacket.className = 'jacket';
     jacket.loading = 'lazy';
     jacket.alt = '';
-    jacket.src = coverUrl;
+    jacket.src = jacketUrl;
     jacket.addEventListener('error', () => {
       const placeholder = document.createElement('div');
       placeholder.className = 'jacket';
@@ -1106,15 +1112,11 @@ function renderDetail() {
   const jacketBox = $('detailJacket');
   jacketBox.replaceChildren();
   if (song) {
-    const coverUrl = song.cover && song.dir
-      ? '/library/cover/' + encodeURIComponent(song.dir)
-      : song.jacket
-        ? '/library/jacket/' + encodeURIComponent(song.jacket) + '.png'
-        : null;
-    if (coverUrl) {
+    const jacketUrl = coverUrl(song);
+    if (jacketUrl) {
       const img = document.createElement('img');
       img.alt = '';
-      img.src = coverUrl;
+      img.src = jacketUrl;
       img.addEventListener('error', () => img.remove());
       jacketBox.appendChild(img);
     }
@@ -1253,7 +1255,7 @@ async function fillDetailBpm(song, diff) {
   if (!state.bpmCache.has(path)) {
     state.bpmCache.set(
       path,
-      fetch('/api/chart?path=' + encodeURIComponent(path))
+      fetch(chartApiUrl(path))
         .then((response) => (response.ok ? response.json() : null))
         .then((data) => (data && Number.isFinite(data.startbpm) ? data.startbpm : null))
         .catch(() => null),
