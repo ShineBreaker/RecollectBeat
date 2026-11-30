@@ -404,7 +404,7 @@ fn long_body_never_exceeds_its_cap_and_the_tail_follows_the_trail() {
     for frame in playback.first_frame()..playback.end_frame() {
         playback.advance_to(time_at_frame(frame));
         let scene = playback.scene();
-        for note in scene.notes.iter().filter(|n| n.kind == 1) {
+        for note in scene.notes.iter().filter(|n| n.is_long()) {
             assert!(
                 note.body_visible_px <= note.body_px + 0.5,
                 "frame {frame} note {}: width {} exceeds cap {}",

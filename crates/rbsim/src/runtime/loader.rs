@@ -352,11 +352,10 @@ impl Runtime {
             let slot = notes[i].lane160;
             let u = slot as u32;
             let isset_b1 = (notes[i].isset >> 1) & 1 != 0;
-            let kind_code = notes[i].kind.code();
             // The kind disjuncts of the decompiled guard are redundant: `kind != 3` is already
             // covered by the earlier `kind == 3` branch and the type-4 clause repeats the outer
             // guards, so the chain folds to the three simple terms below (same truth table).
-            let cond = notes[i].top || kind_code == 3 || u < 10 && !isset_b1;
+            let cond = notes[i].top || notes[i].kind == Kind::Slide || u < 10 && !isset_b1;
             if cond {
                 let iv = match u {
                     0xFFFF_FFFE | 0xFFFF_FFFF => -2,
