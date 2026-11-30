@@ -2,6 +2,8 @@
 
 use serde::Serialize;
 
+use rbchart::Kind;
+
 /// One visible object. Positions are the game's rounded pixel coordinates in the 768x1360
 /// playfield (`x` right, `y` down), exactly the values in the object record's `+0x64/+0x68`.
 #[derive(Debug, Clone, Serialize)]
@@ -97,6 +99,23 @@ pub struct SceneNote {
     /// aligns it with the final route segment while retaining the game's screen coordinates.
     #[serde(skip_serializing)]
     pub body_angle: f32,
+}
+
+impl SceneNote {
+    /// Whether this object uses the ordinary long-note body.
+    pub fn is_long(&self) -> bool {
+        self.kind == Kind::Long.code()
+    }
+
+    /// Whether this object uses the alternating switch-long body.
+    pub fn is_switch_long(&self) -> bool {
+        self.kind == Kind::SwitchLong.code()
+    }
+
+    /// Whether this object uses the slide note presentation.
+    pub fn is_slide(&self) -> bool {
+        self.kind == Kind::Slide.code()
+    }
 }
 
 /// Screen geometry of the playfield at the current HI-SPEED factor.

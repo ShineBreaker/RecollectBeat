@@ -103,7 +103,7 @@ fn push_textured_note(
                 (format!("gold_{side}"), format!("obj_gold_{colour}"))
             } else if note.top {
                 (format!("top_{side}"), format!("obj_top_{colour}"))
-            } else if note.kind == 3 {
+            } else if note.is_slide() {
                 (format!("slide_{side}"), format!("obj_normal_{colour}"))
             } else {
                 (format!("tap_{side}"), format!("obj_normal_{colour}"))
@@ -126,7 +126,7 @@ fn push_textured_note(
             true
         }
         1 | 4 => {
-            let is_switch = note.kind == 4;
+            let is_switch = note.is_switch_long();
             let (head_role, head_fallback) = if is_switch {
                 let (role, fallback) = if note.switch_on {
                     ("switch_head_on", "swich_on")
@@ -231,7 +231,7 @@ fn push_textured_note(
             // local +Y, alongside the body texture, so the head must use the same chord angle
             // as the body.  Leaving it axis-aligned makes diagonal holds look detached and
             // changes which side of the head the arc is drawn on.
-            if note.kind == 1 && note.isset == 0 {
+            if note.is_long() && note.isset == 0 {
                 let (_, angle) = body_chord(note, (note_x, note_y));
                 push_sprite_rotated(
                     out,
@@ -778,7 +778,7 @@ pub(super) fn push_note(
             [color[0], color[1], color[2], body_alpha(note) * 0.62],
             surface_srgb,
         );
-        if note.kind == 4 {
+        if note.is_switch_long() {
             // Geometric twin of `push_switch_body`: alternating segments along the milestone
             // chain, boundary circles as solid dots at the visible joints. An on-final tail
             // end drops its dot and closes the last segment with a rounded cap instead. The

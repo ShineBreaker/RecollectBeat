@@ -14,7 +14,7 @@ use crate::scene::SceneNote;
 /// Per-note values the renderer needs but the runtime record does not carry directly.
 #[derive(Debug, Clone)]
 pub(super) struct NoteVisual {
-    pub(super) kind: u8,
+    pub(super) kind: Kind,
     pub(super) top: bool,
     pub(super) local: bool,
     pub(super) body_steps: i32,
@@ -50,7 +50,7 @@ impl NoteVisual {
             _ => 0.0,
         };
         NoteVisual {
-            kind: note.kind.code(),
+            kind: note.kind,
             top: note.top,
             local: note.is_local(),
             body_steps,
@@ -235,7 +235,7 @@ pub(super) fn scene_note(
     let mut body_visible_px = 0.0;
     if visual.body_px > 0.0 && (visual.wall_step < 0 || actor.route_counter() >= visual.wall_step) {
         let window = visual.body_window_steps.max(1.0);
-        let lag = if visual.kind == Kind::SwitchLong.code() {
+        let lag = if visual.kind == Kind::SwitchLong {
             window as i32
         } else {
             let lol = f64::from(visual.body_steps).max(1.0);
@@ -267,7 +267,7 @@ pub(super) fn scene_note(
     let mut switch_chain = Vec::new();
     let mut switch_marks = Vec::new();
     let mut switch_point_kept = Vec::new();
-    if visual.kind == Kind::SwitchLong.code() {
+    if visual.kind == Kind::SwitchLong {
         const CONSUME_LAG: i32 = 8;
         for (index, point) in note.switch_points.iter().enumerate() {
             let lag = (*point).max(0);
@@ -300,7 +300,7 @@ pub(super) fn scene_note(
     }
     // The head tri-state: game mode reads the actor's real judgement, preview falls back to
     // the same perfect-schedule approximation as the points.
-    let head_kept = if visual.kind != Kind::SwitchLong.code() {
+    let head_kept = if visual.kind != Kind::SwitchLong {
         None
     } else if actor.long.head.is_some() {
         Some(true)
@@ -313,7 +313,7 @@ pub(super) fn scene_note(
     };
     SceneNote {
         index: actor.note_index as u32,
-        kind: visual.kind,
+        kind: visual.kind.code(),
         isset: note.isset,
         top: visual.top,
         local: visual.local,
