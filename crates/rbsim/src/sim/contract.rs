@@ -2,6 +2,7 @@
 
 use super::Grade;
 use crate::runtime::RuntimeNote;
+use crate::score::JudgementKind;
 
 /// A touch state for one logic step.
 ///
@@ -99,16 +100,15 @@ impl EventKind {
         }
     }
 
-    /// The game's judge kind used by the gauge exception (a tick MISS is kind 4).
-    pub(super) fn judge_kind(self) -> u32 {
+    /// Score classification used by the gauge and long-event counters.
+    pub(super) fn judge_kind(self) -> JudgementKind {
         match self {
-            EventKind::Hit => 0,
-            EventKind::HeadMiss => 2,
-            EventKind::TickKeep | EventKind::TickMiss => 4,
-            EventKind::TailKeep | EventKind::TailMiss => 6,
-            EventKind::PointKeep => 1,
-            EventKind::PointMiss => 5,
-            EventKind::AutoMiss => 2,
+            EventKind::Hit => JudgementKind::Hit,
+            EventKind::HeadMiss => JudgementKind::Head,
+            EventKind::TickKeep | EventKind::TickMiss => JudgementKind::Tick,
+            EventKind::TailKeep | EventKind::TailMiss => JudgementKind::Tail,
+            EventKind::PointKeep | EventKind::PointMiss => JudgementKind::Point,
+            EventKind::AutoMiss => JudgementKind::Head,
         }
     }
 }

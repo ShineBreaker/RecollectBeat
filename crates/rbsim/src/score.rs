@@ -12,6 +12,30 @@
 
 use crate::judge::Grade;
 
+/// Internal score classification for one judgement event.
+///
+/// The arcade stores these categories as numeric judge kinds, but score and gauge rules only
+/// need the semantic groups below. Keeping the conversion at the simulation boundary prevents
+/// raw kind numbers from spreading through the score state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum JudgementKind {
+    Hit,
+    Head,
+    Tick,
+    Tail,
+    Point,
+}
+
+impl JudgementKind {
+    const fn is_tick(self) -> bool {
+        matches!(self, Self::Tick)
+    }
+
+    const fn counts_long_event(self) -> bool {
+        matches!(self, Self::Tick | Self::Tail)
+    }
+}
+
 /// Gauge increment table by tier: `[JUST, GREAT, GOOD, KEEP, MISS]`.
 const GAUGE_TABLE: [[i32; 5]; 3] = [[5, 3, 1, 0, 5], [4, 2, 1, 0, 4], [3, 2, 1, 0, 3]];
 
@@ -39,17 +63,16 @@ pub struct PlayerState {
 impl PlayerState {
     /// One judgement event.
     ///
-    /// `note_is_long` is true for type 1 long notes; `judge_kind` is the game's judge kind
-    /// (2 = head, 4 = hold tick, 6 = tail; only these matter here). A MISS does not move the
-    /// gauge when it belongs to a long note or is a hold tick, and kinds 4/6 bump the
-    /// long-event counter `+0x14`.
-    pub fn apply(
+    /// `note_is_long` is true for type 1 long notes. A MISS does not move the gauge when it
+    /// belongs to a long note or is a hold tick. Hold ticks and tails bump the long-event counter
+    /// `+0x14`.
+    pub(crate) fn apply(
         &mut self,
         grade: Grade,
         c0: i32,
         bucket: usize,
         note_is_long: bool,
-        judge_kind: u32,
+        judgement_kind: JudgementKind,
         gauge_tier: usize,
     ) {
         self.counters[grade.index()] += 1;
@@ -65,11 +88,11 @@ impl PlayerState {
         let _ = c0;
         let add = self.score + grade.score_value();
         self.score = add.min(9999);
-        let skip_gauge = grade == Grade::Miss && (note_is_long || judge_kind == 4);
+        let skip_gauge = grade == Grade::Miss && (note_is_long || judgement_kind.is_tick());
         if !skip_gauge {
             self.gauge = (self.gauge + GAUGE_TABLE[gauge_tier.min(2)][grade.index()]).clamp(0, 500);
         }
-        if judge_kind == 4 || judge_kind == 6 {
+        if judgement_kind.counts_long_event() {
             self.long_events += 1;
         }
     }
@@ -114,7 +137,7 @@ mod tests {
     fn score_and_gauge_tier_zero() {
         let mut p = PlayerState::default();
         for _ in 0..23 {
-            p.apply(Grade::Just, 0, 4, false, 0, 0);
+            p.apply(Grade::Just, 0, 4, false, JudgementKind::Hit, 0);
         }
         assert_eq!(p.counters[0], 23);
         assert_eq!(p.score, 138);
@@ -126,13 +149,13 @@ mod tests {
     fn long_misses_do_not_move_the_gauge() {
         let mut p = PlayerState::default();
         // type 1 head miss: no gauge, no +0x14 event
-        p.apply(Grade::Miss, 0, 0, true, 2, 0);
+        p.apply(Grade::Miss, 0, 0, true, JudgementKind::Head, 0);
         // tick miss: no gauge, one +0x14 event
-        p.apply(Grade::Miss, 0, 0, true, 4, 0);
+        p.apply(Grade::Miss, 0, 0, true, JudgementKind::Tick, 0);
         // tail miss: no gauge, one +0x14 event
-        p.apply(Grade::Miss, 0, 0, true, 6, 0);
+        p.apply(Grade::Miss, 0, 0, true, JudgementKind::Tail, 0);
         // switch-long head miss is a normal miss for the gauge
-        p.apply(Grade::Miss, 0, 0, false, 2, 0);
+        p.apply(Grade::Miss, 0, 0, false, JudgementKind::Head, 0);
         assert_eq!(p.counters[4], 4);
         assert_eq!(p.gauge, 5);
         assert_eq!(p.long_events, 2);
