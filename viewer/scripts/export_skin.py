@@ -36,7 +36,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from arcade_ifs import decode_ifs, load_decoder  # noqa: E402
-from config import data_root, env_path  # noqa: E402
+from config import skin_root  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -181,10 +181,9 @@ def pack(images: dict[str, Image.Image], width: int, padding: int = 2):
 
 def main() -> int:
     home = Path.home()
-    root = data_root()
     default_game = home / "Games/Reflecbeat/contents/data/graphics_rb6"
     default_decoder = REPO.parent / ".agents/workfile/scout/ifs-decoder"
-    default_out = env_path("RB_SKIN_DIR", root / "skin")
+    default_out = skin_root()
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gmobject", type=Path, default=default_game / "gmobject.ifs")

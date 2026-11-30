@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from arcade_ifs import decode_ifs, load_decoder  # noqa: E402
-from config import data_root, env_path  # noqa: E402
+from config import skin_root  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -71,10 +71,9 @@ BACKGROUND_TEXTURES = {"bg_00.ifs": {"bg_01": "bg_select.jpg"}}
 
 def main() -> int:
     home = Path.home()
-    root = data_root()
     default_game = home / "Games/Reflecbeat/contents/data/graphics_rb6"
     default_decoder = REPO.parent / ".agents/workfile/scout/ifs-decoder"
-    default_out = env_path("RB_SKIN_DIR", root / "skin") / "ui"
+    default_out = skin_root() / "ui"
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--graphics", type=Path, default=default_game, help="graphics_rb6 directory")

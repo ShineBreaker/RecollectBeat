@@ -33,7 +33,14 @@ REPO = Path(__file__).resolve().parents[2]
 DEPLOY = REPO / "viewer" / "deploy"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from config import data_root, env_path  # noqa: E402
+from config import (  # noqa: E402
+    data_root,
+    fumens_root,
+    library_manifest,
+    library_root,
+    sfx_root,
+    skin_root,
+)
 
 
 def default_out() -> Path:
@@ -116,19 +123,10 @@ def main() -> int:
     else:
         out = default_out()
     www = Path(args.www).resolve()
-    library = Path(args.library).expanduser().resolve() if args.library else env_path(
-        "RB_LIBRARY_DIR", data_root()
-    )
-    assert library is not None
-    fumens = Path(args.fumens).expanduser().resolve() if args.fumens else env_path(
-        "RB_FUMENS_DIR", library / "fumens"
-    )
-    sfx = Path(args.sfx).expanduser().resolve() if args.sfx else env_path(
-        "RB_SFX_DIR", library / "sfx"
-    )
-    skin = Path(args.skin).expanduser().resolve() if args.skin else env_path(
-        "RB_SKIN_DIR", data_root() / "skin"
-    )
+    library = Path(args.library).expanduser().resolve() if args.library else library_root()
+    fumens = Path(args.fumens).expanduser().resolve() if args.fumens else fumens_root(library)
+    sfx = Path(args.sfx).expanduser().resolve() if args.sfx else sfx_root(library)
+    skin = Path(args.skin).expanduser().resolve() if args.skin else skin_root()
     jackets = Path(args.jackets).expanduser().resolve() if args.jackets else library / "jackets"
     charts = Path(args.charts).expanduser().resolve() if args.charts else None
 
@@ -165,7 +163,7 @@ def main() -> int:
         print(f"skeleton site: {out} files={linker.linked + linker.copied}")
         return 0
 
-    index_path = library / "library.json"
+    index_path = library_manifest(library)
     if not index_path.is_file():
         print(f"library index missing: {index_path}", file=sys.stderr)
         return 1

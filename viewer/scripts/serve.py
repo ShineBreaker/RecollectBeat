@@ -27,7 +27,15 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from config import data_root, env_path, env_value  # noqa: E402
+from config import (  # noqa: E402
+    chart_root,
+    env_path,
+    fumens_root,
+    library_manifest,
+    library_root,
+    sfx_root,
+    skin_root,
+)
 
 MIME = {
     ".wasm": "application/wasm",
@@ -430,13 +438,9 @@ def scan_packages(root: Path, sfx_dir: Path | None) -> dict[str, object]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", default="www", help="static site root (default: www)")
-    data_dir = data_root()
-    chart_version_name = env_value("RB_CHART_VERSION", "MBR-J-A-A-2019121100")
-    default_charts = env_path(
-        "RB_CHART_DIR", data_dir / "charts" / chart_version_name / "community"
-    )
-    default_skin = env_path("RB_SKIN_DIR", data_dir / "skin")
-    default_library = env_path("RB_LIBRARY_DIR", data_dir)
+    default_charts = chart_root()
+    default_skin = skin_root()
+    default_library = library_root()
     default_manifest = env_path("RB_LIBRARY_MANIFEST")
     default_fumens = env_path("RB_FUMENS_DIR")
     default_sfx = env_path("RB_SFX_DIR")
@@ -480,19 +484,19 @@ def main() -> int:
     library = Path(args.library).resolve() if args.library else None
     manifest = Path(args.manifest).resolve() if args.manifest else None
     fumens = Path(args.fumens).resolve() if args.fumens else None
-    if fumens is None and library is not None:
-        candidate = library / "fumens"
+    if args.fumens is None and library is not None:
+        candidate = fumens_root(library)
         if candidate.is_dir():
             fumens = candidate
     sfx_dir = Path(args.sfx).resolve() if args.sfx else None
-    if sfx_dir is None and library is not None:
-        candidate = library / "sfx"
+    if args.sfx is None and library is not None:
+        candidate = sfx_root(library)
         if candidate.is_dir():
             sfx_dir = candidate
     library_data = None
     songs: list[object] = []
-    if manifest is None and library is not None:
-        manifest = library / "library.json"
+    if args.manifest is None and library is not None:
+        manifest = library_manifest(library)
     if manifest is not None and manifest.is_file():
         try:
             library_data = json.loads(manifest.read_text(encoding="utf-8"))
