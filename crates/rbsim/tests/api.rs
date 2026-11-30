@@ -64,6 +64,15 @@ fn tap_chart() -> Chart {
     ])
 }
 
+#[test]
+fn runtime_note_exposes_the_canonical_player_index() {
+    let runtime = Runtime::build(&tap_chart(), 1, 0);
+    assert!(runtime.note(0).is_local());
+    assert_eq!(runtime.note(0).player_index(), 0);
+    assert!(!runtime.note(1).is_local());
+    assert_eq!(runtime.note(1).player_index(), 1);
+}
+
 fn switch_chart() -> Chart {
     let mut chart = chart(vec![note(0, 0, 1000, 1000, 4, 0, 0x10, 0)]);
     chart.sopoints = vec![

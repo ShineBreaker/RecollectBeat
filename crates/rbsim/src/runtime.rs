@@ -122,6 +122,11 @@ impl RuntimeNote {
         self.f148 == 0
     }
 
+    /// Player index used by judgement and score state: 0 for local, 1 for opponent.
+    pub fn player_index(&self) -> usize {
+        usize::from(!self.is_local())
+    }
+
     /// Number of judgement units this object contributes, excluding the tail event. Long notes
     /// include their periodic hold ticks. Switch-long notes include their periodic ticks and SO
     /// points (ledger K49/K51).

@@ -422,7 +422,7 @@ impl Sim {
             let remaining = self.actors.last().map(|a| a.c0).unwrap_or(note.fly_frames);
             self.pending
                 .push(((frame + remaining).max(frame), note_index, Grade::Just));
-        } else if note.f148 == 1 {
+        } else if note.player_index() == 1 {
             let outcome = self.opponent.decide(&note);
             if let OpponentOutcome::Hit { grade, offset } = outcome {
                 // The effective arrival of a late-spawned reflection is the spawn frame plus its
@@ -490,7 +490,7 @@ impl Sim {
     ) -> usize {
         let note_index = self.actors[actor_index].note_index;
         let note = self.runtime.note(note_index).clone();
-        let is_local = note.f148 == 0;
+        let is_local = note.is_local();
         let kind = note.kind;
         let is_long = matches!(kind, Kind::Long | Kind::SwitchLong);
         let line_y = note.geo.judge_line(note.route_side);
@@ -767,11 +767,11 @@ impl Sim {
 
     /// Apply one scheduled judgement (an opponent hit in normal play, any hit in AutoPlay).
     ///
-    /// The player is derived from the note's side: `f148 == 0` is the local player (0), `1` the
-    /// opponent (1). This keeps AutoPlay's local events in the same log slot as touch-driven hits.
+    /// The player is derived from the note's loaded screen side. This keeps AutoPlay's local
+    /// events in the same log slot as touch-driven hits.
     fn scheduled_judge(&mut self, note_index: usize, grade: Grade) -> usize {
         let note = self.runtime.note(note_index).clone();
-        let player = usize::from(note.f148 == 1);
+        let player = note.player_index();
         let pos = self
             .actors
             .iter()
@@ -809,7 +809,7 @@ impl Sim {
         for i in indices {
             let note_index = self.actors[i].note_index;
             let note = self.runtime.note(note_index).clone();
-            let player = usize::from(note.f148 == 1);
+            let player = note.player_index();
             let c0 = self.actors[i].c0;
             if note.kind == Kind::Long {
                 let lol = note.lol_frames;
@@ -915,7 +915,7 @@ impl Sim {
                 a.alive
                     && a.head_done
                     && a.long.head.is_some()
-                    && self.runtime.note(a.note_index).f148 == 1
+                    && self.runtime.note(a.note_index).player_index() == 1
             })
             .map(|(i, _)| i)
             .collect();
