@@ -428,7 +428,7 @@ impl Runtime {
             bpm: chart.startbpm,
         }];
         for change in &chart.bpmchanges {
-            if change.kind == 3 {
+            if change.is_bpm_change() {
                 bpm.push(BpmPoint {
                     frame: frames_from_millis(i64::from(change.time)),
                     bpm: change.event,

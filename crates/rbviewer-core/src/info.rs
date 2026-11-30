@@ -80,9 +80,9 @@ impl ChartInfo {
             }
         }
         for change in &chart.bpmchanges {
-            if change.kind == 4 {
+            if change.is_time_marker() {
                 time_markers += 1;
-            } else {
+            } else if change.is_bpm_change() {
                 bpm_changes += 1;
                 if change.event.is_finite() && change.event > 0.0 {
                     min_bpm = min_bpm.min(change.event);

@@ -65,6 +65,31 @@ fn tap_chart() -> Chart {
 }
 
 #[test]
+fn legacy_bpm_events_use_the_canonical_timeline_semantics() {
+    let mut chart = chart(Vec::new());
+    chart.bpmchanges = vec![
+        BpmChange {
+            kind: 0,
+            id: 0,
+            time: 1_000,
+            event: 180.0,
+        },
+        BpmChange {
+            kind: 4,
+            id: 1,
+            time: 2_000,
+            event: 0.0,
+        },
+    ];
+    chart.numbpmchanges = chart.bpmchanges.len() as u32;
+
+    let runtime = Runtime::build(&chart, 1, 0);
+    assert_eq!(runtime.bpm_at(59), 120.0);
+    assert_eq!(runtime.bpm_at(60), 180.0);
+    assert_eq!(runtime.bpm_at(120), 180.0);
+}
+
+#[test]
 fn runtime_note_exposes_canonical_semantics() {
     let mut chart = tap_chart();
     chart.notes[0].magicnumber = 0x18;

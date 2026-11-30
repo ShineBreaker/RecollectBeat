@@ -173,13 +173,13 @@ impl Chart {
                     b.kind
                 ));
             }
-            if b.kind == 4 && b.event != 0.0 {
+            if b.is_time_marker() && b.event != 0.0 {
                 p.push(format!(
                     "bpm change {i}: type 4 is a time marker but carries a value ({})",
                     b.event
                 ));
             }
-            if !(b.event.is_finite() && b.event > 0.0) && b.kind != 4 {
+            if !(b.event.is_finite() && b.event > 0.0) && !b.is_time_marker() {
                 p.push(format!(
                     "bpm change {i}: event {} is not a positive finite BPM",
                     b.event

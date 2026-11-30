@@ -101,6 +101,19 @@ pub struct BpmChange {
     pub event: f64,
 }
 
+impl BpmChange {
+    /// Type 4 records mark a time without changing the current BPM.
+    pub const fn is_time_marker(&self) -> bool {
+        self.kind == 4
+    }
+
+    /// Type 3 records change the BPM. Older community files omit the extension key, which
+    /// deserializes it as type 0 and has the same BPM-change meaning.
+    pub const fn is_bpm_change(&self) -> bool {
+        matches!(self.kind, 0 | 3)
+    }
+}
+
 /// One point of a switch long note. The community key `position` holds the arcade record's 32-bit
 /// flags word (0, 1 or 3 in the shipped data; the reference simulator named it `position` before the
 /// layout was known, and the key name is kept so community files stay readable). `starttime` is the
