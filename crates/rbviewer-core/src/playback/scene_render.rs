@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use rbchart::Kind;
 use rbsim::Actor;
 
+use crate::layout::{PLAY_H, PLAY_W};
 use crate::scene::SceneNote;
 
 /// Per-note values the renderer needs but the runtime record does not carry directly.
@@ -373,7 +374,13 @@ pub(super) fn preview_visible(actor: &Actor, note: &rbsim::RuntimeNote) -> bool 
     // The margin grows with the HI-SPEED factor: the entry runway is 822*k px instead of 822,
     // so entries/exits up to 822*(k-1) further outside the base margin are still in flight.
     let margin = 300 + (822.0 * f64::from(note.geo.speed()) - 822.0).ceil() as i32;
-    if actor.x < -margin || actor.x > 768 + margin || actor.y < -margin || actor.y > 1360 + margin {
+    let playfield_w = PLAY_W as i32;
+    let playfield_h = PLAY_H as i32;
+    if actor.x < -margin
+        || actor.x > playfield_w + margin
+        || actor.y < -margin
+        || actor.y > playfield_h + margin
+    {
         return false;
     }
     let total = actor
