@@ -7,10 +7,11 @@ use std::collections::HashMap;
 
 use rbviewer_core::{Scene, SceneNote};
 
-use super::{
+use super::primitives::{
     colour_name, note_color, push_rect, push_rotated_rect, push_sprite, push_sprite_rotated,
-    side_name, Instance, MultiFx, Skin, Sprite,
+    side_name,
 };
+use super::{Instance, MultiFx, Skin, Sprite};
 
 pub(super) fn push_chain_links(
     out: &mut Vec<Instance>,
