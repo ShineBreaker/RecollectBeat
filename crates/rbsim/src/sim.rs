@@ -28,11 +28,13 @@ use crate::score::{end_bonus, gauge_tier, PlayerState};
 
 mod contract;
 mod judgement;
+mod schedule;
 pub use contract::{
     EventKind, JudgementEvent, JudgementLog, OnTimeOpponent, OpponentOutcome, OpponentPolicy,
     StepReport, Touch,
 };
 pub use judgement::hold_tick_count;
+use schedule::JudgementSchedule;
 
 /// A song being played.
 pub struct Sim {
@@ -43,9 +45,9 @@ pub struct Sim {
     players: [PlayerState; 2],
     log: JudgementLog,
     opponent: Box<dyn OpponentPolicy>,
-    /// Scheduled automatic judgements: (frame, note index, grade). In normal play only the
-    /// opponent's objects are scheduled; in AutoPlay every object of both halves is.
-    pending: Vec<(i32, usize, Grade)>,
+    /// Scheduled automatic judgements. In normal play only the opponent's objects are scheduled;
+    /// in AutoPlay every object of both halves is.
+    schedule: JudgementSchedule,
     /// AutoPlay: judge every object of both halves at its arrival with JUST and keep every long /
     /// switch-long body, without touch input.
     autoplay: bool,
@@ -101,7 +103,7 @@ impl Sim {
             players: [PlayerState::default(), PlayerState::default()],
             log: JudgementLog::default(),
             opponent,
-            pending: Vec::new(),
+            schedule: JudgementSchedule::default(),
             autoplay,
             spawn_order,
             spawn_cursor: 0,
@@ -172,19 +174,14 @@ impl Sim {
 
         // Apply the scheduled judgements of this frame (the opponent in normal play, both halves
         // in AutoPlay).
-        let pending = std::mem::take(&mut self.pending);
-        let mut remaining = Vec::with_capacity(pending.len());
-        for (when, note_index, grade) in pending {
-            if when == frame {
-                // `scheduled_judge` can spawn reflection targets, and `spawn_note` appends their
-                // own scheduled hit to `self.pending`; keep those new entries instead of
-                // overwriting them with the carry-over list.
-                report.events += self.scheduled_judge(note_index, grade);
-            } else if when > frame {
-                remaining.push((when, note_index, grade));
-            }
+        let scheduled = self.schedule.take_for_frame(frame);
+        for entry in scheduled.due {
+            // `scheduled_judge` can spawn reflection targets, and `spawn_note` appends their own
+            // scheduled hit to the queue. The schedule keeps those new entries ahead of the
+            // carried-over future entries when this frame finishes.
+            report.events += self.scheduled_judge(entry.note_index, entry.grade);
         }
-        self.pending.extend(remaining);
+        self.schedule.finish_frame(scheduled.future);
 
         // Long-note bodies. In AutoPlay every body of both halves is kept; in normal play only
         // the opponent's bodies are driven here (the local body needs touch contact).
@@ -234,16 +231,16 @@ impl Sim {
             // The effective arrival of a late-spawned reflection is the spawn frame plus its
             // remaining steps, not the chart arrival.
             let remaining = self.actors.last().map(|a| a.c0).unwrap_or(note.fly_frames);
-            self.pending
-                .push(((frame + remaining).max(frame), note_index, Grade::Just));
+            self.schedule
+                .push((frame + remaining).max(frame), note_index, Grade::Just);
         } else if note.player_index() == 1 {
             let outcome = self.opponent.decide(&note);
             if let OpponentOutcome::Hit { grade, offset } = outcome {
                 // The effective arrival of a late-spawned reflection is the spawn frame plus its
                 // remaining steps, not the chart arrival.
                 let remaining = self.actors.last().map(|a| a.c0).unwrap_or(note.fly_frames);
-                self.pending
-                    .push(((frame + remaining + offset).max(frame), note_index, grade));
+                self.schedule
+                    .push((frame + remaining + offset).max(frame), note_index, grade);
             }
         }
     }

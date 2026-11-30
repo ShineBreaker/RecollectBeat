@@ -72,7 +72,7 @@ impl Sim {
                     // AutoPlay) must not fire later, or the object would be judged twice. This
                     // triggers when the opponent policy schedules a hit so late that the object
                     // passes the line first, or when the policy never decides at all.
-                    self.pending.retain(|(_, idx, _)| *idx != note_index);
+                    self.schedule.cancel_note(note_index);
                 }
             }
             return events;
@@ -95,7 +95,7 @@ impl Sim {
                 );
                 events += self.record(0, note_index, EventKind::AutoMiss, Grade::Miss, c0, x, y);
                 self.actors[actor_index].alive = false;
-                self.pending.retain(|(_, idx, _)| *idx != note_index);
+                self.schedule.cancel_note(note_index);
                 self.spawn_reflections(note_index, frame);
                 return events;
             }
