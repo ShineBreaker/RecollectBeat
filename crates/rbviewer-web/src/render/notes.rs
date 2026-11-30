@@ -21,12 +21,13 @@ pub(super) fn push_chain_links(
     positions: &HashMap<u32, ((f32, f32), bool, bool)>,
 ) {
     for note in &scene.notes {
-        if note.chain_next < 0 || note.chain_next as u32 <= note.index {
+        let Some(next_index) = note.chain_next_index() else {
+            continue;
+        };
+        if next_index <= note.index {
             continue;
         }
-        let Some(&((next_x, next_y), next_local, next_top)) =
-            positions.get(&(note.chain_next as u32))
-        else {
+        let Some(&((next_x, next_y), next_local, next_top)) = positions.get(&next_index) else {
             continue;
         };
         if next_local != note.local || next_top != note.top {

@@ -111,7 +111,7 @@ fn check_song(dir: &std::path::Path, song: &common::SongInfo) {
             continue;
         }
         let note = runtime.note(i);
-        if note.source == -1 {
+        if note.source_index().is_none() {
             source_total += 1;
             if (row.first_x, row.first_y) == note.entry {
                 source_exact += 1;

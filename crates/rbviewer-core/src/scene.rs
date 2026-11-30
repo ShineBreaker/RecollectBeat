@@ -122,6 +122,12 @@ impl SceneNote {
     pub fn is_slide(&self) -> bool {
         self.semantic_kind().is_some_and(Kind::is_slide)
     }
+
+    /// Following note index for a chain link, or `None` when the raw field carries its `-1`
+    /// sentinel.
+    pub fn chain_next_index(&self) -> Option<u32> {
+        (self.chain_next >= 0).then_some(self.chain_next as u32)
+    }
 }
 
 /// Screen geometry of the playfield at the current HI-SPEED factor.
@@ -233,5 +239,11 @@ mod tests {
             Some(Kind::SwitchLong)
         );
         assert_eq!(note(2).semantic_kind(), None);
+
+        let mut chained = note(Kind::Tap.code());
+        chained.chain_next = 3;
+        assert_eq!(chained.chain_next_index(), Some(3));
+        chained.chain_next = -1;
+        assert_eq!(chained.chain_next_index(), None);
     }
 }
