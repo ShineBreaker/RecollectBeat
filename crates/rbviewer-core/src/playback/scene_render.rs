@@ -358,9 +358,10 @@ pub(super) fn preview_visible(actor: &Actor, note: &rbsim::RuntimeNote) -> bool 
     if linger > 0 {
         return actor.c0 >= -(linger + 6);
     }
-    // The margin grows with the HI-SPEED factor: the entry runway is 822*k px instead of 822,
-    // so entries/exits up to 822*(k-1) further outside the base margin are still in flight.
-    let margin = 300 + (822.0 * f64::from(note.geo.speed()) - 822.0).ceil() as i32;
+    // The margin grows with the HI-SPEED factor: entries/exits beyond the arcade runway can
+    // still be in flight while the geometry recedes the opponent half.
+    let extra_runway = note.geo.runway_length() - f64::from(rbsim::geometry::RUNWAY_LENGTH);
+    let margin = 300 + extra_runway.ceil() as i32;
     let playfield_w = PLAY_W as i32;
     let playfield_h = PLAY_H as i32;
     if actor.x < -margin

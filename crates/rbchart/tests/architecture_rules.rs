@@ -82,6 +82,11 @@ const RULES: &[Rule] = &[
         needle: "-(body_frames + 6)",
         allowed_files: &["crates/rbsim/src/runtime.rs"],
     },
+    Rule {
+        label: "arcade runway literal",
+        needle: "822.0",
+        allowed_files: &[],
+    },
 ];
 
 #[test]
