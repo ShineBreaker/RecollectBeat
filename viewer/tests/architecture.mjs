@@ -50,6 +50,7 @@ const ownedByModules = [
   ['function hasFilePayload', 'files.mjs'],
   ['function isAudioFile', 'files.mjs'],
   ['function droppedFiles', 'files.mjs'],
+  ['class TimelineView', 'timeline-view.mjs'],
   ['function findSong(', 'library.mjs'],
   ['function findSongByPath(', 'library.mjs'],
   ['function filteredSongs(', 'library.mjs'],
@@ -63,7 +64,7 @@ for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'tim
   assert.equal(read(module).includes('document'), false, `${module} must remain DOM-free`);
 }
 
-for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs', 'options.mjs', 'url.mjs', 'loop.mjs', 'transport.mjs', 'detail.mjs', 'cards.mjs', 'keyboard.mjs', 'files.mjs']) {
+for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs', 'options.mjs', 'url.mjs', 'loop.mjs', 'transport.mjs', 'detail.mjs', 'cards.mjs', 'keyboard.mjs', 'files.mjs', 'timeline-view.mjs']) {
   assert.equal(main.includes(`from './${module}'`), true, `main.js must import ${module}`);
 }
 
@@ -73,6 +74,10 @@ assert.equal(main.includes("event.key.toLowerCase()"), false, 'main.js must use 
 assert.equal(main.includes("['b', 'm', 'h', 'w']"), false, 'main.js must use keyboard difficulty mapping');
 assert.equal(main.includes('file.type.startsWith'), false, 'main.js must use files.isAudioFile');
 assert.equal(main.includes("endsWith('.json')"), false, 'main.js must use files.droppedFiles');
+for (const needle of ['function sizeTimeline(', 'function drawTimeline(', 'function timelineTime(', 'function updateTimelineTip(']) {
+  assert.equal(main.includes(needle), false, `main.js must use timeline-view.TimelineView for ${needle}`);
+}
+assert.equal(read('timeline-view.mjs').includes("from './timeline.mjs'"), true, 'timeline-view.mjs must use timeline.mjs');
 
 for (const needle of [
   'const MODES =',

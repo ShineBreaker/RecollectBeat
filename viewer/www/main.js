@@ -22,10 +22,11 @@ import { SongCardView, availableDiffs } from './cards.mjs';
 import { keyboardShortcut } from './keyboard.mjs';
 import { droppedFiles, hasFilePayload } from './files.mjs';
 import { ViewerBridge } from './viewer.mjs';
-import { binAtTime, densityFromChart, frameAtTime, timeAtX, xAtTime } from './timeline.mjs';
+import { densityFromChart, frameAtTime } from './timeline.mjs';
 import { cycleLoop, normalizeLoop } from './loop.mjs';
 import { advanceClock, resolveBoundary } from './transport.mjs';
 import { parseViewerUrl, songUrl } from './url.mjs';
+import { TimelineView } from './timeline-view.mjs';
 import {
   controlsFromSnapshot,
   normalizeMode,
@@ -95,6 +96,28 @@ const detailView = new DetailView({
   onDecide: decidePlay,
 });
 const cardView = new SongCardView({ coverUrl, uiUrl });
+const timelineView = new TimelineView({
+  canvas: $('timeline'),
+  wrap: $('timelineWrap'),
+  tip: $('timelineTip'),
+  getSnapshot: () => ({
+    loaded: Boolean(state.loaded),
+    density: state.density,
+    first: state.first,
+    end: state.end,
+    time: state.time,
+    ab: state.ab,
+    hoverTime: state.hoverTime,
+    timelineDragging: state.timelineDragging,
+  }),
+  setHoverTime: (time) => {
+    state.hoverTime = time;
+  },
+  formatClock,
+  onResize: () => {
+    state.lastTimelineTime = null;
+  },
+});
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
@@ -122,10 +145,10 @@ async function main() {
   $('backend').title = viewer.backend();
 
   new ResizeObserver(sizeCanvas).observe($('viewport'));
-  new ResizeObserver(sizeTimeline).observe($('timelineWrap'));
+  new ResizeObserver(() => timelineView.resize()).observe($('timelineWrap'));
   new ResizeObserver(measureLayout).observe($('transport'));
   sizeCanvas();
-  sizeTimeline();
+  timelineView.resize();
   measureLayout();
   bindUi();
   updateModeUi();
@@ -239,14 +262,14 @@ async function main() {
       const report = state.viewer.validateCapture(observationsJson, frameOffset);
       state.eventCursor = null;
       updateHud();
-      drawTimeline();
+      timelineView.draw();
       return report;
     },
     validateRouteCapture(observationsJson) {
       const report = state.viewer.validateRouteCapture(observationsJson);
       state.eventCursor = null;
       updateHud();
-      drawTimeline();
+      timelineView.draw();
       return report;
     },
     seekTo,
@@ -374,7 +397,7 @@ function stepFrame(now) {
   }
   const timelineFrame = frameAtTime(state.time);
   if (timelineFrame !== state.lastTimelineTime) {
-    drawTimeline();
+    timelineView.draw();
     state.lastTimelineTime = timelineFrame;
   }
 
@@ -441,7 +464,7 @@ function seekTo(time, keepPlaying = false) {
   state.lastNow = performance.now();
   synchronizeViewerAt(state.time);
   updateHud();
-  drawTimeline();
+  timelineView.draw();
   if (keepPlaying && !state.playing) startClock();
 }
 
@@ -593,7 +616,7 @@ function applyLoaded(loaded, keepTime = false) {
   updateTrackLabel();
   updateHud();
   updateTransport();
-  drawTimeline();
+  timelineView.draw();
 }
 
 function updateTrackLabel() {
@@ -863,7 +886,7 @@ async function applyOptions() {
       state.time = clamp(time, state.first, state.end);
       synchronizeViewerAt(state.time);
       updateHud();
-      drawTimeline();
+      timelineView.draw();
       if (wasPlaying) startClock();
     } else {
       $('modeBadge').textContent = options.mode;
@@ -942,7 +965,7 @@ function refreshDensity() {
   if (!state.loaded) {
     state.density = null;
     updateTransport();
-    drawTimeline();
+    timelineView.draw();
     return;
   }
   let data = null;
@@ -966,132 +989,7 @@ function refreshDensity() {
     };
   }
   updateTransport();
-  drawTimeline();
-}
-
-function sizeTimeline() {
-  const wrap = $('timelineWrap');
-  const canvas = $('timeline');
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const w = Math.max(1, Math.round(wrap.clientWidth * dpr));
-  const h = Math.max(1, Math.round(wrap.clientHeight * dpr));
-  if (canvas.width === w && canvas.height === h) return;
-  canvas.width = w;
-  canvas.height = h;
-  state.lastTimelineTime = null;
-}
-
-function drawTimeline() {
-  const canvas = $('timeline');
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  const width = canvas.width;
-  const height = canvas.height;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  ctx.clearRect(0, 0, width, height);
-
-  ctx.fillStyle = '#14100a';
-  ctx.fillRect(0, 0, width, height);
-
-  if (!state.density || !Array.isArray(state.density.counts) || state.density.counts.length === 0) {
-    ctx.strokeStyle = '#3a2c14';
-    ctx.lineWidth = Math.max(1, dpr);
-    ctx.beginPath();
-    ctx.moveTo(0, height / 2);
-    ctx.lineTo(width, height / 2);
-    ctx.stroke();
-    return;
-  }
-
-  const counts = state.density.counts;
-  const bins = counts.length;
-  const max = Math.max(1, state.density.max || 1);
-  const logMax = Math.log1p(max);
-  const baseline = height - 7 * dpr;
-  const usable = Math.max(4 * dpr, baseline - 3 * dpr);
-  const barW = width / bins;
-  const gap = Math.min(dpr, barW * 0.35);
-
-  // Shade the A-B region under the bars.
-  if (state.ab.a != null && state.ab.b != null && state.ab.b > state.ab.a) {
-    const x1 = xAtTime(state.ab.a, width, state.first, state.end);
-    const x2 = xAtTime(state.ab.b, width, state.first, state.end);
-    ctx.fillStyle = 'rgba(240, 200, 90, 0.12)';
-    ctx.fillRect(x1, 0, x2 - x1, height);
-  }
-
-  for (let i = 0; i < bins; i += 1) {
-    const count = counts[i];
-    if (!count) continue;
-    const t = state.first + ((i + 0.5) / bins) * (state.end - state.first);
-    const norm = Math.log1p(count) / logMax;
-    const barH = 2 * dpr + norm * usable;
-    const x = i * barW;
-    ctx.fillStyle = t <= state.time ? '#f0c55e' : '#4a3a1c';
-    ctx.fillRect(x, baseline - barH, Math.max(1, barW - gap), barH);
-  }
-
-  // A / B markers.
-  if (state.ab.a != null) {
-    const x = xAtTime(state.ab.a, width, state.first, state.end);
-    ctx.fillStyle = '#8cd060';
-    ctx.fillRect(x, 0, 2 * dpr, height);
-    ctx.font = `${10 * dpr}px monospace`;
-    ctx.fillText('A', Math.min(width - 10 * dpr, x + 4 * dpr), 11 * dpr);
-  }
-  if (state.ab.b != null) {
-    const x = xAtTime(state.ab.b, width, state.first, state.end);
-    ctx.fillStyle = '#ff7a6b';
-    ctx.fillRect(x, 0, 2 * dpr, height);
-    ctx.font = `${10 * dpr}px monospace`;
-    ctx.fillText('B', Math.max(0, x - 12 * dpr), 11 * dpr);
-  }
-
-  if (state.hoverTime != null && !state.timelineDragging) {
-    const x = xAtTime(state.hoverTime, width, state.first, state.end);
-    ctx.fillStyle = 'rgba(255,255,255,0.16)';
-    ctx.fillRect(x, 0, Math.max(1, dpr), height);
-  }
-
-  // Playhead.
-  const px = xAtTime(state.time, width, state.first, state.end);
-  ctx.fillStyle = '#ffe9a8';
-  ctx.fillRect(px - Math.max(1, dpr), 0, Math.max(2, 2 * dpr), height);
-  ctx.beginPath();
-  ctx.moveTo(px - 4 * dpr, 0);
-  ctx.lineTo(px + 4 * dpr, 0);
-  ctx.lineTo(px, 5 * dpr);
-  ctx.closePath();
-  ctx.fill();
-}
-
-function timelineTime(event, wrap) {
-  const rect = wrap.getBoundingClientRect();
-  return timeAtX(event.clientX - rect.left, rect.width, state.first, state.end);
-}
-
-function updateTimelineTip(event, wrap) {
-  if (!state.loaded) return;
-  const rect = wrap.getBoundingClientRect();
-  const x = clamp(event.clientX - rect.left, 0, rect.width);
-  state.hoverTime = timeAtX(x, rect.width, state.first, state.end);
-  const tip = $('timelineTip');
-  let text = formatClock(state.hoverTime);
-  if (state.density?.counts?.length) {
-    const bin = binAtTime(state.hoverTime, state.first, state.end, state.density.counts.length);
-    const count = state.density.counts[bin];
-    if (count) text += ` · ${count} obj`;
-  }
-  tip.textContent = text;
-  tip.style.left = `${clamp(x, 36, rect.width - 36)}px`;
-  tip.classList.remove('hidden');
-  drawTimeline();
-}
-
-function hideTimelineTip() {
-  state.hoverTime = null;
-  $('timelineTip').classList.add('hidden');
-  drawTimeline();
+  timelineView.draw();
 }
 
 // ---------------------------------------------------------------- A-B loop
@@ -1110,13 +1008,13 @@ function cycleAb() {
     setStatus('已清除 A–B 循环');
   }
   updateTransport();
-  drawTimeline();
+  timelineView.draw();
 }
 
 function setAbLoop(a, b) {
   state.ab = normalizeLoop(a, b, state.first, state.end);
   updateTransport();
-  drawTimeline();
+  timelineView.draw();
 }
 
 // ---------------------------------------------------------------- audio
@@ -1291,13 +1189,13 @@ function bindUi() {
     state.timelineDragging = true;
     state.wasPlaying = state.playing;
     if (state.playing) stopClock();
-    seekTo(timelineTime(event, wrap));
-    updateTimelineTip(event, wrap);
+    seekTo(timelineView.timeAt(event));
+    timelineView.updateTip(event);
   });
   wrap.addEventListener('pointermove', (event) => {
     if (!state.loaded) return;
-    if (state.timelineDragging) seekTo(timelineTime(event, wrap));
-    updateTimelineTip(event, wrap);
+    if (state.timelineDragging) seekTo(timelineView.timeAt(event));
+    timelineView.updateTip(event);
   });
   wrap.addEventListener('pointerup', (event) => {
     if (!state.timelineDragging) return;
@@ -1315,10 +1213,10 @@ function bindUi() {
   wrap.addEventListener('pointercancel', () => {
     state.timelineDragging = false;
     state.wasPlaying = false;
-    hideTimelineTip();
+    timelineView.hideTip();
   });
   wrap.addEventListener('pointerleave', () => {
-    if (!state.timelineDragging) hideTimelineTip();
+    if (!state.timelineDragging) timelineView.hideTip();
   });
 
   $('mode').addEventListener('change', () => {
@@ -1330,7 +1228,7 @@ function bindUi() {
   $('hiSpeed').addEventListener('change', applyOptions);
   $('useSkin').addEventListener('change', () => {
     state.viewer.setSkinEnabled($('useSkin').checked);
-    drawTimeline();
+    timelineView.draw();
   });
   $('seed').addEventListener('change', applyOptions);
   $('seed').addEventListener('keydown', (event) => {
@@ -1581,7 +1479,7 @@ async function runToEnd() {
     state.eventCursor = null;
     state.lastNow = performance.now();
     updateHud();
-    drawTimeline();
+    timelineView.draw();
     setStatus(`hash ${result.hash} · frame ${result.frame} · events ${result.events}`);
   } catch (error) {
     setStatus('运行失败：' + errorText(error), true, true);
