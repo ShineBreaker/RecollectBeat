@@ -9,7 +9,6 @@
 //! the same shader, pipeline layout and instance data are what the Android game will use with a
 //! Vulkan/GLES surface.
 
-use std::collections::HashMap;
 use std::mem::size_of;
 use std::sync::{Arc, Mutex};
 
@@ -24,10 +23,11 @@ use crate::app::js_error;
 mod background;
 mod notes;
 mod primitives;
+mod scene_instances;
 mod skin;
 use background::build_background;
-use notes::{note_position, push_chain_links, push_note};
 use primitives::clear_color;
+use scene_instances::SceneInstanceBuilder;
 use skin::{Skin, SkinManifest, Sprite};
 
 #[repr(C)]
@@ -123,8 +123,7 @@ pub struct Renderer {
     background_instances: Vec<Instance>,
     background_key: Option<BackgroundKey>,
     uploaded_background_key: Option<BackgroundKey>,
-    chain_positions: HashMap<u32, ((f32, f32), bool, bool)>,
-    simultaneous_groups: HashMap<(bool, bool, i32), u32>,
+    scene_instances: SceneInstanceBuilder,
     skin: Option<Skin>,
     surface_srgb: bool,
     backend: String,
@@ -331,8 +330,7 @@ impl Renderer {
             background_instances: Vec::with_capacity(64),
             background_key: None,
             uploaded_background_key: None,
-            chain_positions: HashMap::new(),
-            simultaneous_groups: HashMap::new(),
+            scene_instances: SceneInstanceBuilder::new(),
             skin: None,
             surface_srgb,
             backend,
@@ -504,44 +502,14 @@ impl Renderer {
         }
         instances.extend_from_slice(&self.background_instances);
         if let Some(scene) = scene {
-            self.chain_positions.clear();
-            for note in &scene.notes {
-                self.chain_positions
-                    .insert(note.index, (note_position(note), note.local, note.top));
-            }
-            push_chain_links(
+            self.scene_instances.push_scene_instances(
                 instances,
                 scene,
                 self.surface_srgb,
                 skin,
-                &self.chain_positions,
+                self.object_scale,
+                self.multi_fx,
             );
-            // Simultaneous-hit groups (同時押し): same side, same top/bottom lane layer and the
-            // same head-arrival frame (`frame + c0` is the step the object reaches the line).
-            // Groups of two or more get the gold ring overlay.
-            self.simultaneous_groups.clear();
-            for note in &scene.notes {
-                *self
-                    .simultaneous_groups
-                    .entry((note.local, note.top, scene.frame + note.c0))
-                    .or_insert(0) += 1;
-            }
-            for note in &scene.notes {
-                let simul = self
-                    .simultaneous_groups
-                    .get(&(note.local, note.top, scene.frame + note.c0))
-                    .copied()
-                    .unwrap_or(0)
-                    > 1;
-                push_note(
-                    instances,
-                    note,
-                    self.surface_srgb,
-                    skin,
-                    self.object_scale,
-                    if simul { Some(self.multi_fx) } else { None },
-                );
-            }
         }
 
         if instances.len() > self.instance_capacity {
