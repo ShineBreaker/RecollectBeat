@@ -125,6 +125,7 @@ pub struct Renderer {
     background_cache: BackgroundCache,
     scene_instances: SceneInstanceBuilder,
     skin: Option<Skin>,
+    skin_enabled: bool,
     surface_srgb: bool,
     backend: String,
     object_scale: f32,
@@ -292,6 +293,7 @@ impl Renderer {
             background_cache: BackgroundCache::new(),
             scene_instances: SceneInstanceBuilder::new(),
             skin: None,
+            skin_enabled: false,
             surface_srgb,
             backend,
             object_scale: 1.0,
@@ -398,8 +400,8 @@ impl Renderer {
             roles: manifest.roles,
             atlas_w: width,
             atlas_h: height,
-            enabled: true,
         });
+        self.skin_enabled = true;
         Ok(serde_json::json!({
             "sprites": sprite_count,
             "roles": role_count,
@@ -409,11 +411,9 @@ impl Renderer {
     }
 
     pub fn set_skin_enabled(&mut self, enabled: bool) {
-        if let Some(skin) = &mut self.skin {
-            if skin.enabled != enabled {
-                skin.enabled = enabled;
-                self.background_cache.invalidate_upload();
-            }
+        if self.skin.is_some() && self.skin_enabled != enabled {
+            self.skin_enabled = enabled;
+            self.background_cache.invalidate_upload();
         }
     }
 
@@ -434,7 +434,7 @@ impl Renderer {
     pub fn render(&mut self, scene: Option<&Scene>, show_opponent: bool) -> bool {
         self.instance_data.clear();
         let instances = &mut self.instance_data;
-        let skin = self.skin.as_ref().filter(|skin| skin.enabled);
+        let skin = self.skin.as_ref().filter(|_| self.skin_enabled);
         let geo = scene.map(|scene| scene.geo).unwrap_or_default();
         self.background_cache
             .prepare(show_opponent, geo, self.surface_srgb, skin);

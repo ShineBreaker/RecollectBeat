@@ -34,7 +34,6 @@ pub(super) struct Skin {
     pub(super) roles: HashMap<String, String>,
     pub(super) atlas_w: u32,
     pub(super) atlas_h: u32,
-    pub(super) enabled: bool,
 }
 
 impl Skin {
