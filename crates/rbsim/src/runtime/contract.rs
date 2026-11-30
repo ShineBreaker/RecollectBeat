@@ -1,0 +1,140 @@
+//! Loaded chart contracts shared by the runtime loader and simulation consumers.
+
+use rbchart::Kind;
+
+use crate::geometry::Geo;
+
+/// One note as the game stores it after chart load (`CNoteData`, 0x194 bytes in the game).
+///
+/// Field names in the comments are the game's offsets; the values are what the simulation
+/// consumes. `final_slot` is `+0x168`, the lane (`9..=15`) or top slot (`25..=27`).
+#[derive(Debug, Clone)]
+pub struct RuntimeNote {
+    /// Index into the chart's note array.
+    pub index: usize,
+    pub id: u16,
+    /// `source` field: -1 for a chart source object, otherwise the source note's index.
+    pub source: i32,
+    /// Targets of this object's reflection list.
+    pub reflect_notes: Vec<u16>,
+    /// Chart half, 0 or 1 (`+0x118`).
+    pub side: u8,
+    pub kind: Kind,
+    pub top: bool,
+    pub lolength_ms: u16,
+    /// Raw chart position (`+0x126`); -1 means "pick a lane at load".
+    pub position: i16,
+    pub isset: u8,
+    pub magic: u8,
+    pub chain_last: i32,
+    pub chain_next: i32,
+    pub chain_id: i32,
+    pub chain_delta: i32,
+
+    /// Start time in steps (`+0x13c`), clamped to -150.
+    pub start_frames: i32,
+    /// Flight time in steps (`+0x140`).
+    pub fly_frames: i32,
+    /// Hold length in steps (`+0x158`).
+    pub lol_frames: i32,
+    /// Parser lane/slot value (`+0x160`).
+    pub lane160: i32,
+    /// `+0x148`: 1 when the object belongs to the non-local player.
+    pub f148: u8,
+    /// Slide remap marker (`+0x190`): -1 plain, 0 or 1 slide variants.
+    pub t190: i32,
+    /// Conflict window length (`+0x154`).
+    pub dur154: i32,
+    /// Lane availability mask (`+0x178`), 10 entries.
+    pub mask: [bool; 10],
+    /// Lane used for conflict masking (`+0x184`), -1 none.
+    pub lane184: i32,
+    /// Final lane (`9..=15`) or top slot (`25..=27`) (`+0x168`).
+    pub final_slot: i32,
+    /// Reflection bit (`+0x16c`): 0/1 for reflection targets, -1 otherwise.
+    pub rnd16c: i32,
+    /// Entry lane (`+0x170`): 0..=6 for chart source objects, -1 otherwise.
+    pub rndpos170: i32,
+    /// Where the object enters the field.
+    pub entry: (i32, i32),
+    /// Screen half used by the route tables: 1 for the local player, 0 for the other side.
+    pub route_side: usize,
+    /// HI-SPEED geometry this object was loaded with (`geo()` of the owning `Runtime`).
+    pub geo: Geo,
+    /// `magic & 0x10`: scheduled by the chart (has the waiting phase and can spawn reflections).
+    pub is_source: bool,
+    /// Switch long note points: offsets in steps from the head arrival, in point order.
+    /// Empty for every other kind.
+    pub switch_points: Vec<i32>,
+}
+
+impl RuntimeNote {
+    /// Arrival step (start + flight).
+    pub fn arrival(&self) -> i32 {
+        self.start_frames + self.fly_frames
+    }
+
+    /// Target pixel point of this object.
+    pub fn target_point(&self) -> (i32, i32) {
+        self.geo
+            .slot_point(self.final_slot, self.route_side, self.t190)
+    }
+
+    /// The object is the local player's (its input rectangle uses the lower judgement line).
+    pub fn is_local(&self) -> bool {
+        self.f148 == 0
+    }
+
+    /// Player index used by judgement and score state: 0 for local, 1 for opponent.
+    pub fn player_index(&self) -> usize {
+        usize::from(!self.is_local())
+    }
+
+    /// Source note index for a reflected object, or `None` for a chart-scheduled object.
+    pub fn source_index(&self) -> Option<usize> {
+        (self.source >= 0).then_some(self.source as usize)
+    }
+
+    /// Whether this object carries the chart's chain extension fields.
+    pub fn is_chained(&self) -> bool {
+        self.magic & 0x08 != 0
+    }
+
+    /// Whether this object is the root of a chain.
+    pub fn is_chain_root(&self) -> bool {
+        self.is_chained() && self.chain_last == -1
+    }
+
+    /// Whether this object inherits its lane from a preceding chain object.
+    pub fn is_chain_member(&self) -> bool {
+        self.is_chained() && self.chain_last != -1
+    }
+
+    /// Number of judgement units this object contributes, excluding the tail event. Long notes
+    /// include their periodic hold ticks. Switch-long notes include their periodic ticks and SO
+    /// points (ledger K49/K51).
+    pub fn judgement_units(&self) -> i32 {
+        match self.kind {
+            Kind::Long => {
+                1 + if self.lol_frames >= 30 {
+                    1 + (self.lol_frames - 30) / 10
+                } else {
+                    0
+                }
+            }
+            Kind::SwitchLong => {
+                let last = self.switch_points.last().copied().unwrap_or(0).max(0);
+                let ticks = if last >= 30 { 1 + (last - 30) / 10 } else { 0 };
+                1 + ticks + self.switch_points.len() as i32
+            }
+            _ => 1,
+        }
+    }
+}
+
+/// A BPM change on the step axis.
+#[derive(Debug, Clone, Copy)]
+pub struct BpmPoint {
+    pub frame: i32,
+    pub bpm: f64,
+}
