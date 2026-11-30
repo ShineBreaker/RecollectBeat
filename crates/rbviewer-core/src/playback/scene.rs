@@ -11,57 +11,48 @@ impl Playback {
     pub fn scene(&self) -> Scene {
         let mut notes = Vec::new();
         let players = self.engine.players();
+        let game_mode = players.is_some();
         let (opponent_gauge, opponent_reflect_active) = players
             .map(|players| (players[1].gauge, players[1].gauge >= 500))
             .unwrap_or((0, false));
         let actors = self.engine.actors();
-        if players.is_some() {
-            let gold_index = if opponent_reflect_active {
-                actors
-                    .iter()
-                    .filter(|actor| {
-                        actor.alive && !actor.head_done && !self.visuals[actor.note_index].local
-                    })
-                    .min_by_key(|actor| actor.c0)
-                    .map(|actor| actor.note_index)
+        let gold_index = if game_mode && opponent_reflect_active {
+            actors
+                .iter()
+                .filter(|actor| {
+                    actor.alive && !actor.head_done && !self.visuals[actor.note_index].local
+                })
+                .min_by_key(|actor| actor.c0)
+                .map(|actor| actor.note_index)
+        } else {
+            None
+        };
+        let frame = self.engine.frame();
+        for actor in actors {
+            let note = self.runtime.note(actor.note_index);
+            let visual = &self.visuals[actor.note_index];
+            let visible = if game_mode {
+                actor.alive && (visual.local || self.options.show_opponent)
+            } else {
+                preview_visible(actor, note)
+            };
+            if !visible {
+                continue;
+            }
+            let point_events = if game_mode {
+                self.point_events.get(&actor.note_index).map(Vec::as_slice)
             } else {
                 None
             };
-            let frame = self.engine.frame();
-            for actor in actors {
-                if !actor.alive {
-                    continue;
-                }
-                let visual = &self.visuals[actor.note_index];
-                if !visual.local && !self.options.show_opponent {
-                    continue;
-                }
-                notes.push(scene_note(
-                    actor,
-                    visual,
-                    self.runtime.note(actor.note_index),
-                    gold_index == Some(actor.note_index),
-                    &self.trails,
-                    frame,
-                    self.point_events.get(&actor.note_index).map(Vec::as_slice),
-                ));
-            }
-        } else {
-            let frame = self.engine.frame();
-            for actor in actors {
-                if !preview_visible(actor, self.runtime.note(actor.note_index)) {
-                    continue;
-                }
-                notes.push(scene_note(
-                    actor,
-                    &self.visuals[actor.note_index],
-                    self.runtime.note(actor.note_index),
-                    false,
-                    &self.trails,
-                    frame,
-                    None,
-                ));
-            }
+            notes.push(scene_note(
+                actor,
+                visual,
+                note,
+                gold_index == Some(actor.note_index),
+                &self.trails,
+                frame,
+                point_events,
+            ));
         }
         Scene {
             frame: self.engine.frame(),
