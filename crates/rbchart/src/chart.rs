@@ -102,6 +102,11 @@ pub struct BpmChange {
 }
 
 impl BpmChange {
+    /// Whether this record uses one of the known community event encodings.
+    pub const fn is_known(&self) -> bool {
+        self.is_bpm_change() || self.is_time_marker()
+    }
+
     /// Type 4 records mark a time without changing the current BPM.
     pub const fn is_time_marker(&self) -> bool {
         self.kind == 4
@@ -126,6 +131,35 @@ pub struct SoPoint {
     pub flags: u16,
     pub starttime: i32,
     pub flytime: i32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::BpmChange;
+
+    fn event(kind: u16) -> BpmChange {
+        BpmChange {
+            kind,
+            id: 0,
+            time: 0,
+            event: if kind == 4 { 0.0 } else { 120.0 },
+        }
+    }
+
+    #[test]
+    fn bpm_event_kind_semantics_are_canonical() {
+        for kind in [0, 3] {
+            let change = event(kind);
+            assert!(change.is_known());
+            assert!(change.is_bpm_change());
+            assert!(!change.is_time_marker());
+        }
+        let marker = event(4);
+        assert!(marker.is_known());
+        assert!(!marker.is_bpm_change());
+        assert!(marker.is_time_marker());
+        assert!(!event(1).is_known());
+    }
 }
 
 mod validate;

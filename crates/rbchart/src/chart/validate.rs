@@ -168,7 +168,7 @@ impl Chart {
         }
         for (i, b) in self.bpmchanges.iter().enumerate() {
             // Times may be negative: a few shipped records sit in the pre-roll before 0 ms.
-            if !matches!(b.kind, 0 | 3 | 4) {
+            if !b.is_known() {
                 p.push(format!(
                     "bpm change {i}: type {} is not 3, 4 or unspecified",
                     b.kind
