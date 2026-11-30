@@ -119,10 +119,7 @@ impl Playback {
         let time_s = time_s.clamp(self.first_time(), self.end_time());
         let target = frame_at_time(time_s).clamp(self.first_frame, self.end_frame);
         if target < self.engine.frame() {
-            self.engine = Engine::build(&self.runtime, self.first_frame, self.options.mode);
-            self.trails.clear();
-            self.point_events.clear();
-            self.point_event_cursor = 0;
+            self.reset_engine();
         }
         self.engine.step_to(target, &self.runtime, &mut self.trails);
         self.time_s = time_s;
@@ -131,14 +128,18 @@ impl Playback {
 
     /// Go back to the first playable frame.
     pub fn restart(&mut self) {
-        self.engine = Engine::build(&self.runtime, self.first_frame, self.options.mode);
-        self.trails.clear();
-        self.point_events.clear();
-        self.point_event_cursor = 0;
+        self.reset_engine();
         self.time_s = self.first_time();
         self.engine
             .step_to(self.first_frame, &self.runtime, &mut self.trails);
         self.refresh_point_events();
+    }
+
+    fn reset_engine(&mut self) {
+        self.engine = Engine::build(&self.runtime, self.first_frame, self.options.mode);
+        self.trails.clear();
+        self.point_events.clear();
+        self.point_event_cursor = 0;
     }
 
     /// Set the viewer transport multiplier used by the scene and opponent guide line.
