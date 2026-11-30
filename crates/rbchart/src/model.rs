@@ -142,14 +142,14 @@ impl NoteView {
             hold_ms: n.lolength,
             lane,
             top_slot,
-            source: n.magicnumber & 0x10 != 0,
+            source: n.is_source(),
             reflected_from: if n.source >= 0 {
                 Some(n.source as u16)
             } else {
                 None
             },
-            chained: n.magicnumber & 0x08 != 0,
-            chain_next: if n.magicnumber & 0x08 != 0 && n.chainnextid >= 0 {
+            chained: n.is_chained(),
+            chain_next: if n.is_chained() && n.chainnextid >= 0 {
                 Some(n.chainnextid as u16)
             } else {
                 None

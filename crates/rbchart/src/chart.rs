@@ -75,6 +75,18 @@ pub struct Note {
     pub chaindeltatime: i32,
 }
 
+impl Note {
+    /// Whether the chart schedules this object directly.
+    pub const fn is_source(&self) -> bool {
+        self.magicnumber & 0x10 != 0
+    }
+
+    /// Whether this object carries the chain extension fields.
+    pub const fn is_chained(&self) -> bool {
+        self.magicnumber & 0x08 != 0
+    }
+}
+
 fn minus_one() -> i32 {
     -1
 }
@@ -135,7 +147,39 @@ pub struct SoPoint {
 
 #[cfg(test)]
 mod tests {
-    use super::BpmChange;
+    use super::{BpmChange, Note};
+
+    fn note(magicnumber: u8) -> Note {
+        Note {
+            starttime: 0,
+            flytime: 0,
+            id: 0,
+            source: -1,
+            numreflectnotes: 0,
+            reflectnotes: Vec::new(),
+            numalsoreflectednotes: 0,
+            side: 0,
+            istop: 0,
+            kind: 0,
+            lolength: 0,
+            position: -1,
+            isset: 0,
+            magicnumber,
+            param36: 0,
+            chainlastid: -1,
+            chainnextid: -1,
+            chainid: 0,
+            chaindeltatime: 0,
+        }
+    }
+
+    #[test]
+    fn note_magic_semantics_are_canonical() {
+        assert!(note(0x10).is_source());
+        assert!(!note(0x08).is_source());
+        assert!(note(0x08).is_chained());
+        assert!(!note(0x10).is_chained());
+    }
 
     fn event(kind: u16) -> BpmChange {
         BpmChange {

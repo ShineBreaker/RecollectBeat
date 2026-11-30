@@ -121,7 +121,7 @@ impl Chart {
                     p.push(at(field, format!("{value} is neither -1 nor a note index")));
                 }
             }
-            if n.magicnumber & 0x10 != 0 {
+            if n.is_source() {
                 generated += 1;
             }
             if kind == Some(Kind::SwitchLong) {

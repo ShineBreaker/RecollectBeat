@@ -111,7 +111,7 @@ impl Runtime {
                 entry: (0, 0),
                 route_side: 0,
                 geo,
-                is_source: chart_note.magicnumber & 0x10 != 0,
+                is_source: chart_note.is_source(),
                 switch_points: Vec::new(),
             });
         }
