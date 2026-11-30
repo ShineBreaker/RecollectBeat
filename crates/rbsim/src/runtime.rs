@@ -32,6 +32,20 @@ pub fn frames_from_millis(ms: i64) -> i32 {
     (ms as f64 * 60.0 / 1000.0) as i32
 }
 
+/// Number of periodic hold ticks for a body with this many logic frames.
+///
+/// The first tick is due 15 frames after the head and later ticks are spaced by 10 frames. The
+/// final 15 frames are reserved for the tail event, so a body shorter than 30 frames has no tick.
+pub(crate) fn hold_tick_count(body_frames: i32) -> i32 {
+    let mut count = 0;
+    let mut elapsed = 15;
+    while body_frames - elapsed > 14 {
+        count += 1;
+        elapsed += 10;
+    }
+    count
+}
+
 /// The loaded chart: per-note runtime records plus the play-time constants.
 #[derive(Debug, Clone)]
 pub struct Runtime {
@@ -106,7 +120,7 @@ impl Runtime {
 
 #[cfg(test)]
 mod tests {
-    use super::frames_from_millis;
+    use super::{frames_from_millis, hold_tick_count};
 
     #[test]
     fn milliseconds_use_truncation_toward_zero() {
@@ -114,5 +128,13 @@ mod tests {
         assert_eq!(frames_from_millis(999), 59);
         assert_eq!(frames_from_millis(-1), 0);
         assert_eq!(frames_from_millis(-17), -1);
+    }
+
+    #[test]
+    fn hold_ticks_leave_the_tail_window_reserved() {
+        assert_eq!(hold_tick_count(29), 0);
+        assert_eq!(hold_tick_count(30), 1);
+        assert_eq!(hold_tick_count(39), 1);
+        assert_eq!(hold_tick_count(40), 2);
     }
 }

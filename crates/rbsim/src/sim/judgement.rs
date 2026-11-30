@@ -5,7 +5,7 @@ use rbchart::Kind;
 use super::{EventKind, JudgementEvent, Sim, Touch};
 use crate::actor::Actor;
 use crate::judge::{bucket_for, grade_for_hit, point_in_rect_with_width, Grade, WINDOWS_A};
-use crate::runtime::RuntimeNote;
+use crate::runtime::{hold_tick_count, RuntimeNote};
 
 impl Sim {
     /// Record one event for `player` and update the score/gauge. The argument list mirrors the
@@ -603,18 +603,6 @@ impl Sim {
         }
         events
     }
-}
-
-/// Number of hold ticks of a long note: from head arrival + 15, every 10 steps, while the tail is
-/// more than 14 steps away.
-pub fn hold_tick_count(lol_frames: i32) -> i32 {
-    let mut n = 0;
-    let mut t = 15;
-    while lol_frames - t > 14 {
-        n += 1;
-        t += 10;
-    }
-    n
 }
 
 /// First unused new press inside the actor's rectangle; returns its index in `touches`.

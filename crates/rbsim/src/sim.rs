@@ -33,8 +33,13 @@ pub use contract::{
     EventKind, JudgementEvent, JudgementLog, OnTimeOpponent, OpponentOutcome, OpponentPolicy,
     StepReport, Touch,
 };
-pub use judgement::hold_tick_count;
 use schedule::JudgementSchedule;
+
+/// Number of periodic hold ticks for a long body, retained as the simulation API compatibility
+/// entry point while the formula is owned by the runtime timing contract.
+pub fn hold_tick_count(body_frames: i32) -> i32 {
+    crate::runtime::hold_tick_count(body_frames)
+}
 
 /// A song being played.
 pub struct Sim {

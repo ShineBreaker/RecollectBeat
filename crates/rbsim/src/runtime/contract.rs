@@ -2,6 +2,7 @@
 
 use rbchart::Kind;
 
+use super::hold_tick_count;
 use crate::geometry::Geo;
 
 /// One note as the game stores it after chart load (`CNoteData`, 0x194 bytes in the game).
@@ -156,19 +157,10 @@ impl RuntimeNote {
     /// include their periodic hold ticks. Switch-long notes include their periodic ticks and SO
     /// points (ledger K49/K51).
     pub fn judgement_units(&self) -> i32 {
+        let ticks = hold_tick_count(self.body_frames());
         match self.kind {
-            Kind::Long => {
-                1 + if self.lol_frames >= 30 {
-                    1 + (self.lol_frames - 30) / 10
-                } else {
-                    0
-                }
-            }
-            Kind::SwitchLong => {
-                let last = self.switch_points.last().copied().unwrap_or(0).max(0);
-                let ticks = if last >= 30 { 1 + (last - 30) / 10 } else { 0 };
-                1 + ticks + self.switch_points.len() as i32
-            }
+            Kind::Long => 1 + ticks,
+            Kind::SwitchLong => 1 + ticks + self.switch_points.len() as i32,
             _ => 1,
         }
     }
