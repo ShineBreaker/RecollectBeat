@@ -5,7 +5,7 @@
 
 use rbchart::{Chart, Kind};
 
-use super::{BpmPoint, Runtime, RuntimeNote};
+use super::{frames_from_millis, BpmPoint, Runtime, RuntimeNote};
 use crate::geometry::Geo;
 use crate::rng::{AreaMaker, Rng};
 
@@ -19,12 +19,6 @@ const TOP_LONG_MASK: [i32; 8] = [0, 3, 6, 7, 8, 9, 5, 3];
 const RNDPOS_BASE: [i32; 10] = [0, 1, 2, 3, 4, 5, 6, 3, 3, 3];
 /// `+0x148 == 1` mirror of `+0x170`.
 const RNDPOS_MIRROR: [i32; 7] = [6, 5, 4, 3, 2, 1, 0];
-
-/// Convert chart milliseconds to logic steps the way the loader does.
-fn ms_to_frames(ms: i32) -> i32 {
-    // cvttsd2si: truncation toward zero.
-    (f64::from(ms) * 60.0 / 1000.0) as i32
-}
 
 impl Runtime {
     /// Build the runtime table from a validated chart on the arcade geometry (`speed = 1`).
@@ -51,10 +45,10 @@ impl Runtime {
             let kind = Kind::from_code(chart_note.kind)
                 .unwrap_or_else(|| panic!("note {index}: unknown kind {}", chart_note.kind));
             let top = chart_note.istop == 1;
-            let mut start_frames = ms_to_frames(chart_note.starttime);
+            let mut start_frames = frames_from_millis(i64::from(chart_note.starttime));
             start_frames = start_frames.max(-150);
-            let fly_frames = ms_to_frames(chart_note.flytime);
-            let lol_frames = ms_to_frames(i32::from(chart_note.lolength));
+            let fly_frames = frames_from_millis(i64::from(chart_note.flytime));
+            let lol_frames = frames_from_millis(i64::from(chart_note.lolength));
 
             let mut slot = if top {
                 i32::from(chart_note.position) + 7
@@ -146,10 +140,10 @@ impl Runtime {
                             .max_by_key(|&k| chart.sopoints[k].id)
                             .expect("non-empty");
                         let last = &chart.sopoints[last];
-                        ms_to_frames(
+                        frames_from_millis(i64::from(
                             (last.starttime + last.flytime)
                                 - (chart.notes[i].starttime + chart.notes[i].flytime),
-                        )
+                        ))
                     };
                     base + if top { 7 } else { 9 }
                 }
@@ -266,7 +260,7 @@ impl Runtime {
                     let p = &chart.sopoints[k];
                     (
                         p.id,
-                        ms_to_frames((p.starttime + p.flytime) - note_arrival_ms),
+                        frames_from_millis(i64::from((p.starttime + p.flytime) - note_arrival_ms)),
                     )
                 })
                 .collect();
@@ -436,7 +430,7 @@ impl Runtime {
         for change in &chart.bpmchanges {
             if change.kind == 3 {
                 bpm.push(BpmPoint {
-                    frame: ms_to_frames(change.time),
+                    frame: frames_from_millis(i64::from(change.time)),
                     bpm: change.event,
                 });
             }

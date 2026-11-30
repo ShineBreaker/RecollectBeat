@@ -14,7 +14,7 @@ use rbsim::Runtime;
 
 use crate::info::ChartInfo;
 use crate::scene::Scene;
-use crate::{frame_at_time, time_at_frame, LOGIC_HZ};
+use crate::{frame_at_time, time_at_frame};
 
 mod capture;
 mod capture_route;
@@ -336,7 +336,7 @@ impl Playback {
 }
 
 fn compute_end_frame(chart: &Chart, runtime: &Runtime, first_frame: i32) -> i32 {
-    let length_frames = (f64::from(chart.length) * LOGIC_HZ / 1000.0) as i32;
+    let length_frames = rbsim::frames_from_millis(i64::from(chart.length));
     let mut last = length_frames;
     for note in runtime.notes() {
         last = last.max(note.arrival() + note.body_frames() + 120);

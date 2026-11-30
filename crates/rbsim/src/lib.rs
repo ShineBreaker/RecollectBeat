@@ -51,7 +51,7 @@ pub use actor::Actor;
 pub use geometry::{lane_slot_from_x, xslot, Geo, LINE_1P, LINE_2P, SCREEN_H, SCREEN_W};
 pub use judge::{Grade, Windows, WINDOWS_A, WINDOWS_B};
 pub use rng::{AreaMaker, Rng};
-pub use runtime::{BpmPoint, Runtime, RuntimeNote};
+pub use runtime::{frames_from_millis, BpmPoint, Runtime, RuntimeNote};
 pub use score::{gauge_tier, PlayerState};
 pub use sim::{
     hold_tick_count, EventKind, JudgementEvent, JudgementLog, OnTimeOpponent, OpponentOutcome,

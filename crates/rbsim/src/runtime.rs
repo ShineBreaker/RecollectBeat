@@ -24,6 +24,14 @@ mod contract;
 pub use contract::{BpmPoint, RuntimeNote};
 mod loader;
 
+/// Convert chart milliseconds to logic steps using the arcade loader's truncation rule.
+///
+/// The cast to `i32` truncates toward zero, matching the game's `cvttsd2si` conversion for both
+/// positive chart times and negative offsets between switch points.
+pub fn frames_from_millis(ms: i64) -> i32 {
+    (ms as f64 * 60.0 / 1000.0) as i32
+}
+
 /// The loaded chart: per-note runtime records plus the play-time constants.
 #[derive(Debug, Clone)]
 pub struct Runtime {
@@ -82,5 +90,18 @@ impl Runtime {
     /// (ledger K64: the tier is chosen by the base object count of the side).
     pub fn base_object_count(&self, player_side: u8) -> usize {
         self.notes.iter().filter(|n| n.side == player_side).count()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::frames_from_millis;
+
+    #[test]
+    fn milliseconds_use_truncation_toward_zero() {
+        assert_eq!(frames_from_millis(1000), 60);
+        assert_eq!(frames_from_millis(999), 59);
+        assert_eq!(frames_from_millis(-1), 0);
+        assert_eq!(frames_from_millis(-17), -1);
     }
 }
