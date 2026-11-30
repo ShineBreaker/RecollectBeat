@@ -104,17 +104,17 @@ pub struct SceneNote {
 impl SceneNote {
     /// Whether this object uses the ordinary long-note body.
     pub fn is_long(&self) -> bool {
-        self.kind == Kind::Long.code()
+        Kind::from_code(self.kind).is_some_and(Kind::is_long)
     }
 
     /// Whether this object uses the alternating switch-long body.
     pub fn is_switch_long(&self) -> bool {
-        self.kind == Kind::SwitchLong.code()
+        Kind::from_code(self.kind).is_some_and(Kind::is_switch_long)
     }
 
     /// Whether this object uses the slide note presentation.
     pub fn is_slide(&self) -> bool {
-        self.kind == Kind::Slide.code()
+        Kind::from_code(self.kind).is_some_and(Kind::is_slide)
     }
 }
 

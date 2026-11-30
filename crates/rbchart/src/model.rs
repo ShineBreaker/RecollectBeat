@@ -32,6 +32,36 @@ impl Kind {
     pub fn code(self) -> u8 {
         self as u8
     }
+
+    /// Whether this object has a playable body after its head.
+    pub const fn is_long(self) -> bool {
+        matches!(self, Kind::Long | Kind::SwitchLong)
+    }
+
+    /// Whether this object alternates contact at switch points.
+    pub const fn is_switch_long(self) -> bool {
+        matches!(self, Kind::SwitchLong)
+    }
+
+    /// Whether this object uses the slide-note presentation and timing marker.
+    pub const fn is_slide(self) -> bool {
+        matches!(self, Kind::Slide)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Kind;
+
+    #[test]
+    fn note_kind_semantics_are_canonical() {
+        assert!(!Kind::Tap.is_long());
+        assert!(Kind::Long.is_long());
+        assert!(Kind::SwitchLong.is_long());
+        assert!(Kind::SwitchLong.is_switch_long());
+        assert!(Kind::Slide.is_slide());
+        assert!(!Kind::Long.is_switch_long());
+    }
 }
 
 /// Chart half. Which half is local is a play-request parameter, not a property of the chart: the
