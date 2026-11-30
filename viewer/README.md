@@ -194,7 +194,7 @@ node tests/browser.mjs
 - `tests/url.mjs` 验证 viewer 深链查询参数与歌曲历史 URL 的稳定契约；
 - `tests/loop.mjs` 验证 A–B 循环的设置、重设、清除和边界归一规则；
 - `tests/transport.mjs` 验证墙钟回退、音频时钟优先级和谱面边界动作；
-- `tests/architecture.mjs` 集中扫描页面与曲库、音频、皮肤、wasm、时间轴、选项、URL 模块的源码边界；
+- `tests/architecture.mjs` 集中扫描页面与曲库、音频、皮肤、wasm、时间轴、选项、URL、循环、运输和详情模块的源码边界；
 
 - 页面默认模式是 `auto`，双侧默认绘制；
 - `/api/library` 返回曲包条目，封面 `/library/cover/<歌曲目录>` 可加载；

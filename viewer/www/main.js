@@ -18,6 +18,7 @@ import {
 } from './library.mjs';
 import { AudioEngine } from './audio.mjs';
 import { SkinCatalog, uiUrl } from './skin.mjs';
+import { createDifficultyDigits, DetailView } from './detail.mjs';
 import { ViewerBridge } from './viewer.mjs';
 import { binAtTime, densityFromChart, frameAtTime, timeAtX, xAtTime } from './timeline.mjs';
 import { cycleLoop, normalizeLoop } from './loop.mjs';
@@ -75,6 +76,23 @@ const state = {
   lastReportedDiagnostic: '',
 };
 
+const detailView = new DetailView({
+  catalog,
+  coverUrl,
+  uiUrl,
+  diffNames: DIFF_NAMES,
+  getBrowse: () => state.browse,
+  getLoaded: () => state.loaded,
+  getTrackMeta: () => state.trackMeta,
+  onBrowseChange: (browse) => {
+    state.browse = browse;
+    markSelection();
+    refreshCards(browse.id);
+    detailView.render();
+  },
+  onDecide: decidePlay,
+});
+
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 main().catch(showBootError);
@@ -108,7 +126,7 @@ async function main() {
   measureLayout();
   bindUi();
   updateModeUi();
-  renderDetail();
+  detailView.render();
   await loadSkin();
   softenCardSelect();
   await initLibrary();
@@ -496,7 +514,7 @@ async function loadChartFromPath(path, meta = null) {
       state.browse = { id: found.song.id, diff: found.diff };
       markSelection();
       refreshCards(found.song.id);
-      renderDetail();
+      detailView.render();
     }
   }
   state.trackMeta = meta;
@@ -521,7 +539,7 @@ async function loadSong(song, diff) {
   };
   markSelection();
   refreshCards(song.id);
-  renderDetail();
+  detailView.render();
   updateTrackLabel();
   const row = document.querySelector(`.song[data-song="${cssEscape(song.id)}"]`);
   if (row) row.scrollIntoView({ block: 'nearest' });
@@ -831,7 +849,7 @@ function updateCard(row, song) {
   const orb = row.querySelector('.card-orb');
   orb.className = `card-orb ${diff}`;
   orb.classList.toggle('has-type4', Boolean(chart?.type4));
-  const digits = difDigits(diff, chart?.level);
+  const digits = createDifficultyDigits(document, uiUrl, diff, chart?.level);
   orb.replaceChildren(digits);
   const label = row.querySelector('.card-diff-label');
   label.className = `card-diff-label ${diff}`;
@@ -877,7 +895,7 @@ function selectBrowse(song) {
   }
   markSelection();
   refreshCards(song.id);
-  renderDetail();
+  detailView.render();
   const row = document.querySelector(`.song[data-song="${cssEscape(song.id)}"]`);
   if (row) row.scrollIntoView({ block: 'nearest' });
 }
@@ -886,180 +904,6 @@ function refreshCards(songId) {
   const song = catalog.findSong(songId);
   const row = document.querySelector(`.song[data-song="${cssEscape(songId)}"]`);
   if (song && row) updateCard(row, song);
-}
-
-/// 贴图族名: BASIC/MEDIUM/HARD 用单字母,WHITE HARD 一族全部是 ``wh`` 后缀
-/// (宝珠底 main_dif_base_wh、大字 main_dif_wh、数字 main_difas_wh_NN);
-/// SPECIAL 与文件谱面没有字形,归入白紫族。
-function difasKey(diff) {
-  return diff === 'b' || diff === 'm' || diff === 'h' ? diff : 'wh';
-}
-
-/// 原版宝珠里的等级数字是烘焙字形: ``main_difas_<族>_NN`` 是等级 NN+1 的完整数字
-/// (一张图,不用拼接),文件里没有 level 1 的字形(difas_00 就是「1」)。
-function difDigits(diff, level) {
-  const holder = document.createElement('span');
-  holder.className = 'lv-digits';
-  if (!Number.isFinite(level) || level < 1 || level > 15) return holder;
-  const family = difasKey(diff);
-  const img = document.createElement('img');
-  img.alt = String(level);
-  img.src = uiUrl(`main_difas_${family}_${String(level - 1).padStart(2, '0')}`);
-  holder.appendChild(img);
-  return holder;
-}
-
-function renderDetail() {
-  const song = state.browse ? catalog.findSong(state.browse.id) : null;
-  const detail = $('detail');
-  detail.classList.toggle('empty-detail', !song);
-  $('decide').disabled = !song;
-
-  const diffnameImg = $('detailDiffname');
-  const jacketBox = $('detailJacket');
-  jacketBox.replaceChildren();
-  if (song) {
-    const jacketUrl = coverUrl(song);
-    if (jacketUrl) {
-      const img = document.createElement('img');
-      img.alt = '';
-      img.src = jacketUrl;
-      img.addEventListener('error', () => img.remove());
-      jacketBox.appendChild(img);
-    }
-    $('detailTitle').textContent = song.title;
-    $('detailArtist').textContent = song.artist || '—';
-    $('detailBpm').textContent = '…';
-    fillDetailBpm(song, state.browse.diff);
-    // 原版大字: WHITE HARD 就是紫色的 HARD,文件名后缀是 wh
-    const nameKey = ['b', 'm', 'h'].includes(state.browse.diff) ? state.browse.diff : 'wh';
-    diffnameImg.src = uiUrl(`main_dif_${nameKey}`);
-    diffnameImg.alt = DIFF_NAMES[state.browse.diff] || '';
-    diffnameImg.classList.remove('hidden');
-  } else {
-    $('detailTitle').textContent = '从下方选择乐曲';
-    $('detailArtist').textContent = '—';
-    $('detailBpm').textContent = '—';
-    diffnameImg.classList.add('hidden');
-  }
-
-  // 原版只有三个宝珠槽: BASIC / MEDIUM / HARD。WHITE HARD 不是第四个槽,
-  // 而是 HARD 槽的切换态——再点一次已选中的 HARD 宝珠在两者之间翻转。
-  const orbs = $('detailOrbs');
-  orbs.replaceChildren();
-  if (!song) return;
-  const slots = [
-    { diffs: ['b'], name: 'b' },
-    { diffs: ['m'], name: 'm' },
-    { diffs: ['h', 'w'], name: 'h' },
-  ];
-  if (!slots.some(({ diffs }) => diffs.some((diff) => song.charts[diff])) && song.charts.x) {
-    slots[2] = { diffs: ['x'], name: 'h' };
-  }
-  for (const slot of slots) {
-    const available = slot.diffs.filter((diff) => song.charts[diff]);
-    const current = available.includes(state.browse.diff);
-    // HARD 槽未选中时总是显示红色 HARD;只有选中后循环到 WHITE HARD 才变白紫
-    const shownDiff = current ? state.browse.diff : slot.diffs[0] && song.charts[slot.diffs[0]] ? slot.diffs[0] : available[0];
-    const chart = shownDiff ? song.charts[shownDiff] : null;
-    const key = difasKey(shownDiff ?? slot.diffs[0]);
-    // 有 WHITE HARD 的曲子,HARD 槽交错叠放两颗宝珠:备用珠缩小退到左后方露出一截,
-    // 一眼可知还有另一个难度(原版做法)。前台珠全尺寸,选中哪个哪个在前。
-    const stacked = slot.name === 'h' && song.charts.h && song.charts.w;
-    const frontDiff = stacked && current && state.browse.diff === 'w' ? 'w' : 'h';
-    const backDiff = frontDiff === 'w' ? 'h' : 'w';
-
-    const orb = document.createElement('button');
-    orb.type = 'button';
-    orb.className = `dslot ${key}${stacked ? ' stacked' : ''}`;
-    orb.dataset.diff = shownDiff ?? slot.diffs[0];
-    orb.disabled = !chart;
-    orb.classList.toggle('available', Boolean(chart));
-    orb.classList.toggle('current', current);
-    orb.title = chart
-      ? `${DIFF_NAMES[shownDiff] || shownDiff} · level ${chart.level ?? '?'}`
-      : `${DIFF_NAMES[slot.diffs[0]]} · 无此难度`;
-
-    if (stacked) {
-      const backChart = song.charts[backDiff];
-      const backKey = difasKey(backDiff);
-      const back = document.createElement('span');
-      back.className = 'dslot-back';
-      back.title = `${DIFF_NAMES[backDiff]} · level ${backChart.level ?? '?'}`;
-      const backBanner = document.createElement('img');
-      backBanner.className = 'dslot-back-banner';
-      backBanner.alt = '';
-      backBanner.src = uiUrl(`main_dif_title_${backKey === 'wh' ? 'wh' : backKey}`);
-      back.appendChild(backBanner);
-      const backBall = document.createElement('span');
-      backBall.className = 'dslot-back-orb';
-      backBall.style.backgroundImage = `url("${uiUrl(`main_dif_base_${backKey}`)}")`;
-      back.appendChild(backBall);
-      const backDigits = difDigits(backDiff, backChart.level);
-      backDigits.classList.add('dslot-back-digits');
-      back.appendChild(backDigits);
-      orb.appendChild(back);
-    }
-
-    const banner = document.createElement('img');
-    banner.className = 'dslot-banner';
-    banner.alt = '';
-    banner.src = uiUrl(`main_dif_title_${key === 'wh' ? 'wh' : slot.name}`);
-    orb.appendChild(banner);
-
-    const ball = document.createElement('span');
-    ball.className = 'dslot-orb';
-    ball.style.backgroundImage = `url("${uiUrl(`main_dif_base_${key}`)}")`;
-    orb.appendChild(ball);
-
-    const digits = difDigits(shownDiff ?? slot.diffs[0], chart?.level);
-    digits.classList.add('dslot-digits');
-    orb.appendChild(digits);
-
-    if (chart?.type4) {
-      const mark = document.createElement('span');
-      mark.className = 'lv-type4-mark';
-      mark.title = 'type 4（开关长条）';
-      orb.appendChild(mark);
-    }
-    if (chart) {
-      orb.addEventListener('click', (event) => {
-        if (!state.browse || state.browse.id !== song.id) return;
-        let next = available[0];
-        if (available.includes(state.browse.diff)) {
-          next = available[(available.indexOf(state.browse.diff) + 1) % available.length];
-        }
-        if (stacked) {
-          // 点中后方露出的一截(前台珠左缘 0.3H 之前)直接选中那个难度,不必先翻过前台
-          const rect = orb.getBoundingClientRect();
-          if (event.clientX - rect.left < rect.height * 0.3 && state.browse.diff !== backDiff) {
-            next = backDiff;
-          }
-        }
-        state.browse = { id: song.id, diff: next };
-        markSelection();
-        refreshCards(song.id);
-        renderDetail();
-      });
-      orb.addEventListener('dblclick', () => decidePlay());
-    }
-    orbs.appendChild(orb);
-  }
-}
-
-/// The chart JSON carries the BPM table; read it once per path and cache it so the detail panel
-/// can show BPM before the chart is loaded.
-async function fillDetailBpm(song, diff) {
-  const path = song.charts?.[diff]?.path;
-  const box = $('detailBpm');
-  const apply = (bpm) => {
-    if (state.browse?.id === song.id) box.textContent = bpm != null ? String(Math.round(bpm)) : '—';
-  };
-  if (!path) {
-    apply(state.trackMeta?.id === song.id ? state.loaded?.info?.start_bpm : null);
-    return;
-  }
-  apply(await catalog.chartBpm(path));
 }
 
 function decidePlay() {
@@ -1772,7 +1616,7 @@ function bindUi() {
         state.browse = { id: song.id, diff };
         markSelection();
         refreshCards(song.id);
-        renderDetail();
+        detailView.render();
       }
     }
   });
