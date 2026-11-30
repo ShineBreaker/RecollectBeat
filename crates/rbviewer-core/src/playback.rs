@@ -8,7 +8,9 @@
 use std::collections::HashMap;
 
 use rbchart::{Chart, Kind};
-use rbsim::{Actor, OnTimeOpponent, Runtime, Sim};
+#[cfg(test)]
+use rbsim::Actor;
+use rbsim::Runtime;
 use serde::Serialize;
 
 use crate::info::ChartInfo;
@@ -17,7 +19,9 @@ use crate::{frame_at_time, time_at_frame, LOGIC_HZ};
 
 mod capture;
 pub use capture::{CaptureObs, CaptureReport};
+mod engine;
 mod scene_render;
+use engine::Engine;
 use scene_render::{preview_visible, scene_note, NoteVisual, TrailStore};
 #[cfg(test)]
 use scene_render::{route_body_angle, route_target_speed, switch_body_on};
@@ -108,90 +112,6 @@ pub struct GameState {
     pub counters: [[u32; 5]; 2],
     pub events: usize,
     pub hash: u64,
-}
-
-enum Engine {
-    Game(Box<Sim>),
-    Preview(PreviewEngine),
-}
-
-impl Engine {
-    fn build(runtime: &Runtime, first_frame: i32, mode: Mode) -> Engine {
-        match mode {
-            Mode::Game => Engine::Game(Box::new(Sim::new(
-                runtime.clone(),
-                first_frame,
-                Box::new(OnTimeOpponent),
-            ))),
-            Mode::Auto => Engine::Game(Box::new(Sim::new_autoplay(runtime.clone(), first_frame))),
-            Mode::Preview => Engine::Preview(PreviewEngine::new(runtime, first_frame)),
-        }
-    }
-
-    fn frame(&self) -> i32 {
-        match self {
-            Engine::Game(sim) => sim.frame(),
-            Engine::Preview(preview) => preview.frame,
-        }
-    }
-
-    fn step_to(&mut self, target: i32, runtime: &Runtime, trails: &mut TrailStore) {
-        match self {
-            Engine::Game(sim) => {
-                while sim.frame() < target {
-                    sim.step(&[]);
-                    trails.record(sim.frame(), sim.actors());
-                    sim.compact_dead_actors();
-                }
-            }
-            Engine::Preview(preview) => {
-                while preview.frame < target {
-                    preview.step(runtime);
-                    trails.record(preview.frame, &preview.actors);
-                }
-            }
-        }
-    }
-}
-
-/// Preview driver: every note is spawned at its chart start, nothing is judged, and an object is
-/// culled once its route has been traversed. This is a chart-reading view, not the game.
-struct PreviewEngine {
-    actors: Vec<Actor>,
-    spawn_order: Vec<usize>,
-    cursor: usize,
-    frame: i32,
-}
-
-impl PreviewEngine {
-    fn new(runtime: &Runtime, first_frame: i32) -> PreviewEngine {
-        let mut spawn_order: Vec<usize> = (0..runtime.len()).collect();
-        spawn_order.sort_by_key(|&i| (runtime.note(i).start_frames, i));
-        PreviewEngine {
-            actors: Vec::with_capacity(runtime.len()),
-            spawn_order,
-            cursor: 0,
-            frame: first_frame - 1,
-        }
-    }
-
-    fn step(&mut self, runtime: &Runtime) {
-        self.frame += 1;
-        let frame = self.frame;
-        for actor in &mut self.actors {
-            let note = runtime.note(actor.note_index);
-            actor.advance(frame, runtime.bpm_at(note.arrival()), note.is_source);
-        }
-        while self.cursor < self.spawn_order.len() {
-            let index = self.spawn_order[self.cursor];
-            let note = runtime.note(index);
-            if note.start_frames > frame {
-                break;
-            }
-            self.actors.push(Actor::spawn(note, frame));
-            self.cursor += 1;
-        }
-    }
 }
 
 /// A chart plus its runtime table, an engine and a time cursor.
@@ -316,10 +236,7 @@ impl Playback {
     }
 
     fn refresh_point_events(&mut self) {
-        let events = match &self.engine {
-            Engine::Game(sim) => sim.log().events(),
-            Engine::Preview(_) => return,
-        };
+        let events = self.engine.judgement_events();
         for event in &events[self.point_event_cursor..] {
             let kept = match event.kind {
                 rbsim::EventKind::PointKeep => true,
@@ -345,60 +262,57 @@ impl Playback {
     /// chart-reader list.
     pub fn scene(&self) -> Scene {
         let mut notes = Vec::new();
-        let (opponent_gauge, opponent_reflect_active) = match &self.engine {
-            Engine::Game(sim) if sim.players()[1].gauge >= 500 => (sim.players()[1].gauge, true),
-            Engine::Game(sim) => (sim.players()[1].gauge, false),
-            Engine::Preview(_) => (0, false),
-        };
-        match &self.engine {
-            Engine::Game(sim) => {
-                let gold_index = if opponent_reflect_active {
-                    sim.actors()
-                        .iter()
-                        .filter(|actor| {
-                            actor.alive && !actor.head_done && !self.visuals[actor.note_index].local
-                        })
-                        .min_by_key(|actor| actor.c0)
-                        .map(|actor| actor.note_index)
-                } else {
-                    None
-                };
-                let frame = sim.frame();
-                for actor in sim.actors() {
-                    if !actor.alive {
-                        continue;
-                    }
-                    let visual = &self.visuals[actor.note_index];
-                    if !visual.local && !self.options.show_opponent {
-                        continue;
-                    }
-                    notes.push(scene_note(
-                        actor,
-                        visual,
-                        self.runtime.note(actor.note_index),
-                        gold_index == Some(actor.note_index),
-                        &self.trails,
-                        frame,
-                        self.point_events.get(&actor.note_index).map(Vec::as_slice),
-                    ));
+        let players = self.engine.players();
+        let (opponent_gauge, opponent_reflect_active) = players
+            .map(|players| (players[1].gauge, players[1].gauge >= 500))
+            .unwrap_or((0, false));
+        let actors = self.engine.actors();
+        if players.is_some() {
+            let gold_index = if opponent_reflect_active {
+                actors
+                    .iter()
+                    .filter(|actor| {
+                        actor.alive && !actor.head_done && !self.visuals[actor.note_index].local
+                    })
+                    .min_by_key(|actor| actor.c0)
+                    .map(|actor| actor.note_index)
+            } else {
+                None
+            };
+            let frame = self.engine.frame();
+            for actor in actors {
+                if !actor.alive {
+                    continue;
                 }
+                let visual = &self.visuals[actor.note_index];
+                if !visual.local && !self.options.show_opponent {
+                    continue;
+                }
+                notes.push(scene_note(
+                    actor,
+                    visual,
+                    self.runtime.note(actor.note_index),
+                    gold_index == Some(actor.note_index),
+                    &self.trails,
+                    frame,
+                    self.point_events.get(&actor.note_index).map(Vec::as_slice),
+                ));
             }
-            Engine::Preview(preview) => {
-                let frame = preview.frame;
-                for actor in &preview.actors {
-                    if !preview_visible(actor, self.runtime.note(actor.note_index)) {
-                        continue;
-                    }
-                    notes.push(scene_note(
-                        actor,
-                        &self.visuals[actor.note_index],
-                        self.runtime.note(actor.note_index),
-                        false,
-                        &self.trails,
-                        frame,
-                        None,
-                    ));
+        } else {
+            let frame = self.engine.frame();
+            for actor in actors {
+                if !preview_visible(actor, self.runtime.note(actor.note_index)) {
+                    continue;
                 }
+                notes.push(scene_note(
+                    actor,
+                    &self.visuals[actor.note_index],
+                    self.runtime.note(actor.note_index),
+                    false,
+                    &self.trails,
+                    frame,
+                    None,
+                ));
             }
         }
         Scene {
@@ -415,29 +329,21 @@ impl Playback {
 
     /// Judgement hash of the current game-mode state. `None` in preview mode.
     pub fn hash(&self) -> Option<u64> {
-        match &self.engine {
-            Engine::Game(sim) => Some(sim.log().hash()),
-            Engine::Preview(_) => None,
-        }
+        self.engine.judgement_hash()
     }
 
     pub fn game_state(&self) -> Option<GameState> {
-        match &self.engine {
-            Engine::Game(sim) => {
-                let players = sim.players();
-                Some(GameState {
-                    frame: sim.frame(),
-                    score: [players[0].score, players[1].score],
-                    combo: [players[0].combo, players[1].combo],
-                    max_combo: [players[0].max_combo, players[1].max_combo],
-                    gauge: [players[0].gauge, players[1].gauge],
-                    counters: [players[0].counters, players[1].counters],
-                    events: sim.log().events().len(),
-                    hash: sim.log().hash(),
-                })
-            }
-            Engine::Preview(_) => None,
-        }
+        let players = self.engine.players()?;
+        Some(GameState {
+            frame: self.engine.frame(),
+            score: [players[0].score, players[1].score],
+            combo: [players[0].combo, players[1].combo],
+            max_combo: [players[0].max_combo, players[1].max_combo],
+            gauge: [players[0].gauge, players[1].gauge],
+            counters: [players[0].counters, players[1].counters],
+            events: self.engine.judgement_events().len(),
+            hash: self.engine.judgement_hash().unwrap_or_default(),
+        })
     }
 
     pub fn chart(&self) -> &Chart {
@@ -491,10 +397,7 @@ impl Playback {
     /// Judgement events produced so far. Game and AutoPlay use the same log; Preview has none.
     /// The front end polls this after each `advance_to` to drive hit sounds.
     pub fn judgement_events(&self) -> &[rbsim::JudgementEvent] {
-        match &self.engine {
-            Engine::Game(sim) => sim.log().events(),
-            Engine::Preview(_) => &[],
-        }
+        self.engine.judgement_events()
     }
 
     /// Object onsets per equal-width bin over `[first_time, end_time]`.
