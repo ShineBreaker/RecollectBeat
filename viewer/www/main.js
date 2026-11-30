@@ -130,7 +130,7 @@ async function main() {
       return loadChartFromPath(path);
     },
     async loadSong(id, diff) {
-      const song = findSong(id);
+      const song = catalog.findSong(id);
       if (!song) throw new Error(`unknown song ${id}`);
       return loadSong(song, diff);
     },
@@ -187,7 +187,7 @@ async function main() {
     library: () => ({
       source: catalog.source,
       total: catalog.songs.length,
-      shown: filteredSongs().length,
+      shown: catalog.filtered(state.filters).length,
       charts: catalog.chartCount(),
       type4: catalog.type4ChartCount(),
       audio: catalog.audioCount(),
@@ -206,7 +206,7 @@ async function main() {
         jacket: song.jacket,
         charts: Object.keys(song.charts),
       })),
-    song: (id) => findSong(id) ?? null,
+    song: (id) => catalog.findSong(id) ?? null,
     validateCapture(observationsJson, frameOffset = 0) {
       const report = state.viewer.validateCapture(observationsJson, frameOffset);
       state.eventCursor = null;
@@ -272,7 +272,7 @@ async function handleUrlParams() {
     if (params.has('chart')) {
       await loadChartFromPath(params.get('chart'));
     } else if (params.has('song')) {
-      const song = findSong(params.get('song'));
+      const song = catalog.findSong(params.get('song'));
       if (song) {
         const diff = params.get('diff');
         await loadSong(song, diff && song.charts[diff] ? diff : preferredDiff(song));
@@ -466,7 +466,7 @@ async function loadChartFromPath(path, meta = null) {
   const text = await catalog.chartText(path);
   const name = path.split('/').pop() || path;
   if (!meta) {
-    const found = findSongByPath(path);
+    const found = catalog.findSongByPath(path);
     if (found) {
       meta = {
         id: found.song.id,
@@ -699,18 +699,6 @@ async function initLibrary() {
   renderLibrary();
 }
 
-function findSong(id) {
-  return catalog.findSong(id);
-}
-
-function findSongByPath(path) {
-  return catalog.findSongByPath(path);
-}
-
-function filteredSongs() {
-  return catalog.filtered(state.filters);
-}
-
 let renderQueued = false;
 function scheduleRender() {
   if (renderQueued) return;
@@ -722,7 +710,7 @@ function scheduleRender() {
 }
 
 function renderLibrary() {
-  const list = filteredSongs();
+  const list = catalog.filtered(state.filters);
   const fragment = document.createDocumentFragment();
   for (const song of list) fragment.appendChild(songRow(song));
   $('songList').replaceChildren(fragment);
@@ -851,10 +839,6 @@ function markSelection() {
   }
 }
 
-function chartPathFromSong(song, diff) {
-  return song?.charts?.[diff]?.path ?? null;
-}
-
 // ---------------------------------------------------------------- detail panel
 
 /// Select a song in the music-select sense: the card highlights, the detail panel shows it and
@@ -885,7 +869,7 @@ function selectBrowse(song) {
 }
 
 function refreshCards(songId) {
-  const song = findSong(songId);
+  const song = catalog.findSong(songId);
   const row = document.querySelector(`.song[data-song="${cssEscape(songId)}"]`);
   if (song && row) updateCard(row, song);
 }
@@ -912,7 +896,7 @@ function difDigits(diff, level) {
 }
 
 function renderDetail() {
-  const song = state.browse ? findSong(state.browse.id) : null;
+  const song = state.browse ? catalog.findSong(state.browse.id) : null;
   const detail = $('detail');
   detail.classList.toggle('empty-detail', !song);
   $('decide').disabled = !song;
@@ -1065,7 +1049,7 @@ async function fillDetailBpm(song, diff) {
 }
 
 function decidePlay() {
-  const song = state.browse ? findSong(state.browse.id) : null;
+  const song = state.browse ? catalog.findSong(state.browse.id) : null;
   if (!song) return;
   loadSong(song, state.browse.diff).then((loaded) => {
     if (loaded) startClock();
@@ -1650,13 +1634,13 @@ function bindUi() {
   $('songList').addEventListener('click', (event) => {
     const row = event.target.closest('.song');
     if (!row) return;
-    const song = findSong(row.dataset.song);
+    const song = catalog.findSong(row.dataset.song);
     if (song) selectBrowse(song);
   });
   $('songList').addEventListener('dblclick', (event) => {
     const row = event.target.closest('.song');
     if (!row) return;
-    const song = findSong(row.dataset.song);
+    const song = catalog.findSong(row.dataset.song);
     if (song) {
       if (state.browse?.id !== song.id) selectBrowse(song);
       decidePlay();
@@ -1667,7 +1651,7 @@ function bindUi() {
     const row = event.target.closest('.song');
     if (!row) return;
     event.preventDefault();
-    const song = findSong(row.dataset.song);
+    const song = catalog.findSong(row.dataset.song);
     if (!song) return;
     if (event.key === 'Enter' && state.browse?.id === song.id) decidePlay();
     else selectBrowse(song);
@@ -1689,7 +1673,7 @@ function bindUi() {
     state.useSongAudio = $('useSongAudio').checked;
     if (!state.useSongAudio && audio.kindName() === 'song') audio.clear();
     if (state.useSongAudio) {
-      const song = state.selection ? findSong(state.selection.id) : null;
+      const song = state.selection ? catalog.findSong(state.selection.id) : null;
       if (song) loadSongAudio(song);
     }
   });
@@ -1796,7 +1780,7 @@ function bindUi() {
       $('hiSpeed').value = next;
       applyOptions();
     } else if (['1', '2', '3', '4'].includes(event.key)) {
-      const song = state.browse ? findSong(state.browse.id) : null;
+      const song = state.browse ? catalog.findSong(state.browse.id) : null;
       const diff = ['b', 'm', 'h', 'w'][Number(event.key) - 1];
       if (song?.charts?.[diff]) {
         state.browse = { id: song.id, diff };

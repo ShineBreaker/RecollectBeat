@@ -145,6 +145,9 @@ function architectureBoundary() {
   for (const endpoint of ['/api/library', '/api/charts', '/library/audio/', '/library/sfx/']) {
     assert.equal(main.includes(endpoint), false, `main.js must not own ${endpoint}`);
   }
+  for (const wrapper of ['function findSong(', 'function findSongByPath(', 'function filteredSongs(']) {
+    assert.equal(main.includes(wrapper), false, `main.js must not wrap ${wrapper}`);
+  }
   assert.equal(library.includes('document'), false, 'library catalog must remain DOM-free');
 }
 
