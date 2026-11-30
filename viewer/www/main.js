@@ -461,6 +461,7 @@ async function loadChartText(text, name) {
     state.chartJson = null;
   }
   applyLoaded(loaded);
+  synchronizeViewerAt(state.time);
   refreshDensity();
   updateTrackLabel();
   // 移动端曲库是全屏覆盖: 谱面一载入就收起它露出画面(桌面并排布局不需要)。
@@ -545,9 +546,6 @@ function applyLoaded(loaded, keepTime = false) {
   if (!keepTime) state.time = loaded.time;
   state.time = clamp(state.time, state.first, state.end);
   state.hud = null;
-  state.eventCursor = null;
-  state.lastRenderedTime = null;
-  state.lastTimelineTime = null;
 
   $('playPause').disabled = false;
   $('restart').disabled = false;
