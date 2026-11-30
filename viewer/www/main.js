@@ -19,6 +19,7 @@ import { AudioEngine } from './audio.mjs';
 import { SkinCatalog, uiUrl } from './skin.mjs';
 import { DetailView } from './detail.mjs';
 import { SongCardView, availableDiffs } from './cards.mjs';
+import { keyboardShortcut } from './keyboard.mjs';
 import { ViewerBridge } from './viewer.mjs';
 import { binAtTime, densityFromChart, frameAtTime, timeAtX, xAtTime } from './timeline.mjs';
 import { cycleLoop, normalizeLoop } from './loop.mjs';
@@ -1469,63 +1470,62 @@ function bindUi() {
   $('runToEnd').addEventListener('click', runToEnd);
 
   window.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') {
-      setSettingsOpen(false);
-      return;
-    }
-    const tag = event.target?.tagName;
-    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
-    if (event.code === 'Space') {
-      event.preventDefault();
-      if (state.playing) stopClock();
-      else startClock();
-    } else if (event.key === 'ArrowLeft') {
-      event.preventDefault();
-      seekBy(event.shiftKey ? -1 / 60 : -2);
-    } else if (event.key === 'ArrowRight') {
-      event.preventDefault();
-      seekBy(event.shiftKey ? 1 / 60 : 2);
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      seekBy(-10);
-    } else if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      seekBy(10);
-    } else if (event.key === 'Home') {
-      event.preventDefault();
-      seekTo(state.first);
-    } else if (event.key === 'Enter') {
-      if (!state.settingsOpen && state.browse) {
-        event.preventDefault();
+    const action = keyboardShortcut(event, {
+      settingsOpen: state.settingsOpen,
+      hasBrowse: Boolean(state.browse),
+    });
+    if (!action) return;
+    if (action.preventDefault) event.preventDefault();
+    switch (action.type) {
+      case 'close-settings':
+        setSettingsOpen(false);
+        break;
+      case 'toggle-play':
+        if (state.playing) stopClock();
+        else startClock();
+        break;
+      case 'seek':
+        seekBy(action.delta);
+        break;
+      case 'seek-home':
+        seekTo(state.first);
+        break;
+      case 'decide':
         decidePlay();
+        break;
+      case 'cycle-loop':
+        if (state.loaded) cycleAb();
+        break;
+      case 'toggle-settings':
+        setSettingsOpen(!state.settingsOpen);
+        break;
+      case 'toggle-library':
+        toggleLibrary();
+        break;
+      case 'toggle-opponent':
+        $('showOpponent').checked = !$('showOpponent').checked;
+        applyOptions();
+        break;
+      case 'cycle-hi-speed': {
+        const values = ['1', '1.5', '2', '2.5', '3', '3.5', '4'];
+        const index = values.indexOf($('hiSpeed').value);
+        const next = values[(index + action.direction + values.length) % values.length];
+        $('hiSpeed').value = next;
+        applyOptions();
+        break;
       }
-    } else if (event.key.toLowerCase() === 'r') {
-      seekTo(state.first);
-    } else if (event.key.toLowerCase() === 'a') {
-      if (state.loaded) cycleAb();
-    } else if (event.key.toLowerCase() === 'c') {
-      setSettingsOpen(!state.settingsOpen);
-    } else if (event.key.toLowerCase() === 'l') {
-      toggleLibrary();
-    } else if (event.key.toLowerCase() === 'o') {
-      $('showOpponent').checked = !$('showOpponent').checked;
-      applyOptions();
-    } else if (event.key.toLowerCase() === 'h') {
-      const values = ['1', '1.5', '2', '2.5', '3', '3.5', '4'];
-      const index = values.indexOf($('hiSpeed').value);
-      const step = event.shiftKey ? -1 : 1;
-      const next = values[(index + step + values.length) % values.length];
-      $('hiSpeed').value = next;
-      applyOptions();
-    } else if (['1', '2', '3', '4'].includes(event.key)) {
-      const song = state.browse ? catalog.findSong(state.browse.id) : null;
-      const diff = ['b', 'm', 'h', 'w'][Number(event.key) - 1];
-      if (song?.charts?.[diff]) {
-        state.browse = { id: song.id, diff };
-        markSelection();
-        refreshCards(song.id);
-        detailView.render();
+      case 'select-difficulty': {
+        const song = state.browse ? catalog.findSong(state.browse.id) : null;
+        if (song?.charts?.[action.diff]) {
+          state.browse = { id: song.id, diff: action.diff };
+          markSelection();
+          refreshCards(song.id);
+          detailView.render();
+        }
+        break;
       }
+      default:
+        break;
     }
   });
 
