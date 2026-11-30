@@ -20,12 +20,13 @@ use web_sys::HtmlCanvasElement;
 use crate::app::js_error;
 
 mod background;
+mod background_cache;
 mod diagnostics;
 mod notes;
 mod primitives;
 mod scene_instances;
 mod skin;
-use background::build_background;
+use background_cache::BackgroundCache;
 use diagnostics::DiagnosticsHandle;
 use primitives::clear_color;
 use scene_instances::SceneInstanceBuilder;
@@ -121,9 +122,7 @@ pub struct Renderer {
     instances: wgpu::Buffer,
     instance_capacity: usize,
     instance_data: Vec<Instance>,
-    background_instances: Vec<Instance>,
-    background_key: Option<BackgroundKey>,
-    uploaded_background_key: Option<BackgroundKey>,
+    background_cache: BackgroundCache,
     scene_instances: SceneInstanceBuilder,
     skin: Option<Skin>,
     surface_srgb: bool,
@@ -131,14 +130,6 @@ pub struct Renderer {
     object_scale: f32,
     multi_fx: MultiFx,
     diagnostics: DiagnosticsHandle,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct BackgroundKey {
-    show_opponent: bool,
-    geo: [i32; 6],
-    skin_enabled: bool,
-    surface_srgb: bool,
 }
 
 impl Renderer {
@@ -298,9 +289,7 @@ impl Renderer {
             instances,
             instance_capacity,
             instance_data: Vec::with_capacity(instance_capacity),
-            background_instances: Vec::with_capacity(64),
-            background_key: None,
-            uploaded_background_key: None,
+            background_cache: BackgroundCache::new(),
             scene_instances: SceneInstanceBuilder::new(),
             skin: None,
             surface_srgb,
@@ -403,7 +392,7 @@ impl Renderer {
 
         let sprite_count = manifest.sprites.len();
         let role_count = manifest.roles.len();
-        self.background_key = None;
+        self.background_cache.invalidate();
         self.skin = Some(Skin {
             sprites: manifest.sprites,
             roles: manifest.roles,
@@ -423,7 +412,7 @@ impl Renderer {
         if let Some(skin) = &mut self.skin {
             if skin.enabled != enabled {
                 skin.enabled = enabled;
-                self.background_key = None;
+                self.background_cache.invalidate_upload();
             }
         }
     }
@@ -447,31 +436,9 @@ impl Renderer {
         let instances = &mut self.instance_data;
         let skin = self.skin.as_ref().filter(|skin| skin.enabled);
         let geo = scene.map(|scene| scene.geo).unwrap_or_default();
-        let background_key = BackgroundKey {
-            show_opponent,
-            geo: [
-                geo.line_local,
-                geo.line_opponent,
-                geo.aux_local,
-                geo.aux_opponent,
-                geo.entry_local,
-                geo.entry_opponent,
-            ],
-            skin_enabled: skin.is_some(),
-            surface_srgb: self.surface_srgb,
-        };
-        if self.background_key != Some(background_key) {
-            self.background_instances.clear();
-            build_background(
-                &mut self.background_instances,
-                show_opponent,
-                geo,
-                self.surface_srgb,
-                skin,
-            );
-            self.background_key = Some(background_key);
-        }
-        instances.extend_from_slice(&self.background_instances);
+        self.background_cache
+            .prepare(show_opponent, geo, self.surface_srgb, skin);
+        instances.extend_from_slice(self.background_cache.instances());
         if let Some(scene) = scene {
             self.scene_instances.push_scene_instances(
                 instances,
@@ -486,20 +453,14 @@ impl Renderer {
         if instances.len() > self.instance_capacity {
             self.instance_capacity = instances.len().next_power_of_two();
             self.instances = create_instance_buffer(&self.device, self.instance_capacity);
-            self.uploaded_background_key = None;
+            self.background_cache.invalidate_upload();
         }
-        if self.uploaded_background_key != self.background_key {
-            self.queue.write_buffer(
-                &self.instances,
-                0,
-                bytemuck::cast_slice(&self.background_instances),
-            );
-            self.uploaded_background_key = self.background_key;
-        }
+        self.background_cache
+            .upload_if_changed(&self.queue, &self.instances);
         self.queue.write_buffer(
             &self.instances,
-            (self.background_instances.len() * size_of::<Instance>()) as u64,
-            bytemuck::cast_slice(&instances[self.background_instances.len()..]),
+            (self.background_cache.len() * size_of::<Instance>()) as u64,
+            bytemuck::cast_slice(&instances[self.background_cache.len()..]),
         );
 
         let (scale, offset) = view_transform(self.config.width, self.config.height);
