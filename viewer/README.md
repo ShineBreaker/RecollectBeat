@@ -172,6 +172,7 @@ node tests/skin.mjs
 node tests/viewer.mjs
 node tests/timeline.mjs
 node tests/options.mjs
+node tests/url.mjs
 node tests/architecture.mjs
 node tests/browser.mjs
 ```
@@ -188,7 +189,8 @@ node tests/browser.mjs
 - `tests/viewer.mjs` 使用 fake wasm binding 验证 JSON 快照解析、可选导出回退和生成绑定边界；
 - `tests/timeline.mjs` 验证谱面密度回退、时间与像素换算、预卷和末端 bin 边界；
 - `tests/options.mjs` 验证播放选项的种子解析、模式回退、HI-SPEED 转换和快照回填；
-- `tests/architecture.mjs` 集中扫描页面与曲库、音频、皮肤、wasm、时间轴、选项模块的源码边界；
+- `tests/url.mjs` 验证 viewer 深链查询参数与歌曲历史 URL 的稳定契约；
+- `tests/architecture.mjs` 集中扫描页面与曲库、音频、皮肤、wasm、时间轴、选项、URL 模块的源码边界；
 
 - 页面默认模式是 `auto`，双侧默认绘制；
 - `/api/library` 返回曲包条目，封面 `/library/cover/<歌曲目录>` 可加载；

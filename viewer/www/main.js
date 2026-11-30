@@ -20,10 +20,10 @@ import { AudioEngine } from './audio.mjs';
 import { SkinCatalog, uiUrl } from './skin.mjs';
 import { ViewerBridge } from './viewer.mjs';
 import { binAtTime, densityFromChart, frameAtTime, timeAtX, xAtTime } from './timeline.mjs';
+import { parseViewerUrl, songUrl } from './url.mjs';
 import {
   controlsFromSnapshot,
   normalizeMode,
-  parseMode,
   readOptions as readOptionsFromFields,
 } from './options.mjs';
 
@@ -240,55 +240,49 @@ async function main() {
 }
 
 async function handleUrlParams() {
-  const params = new URLSearchParams(window.location.search);
-  const mode = params.get('mode');
-  const parsedMode = parseMode(mode);
-  if (parsedMode) $('mode').value = parsedMode;
-  if (params.has('side')) $('playerSide').value = params.get('side') === '1' ? '1' : '0';
-  if (params.has('seed')) $('seed').value = params.get('seed');
-  if (params.has('opponent')) $('showOpponent').checked = params.get('opponent') !== '0';
-  if (params.get('settings') === '1') setSettingsOpen(true);
-  if (params.has('speed')) setSpeed(params.get('speed'));
-  if (params.has('hispeed')) {
-    const hs = Number(params.get('hispeed'));
-    if (Number.isFinite(hs) && hs >= 1 && hs <= 4) $('hiSpeed').value = String(hs);
+  const route = parseViewerUrl(window.location.href);
+  if (route.mode) $('mode').value = route.mode;
+  if (route.side != null) $('playerSide').value = route.side;
+  if (route.seed != null) $('seed').value = route.seed;
+  if (route.opponent != null) $('showOpponent').checked = route.opponent;
+  if (route.settings) setSettingsOpen(true);
+  if (route.speed != null) setSpeed(route.speed);
+  if (route.hiSpeed != null) $('hiSpeed').value = String(route.hiSpeed);
+  if (route.filters.query != null) {
+    $('search').value = route.filters.query;
+    state.filters.query = route.filters.query;
   }
-  if (params.has('q')) {
-    $('search').value = params.get('q');
-    state.filters.query = $('search').value;
+  if (route.filters.version != null) {
+    $('versionFilter').value = route.filters.version;
+    state.filters.version = route.filters.version;
   }
-  if (params.has('version')) {
-    $('versionFilter').value = params.get('version');
-    state.filters.version = $('versionFilter').value;
+  if (route.filters.diff != null) {
+    $('diffFilter').value = route.filters.diff;
+    state.filters.diff = route.filters.diff;
   }
-  if (params.has('diffFilter')) {
-    $('diffFilter').value = params.get('diffFilter');
-    state.filters.diff = $('diffFilter').value;
+  if (route.filters.sort != null) {
+    $('sort').value = route.filters.sort;
+    state.filters.sort = route.filters.sort;
   }
-  if (params.has('sort')) {
-    $('sort').value = params.get('sort');
-    state.filters.sort = $('sort').value;
-  }
-  if (params.has('q') || params.has('version') || params.has('diffFilter') || params.has('sort')) {
+  if (route.filtersChanged) {
     renderLibrary();
   }
   await applyOptions();
 
   try {
-    if (params.has('chart')) {
-      await loadChartFromPath(params.get('chart'));
-    } else if (params.has('song')) {
-      const song = catalog.findSong(params.get('song'));
+    if (route.chart != null) {
+      await loadChartFromPath(route.chart);
+    } else if (route.song != null) {
+      const song = catalog.findSong(route.song);
       if (song) {
-        const diff = params.get('diff');
-        await loadSong(song, diff && song.charts[diff] ? diff : preferredDiff(song));
+        await loadSong(song, route.diff && song.charts[route.diff] ? route.diff : preferredDiff(song));
       }
     }
   } catch (error) {
     setStatus('载入失败：' + errorText(error), true, true);
   }
-  if (params.has('t')) seekTo(Number(params.get('t')));
-  if (params.get('playing') === '1') startClock();
+  if (route.time !== null) seekTo(route.time);
+  if (route.playing) startClock();
 }
 
 // ---------------------------------------------------------------- canvas / clock
@@ -1854,11 +1848,7 @@ async function runToEnd() {
 
 function updateUrl(songId, diff) {
   try {
-    const url = new URL(window.location.href);
-    url.searchParams.set('song', songId);
-    url.searchParams.set('diff', diff);
-    url.searchParams.delete('chart');
-    window.history.replaceState(null, '', url);
+    window.history.replaceState(null, '', songUrl(window.location.href, songId, diff));
   } catch {
     /* file:// or a sandboxed document */
   }

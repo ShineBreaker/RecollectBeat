@@ -34,6 +34,8 @@ const ownedByModules = [
   ['function frameAtTime', 'timeline.mjs'],
   ['function timeAtX', 'timeline.mjs'],
   ['function xAtTime', 'timeline.mjs'],
+  ['function parseViewerUrl', 'url.mjs'],
+  ['function songUrl', 'url.mjs'],
   ['function findSong(', 'library.mjs'],
   ['function findSongByPath(', 'library.mjs'],
   ['function filteredSongs(', 'library.mjs'],
@@ -43,11 +45,11 @@ for (const [needle, owner] of ownedByModules) {
   assert.equal(main.includes(needle), false, `main.js must not own ${needle}; use ${owner}`);
 }
 
-for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs', 'options.mjs']) {
+for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs', 'options.mjs', 'url.mjs']) {
   assert.equal(read(module).includes('document'), false, `${module} must remain DOM-free`);
 }
 
-for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs', 'options.mjs']) {
+for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs', 'options.mjs', 'url.mjs']) {
   assert.equal(main.includes(`from './${module}'`), true, `main.js must import ${module}`);
 }
 
@@ -68,4 +70,6 @@ assert.equal(main.includes('decodeAudioData'), false, 'main.js must not decode W
 assert.equal(main.includes('fetch('), false, 'main.js must not own resource reads');
 assert.equal(main.includes('Math.floor(state.time * 60'), false, 'main.js must use timeline.frameAtTime');
 assert.equal(main.includes('Math.floor(time * 60'), false, 'main.js must use timeline.frameAtTime');
+assert.equal(main.includes('URLSearchParams'), false, 'main.js must use url.parseViewerUrl');
+assert.equal(main.includes('new URL('), false, 'main.js must use url.songUrl');
 console.log('viewer architecture boundary tests passed');
