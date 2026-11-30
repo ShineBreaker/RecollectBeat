@@ -337,52 +337,38 @@ impl Viewer {
 
     /// Loaded chart summary, bounds and options.
     pub fn loaded_json(&self) -> String {
-        let Some(playback) = &self.playback else {
-            return json!({
-                "loaded": false,
-                "backend": self.renderer.backend(),
-                "options": self.options.snapshot(),
-            })
-            .to_string();
-        };
-        json!({
-            "loaded": true,
-            "name": self.chart_name,
-            "backend": self.renderer.backend(),
-            "first_time": playback.first_time(),
-            "end_time": playback.end_time(),
-            "duration": playback.duration_s(),
-            "time": playback.time_s(),
-            "frame": playback.frame(),
-            "info": playback.info(),
-            "options": self.options.snapshot(),
-        })
-        .to_string()
+        let mut value = self.base_snapshot();
+        if let Some(playback) = &self.playback {
+            value["name"] = json!(self.chart_name);
+            add_playback_fields(&mut value, playback);
+            value["info"] = json!(playback.info());
+        }
+        value.to_string()
     }
 }
 
 impl Viewer {
-    fn state_value(&self) -> Value {
-        let mut value = json!({
+    fn base_snapshot(&self) -> Value {
+        json!({
             "loaded": self.playback.is_some(),
-            "name": self.chart_name,
             "backend": self.renderer.backend(),
             "options": self.options.snapshot(),
-        });
+        })
+    }
+
+    fn state_value(&self) -> Value {
+        let mut value = self.base_snapshot();
+        value["name"] = json!(self.chart_name);
         let Some(playback) = &self.playback else {
             return value;
         };
+        add_playback_fields(&mut value, playback);
         let local = self
             .last_scene
             .as_ref()
             .map(|s| s.notes.iter().filter(|n| n.local).count())
             .unwrap_or(0);
         let total = self.last_scene.as_ref().map(|s| s.notes.len()).unwrap_or(0);
-        value["first_time"] = json!(playback.first_time());
-        value["end_time"] = json!(playback.end_time());
-        value["duration"] = json!(playback.duration_s());
-        value["time"] = json!(playback.time_s());
-        value["frame"] = json!(playback.frame());
         value["bpm"] = json!(self
             .last_scene
             .as_ref()
@@ -409,4 +395,12 @@ impl Viewer {
             .renderer
             .render(self.last_scene.as_ref(), show_opponent);
     }
+}
+
+fn add_playback_fields(value: &mut Value, playback: &Playback) {
+    value["first_time"] = json!(playback.first_time());
+    value["end_time"] = json!(playback.end_time());
+    value["duration"] = json!(playback.duration_s());
+    value["time"] = json!(playback.time_s());
+    value["frame"] = json!(playback.frame());
 }
