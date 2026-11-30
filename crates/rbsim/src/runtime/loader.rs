@@ -116,7 +116,7 @@ impl Runtime {
         for i in 0..n {
             let (kind, top) = (notes[i].kind, notes[i].top);
             let dur = match kind {
-                Kind::Long => notes[i].lol_frames + if top { 7 } else { 9 },
+                Kind::Long => notes[i].lol_frames + conflict_tail_offset(top),
                 Kind::SwitchLong => {
                     let points = &so_by_note[i];
                     let base = if points.is_empty() {
@@ -134,7 +134,7 @@ impl Runtime {
                                 - (chart.notes[i].starttime + chart.notes[i].flytime),
                         ))
                     };
-                    base + if top { 7 } else { 9 }
+                    base + conflict_tail_offset(top)
                 }
                 _ => {
                     if !notes[i].is_chained() {
@@ -154,7 +154,7 @@ impl Runtime {
                             + notes[cur].start_frames
                             - notes[i].start_frames;
                         if notes[cur].kind == Kind::Long {
-                            delta + notes[cur].lol_frames + if top { 7 } else { 9 }
+                            delta + notes[cur].lol_frames + conflict_tail_offset(top)
                         } else {
                             delta + 7
                         }
@@ -438,6 +438,15 @@ fn normalized_slot(position: i16) -> i32 {
     special_slot(i32::from(position)).unwrap_or_else(|| mapped_slot(i32::from(position)))
 }
 
+/// Tail offset included in the conflict window (`+0x154`) for the two route families.
+fn conflict_tail_offset(top: bool) -> i32 {
+    if top {
+        7
+    } else {
+        9
+    }
+}
+
 /// Recognise the signed position markers after the arcade record has been widened to `i32`.
 fn special_slot(value: i32) -> Option<i32> {
     match value as u32 {
@@ -512,7 +521,7 @@ fn count_marker_objects(
 
 #[cfg(test)]
 mod tests {
-    use super::{mapped_slot, normalized_slot, special_slot};
+    use super::{conflict_tail_offset, mapped_slot, normalized_slot, special_slot};
 
     #[test]
     fn slot_markers_and_table_fallbacks_are_canonical() {
@@ -532,5 +541,11 @@ mod tests {
         assert_eq!(mapped_slot(0), 6);
         assert_eq!(mapped_slot(6), 0);
         assert_eq!(mapped_slot(99), 6);
+    }
+
+    #[test]
+    fn conflict_tail_offset_is_canonical() {
+        assert_eq!(conflict_tail_offset(true), 7);
+        assert_eq!(conflict_tail_offset(false), 9);
     }
 }

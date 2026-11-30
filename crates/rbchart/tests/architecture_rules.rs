@@ -107,6 +107,11 @@ const RULES: &[Rule] = &[
         needle: "-(last + 6)",
         allowed_files: &[],
     },
+    Rule {
+        label: "runtime conflict tail offset",
+        needle: "if top { 7 } else { 9 }",
+        allowed_files: &[],
+    },
 ];
 
 #[test]
