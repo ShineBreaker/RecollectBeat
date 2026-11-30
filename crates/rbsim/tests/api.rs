@@ -67,7 +67,12 @@ fn tap_chart() -> Chart {
 #[test]
 fn runtime_note_exposes_canonical_semantics() {
     let mut chart = tap_chart();
+    chart.notes[0].magicnumber = 0x18;
+    chart.notes[0].chainnextid = 1;
+    chart.notes[1].magicnumber = 0x08;
+    chart.notes[1].chainlastid = 0;
     chart.notes[1].source = 0;
+    chart.numgeneratednotes = 1;
     let runtime = Runtime::build(&chart, 1, 0);
     assert!(runtime.note(0).is_local());
     assert_eq!(runtime.note(0).player_index(), 0);
@@ -75,6 +80,12 @@ fn runtime_note_exposes_canonical_semantics() {
     assert!(!runtime.note(1).is_local());
     assert_eq!(runtime.note(1).player_index(), 1);
     assert_eq!(runtime.note(1).source_index(), Some(0));
+    assert!(runtime.note(0).is_chained());
+    assert!(runtime.note(0).is_chain_root());
+    assert!(!runtime.note(0).is_chain_member());
+    assert!(runtime.note(1).is_chained());
+    assert!(!runtime.note(1).is_chain_root());
+    assert!(runtime.note(1).is_chain_member());
 }
 
 fn switch_chart() -> Chart {

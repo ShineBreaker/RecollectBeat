@@ -132,6 +132,21 @@ impl RuntimeNote {
         (self.source >= 0).then_some(self.source as usize)
     }
 
+    /// Whether this object carries the chart's chain extension fields.
+    pub fn is_chained(&self) -> bool {
+        self.magic & 0x08 != 0
+    }
+
+    /// Whether this object is the root of a chain.
+    pub fn is_chain_root(&self) -> bool {
+        self.is_chained() && self.chain_last == -1
+    }
+
+    /// Whether this object inherits its lane from a preceding chain object.
+    pub fn is_chain_member(&self) -> bool {
+        self.is_chained() && self.chain_last != -1
+    }
+
     /// Number of judgement units this object contributes, excluding the tail event. Long notes
     /// include their periodic hold ticks. Switch-long notes include their periodic ticks and SO
     /// points (ledger K49/K51).
@@ -299,9 +314,9 @@ impl Runtime {
                     base + if top { 7 } else { 9 }
                 }
                 _ => {
-                    if notes[i].magic & 8 == 0 {
+                    if !notes[i].is_chained() {
                         7
-                    } else if notes[i].chain_last == -1 {
+                    } else if notes[i].is_chain_root() {
                         // Chain root: follow chain_next to the visual tail.
                         let mut cur = i;
                         let mut seen = 0;
@@ -352,7 +367,7 @@ impl Runtime {
             if (notes[i].lane160 as u32) <= 9 {
                 continue;
             }
-            if notes[i].magic & 8 != 0 && notes[i].chain_last != -1 {
+            if notes[i].is_chain_member() {
                 continue;
             }
             let arrival = notes[i].arrival();
@@ -422,7 +437,7 @@ impl Runtime {
         // ---- loop 1: +0x168 ---------------------------------------------------------------------------
         let mut maker = AreaMaker::new(seed, 7);
         for i in 0..n {
-            if notes[i].magic & 8 != 0 && notes[i].chain_last != -1 {
+            if notes[i].is_chain_member() {
                 let root = notes[i].chain_last as usize;
                 notes[i].final_slot = notes[root].final_slot;
                 continue;
@@ -551,7 +566,7 @@ impl Runtime {
             .map(|i| {
                 let mut j = i;
                 let mut seen = 0;
-                while notes[j].chain_last != -1 && seen < 64 {
+                while notes[j].is_chain_member() && seen < 64 {
                     j = notes[j].chain_last as usize;
                     seen += 1;
                 }
@@ -667,7 +682,7 @@ fn count_marker_objects(
             if o.player_index() != notes[start].player_index() {
                 continue;
             }
-            if o.magic & 8 != 0 && o.chain_last != -1 {
+            if o.is_chain_member() {
                 continue;
             }
             let oa = o.arrival();
