@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::ply::parse_ply;
-use rbchart::Chart;
+use rbchart::{Chart, Kind};
 
 fn read_ply(path: &Path) -> Result<Chart, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -183,27 +183,28 @@ pub fn stats(src: &Path, as_ply: bool) -> Result<(), String> {
             }
         };
         *versions.entry(c.format_type).or_insert(0usize) += 1;
-        for n in &c.notes {
+        for n in c.ordered_views() {
             notes_total += 1;
-            *kinds.entry(n.kind).or_insert(0usize) += 1;
-            *sides.entry(n.side).or_insert(0usize) += 1;
-            *magic.entry(n.magicnumber).or_insert(0usize) += 1;
-            if n.istop == 1 {
+            *kinds.entry(n.kind.code()).or_insert(0usize) += 1;
+            *sides.entry(n.side.index() as u8).or_insert(0usize) += 1;
+            let raw = &c.notes[n.index];
+            *magic.entry(raw.magicnumber).or_insert(0usize) += 1;
+            if n.top {
                 top += 1;
             }
-            if n.position < 0 && n.istop == 0 {
+            if !n.top && n.lane.is_none() {
                 random_lane += 1;
             }
-            if n.magicnumber & 0x08 != 0 {
+            if n.chained {
                 chained += 1;
             }
-            if n.magicnumber & 0x10 != 0 {
+            if n.source {
                 sources += 1;
             }
-            if n.source >= 0 {
+            if n.reflected_from.is_some() {
                 reflected += 1;
             }
-            if n.kind == 4 {
+            if n.kind == Kind::SwitchLong {
                 so_notes += 1;
             }
         }
