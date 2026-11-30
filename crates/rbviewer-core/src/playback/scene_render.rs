@@ -33,11 +33,7 @@ pub(super) struct NoteVisual {
 
 impl NoteVisual {
     pub(super) fn new(note: &rbsim::RuntimeNote, bpm: f64) -> NoteVisual {
-        let body_steps = match note.kind {
-            Kind::Long => note.lol_frames,
-            Kind::SwitchLong => note.switch_points.last().copied().unwrap_or(0).max(0),
-            _ => 0,
-        };
+        let body_steps = note.body_frames();
         let body_angle = route_body_angle(note);
         let speed = route_target_speed(note);
         let beat_steps = if bpm.is_finite() && bpm > 0.0 {
@@ -363,11 +359,7 @@ pub(super) fn switch_body_on(actor: &Actor, note: &rbsim::RuntimeNote) -> bool {
 }
 
 pub(super) fn preview_visible(actor: &Actor, note: &rbsim::RuntimeNote) -> bool {
-    let linger = match note.kind {
-        Kind::Long => note.lol_frames,
-        Kind::SwitchLong => note.switch_points.last().copied().unwrap_or(0).max(0),
-        _ => 0,
-    };
+    let linger = note.body_frames();
     if linger > 0 {
         return actor.c0 >= -(linger + 6);
     }

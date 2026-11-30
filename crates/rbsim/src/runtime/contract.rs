@@ -110,6 +110,19 @@ impl RuntimeNote {
         self.is_chained() && self.chain_last != -1
     }
 
+    /// Length of the playable body in logic steps, excluding the head.
+    ///
+    /// Ordinary long notes use their loaded hold length. Switch-long notes use the final
+    /// switch-point offset because their point schedule defines the body end. Other note kinds
+    /// have no body.
+    pub fn body_frames(&self) -> i32 {
+        match self.kind {
+            Kind::Long => self.lol_frames,
+            Kind::SwitchLong => self.switch_points.last().copied().unwrap_or(0).max(0),
+            _ => 0,
+        }
+    }
+
     /// Number of judgement units this object contributes, excluding the tail event. Long notes
     /// include their periodic hold ticks. Switch-long notes include their periodic ticks and SO
     /// points (ledger K49/K51).

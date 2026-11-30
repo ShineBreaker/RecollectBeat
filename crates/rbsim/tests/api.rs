@@ -86,6 +86,7 @@ fn runtime_note_exposes_canonical_semantics() {
     assert!(runtime.note(1).is_chained());
     assert!(!runtime.note(1).is_chain_root());
     assert!(runtime.note(1).is_chain_member());
+    assert_eq!(runtime.note(0).body_frames(), 0);
 }
 
 fn switch_chart() -> Chart {
@@ -108,6 +109,25 @@ fn switch_chart() -> Chart {
     ];
     chart.numsopoints = chart.sopoints.len() as u32;
     chart
+}
+
+#[test]
+fn runtime_note_body_frames_use_the_canonical_end_rule() {
+    let mut chart = chart(vec![
+        note(0, 0, 1000, 1000, 1, 0, 0x10, 1000),
+        note(1, 0, 1000, 1000, 4, 0, 0x10, 0),
+    ]);
+    chart.sopoints = vec![rbchart::SoPoint {
+        noteid: 1,
+        id: 0,
+        flags: 0,
+        starttime: 2500,
+        flytime: 0,
+    }];
+    chart.numsopoints = 1;
+    let runtime = Runtime::build(&chart, 1, 0);
+    assert_eq!(runtime.note(0).body_frames(), 60);
+    assert_eq!(runtime.note(1).body_frames(), 30);
 }
 
 fn switch_sim() -> (Sim, i32, [i32; 2]) {

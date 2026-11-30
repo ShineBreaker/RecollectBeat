@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use rbchart::{Chart, Kind};
+use rbchart::Chart;
 #[cfg(test)]
 use rbsim::Actor;
 use rbsim::Runtime;
@@ -337,12 +337,7 @@ fn compute_end_frame(chart: &Chart, runtime: &Runtime, first_frame: i32) -> i32 
     let length_frames = (f64::from(chart.length) * LOGIC_HZ / 1000.0) as i32;
     let mut last = length_frames;
     for note in runtime.notes() {
-        let tail = match note.kind {
-            Kind::Long => note.lol_frames,
-            Kind::SwitchLong => note.switch_points.last().copied().unwrap_or(0).max(0),
-            _ => 0,
-        };
-        last = last.max(note.arrival() + tail + 120);
+        last = last.max(note.arrival() + note.body_frames() + 120);
     }
     (last + 60).max(first_frame + 60)
 }
