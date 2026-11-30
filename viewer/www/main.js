@@ -1586,7 +1586,6 @@ function bindUi() {
   $('hiSpeed').addEventListener('change', applyOptions);
   $('useSkin').addEventListener('change', () => {
     state.viewer.setSkinEnabled($('useSkin').checked);
-    state.viewer.advance(state.time);
     drawTimeline();
   });
   $('seed').addEventListener('change', applyOptions);
