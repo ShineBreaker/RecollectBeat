@@ -96,6 +96,7 @@ impl ChartInfo {
         if last_note_ms == i32::MIN {
             last_note_ms = chart.length as i32;
         }
+        let has_switch_long = kinds.switch_long != 0;
 
         ChartInfo {
             format_type: chart.format_type,
@@ -116,7 +117,7 @@ impl ChartInfo {
             max_bpm,
             first_note_ms,
             last_note_ms,
-            has_switch_long: chart.notes.iter().any(|n| n.kind == 4),
+            has_switch_long,
         }
     }
 }

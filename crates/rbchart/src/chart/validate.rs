@@ -84,7 +84,8 @@ impl Chart {
                     ),
                 ));
             }
-            if Kind::from_code(n.kind).is_none() {
+            let kind = Kind::from_code(n.kind);
+            if kind.is_none() {
                 p.push(at("type", format!("{} is not a known object kind", n.kind)));
             }
             if Side::from_code(n.side).is_none() {
@@ -123,12 +124,12 @@ impl Chart {
             if n.magicnumber & 0x10 != 0 {
                 generated += 1;
             }
-            if n.kind == 4 {
+            if kind == Some(Kind::SwitchLong) {
                 so_by_note.insert(n.id, Vec::new());
             }
             // Type 1 long notes carry their length in `lolength`; in the shipped data every other kind
             // (including the switch long notes, whose length is implied by their points) has 0.
-            match Kind::from_code(n.kind) {
+            match kind {
                 Some(Kind::Long) if n.lolength == 0 => {
                     p.push(at("lolength", "long object with zero length".to_string()))
                 }
@@ -152,7 +153,7 @@ impl Chart {
                 continue;
             }
             let note = &self.notes[s.noteid as usize];
-            if note.kind != 4 {
+            if Kind::from_code(note.kind) != Some(Kind::SwitchLong) {
                 p.push(format!(
                     "so point {i}: note {} has type {}, but so points belong to type 4 objects",
                     s.noteid, note.kind
