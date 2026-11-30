@@ -54,7 +54,7 @@ pub(crate) fn tail_keep_c0(body_frames: i32) -> i32 {
     -(body_frames + 1)
 }
 
-/// C0 value at which an unheld ordinary long note records its missed tail.
+/// C0 value at which an unheld long body records its missed tail.
 pub(crate) fn tail_miss_c0(body_frames: i32) -> i32 {
     -(body_frames + 6)
 }

@@ -85,6 +85,9 @@ pub const WINDOWS_B: Windows = Windows {
 /// The full timing range in which a switch-long follow-up point can be kept.
 pub const SWITCH_POINT_WINDOW: Window = Window { min: -9, max: 9 };
 
+/// C0 threshold at which an unjudged long-note head becomes a MISS.
+pub const LONG_HEAD_MISS_C0: i32 = -10;
+
 /// Grade of a spatial hit at `c0` (`FUN_1016b050`): the window only selects JUST/GREAT; anything
 /// else is GOOD.
 pub fn grade_for_hit(windows: Windows, c0: i32) -> Grade {
@@ -222,6 +225,7 @@ mod tests {
         assert!(SWITCH_POINT_WINDOW.contains(-9));
         assert!(SWITCH_POINT_WINDOW.contains(9));
         assert!(!SWITCH_POINT_WINDOW.contains(-10));
+        assert_eq!(LONG_HEAD_MISS_C0, -10);
     }
 
     #[test]

@@ -97,6 +97,16 @@ const RULES: &[Rule] = &[
         needle: "(-9..=9)",
         allowed_files: &[],
     },
+    Rule {
+        label: "long head miss threshold",
+        needle: "c0 <= -10",
+        allowed_files: &[],
+    },
+    Rule {
+        label: "switch tail miss timing",
+        needle: "-(last + 6)",
+        allowed_files: &[],
+    },
 ];
 
 #[test]

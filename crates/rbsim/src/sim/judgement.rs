@@ -5,8 +5,8 @@ use rbchart::Kind;
 use super::{EventKind, JudgementEvent, Sim, Touch};
 use crate::actor::Actor;
 use crate::judge::{
-    bucket_for, grade_for_hit, point_in_rect_with_width, Grade, SWITCH_POINT_WINDOW, WINDOWS_A,
-    WINDOWS_B,
+    bucket_for, grade_for_hit, point_in_rect_with_width, Grade, LONG_HEAD_MISS_C0,
+    SWITCH_POINT_WINDOW, WINDOWS_A, WINDOWS_B,
 };
 use crate::runtime::{hold_tick_c0, hold_tick_count, tail_keep_c0, tail_miss_c0, RuntimeNote};
 
@@ -128,7 +128,7 @@ impl Sim {
         // machine with AutoPlay and the opponent policy.
         if !self.actors[actor_index].head_done {
             let c0 = self.actors[actor_index].c0;
-            if c0 <= -10 {
+            if c0 <= LONG_HEAD_MISS_C0 {
                 let (x, y) = (self.actors[actor_index].x, self.actors[actor_index].y);
                 events += self.record(0, note_index, EventKind::HeadMiss, Grade::Miss, c0, x, y);
                 let actor = &mut self.actors[actor_index];
@@ -344,7 +344,7 @@ impl Sim {
             }
         }
         let last = points.last().copied().unwrap_or(0);
-        if !self.actors[actor_index].long.ended && c0 <= -(last + 6) {
+        if !self.actors[actor_index].long.ended && c0 <= tail_miss_c0(note.body_frames()) {
             let required_on = note.switch_segment_on(last);
             let kept = match policy {
                 BodyPolicy::Local { .. } => held == required_on,
