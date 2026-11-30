@@ -20,6 +20,7 @@ import { AudioEngine } from './audio.mjs';
 import { SkinCatalog, uiUrl } from './skin.mjs';
 import { ViewerBridge } from './viewer.mjs';
 import { binAtTime, densityFromChart, frameAtTime, timeAtX, xAtTime } from './timeline.mjs';
+import { cycleLoop, normalizeLoop } from './loop.mjs';
 import { parseViewerUrl, songUrl } from './url.mjs';
 import {
   controlsFromSnapshot,
@@ -1333,22 +1334,15 @@ function hideTimelineTip() {
 
 function cycleAb() {
   if (!state.loaded) return;
-  const time = state.time;
-  if (state.ab.a == null) {
-    state.ab.a = time;
-    state.ab.b = null;
-    setStatus(`A = ${formatClock(time)}；再点一次设置 B`);
-  } else if (state.ab.b == null) {
-    if (time <= state.ab.a + 0.05) {
-      state.ab.a = time;
-      setStatus(`A 已更新为 ${formatClock(time)}；再点一次设置 B`);
-    } else {
-      state.ab.b = time;
-      setStatus(`A–B 循环：${formatClock(state.ab.a)} – ${formatClock(state.ab.b)}`);
-    }
+  const transition = cycleLoop(state.ab, state.time);
+  state.ab = transition.loop;
+  if (transition.action === 'set-a') {
+    setStatus(`A = ${formatClock(state.time)}；再点一次设置 B`);
+  } else if (transition.action === 'update-a') {
+    setStatus(`A 已更新为 ${formatClock(state.time)}；再点一次设置 B`);
+  } else if (transition.action === 'set-b') {
+    setStatus(`A–B 循环：${formatClock(state.ab.a)} – ${formatClock(state.ab.b)}`);
   } else {
-    state.ab.a = null;
-    state.ab.b = null;
     setStatus('已清除 A–B 循环');
   }
   updateTransport();
@@ -1356,15 +1350,7 @@ function cycleAb() {
 }
 
 function setAbLoop(a, b) {
-  if (a == null || b == null) {
-    state.ab.a = null;
-    state.ab.b = null;
-  } else {
-    const lo = clamp(Math.min(a, b), state.first, state.end);
-    const hi = clamp(Math.max(a, b), state.first, state.end);
-    state.ab.a = lo;
-    state.ab.b = hi > lo + 0.01 ? hi : lo + 0.01;
-  }
+  state.ab = normalizeLoop(a, b, state.first, state.end);
   updateTransport();
   drawTimeline();
 }
