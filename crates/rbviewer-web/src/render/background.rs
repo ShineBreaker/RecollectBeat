@@ -1,17 +1,10 @@
 //! Background and judgement-line instance construction.
 
-use rbviewer_core::layout::{PLAY_H, PLAY_W};
+use rbviewer_core::layout::{BORDER_BOTTOM, BORDER_TOP, BORDER_X, HIT_ZONE_INSET, PLAY_H, PLAY_W};
 use rbviewer_core::SceneGeo;
 
 use super::primitives::{push_rect, push_sprite};
 use super::{Instance, Skin};
-
-const BORDER_TOP: f32 = 80.0;
-const BORDER_BOTTOM: f32 = 1222.0;
-const BORDER_X: f32 = 36.0;
-// The hit-window top edge as an offset above the local judgement line (1098 - 976 = 122 at
-// hi-speed 1). The judgement windows scale with the geometry, so the tint does too.
-const HIT_ZONE_INSET: f32 = 122.0;
 
 fn draw_judge_line(
     out: &mut Vec<Instance>,
