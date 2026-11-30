@@ -17,6 +17,7 @@ use crate::scene::Scene;
 use crate::{frame_at_time, time_at_frame, LOGIC_HZ};
 
 mod capture;
+mod capture_route;
 pub use capture::{CaptureObs, CaptureReport};
 mod contract;
 pub use contract::{GameState, Mode, Options, OptionsSnapshot, DEFAULT_SEED};
