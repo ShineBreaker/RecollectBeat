@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 
-use rbchart::Kind;
+pub use rbchart::Kind;
 
 /// One visible object. Positions are the game's rounded pixel coordinates in the 768x1360
 /// playfield (`x` right, `y` down), exactly the values in the object record's `+0x64/+0x68`.
@@ -102,19 +102,25 @@ pub struct SceneNote {
 }
 
 impl SceneNote {
+    /// The validated note kind used by core consumers. The serialized `kind` field stays a raw
+    /// code because it is part of the viewer's JSON contract.
+    pub fn semantic_kind(&self) -> Option<Kind> {
+        Kind::from_code(self.kind)
+    }
+
     /// Whether this object uses the ordinary long-note body.
     pub fn is_long(&self) -> bool {
-        Kind::from_code(self.kind).is_some_and(Kind::is_long)
+        self.semantic_kind().is_some_and(Kind::is_long)
     }
 
     /// Whether this object uses the alternating switch-long body.
     pub fn is_switch_long(&self) -> bool {
-        Kind::from_code(self.kind).is_some_and(Kind::is_switch_long)
+        self.semantic_kind().is_some_and(Kind::is_switch_long)
     }
 
     /// Whether this object uses the slide note presentation.
     pub fn is_slide(&self) -> bool {
-        Kind::from_code(self.kind).is_some_and(Kind::is_slide)
+        self.semantic_kind().is_some_and(Kind::is_slide)
     }
 }
 
@@ -175,4 +181,57 @@ pub struct Scene {
     /// Whether the opponent has an armed special note in this frame.
     pub opponent_reflect_active: bool,
     pub notes: Vec<SceneNote>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SceneNote;
+    use rbchart::Kind;
+
+    fn note(kind: u8) -> SceneNote {
+        SceneNote {
+            index: 0,
+            kind,
+            isset: 0,
+            top: false,
+            local: true,
+            x: 0.0,
+            y: 0.0,
+            c0: 0,
+            counter: 0,
+            waiting: false,
+            head_done: false,
+            source: -1,
+            chain_next: -1,
+            gold: false,
+            accelerated: false,
+            route_speed: 0.0,
+            switch_on: false,
+            body_steps: 0,
+            body_px: 0.0,
+            body_visible_px: 0.0,
+            tail_pos: None,
+            body_window_steps: 0.0,
+            switch_points: Vec::new(),
+            switch_chain: Vec::new(),
+            switch_marks: Vec::new(),
+            switch_point_kept: Vec::new(),
+            head_kept: None,
+            hold_beat_steps: 0.0,
+            body_failed: false,
+            body_angle: 0.0,
+        }
+    }
+
+    #[test]
+    fn semantic_kind_is_the_single_scene_kind_decoder() {
+        assert_eq!(note(Kind::Tap.code()).semantic_kind(), Some(Kind::Tap));
+        assert_eq!(note(Kind::Long.code()).semantic_kind(), Some(Kind::Long));
+        assert_eq!(note(Kind::Slide.code()).semantic_kind(), Some(Kind::Slide));
+        assert_eq!(
+            note(Kind::SwitchLong.code()).semantic_kind(),
+            Some(Kind::SwitchLong)
+        );
+        assert_eq!(note(2).semantic_kind(), None);
+    }
 }

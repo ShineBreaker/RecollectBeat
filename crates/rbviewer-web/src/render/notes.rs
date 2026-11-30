@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use rbviewer_core::{Scene, SceneNote};
+use rbviewer_core::{scene::Kind, Scene, SceneNote};
 
 use super::primitives::{
     colour_name, note_color, push_rect, push_rotated_rect, push_sprite, push_sprite_rotated,
@@ -37,7 +37,7 @@ pub(super) fn push_chain_links(
         let dy = next_y - note_y;
         let length = (dx.hypot(dy) - 72.0).max(10.0);
         let color = {
-            let mut color = note_color(3, note.top, note.local);
+            let mut color = note_color(Kind::Slide, note.top, note.local);
             color[3] = if note.local { 0.68 } else { 0.42 };
             color
         };
@@ -93,8 +93,8 @@ fn push_textured_note(
     let alpha = if note.waiting { 0.72 } else { 1.0 };
     let tint = [1.0, 1.0, 1.0, alpha];
 
-    match note.kind {
-        0 | 3 => {
+    match note.semantic_kind() {
+        Some(Kind::Tap | Kind::Slide) => {
             // `isset` is the arcade's wide-note judgement width, not a sprite selector: in the
             // original footage the wide ("bigbang") tap/slide objects fly as ordinary round
             // notes. The `obj_bigbang_*` capsules only show up as the hit effect of a struck
@@ -125,7 +125,7 @@ fn push_textured_note(
             );
             true
         }
-        1 | 4 => {
+        Some(Kind::Long | Kind::SwitchLong) => {
             let is_switch = note.is_switch_long();
             let (head_role, head_fallback) = if is_switch {
                 let (role, fallback) = if note.switch_on {
@@ -262,7 +262,7 @@ fn push_textured_note(
             }
             true
         }
-        _ => false,
+        None => false,
     }
 }
 
@@ -754,7 +754,10 @@ pub(super) fn push_note(
         return;
     }
 
-    let mut color = note_color(note.kind, note.top, note.local);
+    let Some(kind) = note.semantic_kind() else {
+        return;
+    };
+    let mut color = note_color(kind, note.top, note.local);
     if note.waiting {
         color[3] *= 0.72;
     }
@@ -891,9 +894,9 @@ pub(super) fn push_note(
     // The exported arcade heads are 72x72 for taps, slides, long notes and switch notes. The
     // slide's wider judgement rectangle is an input rule, so it does not widen the sprite;
     // neither does `isset` — wide notes fly as ordinary round notes in the original game.
-    let (w, h, r) = match note.kind {
-        1 | 3 | 4 => (72.0, 72.0, 20.0),
-        _ => (72.0, 72.0, 16.0),
+    let (w, h, r) = match kind {
+        Kind::Long | Kind::Slide | Kind::SwitchLong => (72.0, 72.0, 20.0),
+        Kind::Tap => (72.0, 72.0, 16.0),
     };
     let head_scale = scale * if note.top { 0.88 } else { 1.0 };
     push_rect(

@@ -5,6 +5,8 @@
 
 use std::cell::RefCell;
 
+use rbviewer_core::scene::Kind;
+
 use super::{Instance, Sprite};
 
 fn srgb_to_linear(c: f32) -> f32 {
@@ -179,19 +181,19 @@ fn mix_white(c: [f32; 4], amount: f32) -> [f32; 4] {
     ]
 }
 
-pub(super) fn note_color(kind: u8, top: bool, local: bool) -> [f32; 4] {
+pub(super) fn note_color(kind: Kind, top: bool, local: bool) -> [f32; 4] {
     if !local {
         return match kind {
-            1 | 4 => [0.55, 0.48, 0.52, 0.30],
-            3 => [0.30, 0.48, 0.58, 0.30],
-            _ => [0.45, 0.50, 0.62, 0.28],
+            Kind::Long | Kind::SwitchLong => [0.55, 0.48, 0.52, 0.30],
+            Kind::Slide => [0.30, 0.48, 0.58, 0.30],
+            Kind::Tap => [0.45, 0.50, 0.62, 0.28],
         };
     }
     let c = match kind {
-        1 => [1.0, 0.62, 0.22, 1.0],
-        3 => [0.18, 0.80, 0.95, 1.0],
-        4 => [0.68, 0.50, 1.0, 1.0],
-        _ => [0.98, 0.35, 0.56, 1.0],
+        Kind::Long => [1.0, 0.62, 0.22, 1.0],
+        Kind::Slide => [0.18, 0.80, 0.95, 1.0],
+        Kind::SwitchLong => [0.68, 0.50, 1.0, 1.0],
+        Kind::Tap => [0.98, 0.35, 0.56, 1.0],
     };
     if top {
         mix_white(c, 0.22)
