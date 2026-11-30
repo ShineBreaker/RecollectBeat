@@ -42,12 +42,16 @@ for (const [needle, owner] of ownedByModules) {
   assert.equal(main.includes(needle), false, `main.js must not own ${needle}; use ${owner}`);
 }
 
-for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs']) {
+for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs', 'options.mjs']) {
   assert.equal(read(module).includes('document'), false, `${module} must remain DOM-free`);
 }
 
-for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs']) {
+for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs', 'options.mjs']) {
   assert.equal(main.includes(`from './${module}'`), true, `main.js must import ${module}`);
+}
+
+for (const needle of ['function readOptions(', 'function parseSeed(', 'function normalizeMode(']) {
+  assert.equal(main.includes(needle), false, `main.js must not own ${needle}; use options.mjs`);
 }
 
 assert.equal(main.includes('new AudioContext'), false, 'main.js must not construct WebAudio contexts');

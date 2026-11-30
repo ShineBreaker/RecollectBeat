@@ -20,9 +20,13 @@ import { AudioEngine } from './audio.mjs';
 import { SkinCatalog, uiUrl } from './skin.mjs';
 import { ViewerBridge } from './viewer.mjs';
 import { binAtTime, densityFromChart, timeAtX, xAtTime } from './timeline.mjs';
+import {
+  controlsFromSnapshot,
+  normalizeMode,
+  readOptions as readOptionsFromFields,
+} from './options.mjs';
 
 const $ = (id) => document.getElementById(id);
-const MODES = ['game', 'auto', 'preview'];
 // 与 style.css 的移动端断点一致: 该宽度以下曲库是全屏覆盖抽屉,载入谱面后自动收起
 const mobileQuery = window.matchMedia('(max-width: 900px)');
 const catalog = new LibraryCatalog();
@@ -138,7 +142,7 @@ async function main() {
       $('seed').value = seedHex;
       $('playerSide').value = String(side);
       $('showOpponent').checked = Boolean(opponent);
-      $('mode').value = MODES.includes(mode) ? mode : 'auto';
+      $('mode').value = normalizeMode(mode);
       if (hiSpeed != null) {
         const hs = Number(hiSpeed);
         if (Number.isFinite(hs) && hs >= 1 && hs <= 4) $('hiSpeed').value = String(hs);
@@ -237,7 +241,7 @@ async function main() {
 async function handleUrlParams() {
   const params = new URLSearchParams(window.location.search);
   const mode = params.get('mode');
-  if (mode && MODES.includes(mode)) $('mode').value = mode;
+  if (mode) $('mode').value = normalizeMode(mode);
   if (params.has('side')) $('playerSide').value = params.get('side') === '1' ? '1' : '0';
   if (params.has('seed')) $('seed').value = params.get('seed');
   if (params.has('opponent')) $('showOpponent').checked = params.get('opponent') !== '0';
@@ -527,7 +531,7 @@ async function loadSong(song, diff) {
 function syncOptionsBeforeLoad() {
   if (!state.viewer) return;
   try {
-    const options = readOptions();
+    const options = readOptionsFromControls();
     state.viewer.setOptions(options.seed, options.side, options.opponent, options.mode, options.hiSpeed);
   } catch {
     /* an invalid seed keeps the previous viewer options; chart loading reports no error for that */
@@ -551,11 +555,12 @@ function applyLoaded(loaded, keepTime = false) {
   $('abLoop').disabled = false;
   $('empty').classList.add('hidden');
 
-  $('seed').value = loaded.options.seed_hex;
-  $('playerSide').value = String(loaded.options.player_side);
-  $('hiSpeed').value = String(loaded.options.hi_speed ?? 1);
-  $('showOpponent').checked = loaded.options.show_opponent;
-  $('mode').value = loaded.options.mode;
+  const controls = controlsFromSnapshot(loaded.options);
+  $('seed').value = controls.seed;
+  $('playerSide').value = controls.side;
+  $('hiSpeed').value = controls.hiSpeed;
+  $('showOpponent').checked = controls.opponent;
+  $('mode').value = controls.mode;
 
   updateInfo(loaded);
   updateModeUi();
@@ -1062,21 +1067,14 @@ function decidePlay() {
 
 // ---------------------------------------------------------------- options
 
-function readOptions() {
-  const seedText = $('seed').value.trim();
-  const seed = seedText.startsWith('0x') || seedText.startsWith('0X')
-    ? Number.parseInt(seedText.slice(2), 16)
-    : Number(seedText);
-  if (!Number.isFinite(seed) || seed < 0 || seed > 0xffffffff) {
-    throw new Error('种子必须是 0…0xffffffff 之间的整数');
-  }
-  return {
-    seed: seed >>> 0,
-    side: Number($('playerSide').value) === 1 ? 1 : 0,
+function readOptionsFromControls() {
+  return readOptionsFromFields({
+    seed: $('seed').value,
+    side: $('playerSide').value,
     opponent: $('showOpponent').checked,
     mode: $('mode').value,
-    hiSpeed: Number($('hiSpeed').value) || 1,
-  };
+    hiSpeed: $('hiSpeed').value,
+  });
 }
 
 async function applyOptions() {
@@ -1084,7 +1082,7 @@ async function applyOptions() {
   if (!state.viewer) return { loaded: false };
   let options;
   try {
-    options = readOptions();
+    options = readOptionsFromControls();
   } catch (error) {
     setStatus(errorText(error), true);
     return state.viewer.loaded();
