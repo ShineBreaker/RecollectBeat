@@ -238,7 +238,7 @@ impl Sim {
             let remaining = self.actors.last().map(|a| a.c0).unwrap_or(note.fly_frames);
             self.schedule
                 .push((frame + remaining).max(frame), note_index, Grade::Just);
-        } else if note.player_index() == 1 {
+        } else if !note.is_local() {
             let outcome = self.opponent.decide(&note);
             if let OpponentOutcome::Hit { grade, offset } = outcome {
                 // The effective arrival of a late-spawned reflection is the spawn frame plus its

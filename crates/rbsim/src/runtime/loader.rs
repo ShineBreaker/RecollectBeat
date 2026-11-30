@@ -379,7 +379,7 @@ impl Runtime {
                     iv2 = 0;
                 }
                 lane = RNDPOS_BASE[iv2 as usize];
-                if notes[i].player_index() == 1 {
+                if !notes[i].is_local() {
                     if lane >= 7 {
                         lane = 0;
                     }

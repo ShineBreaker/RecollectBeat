@@ -428,7 +428,7 @@ impl Sim {
                 a.alive
                     && a.head_done
                     && a.long.head.is_some()
-                    && self.runtime.note(a.note_index).player_index() == 1
+                    && !self.runtime.note(a.note_index).is_local()
             })
             .map(|(i, _)| i)
             .collect();
