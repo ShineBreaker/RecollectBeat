@@ -52,6 +52,29 @@ fn workspace_dependencies() -> BTreeMap<String, BTreeSet<String>> {
     dependencies
 }
 
+fn assert_acyclic(dependencies: &BTreeMap<String, BTreeSet<String>>) {
+    let mut remaining = dependencies.clone();
+    while !remaining.is_empty() {
+        let removable: Vec<String> = remaining
+            .iter()
+            .filter(|(_, dependencies)| {
+                dependencies
+                    .iter()
+                    .all(|dependency| !remaining.contains_key(dependency))
+            })
+            .map(|(package, _)| package.clone())
+            .collect();
+        assert!(
+            !removable.is_empty(),
+            "workspace dependency graph contains a cycle: {:?}",
+            remaining.keys().collect::<Vec<_>>()
+        );
+        for package in removable {
+            remaining.remove(&package);
+        }
+    }
+}
+
 #[test]
 fn workspace_dependencies_follow_the_layered_architecture() {
     let actual = workspace_dependencies();
@@ -68,4 +91,5 @@ fn workspace_dependencies_follow_the_layered_architecture() {
         })
         .collect();
     assert_eq!(actual, expected, "workspace dependency direction changed");
+    assert_acyclic(&actual);
 }
