@@ -19,6 +19,7 @@ import {
 import { AudioEngine } from './audio.mjs';
 import { SkinCatalog, uiUrl } from './skin.mjs';
 import { ViewerBridge } from './viewer.mjs';
+import { binAtTime, densityFromChart, timeAtX, xAtTime } from './timeline.mjs';
 
 const $ = (id) => document.getElementById(id);
 const MODES = ['game', 'auto', 'preview'];
@@ -1228,17 +1229,6 @@ function refreshDensity() {
   drawTimeline();
 }
 
-function densityFromChart(chart, first, end, bins) {
-  const counts = new Array(bins).fill(0);
-  const span = Math.max(1e-9, end - first);
-  for (const note of chart.notes || []) {
-    const time = (Number(note.starttime) + Number(note.flytime || 0)) / 1000;
-    const index = Math.floor(((time - first) / span) * bins);
-    if (index >= 0 && index < bins) counts[index] += 1;
-  }
-  return { bins, first_time: first, end_time: end, counts };
-}
-
 function sizeTimeline() {
   const wrap = $('timelineWrap');
   const canvas = $('timeline');
@@ -1249,17 +1239,6 @@ function sizeTimeline() {
   canvas.width = w;
   canvas.height = h;
   state.lastTimelineTime = null;
-}
-
-function timeAtX(x, width) {
-  const first = state.first;
-  const end = state.end;
-  return first + clamp(x / Math.max(1, width), 0, 1) * (end - first);
-}
-
-function xAtTime(time, width) {
-  const span = Math.max(1e-9, state.end - state.first);
-  return clamp((time - state.first) / span, 0, 1) * width;
 }
 
 function drawTimeline() {
@@ -1295,8 +1274,8 @@ function drawTimeline() {
 
   // Shade the A-B region under the bars.
   if (state.ab.a != null && state.ab.b != null && state.ab.b > state.ab.a) {
-    const x1 = xAtTime(state.ab.a, width);
-    const x2 = xAtTime(state.ab.b, width);
+    const x1 = xAtTime(state.ab.a, width, state.first, state.end);
+    const x2 = xAtTime(state.ab.b, width, state.first, state.end);
     ctx.fillStyle = 'rgba(240, 200, 90, 0.12)';
     ctx.fillRect(x1, 0, x2 - x1, height);
   }
@@ -1314,14 +1293,14 @@ function drawTimeline() {
 
   // A / B markers.
   if (state.ab.a != null) {
-    const x = xAtTime(state.ab.a, width);
+    const x = xAtTime(state.ab.a, width, state.first, state.end);
     ctx.fillStyle = '#8cd060';
     ctx.fillRect(x, 0, 2 * dpr, height);
     ctx.font = `${10 * dpr}px monospace`;
     ctx.fillText('A', Math.min(width - 10 * dpr, x + 4 * dpr), 11 * dpr);
   }
   if (state.ab.b != null) {
-    const x = xAtTime(state.ab.b, width);
+    const x = xAtTime(state.ab.b, width, state.first, state.end);
     ctx.fillStyle = '#ff7a6b';
     ctx.fillRect(x, 0, 2 * dpr, height);
     ctx.font = `${10 * dpr}px monospace`;
@@ -1329,13 +1308,13 @@ function drawTimeline() {
   }
 
   if (state.hoverTime != null && !state.timelineDragging) {
-    const x = xAtTime(state.hoverTime, width);
+    const x = xAtTime(state.hoverTime, width, state.first, state.end);
     ctx.fillStyle = 'rgba(255,255,255,0.16)';
     ctx.fillRect(x, 0, Math.max(1, dpr), height);
   }
 
   // Playhead.
-  const px = xAtTime(state.time, width);
+  const px = xAtTime(state.time, width, state.first, state.end);
   ctx.fillStyle = '#ffe9a8';
   ctx.fillRect(px - Math.max(1, dpr), 0, Math.max(2, 2 * dpr), height);
   ctx.beginPath();
@@ -1348,19 +1327,18 @@ function drawTimeline() {
 
 function timelineTime(event, wrap) {
   const rect = wrap.getBoundingClientRect();
-  return state.first + clamp((event.clientX - rect.left) / Math.max(1, rect.width), 0, 1) * (state.end - state.first);
+  return timeAtX(event.clientX - rect.left, rect.width, state.first, state.end);
 }
 
 function updateTimelineTip(event, wrap) {
   if (!state.loaded) return;
   const rect = wrap.getBoundingClientRect();
   const x = clamp(event.clientX - rect.left, 0, rect.width);
-  state.hoverTime = timeAtX(x, rect.width);
+  state.hoverTime = timeAtX(x, rect.width, state.first, state.end);
   const tip = $('timelineTip');
   let text = formatClock(state.hoverTime);
   if (state.density?.counts?.length) {
-    const span = Math.max(1e-9, state.end - state.first);
-    const bin = Math.floor(((state.hoverTime - state.first) / span) * state.density.counts.length);
+    const bin = binAtTime(state.hoverTime, state.first, state.end, state.density.counts.length);
     const count = state.density.counts[bin];
     if (count) text += ` · ${count} obj`;
   }

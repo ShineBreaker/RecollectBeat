@@ -170,6 +170,7 @@ node tests/library.mjs
 node tests/audio.mjs
 node tests/skin.mjs
 node tests/viewer.mjs
+node tests/timeline.mjs
 node tests/browser.mjs
 ```
 
@@ -183,6 +184,7 @@ node tests/browser.mjs
   `main.js` 的 WebAudio 状态边界；
 - `tests/skin.mjs` 使用注入式 fetch 验证 atlas/UI 资源读取、缓存策略和 `/skin` URL 边界；
 - `tests/viewer.mjs` 使用 fake wasm binding 验证 JSON 快照解析、可选导出回退和生成绑定边界；
+- `tests/timeline.mjs` 验证谱面密度回退、时间与像素换算、预卷和末端 bin 边界；
 
 - 页面默认模式是 `auto`，双侧默认绘制；
 - `/api/library` 返回曲包条目，封面 `/library/cover/<歌曲目录>` 可加载；
