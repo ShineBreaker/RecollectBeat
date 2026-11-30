@@ -287,41 +287,7 @@ impl Viewer {
 
     /// Small snapshot for the HUD (called about ten times per second).
     pub fn state_json(&self) -> String {
-        let mut value = json!({
-            "loaded": self.playback.is_some(),
-            "name": self.chart_name,
-            "backend": self.renderer.backend(),
-            "options": self.options_json(),
-        });
-        let Some(playback) = &self.playback else {
-            return value.to_string();
-        };
-        let local = self
-            .last_scene
-            .as_ref()
-            .map(|s| s.notes.iter().filter(|n| n.local).count())
-            .unwrap_or(0);
-        let total = self.last_scene.as_ref().map(|s| s.notes.len()).unwrap_or(0);
-        value["first_time"] = json!(playback.first_time());
-        value["end_time"] = json!(playback.end_time());
-        value["duration"] = json!(playback.duration_s());
-        value["time"] = json!(playback.time_s());
-        value["frame"] = json!(playback.frame());
-        value["bpm"] = json!(self
-            .last_scene
-            .as_ref()
-            .map(|s| s.bpm)
-            .unwrap_or_else(|| playback.runtime().bpm_at(playback.frame())));
-        value["hash"] = match playback.hash() {
-            Some(hash) => json!(format!("0x{hash:016x}")),
-            None => Value::Null,
-        };
-        value["visible"] = json!({ "local": local, "opponent": total - local });
-        value["game"] = match playback.game_state() {
-            Some(state) => json!(state),
-            None => Value::Null,
-        };
-        value.to_string()
+        self.state_value().to_string()
     }
 
     /// Compare the current chart with an arcade capture supplied as a JSON array of
@@ -359,7 +325,7 @@ impl Viewer {
 
     /// Full state plus the visible scene; used by the browser smoke test and for debugging.
     pub fn debug_json(&self) -> String {
-        let mut value: Value = serde_json::from_str(&self.state_json()).unwrap_or(Value::Null);
+        let mut value = self.state_value();
         value["scene"] = match &self.last_scene {
             Some(scene) => json!(scene),
             None => Value::Null,
@@ -396,6 +362,44 @@ impl Viewer {
 }
 
 impl Viewer {
+    fn state_value(&self) -> Value {
+        let mut value = json!({
+            "loaded": self.playback.is_some(),
+            "name": self.chart_name,
+            "backend": self.renderer.backend(),
+            "options": self.options_json(),
+        });
+        let Some(playback) = &self.playback else {
+            return value;
+        };
+        let local = self
+            .last_scene
+            .as_ref()
+            .map(|s| s.notes.iter().filter(|n| n.local).count())
+            .unwrap_or(0);
+        let total = self.last_scene.as_ref().map(|s| s.notes.len()).unwrap_or(0);
+        value["first_time"] = json!(playback.first_time());
+        value["end_time"] = json!(playback.end_time());
+        value["duration"] = json!(playback.duration_s());
+        value["time"] = json!(playback.time_s());
+        value["frame"] = json!(playback.frame());
+        value["bpm"] = json!(self
+            .last_scene
+            .as_ref()
+            .map(|s| s.bpm)
+            .unwrap_or_else(|| playback.runtime().bpm_at(playback.frame())));
+        value["hash"] = match playback.hash() {
+            Some(hash) => json!(format!("0x{hash:016x}")),
+            None => Value::Null,
+        };
+        value["visible"] = json!({ "local": local, "opponent": total - local });
+        value["game"] = match playback.game_state() {
+            Some(state) => json!(state),
+            None => Value::Null,
+        };
+        value
+    }
+
     fn options_json(&self) -> Value {
         json!({
             "seed": self.options.seed,
