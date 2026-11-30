@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const read = (file) => fs.readFileSync(path.join(root, 'www', file), 'utf8');
+const main = read('main.js');
+
+const ownedByModules = [
+  ['/api/library', 'library.mjs'],
+  ['/api/charts', 'library.mjs'],
+  ['/library/audio/', 'library.mjs'],
+  ['/library/sfx/', 'library.mjs'],
+  ['/skin/atlas.json', 'skin.mjs'],
+  ['/skin/atlas.png', 'skin.mjs'],
+  ['/skin/ui/', 'skin.mjs'],
+  ['audioBuffer', 'audio.mjs'],
+  ['audioSource', 'audio.mjs'],
+  ['audioCtx', 'audio.mjs'],
+  ['masterGain', 'audio.mjs'],
+  ['sfxBuffers', 'audio.mjs'],
+  ['sfxToken', 'audio.mjs'],
+  ['sfxLoading', 'audio.mjs'],
+  ['state_json', 'viewer.mjs'],
+  ['loaded_json', 'viewer.mjs'],
+  ['debug_json', 'viewer.mjs'],
+  ['diagnostics_json', 'viewer.mjs'],
+  ['timeline_json', 'viewer.mjs'],
+  ['events_json', 'viewer.mjs'],
+  ['set_chart', 'viewer.mjs'],
+  ['set_options', 'viewer.mjs'],
+  ['function densityFromChart', 'timeline.mjs'],
+  ['function timeAtX', 'timeline.mjs'],
+  ['function xAtTime', 'timeline.mjs'],
+  ['function findSong(', 'library.mjs'],
+  ['function findSongByPath(', 'library.mjs'],
+  ['function filteredSongs(', 'library.mjs'],
+];
+
+for (const [needle, owner] of ownedByModules) {
+  assert.equal(main.includes(needle), false, `main.js must not own ${needle}; use ${owner}`);
+}
+
+for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs']) {
+  assert.equal(read(module).includes('document'), false, `${module} must remain DOM-free`);
+}
+
+for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs']) {
+  assert.equal(main.includes(`from './${module}'`), true, `main.js must import ${module}`);
+}
+
+assert.equal(main.includes('new AudioContext'), false, 'main.js must not construct WebAudio contexts');
+assert.equal(main.includes('createBufferSource'), false, 'main.js must not create WebAudio sources');
+assert.equal(main.includes('decodeAudioData'), false, 'main.js must not decode WebAudio buffers');
+assert.equal(main.includes('fetch('), false, 'main.js must not own resource reads');
+console.log('viewer architecture boundary tests passed');

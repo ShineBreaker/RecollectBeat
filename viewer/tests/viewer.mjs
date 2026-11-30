@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { ViewerBridge } from '../www/viewer.mjs';
 
 function rawBinding() {
@@ -86,25 +83,6 @@ function optionalExports() {
   assert.equal(viewer.timeline(480), null);
 }
 
-function architectureBoundary() {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-  const main = fs.readFileSync(path.join(root, 'www', 'main.js'), 'utf8');
-  for (const suffix of [
-    'state_json',
-    'loaded_json',
-    'debug_json',
-    'diagnostics_json',
-    'timeline_json',
-    'events_json',
-    'set_chart',
-    'set_options',
-  ]) {
-    assert.equal(main.includes(suffix), false, `main.js must not own wasm wire method ${suffix}`);
-  }
-  assert.equal(main.includes("from './viewer.mjs'"), true);
-}
-
 adapterContract();
 optionalExports();
-architectureBoundary();
 console.log('viewer bridge tests passed');

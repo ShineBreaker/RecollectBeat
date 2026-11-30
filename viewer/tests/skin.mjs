@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { SkinCatalog, uiUrl } from '../www/skin.mjs';
 
 function response({ text = '', blob = null } = {}, ok = true) {
@@ -42,18 +39,7 @@ async function missingAssets() {
   assert.equal(await catalog.readAtlas(), null);
 }
 
-function architectureBoundary() {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-  const main = fs.readFileSync(path.join(root, 'www', 'main.js'), 'utf8');
-  const skin = fs.readFileSync(path.join(root, 'www', 'skin.mjs'), 'utf8');
-  for (const endpoint of ['/skin/atlas.json', '/skin/atlas.png', '/skin/ui/']) {
-    assert.equal(main.includes(endpoint), false, `main.js must not own ${endpoint}`);
-  }
-  assert.equal(skin.includes('document'), false, 'skin catalog must remain DOM-free');
-}
-
 await atlasAndUi();
 await missingAssets();
-architectureBoundary();
 assert.equal(uiUrl('main_difas_wh_00'), '/skin/ui/main_difas_wh_00.png');
 console.log('skin catalog tests passed');

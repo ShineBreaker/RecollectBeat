@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { binAtTime, densityFromChart, timeAtX, xAtTime } from '../www/timeline.mjs';
 
 function density() {
@@ -39,16 +36,6 @@ function mapping() {
   assert.equal(binAtTime(2, -0.1, 2, 4), 4);
 }
 
-function architectureBoundary() {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-  const main = fs.readFileSync(path.join(root, 'www', 'main.js'), 'utf8');
-  for (const helper of ['function densityFromChart', 'function timeAtX', 'function xAtTime']) {
-    assert.equal(main.includes(helper), false, `main.js must not own ${helper}`);
-  }
-  assert.equal(main.includes("from './timeline.mjs'"), true);
-}
-
 density();
 mapping();
-architectureBoundary();
 console.log('timeline tests passed');

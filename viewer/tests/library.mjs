@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   LibraryCatalog,
   audioUrl,
@@ -138,25 +135,11 @@ async function mediaResources() {
   ]);
 }
 
-function architectureBoundary() {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-  const main = fs.readFileSync(path.join(root, 'www', 'main.js'), 'utf8');
-  const library = fs.readFileSync(path.join(root, 'www', 'library.mjs'), 'utf8');
-  for (const endpoint of ['/api/library', '/api/charts', '/library/audio/', '/library/sfx/']) {
-    assert.equal(main.includes(endpoint), false, `main.js must not own ${endpoint}`);
-  }
-  for (const wrapper of ['function findSong(', 'function findSongByPath(', 'function filteredSongs(']) {
-    assert.equal(main.includes(wrapper), false, `main.js must not wrap ${wrapper}`);
-  }
-  assert.equal(library.includes('document'), false, 'library catalog must remain DOM-free');
-}
-
 await arcadeCatalog();
 await fileFallback();
 await bpmCache();
 await chartText();
 await mediaResources();
-architectureBoundary();
 assert.equal(coverUrl({ dir: 'A/B', cover: 'A/B/cover.png' }), '/library/cover/A%2FB');
 assert.equal(audioUrl({ dir: 'A/B', audio: 'A/B/audio.ogg' }), '/library/audio/A%2FB.ogg');
 assert.equal(sfxUrl('sys_shot_default1_just.ogg'), '/library/sfx/sys_shot_default1_just.ogg');

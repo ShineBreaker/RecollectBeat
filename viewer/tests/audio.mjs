@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { AudioEngine } from '../www/audio.mjs';
 
 class FakeGain {
@@ -211,25 +208,7 @@ async function sfxLifecycle() {
   assert.equal(engine.sfxCount(), 0);
 }
 
-function architectureBoundary() {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-  const main = fs.readFileSync(path.join(root, 'www', 'main.js'), 'utf8');
-  for (const field of [
-    'audioBuffer',
-    'audioSource',
-    'audioCtx',
-    'masterGain',
-    'sfxBuffers',
-    'sfxToken',
-    'sfxLoading',
-  ]) {
-    assert.equal(main.includes(field), false, `main.js must not own ${field}`);
-  }
-  assert.equal(main.includes("from './audio.mjs'"), true);
-}
-
 await playbackLifecycle();
 await songAndStaleFileRequests();
 await sfxLifecycle();
-architectureBoundary();
 console.log('audio engine tests passed');
