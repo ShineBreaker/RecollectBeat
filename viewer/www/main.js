@@ -23,6 +23,7 @@ import { binAtTime, densityFromChart, timeAtX, xAtTime } from './timeline.mjs';
 import {
   controlsFromSnapshot,
   normalizeMode,
+  parseMode,
   readOptions as readOptionsFromFields,
 } from './options.mjs';
 
@@ -241,7 +242,8 @@ async function main() {
 async function handleUrlParams() {
   const params = new URLSearchParams(window.location.search);
   const mode = params.get('mode');
-  if (mode) $('mode').value = normalizeMode(mode);
+  const parsedMode = parseMode(mode);
+  if (parsedMode) $('mode').value = parsedMode;
   if (params.has('side')) $('playerSide').value = params.get('side') === '1' ? '1' : '0';
   if (params.has('seed')) $('seed').value = params.get('seed');
   if (params.has('opponent')) $('showOpponent').checked = params.get('opponent') !== '0';

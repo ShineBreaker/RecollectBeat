@@ -7,9 +7,13 @@ export const MODES = Object.freeze(['game', 'auto', 'preview']);
 export const DEFAULT_MODE = 'auto';
 export const DEFAULT_HI_SPEED = 1;
 
-export function normalizeMode(value, fallback = DEFAULT_MODE) {
+export function parseMode(value) {
   const mode = String(value ?? '');
-  return MODES.includes(mode) ? mode : fallback;
+  return MODES.includes(mode) ? mode : null;
+}
+
+export function normalizeMode(value, fallback = DEFAULT_MODE) {
+  return parseMode(value) ?? fallback;
 }
 
 export function parseSeed(value) {
@@ -32,7 +36,7 @@ export function readOptions(fields) {
     seed: parseSeed(fields.seed),
     side: Number(fields.side) === 1 ? 1 : 0,
     opponent: Boolean(fields.opponent),
-    mode: normalizeMode(fields.mode),
+    mode: String(fields.mode ?? ''),
     hiSpeed: normalizeHiSpeed(fields.hiSpeed),
   };
 }

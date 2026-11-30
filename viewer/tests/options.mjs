@@ -4,6 +4,7 @@ import {
   controlsFromSnapshot,
   normalizeHiSpeed,
   normalizeMode,
+  parseMode,
   parseSeed,
   readOptions,
 } from '../www/options.mjs';
@@ -20,6 +21,8 @@ function seeds() {
 function modesAndSpeed() {
   assert.equal(normalizeMode('preview'), 'preview');
   assert.equal(normalizeMode('unknown'), DEFAULT_MODE);
+  assert.equal(parseMode('game'), 'game');
+  assert.equal(parseMode('unknown'), null);
   assert.equal(normalizeHiSpeed(''), 1);
   assert.equal(normalizeHiSpeed('2.5'), 2.5);
   assert.equal(normalizeHiSpeed('-1'), -1);
@@ -30,6 +33,7 @@ function controls() {
     readOptions({ seed: '0x12', side: '1', opponent: 1, mode: 'game', hiSpeed: '2' }),
     { seed: 18, side: 1, opponent: true, mode: 'game', hiSpeed: 2 },
   );
+  assert.equal(readOptions({ seed: '1', side: '0', opponent: false, mode: 'invalid', hiSpeed: '1' }).mode, 'invalid');
   assert.deepEqual(
     controlsFromSnapshot({
       seed_hex: '0x00000012',
