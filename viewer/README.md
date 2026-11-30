@@ -166,12 +166,16 @@ Pages 的 Range 支持不保证 206。当前播放器把音频整段读进 `Audi
 
 ```sh
 cargo test
+node tests/library.mjs
 node tests/browser.mjs
 ```
 
 合成谱面 [tests/fixtures/synthetic.json](tests/fixtures/synthetic.json) 覆盖四种对象、双侧、顶部槽、
 反弹、随机 lane、负 starttime 和 type 4。浏览器测试使用一个单曲测试曲库（1×1 曲绘，不依赖本机
 游戏数据），核对：
+
+- `tests/library.mjs` 使用注入式 fetch 验证曲库 API、文件列表回退、BPM 缓存和资源 URL，并检查
+  `main.js` 不重新拥有曲库端点，曲库模块保持无 DOM 依赖；
 
 - 页面默认模式是 `auto`，双侧默认绘制；
 - `/api/library` 返回曲包条目，封面 `/library/cover/<歌曲目录>` 可加载；

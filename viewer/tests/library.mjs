@@ -1,0 +1,137 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  LibraryCatalog,
+  audioUrl,
+  chartApiUrl,
+  coverUrl,
+  sfxUrl,
+} from '../www/library.mjs';
+
+function response(value, ok = true) {
+  return { ok, json: async () => value };
+}
+
+async function arcadeCatalog() {
+  const calls = [];
+  const catalog = new LibraryCatalog(async (url, options) => {
+    calls.push([url, options]);
+    if (url === '/api/library') {
+      return response({
+        data_version: 'test',
+        fumens_root: '/tmp/fumens',
+        songs: [
+          {
+            id: 'z',
+            title: 'Zeta',
+            artist: 'b',
+            version: 2,
+            version_name: 'v2',
+            dir: 'Zeta/01',
+            cover: 'Zeta/01/cover.png',
+            audio: 'Zeta/01/audio.ogg',
+            charts: {
+              h: { path: 'Zeta/01/notes_hard.json', level: 10, type4: true },
+            },
+          },
+          {
+            id: 'a',
+            title: 'Alpha',
+            artist: 'a',
+            version: 1,
+            version_name: 'v1',
+            dir: 'Alpha',
+            charts: { b: { path: 'Alpha/notes_basic.json', level: 2 } },
+          },
+        ],
+        sfx: { sets: { default1: { just: 'hit.ogg' } } },
+      });
+    }
+    throw new Error(`unexpected request ${url}`);
+  });
+
+  const loaded = await catalog.load();
+  assert.equal(loaded.source, 'arcade');
+  assert.equal(catalog.chartCount(), 2);
+  assert.equal(catalog.jacketCount(), 1);
+  assert.equal(catalog.audioCount(), 1);
+  assert.equal(catalog.type4ChartCount(), 1);
+  assert.equal(catalog.sfxManifest.sets.default1.just, 'hit.ogg');
+  assert.equal(catalog.findSong('A').title, 'Alpha');
+  assert.equal(catalog.findSongByPath('Zeta/01/notes_hard.json').diff, 'h');
+  assert.equal(catalog.filtered({ query: '', version: '', diff: 't4', sort: 'title' }).length, 1);
+  assert.equal(catalog.filtered({ query: '', version: '', diff: '', sort: 'title' })[0].id, 'a');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][1].cache, 'no-store');
+}
+
+async function fileFallback() {
+  const calls = [];
+  const catalog = new LibraryCatalog(async (url) => {
+    calls.push(url);
+    if (url === '/api/library') return response({ songs: [] });
+    if (url === '/api/charts') {
+      return response({
+        charts: ['folder/one.json', { path: 'folder/two.json' }, { bad: true }],
+        charts_root: '/tmp/charts',
+      });
+    }
+    throw new Error(`unexpected request ${url}`);
+  });
+  const loaded = await catalog.load();
+  assert.equal(loaded.source, 'files');
+  assert.deepEqual(catalog.songs.map((song) => song.id), ['folder/one.json', 'folder/two.json']);
+  assert.equal(catalog.data, null, 'file-list fallback keeps the legacy library root contract');
+  assert.deepEqual(calls, ['/api/library', '/api/charts']);
+}
+
+async function bpmCache() {
+  let requests = 0;
+  const catalog = new LibraryCatalog(async (url) => {
+    requests += 1;
+    assert.equal(url, chartApiUrl('folder/chart.json'));
+    return response({ startbpm: 142.5 });
+  });
+  const [first, second] = await Promise.all([
+    catalog.chartBpm('folder/chart.json'),
+    catalog.chartBpm('folder/chart.json'),
+  ]);
+  assert.equal(first, 142.5);
+  assert.equal(second, 142.5);
+  assert.equal(requests, 1);
+}
+
+async function chartText() {
+  const catalog = new LibraryCatalog(async (url, options) => {
+    assert.equal(url, chartApiUrl('folder/chart.json'));
+    assert.equal(options.cache, 'no-store');
+    return {
+      ok: true,
+      status: 200,
+      text: async () => '{"header":1}',
+    };
+  });
+  assert.equal(await catalog.chartText('folder/chart.json'), '{"header":1}');
+}
+
+function architectureBoundary() {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const main = fs.readFileSync(path.join(root, 'www', 'main.js'), 'utf8');
+  const library = fs.readFileSync(path.join(root, 'www', 'library.mjs'), 'utf8');
+  for (const endpoint of ['/api/library', '/api/charts', '/library/audio/', '/library/sfx/']) {
+    assert.equal(main.includes(endpoint), false, `main.js must not own ${endpoint}`);
+  }
+  assert.equal(library.includes('document'), false, 'library catalog must remain DOM-free');
+}
+
+await arcadeCatalog();
+await fileFallback();
+await bpmCache();
+await chartText();
+architectureBoundary();
+assert.equal(coverUrl({ dir: 'A/B', cover: 'A/B/cover.png' }), '/library/cover/A%2FB');
+assert.equal(audioUrl({ dir: 'A/B', audio: 'A/B/audio.ogg' }), '/library/audio/A%2FB.ogg');
+assert.equal(sfxUrl('sys_shot_default1_just.ogg'), '/library/sfx/sys_shot_default1_just.ogg');
+console.log('library catalog tests passed');

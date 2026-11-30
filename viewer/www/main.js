@@ -9,32 +9,29 @@
 // same time is sampled, not which logic step is reached.
 
 import init, { create_viewer } from './pkg/rbviewer.js';
+import {
+  DIFFS,
+  DIFF_NAMES,
+  LibraryCatalog,
+  audioUrl,
+  coverUrl,
+  preferredDiff,
+  sfxUrl,
+} from './library.mjs';
 
 const $ = (id) => document.getElementById(id);
-const DIFFS = ['b', 'm', 'h', 's', 'w'];
-const DIFF_NAMES = {
-  b: 'BASIC',
-  m: 'MEDIUM',
-  h: 'HARD',
-  s: 'SPECIAL',
-  w: 'WHITE HARD',
-};
 const MODES = ['game', 'auto', 'preview'];
-const collator = new Intl.Collator('ja', { numeric: true, sensitivity: 'base' });
 // 与 style.css 的移动端断点一致: 该宽度以下曲库是全屏覆盖抽屉,载入谱面后自动收起
 const mobileQuery = window.matchMedia('(max-width: 900px)');
+const catalog = new LibraryCatalog();
 
 const state = {
   viewer: null,
   loaded: null,
   hud: null,
   chartJson: null,
-  library: null,
-  librarySource: '',
-  songs: [],
   selection: null,
   browse: null,
-  bpmCache: new Map(),
   trackMeta: null,
   density: null,
   playing: false,
@@ -62,7 +59,6 @@ const state = {
   useSongAudio: true,
   useSfx: true,
   sfxSet: 'default1',
-  sfxManifest: null,
   sfxBuffers: new Map(),
   sfxToken: 0,
   sfxLoading: null,
@@ -87,16 +83,6 @@ const state = {
 };
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-
-function chartApiUrl(path) {
-  return '/api/chart?path=' + encodeURIComponent(path);
-}
-
-function coverUrl(song) {
-  if (song.cover && song.dir) return '/library/cover/' + encodeURIComponent(song.dir);
-  if (song.jacket) return '/library/jacket/' + encodeURIComponent(song.jacket) + '.png';
-  return null;
-}
 
 main().catch(showBootError);
 
@@ -224,17 +210,17 @@ async function main() {
       ab: { ...state.ab },
     }),
     library: () => ({
-      source: state.librarySource,
-      total: state.songs.length,
+      source: catalog.source,
+      total: catalog.songs.length,
       shown: filteredSongs().length,
-      charts: state.songs.reduce((sum, song) => sum + Object.keys(song.charts).length, 0),
-      type4: type4ChartCount(),
-      audio: state.songs.filter((song) => song.audio).length,
-      sfxSets: Object.keys(state.sfxManifest?.sets || {}).length,
-      root: state.library?.fumens_root ?? state.library?.charts_root ?? null,
+      charts: catalog.chartCount(),
+      type4: catalog.type4ChartCount(),
+      audio: catalog.audioCount(),
+      sfxSets: Object.keys(catalog.sfxManifest?.sets || {}).length,
+      root: catalog.data?.fumens_root ?? catalog.data?.charts_root ?? null,
     }),
     songs: () =>
-      state.songs.map((song) => ({
+      catalog.songs.map((song) => ({
         id: song.id,
         title: song.title,
         artist: song.artist,
@@ -519,11 +505,7 @@ async function loadChartText(text, name) {
 }
 
 async function loadChartFromPath(path, meta = null) {
-  const response = await fetch(chartApiUrl(path), { cache: 'no-store' });
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200)}`);
-  }
-  const text = await response.text();
+  const text = await catalog.chartText(path);
   const name = path.split('/').pop() || path;
   if (!meta) {
     const found = findSongByPath(path);
@@ -748,158 +730,32 @@ async function softenCardSelect() {
 // ---------------------------------------------------------------- library
 
 async function initLibrary() {
-  try {
-    const response = await fetch('/api/library', { cache: 'no-store' });
-    if (response.ok) {
-      const data = await response.json();
-      if (Array.isArray(data.songs) && data.songs.length > 0) {
-        state.library = data;
-        state.librarySource = 'arcade';
-        state.sfxManifest = data.sfx || null;
-        state.songs = data.songs.map(prepareSong);
-        $('librarySource').textContent = data.data_version || '原版曲库';
-        populateSfxSets();
-        $('libraryStats').textContent = `${state.songs.length} 首 · ${chartCount()} 谱面 · ${jacketCount()} 曲绘 · ${audioCount()} 音频 · ${type4ChartCount()} type 4`;
-        renderLibrary();
-        return;
-      }
-    }
-  } catch {
-    /* fall through to the plain file list */
-  }
-
-  try {
-    const response = await fetch('/api/charts', { cache: 'no-store' });
-    if (!response.ok) return;
-    const data = await response.json();
-    const charts = Array.isArray(data.charts) ? data.charts : [];
-    state.librarySource = 'files';
-    state.songs = charts.map((entry) => {
-      const path = typeof entry === 'string' ? entry : entry.path;
-      return prepareSong({
-        id: path,
-        title: path,
-        artist: '',
-        version: 0,
-        version_name: 'file',
-        jacket: null,
-        charts: { x: { path, level: null } },
-        chart_only: true,
-      });
-    });
+  const loaded = await catalog.load();
+  if (loaded.source === 'arcade') {
+    $('librarySource').textContent = loaded.data.data_version || '原版曲库';
+    populateSfxSets();
+    $('libraryStats').textContent = `${catalog.songs.length} 首 · ${catalog.chartCount()} 谱面 · ${catalog.jacketCount()} 曲绘 · ${catalog.audioCount()} 音频 · ${catalog.type4ChartCount()} type 4`;
+  } else if (loaded.source === 'files') {
     $('librarySource').textContent = '文件列表';
-    $('libraryStats').textContent = `${state.songs.length} 个 JSON（未导出原版曲库）`;
-    renderLibrary();
-  } catch {
+    $('libraryStats').textContent = `${catalog.songs.length} 个 JSON（未导出原版曲库）`;
+  } else {
     // Static hosting: the file picker and drag/drop remain the entry points.
     $('librarySource').textContent = '';
     $('libraryStats').textContent = '未导出曲库';
-    renderLibrary();
   }
-}
-
-function prepareSong(song) {
-  const levels = Object.values(song.charts || {})
-    .map((chart) => chart.level)
-    .filter((level) => Number.isFinite(level));
-  const hasType4 = Object.values(song.charts || {}).some((chart) => chart.type4);
-  const search = [
-    song.title,
-    song.artist,
-    song.id,
-    song.version_name,
-    hasType4 ? 'type4 type 4 switch long' : '',
-    ...Object.values(song.charts || {}).map((chart) => chart.path),
-  ]
-    .filter(Boolean)
-    .join(' ')
-    .toLocaleLowerCase();
-  return {
-    ...song,
-    charts: song.charts || {},
-    search,
-    hasType4,
-    hasAudio: Boolean(song.audio),
-    maxLevel: levels.length ? Math.max(...levels) : 0,
-  };
-}
-
-function chartCount() {
-  return state.songs.reduce((sum, song) => sum + Object.keys(song.charts).length, 0);
-}
-
-function jacketCount() {
-  return state.songs.filter((song) => song.cover).length;
-}
-
-function audioCount() {
-  return state.songs.filter((song) => song.audio).length;
-}
-
-function type4ChartCount() {
-  return state.songs.reduce(
-    (sum, song) => sum + Object.values(song.charts).filter((chart) => chart.type4).length,
-    0,
-  );
-}
-
-function preferredDiff(song) {
-  for (const diff of ['h', 'w', 'm', 'b', 's']) {
-    if (song.charts[diff]) return diff;
-  }
-  return Object.keys(song.charts)[0] ?? null;
+  renderLibrary();
 }
 
 function findSong(id) {
-  if (!id) return null;
-  return (
-    state.songs.find((song) => song.id === id) ??
-    state.songs.find((song) => song.id.toLowerCase() === String(id).toLowerCase()) ??
-    null
-  );
+  return catalog.findSong(id);
 }
 
 function findSongByPath(path) {
-  for (const song of state.songs) {
-    for (const [diff, chart] of Object.entries(song.charts)) {
-      if (chart.path === path) return { song, diff };
-    }
-  }
-  return null;
+  return catalog.findSongByPath(path);
 }
 
 function filteredSongs() {
-  const query = state.filters.query.trim().toLocaleLowerCase();
-  let list = state.songs;
-  if (query) list = list.filter((song) => song.search.includes(query));
-  if (state.filters.version) {
-    list = list.filter((song) => String(song.version) === state.filters.version);
-  }
-  if (state.filters.diff === 't4') {
-    list = list.filter((song) => song.hasType4);
-  } else if (state.filters.diff) {
-    list = list.filter((song) => Boolean(song.charts[state.filters.diff]));
-  }
-  list = [...list];
-  switch (state.filters.sort) {
-    case 'level':
-      list.sort((a, b) => b.maxLevel - a.maxLevel || collator.compare(a.title, b.title));
-      break;
-    case 'id':
-      list.sort((a, b) => (a.music_id ?? 9999) - (b.music_id ?? 9999));
-      break;
-    case 'new':
-      list.sort((a, b) => (b.music_id ?? -1) - (a.music_id ?? -1));
-      break;
-    default:
-      list.sort(
-        (a, b) =>
-          collator.compare(a.title, b.title) ||
-          (a.music_id ?? 9999) - (b.music_id ?? 9999) ||
-          a.id.localeCompare(b.id),
-      );
-  }
-  return list;
+  return catalog.filtered(state.filters);
 }
 
 let renderQueued = false;
@@ -920,8 +776,8 @@ function renderLibrary() {
   $('libraryEmpty').classList.toggle('hidden', list.length > 0);
   const filtered = state.filters.query || state.filters.version || state.filters.diff;
   $('libraryCount').textContent = filtered
-    ? `${list.length} / ${state.songs.length} 首`
-    : `${state.songs.length} 首`;
+    ? `${list.length} / ${catalog.songs.length} 首`
+    : `${catalog.songs.length} 首`;
   markSelection();
   // 横向压缩需要布局完成后才能量 scrollWidth
   requestAnimationFrame(() => {
@@ -1252,16 +1108,7 @@ async function fillDetailBpm(song, diff) {
     apply(state.trackMeta?.id === song.id ? state.loaded?.info?.start_bpm : null);
     return;
   }
-  if (!state.bpmCache.has(path)) {
-    state.bpmCache.set(
-      path,
-      fetch(chartApiUrl(path))
-        .then((response) => (response.ok ? response.json() : null))
-        .then((data) => (data && Number.isFinite(data.startbpm) ? data.startbpm : null))
-        .catch(() => null),
-    );
-  }
-  apply(await state.bpmCache.get(path));
+  apply(await catalog.chartBpm(path));
 }
 
 function decidePlay() {
@@ -1647,7 +1494,7 @@ function loadAudioFile(file) {
 
 function loadSongAudio(song) {
   if (!state.useSongAudio || !song?.audio || !song.dir) return null;
-  const url = '/library/audio/' + encodeURIComponent(song.dir) + '.ogg';
+  const url = audioUrl(song);
   const token = ++state.audioToken;
   return fetch(url, { cache: 'force-cache' })
     .then((response) => {
@@ -1761,7 +1608,7 @@ function setSpeed(value) {
 }
 
 function populateSfxSets() {
-  const sets = Object.keys(state.sfxManifest?.sets || {});
+  const sets = Object.keys(catalog.sfxManifest?.sets || {});
   const select = $('sfxSet');
   select.replaceChildren();
   for (const set of sets) {
@@ -1788,7 +1635,7 @@ function populateSfxSets() {
 }
 
 async function loadSfxSet(set) {
-  const manifest = state.sfxManifest?.sets?.[set];
+  const manifest = catalog.sfxManifest?.sets?.[set];
   const ctx = ensureAudioContext();
   if (!manifest || !ctx) {
     state.sfxBuffers = new Map();
@@ -1798,7 +1645,7 @@ async function loadSfxSet(set) {
   const entries = await Promise.all(
     Object.entries(manifest).map(async ([key, file]) => {
       try {
-        const response = await fetch('/library/sfx/' + encodeURIComponent(file), {
+        const response = await fetch(sfxUrl(file), {
           cache: 'force-cache',
         });
         if (!response.ok) return null;
