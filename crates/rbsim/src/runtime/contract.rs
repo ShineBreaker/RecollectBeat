@@ -123,6 +123,19 @@ impl RuntimeNote {
         }
     }
 
+    /// Whether a switch-long body segment requires contact at the elapsed offset.
+    ///
+    /// The segment starts held and toggles after each scheduled switch point. Other note kinds
+    /// have no switch schedule and therefore use the held state.
+    pub fn switch_segment_on(&self, elapsed: i32) -> bool {
+        self.switch_points
+            .iter()
+            .filter(|point| **point <= elapsed)
+            .count()
+            % 2
+            == 0
+    }
+
     /// Number of judgement units this object contributes, excluding the tail event. Long notes
     /// include their periodic hold ticks. Switch-long notes include their periodic ticks and SO
     /// points (ledger K49/K51).

@@ -87,6 +87,7 @@ fn runtime_note_exposes_canonical_semantics() {
     assert!(!runtime.note(1).is_chain_root());
     assert!(runtime.note(1).is_chain_member());
     assert_eq!(runtime.note(0).body_frames(), 0);
+    assert!(runtime.note(0).switch_segment_on(0));
 }
 
 fn switch_chart() -> Chart {
@@ -128,6 +129,8 @@ fn runtime_note_body_frames_use_the_canonical_end_rule() {
     let runtime = Runtime::build(&chart, 1, 0);
     assert_eq!(runtime.note(0).body_frames(), 60);
     assert_eq!(runtime.note(1).body_frames(), 30);
+    assert!(runtime.note(1).switch_segment_on(0));
+    assert!(!runtime.note(1).switch_segment_on(30));
 }
 
 fn switch_sim() -> (Sim, i32, [i32; 2]) {

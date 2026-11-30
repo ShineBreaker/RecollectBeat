@@ -350,12 +350,7 @@ pub(super) fn switch_body_on(actor: &Actor, note: &rbsim::RuntimeNote) -> bool {
         return false;
     }
     let elapsed = (-actor.c0).max(0);
-    let switches = note
-        .switch_points
-        .iter()
-        .filter(|point| **point <= elapsed)
-        .count();
-    switches % 2 == 0
+    note.switch_segment_on(elapsed)
 }
 
 pub(super) fn preview_visible(actor: &Actor, note: &rbsim::RuntimeNote) -> bool {

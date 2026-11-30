@@ -212,7 +212,7 @@ impl Sim {
                 if c0 > due {
                     break;
                 }
-                let required_on = switch_segment_on(&points, (-c0).max(0));
+                let required_on = note.switch_segment_on((-c0).max(0));
                 let contact = touches.iter().any(|t| {
                     point_in_rect_with_width(
                         kind,
@@ -246,7 +246,7 @@ impl Sim {
                 if point_c0 > 5 {
                     break;
                 }
-                let required_on = switch_segment_on(&points, points[idx]);
+                let required_on = note.switch_segment_on(points[idx]);
                 let contact = touches.iter().any(|t| {
                     point_in_rect_with_width(
                         kind,
@@ -307,7 +307,7 @@ impl Sim {
             let last = points.last().copied().unwrap_or(0);
             if !self.actors[actor_index].long.ended && c0 <= -(last + 6) {
                 let (x, y) = (self.actors[actor_index].x, self.actors[actor_index].y);
-                let required_on = switch_segment_on(&points, last);
+                let required_on = note.switch_segment_on(last);
                 let kept = held == required_on;
                 let grade = if kept { Grade::Keep } else { Grade::Miss };
                 let event_kind = if kept {
@@ -531,7 +531,7 @@ impl Sim {
                     if c0 > due {
                         break;
                     }
-                    let required_on = switch_segment_on(&points, (-due).max(0));
+                    let required_on = note.switch_segment_on((-due).max(0));
                     let kept = if required_on { hold } else { true };
                     let (x, y) = (self.actors[i].x, self.actors[i].y);
                     let (event_kind, grade) = if kept {
@@ -552,7 +552,7 @@ impl Sim {
                     if point_c0 > 5 {
                         break;
                     }
-                    let required_on = switch_segment_on(&points, points[index]);
+                    let required_on = note.switch_segment_on(points[index]);
                     let kept = if required_on { hold } else { true };
                     let (x, y) = (self.actors[i].x, self.actors[i].y);
                     if (-9..=9).contains(&point_c0) && kept {
@@ -584,7 +584,7 @@ impl Sim {
                 }
                 let last = points.last().copied().unwrap_or(0);
                 if !self.actors[i].long.ended && c0 <= -(last + 6) {
-                    let required_on = switch_segment_on(&points, last);
+                    let required_on = note.switch_segment_on(last);
                     let kept = if required_on { hold } else { true };
                     let (x, y) = (self.actors[i].x, self.actors[i].y);
                     let (event_kind, grade) = if kept {
@@ -603,10 +603,6 @@ impl Sim {
         }
         events
     }
-}
-
-fn switch_segment_on(points: &[i32], elapsed: i32) -> bool {
-    points.iter().filter(|point| **point <= elapsed).count() % 2 == 0
 }
 
 /// Number of hold ticks of a long note: from head arrival + 15, every 10 steps, while the tail is
