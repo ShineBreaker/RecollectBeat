@@ -50,7 +50,14 @@ for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'tim
   assert.equal(main.includes(`from './${module}'`), true, `main.js must import ${module}`);
 }
 
-for (const needle of ['function readOptions(', 'function parseSeed(', 'function normalizeMode(']) {
+for (const needle of [
+  'const MODES =',
+  'function readOptions(',
+  'function parseSeed(',
+  'function parseMode(',
+  'function normalizeMode(',
+  'seedText',
+]) {
   assert.equal(main.includes(needle), false, `main.js must not own ${needle}; use options.mjs`);
 }
 
