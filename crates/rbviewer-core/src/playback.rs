@@ -336,7 +336,7 @@ impl Playback {
 }
 
 fn compute_end_frame(chart: &Chart, runtime: &Runtime, first_frame: i32) -> i32 {
-    let length_frames = rbsim::frames_from_millis(i64::from(chart.length));
+    let length_frames = rbsim::runtime::frames_from_millis(i64::from(chart.length));
     let mut last = length_frames;
     for note in runtime.notes() {
         last = last.max(note.arrival() + note.body_frames() + 120);
