@@ -38,6 +38,8 @@ const ownedByModules = [
   ['function songUrl', 'url.mjs'],
   ['function cycleLoop', 'loop.mjs'],
   ['function normalizeLoop', 'loop.mjs'],
+  ['function advanceClock', 'transport.mjs'],
+  ['function resolveBoundary', 'transport.mjs'],
   ['function findSong(', 'library.mjs'],
   ['function findSongByPath(', 'library.mjs'],
   ['function filteredSongs(', 'library.mjs'],
@@ -47,11 +49,11 @@ for (const [needle, owner] of ownedByModules) {
   assert.equal(main.includes(needle), false, `main.js must not own ${needle}; use ${owner}`);
 }
 
-for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs', 'options.mjs', 'url.mjs', 'loop.mjs']) {
+for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs', 'options.mjs', 'url.mjs', 'loop.mjs', 'transport.mjs']) {
   assert.equal(read(module).includes('document'), false, `${module} must remain DOM-free`);
 }
 
-for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs', 'options.mjs', 'url.mjs', 'loop.mjs']) {
+for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs', 'options.mjs', 'url.mjs', 'loop.mjs', 'transport.mjs']) {
   assert.equal(main.includes(`from './${module}'`), true, `main.js must import ${module}`);
 }
 
@@ -76,4 +78,6 @@ assert.equal(main.includes('URLSearchParams'), false, 'main.js must use url.pars
 assert.equal(main.includes('new URL('), false, 'main.js must use url.songUrl');
 assert.equal(main.includes('state.time + 0.05'), false, 'main.js must use loop.cycleLoop');
 assert.equal(main.includes('lo + 0.01'), false, 'main.js must use loop.normalizeLoop');
+assert.equal(main.includes('clamp((now - last) / 1000'), false, 'main.js must use transport.advanceClock');
+assert.equal(main.includes('else if (state.time >= state.end)'), false, 'main.js must use transport.resolveBoundary');
 console.log('viewer architecture boundary tests passed');

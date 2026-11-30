@@ -21,6 +21,7 @@ import { SkinCatalog, uiUrl } from './skin.mjs';
 import { ViewerBridge } from './viewer.mjs';
 import { binAtTime, densityFromChart, frameAtTime, timeAtX, xAtTime } from './timeline.mjs';
 import { cycleLoop, normalizeLoop } from './loop.mjs';
+import { advanceClock, resolveBoundary } from './transport.mjs';
 import { parseViewerUrl, songUrl } from './url.mjs';
 import {
   controlsFromSnapshot,
@@ -311,26 +312,35 @@ function stepFrame(now) {
   if (!state.viewer) return;
 
   if (state.playing) {
-    if (audio.hasBuffer() && audio.isPlaying() && state.time >= 0) {
-      state.time = audio.clockTime(state.time, state.speed);
-    } else {
-      const last = state.lastNow || now;
-      const dt = clamp((now - last) / 1000, 0, 0.25);
-      state.time += dt * state.speed;
-      state.lastNow = now;
-    }
+    const audioTime =
+      audio.hasBuffer() && audio.isPlaying() && state.time >= 0
+        ? audio.clockTime(state.time, state.speed)
+        : null;
+    const clock = advanceClock({
+      time: state.time,
+      lastNow: state.lastNow,
+      now,
+      speed: state.speed,
+      audioTime,
+    });
+    state.time = clock.time;
+    state.lastNow = clock.lastNow;
 
     if (audio.isPending() && audio.hasBuffer() && state.time >= 0) {
       audio.startAt(state.time, state.speed);
     }
 
-    if (state.ab.a != null && state.ab.b != null && state.time >= state.ab.b) {
+    const boundary = resolveBoundary({
+      time: state.time,
+      first: state.first,
+      end: state.end,
+      loop: state.ab,
+    });
+    state.time = boundary.time;
+    if (boundary.action === 'loop') {
       seekTo(state.ab.a, true);
-    } else if (state.time >= state.end) {
-      state.time = state.end;
+    } else if (boundary.action === 'stop') {
       stopClock();
-    } else if (state.time < state.first) {
-      state.time = state.first;
     }
   }
 
