@@ -87,7 +87,7 @@ impl Sim {
         let n = runtime.len();
         let mut units = [0u32; 2];
         for note in runtime.notes() {
-            units[note.side as usize] += note.judgement_units() as u32;
+            units[note.chart_side_index()] += note.judgement_units() as u32;
         }
         let tiers = [
             gauge_tier(runtime.base_object_count(0)),

@@ -90,6 +90,12 @@ impl RuntimeNote {
         usize::from(!self.is_local())
     }
 
+    /// Chart half used by per-side counts and score totals. This is independent of the local
+    /// player's side and of the route screen half.
+    pub fn chart_side_index(&self) -> usize {
+        usize::from(self.side)
+    }
+
     /// Source note index for a reflected object, or `None` for a chart-scheduled object.
     pub fn source_index(&self) -> Option<usize> {
         (self.source >= 0).then_some(self.source as usize)

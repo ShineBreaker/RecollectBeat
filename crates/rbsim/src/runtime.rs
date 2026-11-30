@@ -86,10 +86,13 @@ impl Runtime {
         value
     }
 
-    /// Base object count of one screen side, which selects the gauge increment tier
+    /// Base object count of one chart side, which selects the gauge increment tier
     /// (ledger K64: the tier is chosen by the base object count of the side).
     pub fn base_object_count(&self, player_side: u8) -> usize {
-        self.notes.iter().filter(|n| n.side == player_side).count()
+        self.notes
+            .iter()
+            .filter(|n| n.chart_side_index() == usize::from(player_side))
+            .count()
     }
 }
 

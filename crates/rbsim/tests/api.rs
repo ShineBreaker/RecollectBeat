@@ -101,9 +101,11 @@ fn runtime_note_exposes_canonical_semantics() {
     let runtime = Runtime::build(&chart, 1, 0);
     assert!(runtime.note(0).is_local());
     assert_eq!(runtime.note(0).player_index(), 0);
+    assert_eq!(runtime.note(0).chart_side_index(), 0);
     assert_eq!(runtime.note(0).source_index(), None);
     assert!(!runtime.note(1).is_local());
     assert_eq!(runtime.note(1).player_index(), 1);
+    assert_eq!(runtime.note(1).chart_side_index(), 1);
     assert_eq!(runtime.note(1).source_index(), Some(0));
     assert!(runtime.note(0).is_chained());
     assert!(runtime.note(0).is_chain_root());

@@ -36,7 +36,7 @@ impl Sim {
         self.log.push(event);
         let bucket = bucket_for(grade, c0);
         let is_type1 = note.kind == Kind::Long;
-        let tier = self.tiers[note.side as usize];
+        let tier = self.tiers[note.chart_side_index()];
         self.players[player].apply(grade, c0, bucket, is_type1, kind.judge_kind(), tier);
         1
     }
