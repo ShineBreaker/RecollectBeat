@@ -16,7 +16,6 @@ use std::sync::{Arc, Mutex};
 use bytemuck::{Pod, Zeroable};
 use rbviewer_core::layout::{playfield_rect, view_transform};
 use rbviewer_core::Scene;
-use serde::Deserialize;
 use wasm_bindgen::JsValue;
 use web_sys::HtmlCanvasElement;
 
@@ -25,9 +24,11 @@ use crate::app::js_error;
 mod background;
 mod notes;
 mod primitives;
+mod skin;
 use background::build_background;
 use notes::{note_position, push_chain_links, push_note};
 use primitives::clear_color;
+use skin::{Skin, SkinManifest, Sprite};
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
@@ -97,48 +98,6 @@ const INSTANCE_ATTRS: [wgpu::VertexAttribute; 9] = [
         shader_location: 8,
     },
 ];
-
-#[derive(Debug, Clone, Copy, Deserialize)]
-struct Sprite {
-    x: u32,
-    y: u32,
-    w: u32,
-    h: u32,
-}
-
-#[derive(Debug, Deserialize)]
-struct AtlasSize {
-    width: u32,
-    height: u32,
-}
-
-#[derive(Debug, Deserialize)]
-struct SkinManifest {
-    atlas: AtlasSize,
-    sprites: HashMap<String, Sprite>,
-    #[serde(default)]
-    roles: HashMap<String, String>,
-}
-
-struct Skin {
-    sprites: HashMap<String, Sprite>,
-    roles: HashMap<String, String>,
-    atlas_w: u32,
-    atlas_h: u32,
-    enabled: bool,
-}
-
-impl Skin {
-    fn role(&self, role: &str) -> Option<&Sprite> {
-        self.roles
-            .get(role)
-            .and_then(|name| self.sprites.get(name.as_str()))
-    }
-
-    fn role_or(&self, role: &str, fallback_name: &str) -> Option<&Sprite> {
-        self.role(role).or_else(|| self.sprites.get(fallback_name))
-    }
-}
 
 /// Simultaneous-hit ring style (同時押しエフェクト): the arcade customize menu offers the flat
 /// gold ring (スタンダード) and the radiating flare ring (クラシック).
