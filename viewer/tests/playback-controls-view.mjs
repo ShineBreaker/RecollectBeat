@@ -112,4 +112,7 @@ assert.deepEqual(events.slice(-6), ['pause', ['seek', 3.25], 'tip', ['seek', 3.2
 controls.timelineWrap.dispatch('pointercancel');
 assert.deepEqual(events.at(-1), 'hide-tip');
 
+view.syncSpeed(1.5);
+assert.equal(controls.speed.value, '1.5');
+
 console.log('viewer playback controls view tests passed');

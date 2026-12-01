@@ -977,16 +977,15 @@ function loadSongAudio(song) {
 function setSpeed(value) {
   const speed = Number(value);
   if (!Number.isFinite(speed) || speed <= 0) return;
+  playbackControlsView.syncSpeed(speed);
   if (state.playing && audio.isPlaying()) {
     const now = audio.clockTime(state.time, state.speed);
     audio.stopSource();
     state.speed = speed;
-    $('speed').value = String(speed);
     state.time = clamp(now, state.first, state.end);
     audio.startAt(state.time, state.speed);
   } else {
     state.speed = speed;
-    $('speed').value = String(speed);
   }
   if (state.viewer) state.viewer.setSpeed(speed);
   state.lastNow = performance.now();

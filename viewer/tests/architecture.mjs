@@ -135,6 +135,7 @@ assert.equal(read('skin-view.mjs').includes("from './skin.mjs'"), false, 'skin-v
 assert.equal(main.includes('pointerdown'), false, 'main.js must use playback-controls-view.PlaybackControlsView');
 assert.equal(main.includes('state.wasPlaying'), false, 'main.js must use playback-controls-view.PlaybackControlsView');
 assert.equal(main.includes('state.timelineDragging'), false, 'main.js must use playback-controls-view.PlaybackControlsView');
+assert.equal(main.includes("$('speed').value"), false, 'main.js must use playback-controls-view.PlaybackControlsView for speed control writeback');
 assert.equal(main.includes("'.cseg-btn[data-fx]'"), false, 'main.js must use visual-settings-view.VisualSettingsView');
 assert.equal(main.includes('setObjectScale(1 +'), false, 'main.js must use visual-settings-view.VisualSettingsView');
 assert.equal(main.includes('setMultiFxClassic('), false, 'main.js must use visual-settings-view.VisualSettingsView');

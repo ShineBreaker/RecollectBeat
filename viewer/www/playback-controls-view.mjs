@@ -55,6 +55,10 @@ export class PlaybackControlsView {
     return this.dragging;
   }
 
+  syncSpeed(speed) {
+    this.controls.speed.value = String(speed);
+  }
+
   togglePlayback() {
     const { loaded, playing } = this.getState();
     if (!loaded) {
