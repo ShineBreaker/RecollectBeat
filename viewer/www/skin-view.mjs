@@ -12,7 +12,9 @@ export class SkinView {
     onSkinReady,
     onStatus,
     documentRef = globalThis.document,
-    createImageBitmapRef = globalThis.createImageBitmap,
+    // createImageBitmap rejects any receiver other than the global object ("Illegal
+    // invocation"), so the default keeps the window binding instead of the bare function.
+    createImageBitmapRef = globalThis.createImageBitmap?.bind(globalThis),
     urlRef = globalThis.URL,
     consoleRef = globalThis.console,
   }) {
