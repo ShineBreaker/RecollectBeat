@@ -28,6 +28,7 @@ import { advanceClock, resolveBoundary } from './transport.mjs';
 import { parseViewerUrl, songUrl } from './url.mjs';
 import { TimelineView } from './timeline-view.mjs';
 import { LibraryView } from './library-view.mjs';
+import { AudioView } from './audio-view.mjs';
 import {
   controlsFromSnapshot,
   normalizeMode,
@@ -78,6 +79,40 @@ const state = {
   lastDiagnostics: null,
   lastReportedDiagnostic: '',
 };
+
+const audioView = new AudioView({
+  audio,
+  catalog,
+  controls: {
+    useSongAudio: $('useSongAudio'),
+    useSfx: $('useSfx'),
+    sfxSet: $('sfxSet'),
+    audioFile: $('audioFile'),
+    clearAudio: $('clearAudio'),
+    audioOffset: $('audioOffset'),
+    volume: $('volume'),
+    volumeValue: $('volumeValue'),
+    audioHint: $('audioHint'),
+  },
+  getPlayback: () => ({ time: state.time, speed: state.speed, playing: state.playing }),
+  onSongAudioChange: (enabled) => {
+    state.useSongAudio = enabled;
+    if (!enabled && audio.kindName() === 'song') audio.clear();
+    if (enabled) {
+      const song = state.selection ? catalog.findSong(state.selection.id) : null;
+      if (song) loadSongAudio(song);
+    }
+  },
+  onSfxChange: (enabled) => {
+    state.useSfx = enabled;
+    if (enabled) {
+      const set = audio.sfxSetName();
+      audio.ensureSfxLoaded(enabled, set, catalog.sfxManifest?.sets?.[set]);
+    }
+  },
+  onAudioFile: loadAudioFile,
+  onStatus: setStatus,
+});
 
 const cardView = new SongCardView({ coverUrl, uiUrl });
 const libraryView = new LibraryView({
@@ -236,9 +271,7 @@ async function main() {
     },
     audio: () => audio.snapshot(state.useSongAudio, state.useSfx),
     setSfxSet(name) {
-      const set = String(name);
-      $('sfxSet').value = set;
-      return audio.loadSfxSet(set, catalog.sfxManifest?.sets?.[set]).then(() => audio.sfxCount());
+      return audioView.setSfxSet(name);
     },
     events: () =>
       state.viewer
@@ -746,7 +779,7 @@ async function initLibrary() {
   const loaded = await catalog.load();
   if (loaded.source === 'arcade') {
     $('librarySource').textContent = loaded.data.data_version || '原版曲库';
-    populateSfxSets();
+    audioView.populateSfxSets();
     $('libraryStats').textContent = `${catalog.songs.length} 首 · ${catalog.chartCount()} 谱面 · ${catalog.jacketCount()} 曲绘 · ${catalog.audioCount()} 音频 · ${catalog.type4ChartCount()} type 4`;
   } else if (loaded.source === 'files') {
     $('librarySource').textContent = '文件列表';
@@ -1011,33 +1044,6 @@ function setSpeed(value) {
   state.lastNow = performance.now();
 }
 
-function populateSfxSets() {
-  const sets = Object.keys(catalog.sfxManifest?.sets || {});
-  const select = $('sfxSet');
-  select.replaceChildren();
-  for (const set of sets) {
-    const option = document.createElement('option');
-    option.value = set;
-    option.textContent = set;
-    select.appendChild(option);
-  }
-  if (sets.length === 0) {
-    select.disabled = true;
-    $('useSfx').checked = false;
-    $('useSfx').disabled = true;
-    state.useSfx = false;
-    $('audioHint').textContent =
-      '未导出打击音：先运行 scripts/export_library.py（需要 ffmpeg）。曲目音频仍会从曲包的 audio.ogg 加载。';
-    return;
-  }
-  select.disabled = false;
-  $('useSfx').disabled = false;
-  if (!sets.includes(audio.sfxSetName())) {
-    audio.setSfxSetName(sets.includes('default1') ? 'default1' : sets[0]);
-  }
-  select.value = audio.sfxSetName();
-}
-
 function pollJudgements() {
   if (!state.loaded || !state.viewer) return;
   let data;
@@ -1095,6 +1101,7 @@ function measureLayout() {
 
 function bindUi() {
   libraryView.bind();
+  audioView.bind();
   $('openChart').addEventListener('click', () => $('chartFile').click());
   $('chartFile').addEventListener('change', async () => {
     const file = $('chartFile').files?.[0];
@@ -1203,49 +1210,6 @@ function bindUi() {
   $('libraryTab').addEventListener('click', () => setLibraryCollapsed(false));
   $('transportClose').addEventListener('click', () => setTransportCollapsed(true));
   $('transportTab').addEventListener('click', () => setTransportCollapsed(false));
-
-  $('useSongAudio').addEventListener('change', () => {
-    state.useSongAudio = $('useSongAudio').checked;
-    if (!state.useSongAudio && audio.kindName() === 'song') audio.clear();
-    if (state.useSongAudio) {
-      const song = state.selection ? catalog.findSong(state.selection.id) : null;
-      if (song) loadSongAudio(song);
-    }
-  });
-  $('useSfx').addEventListener('change', () => {
-    state.useSfx = $('useSfx').checked;
-    if (state.useSfx) {
-      const set = audio.sfxSetName();
-      audio.ensureSfxLoaded(state.useSfx, set, catalog.sfxManifest?.sets?.[set]);
-    }
-  });
-  $('sfxSet').addEventListener('change', () => {
-    const set = $('sfxSet').value;
-    audio.clearSfx();
-    audio.loadSfxSet(set, catalog.sfxManifest?.sets?.[set]);
-  });
-
-  $('audioFile').addEventListener('change', () => {
-    const file = $('audioFile').files?.[0];
-    if (file) loadAudioFile(file);
-  });
-  $('clearAudio').addEventListener('click', () => {
-    audio.clear();
-    $('audioFile').value = '';
-    setStatus('已移除音频，使用墙钟');
-  });
-  $('audioOffset').addEventListener('change', () => {
-    audio.setOffset((Number($('audioOffset').value) || 0) / 1000);
-    if (audio.hasBuffer()) {
-      if (state.playing) audio.startAt(state.time, state.speed);
-      else audio.stopSource();
-    }
-  });
-  $('volume').addEventListener('input', () => {
-    const volume = clamp((Number($('volume').value) || 0) / 100, 0, 1);
-    audio.setVolume(volume);
-    $('volumeValue').textContent = String(Number($('volume').value) || 0);
-  });
 
   // 音符大小(オブジェクトサイズ): 原版滑条 -3(MINI)…0…+1(MAX),线性 10%/档,只影响绘制
   $('objectSize').addEventListener('input', () => {
