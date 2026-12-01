@@ -20,7 +20,6 @@ import { SkinCatalog, uiUrl } from './skin.mjs';
 import { DetailView } from './detail.mjs';
 import { SongCardView, availableDiffs } from './cards.mjs';
 import { keyboardShortcut } from './keyboard.mjs';
-import { droppedFiles, hasFilePayload } from './files.mjs';
 import { ViewerBridge } from './viewer.mjs';
 import { densityFromChart, frameAtTime } from './timeline.mjs';
 import { cycleLoop, normalizeLoop } from './loop.mjs';
@@ -32,6 +31,7 @@ import { AudioView } from './audio-view.mjs';
 import { normalizeMode } from './options.mjs';
 import { OptionsView } from './options-view.mjs';
 import { LayoutView } from './layout-view.mjs';
+import { FileInputView } from './file-input-view.mjs';
 
 const $ = (id) => document.getElementById(id);
 // 与 style.css 的移动端断点一致: 该宽度以下曲库是全屏覆盖抽屉,载入谱面后自动收起
@@ -136,6 +136,15 @@ const layoutView = new LayoutView({
     transportTab: $('transportTab'),
     transport: $('transport'),
   },
+});
+const fileInputView = new FileInputView({
+  controls: {
+    openChart: $('openChart'),
+    chartFile: $('chartFile'),
+    dragOverlay: $('dragOverlay'),
+  },
+  onChartFile: loadLocalChartFile,
+  onAudioFile: loadAudioFile,
 });
 
 const cardView = new SongCardView({ coverUrl, uiUrl });
@@ -810,6 +819,17 @@ async function initLibrary() {
   libraryView.render();
 }
 
+async function loadLocalChartFile(file) {
+  try {
+    state.trackMeta = null;
+    state.selection = null;
+    libraryView.markSelection();
+    await loadChartText(await file.text(), file.name);
+  } catch {
+    /* the status line already shows the error */
+  }
+}
+
 // ---------------------------------------------------------------- detail panel
 
 /// Select a song in the music-select sense: the card highlights, the detail panel shows it and
@@ -1079,23 +1099,11 @@ function bindUi() {
   audioView.bind();
   optionsView.bind();
   layoutView.bind();
-  $('openChart').addEventListener('click', () => $('chartFile').click());
-  $('chartFile').addEventListener('change', async () => {
-    const file = $('chartFile').files?.[0];
-    if (!file) return;
-    try {
-      state.trackMeta = null;
-      state.selection = null;
-      libraryView.markSelection();
-      await loadChartText(await file.text(), file.name);
-    } catch {
-      /* the status line already shows the error */
-    }
-  });
+  fileInputView.bind();
 
   $('playPause').addEventListener('click', () => {
     if (!state.loaded) {
-      $('chartFile').click();
+      fileInputView.openChart();
       return;
     }
     if (state.playing) stopClock();
@@ -1231,40 +1239,6 @@ function bindUi() {
     if (!document.hidden) state.lastNow = performance.now();
   });
 
-  let dragDepth = 0;
-  window.addEventListener('dragenter', (event) => {
-    if (!hasFilePayload(event)) return;
-    event.preventDefault();
-    dragDepth += 1;
-    $('dragOverlay').classList.remove('hidden');
-  });
-  window.addEventListener('dragover', (event) => {
-    if (hasFilePayload(event)) event.preventDefault();
-  });
-  window.addEventListener('dragleave', () => {
-    dragDepth -= 1;
-    if (dragDepth <= 0) {
-      dragDepth = 0;
-      $('dragOverlay').classList.add('hidden');
-    }
-  });
-  window.addEventListener('drop', async (event) => {
-    event.preventDefault();
-    dragDepth = 0;
-    $('dragOverlay').classList.add('hidden');
-    const { audio, chart: json } = droppedFiles(event.dataTransfer?.files);
-    if (audio) loadAudioFile(audio);
-    if (json) {
-      try {
-        state.trackMeta = null;
-        state.selection = null;
-        libraryView.markSelection();
-        await loadChartText(await json.text(), json.name);
-      } catch {
-        /* status line already updated */
-      }
-    }
-  });
 }
 
 async function runToEnd() {
