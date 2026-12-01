@@ -20,8 +20,20 @@ const ALLOWED_WORKSPACE_DEPS: &[(&str, &[&str])] = &[
     ("rbviewer-web", &["rbrender", "rbviewer-core"]),
     // Time: pure clock arithmetic, no workspace dependencies.
     ("rbtime", &[]),
+    // Audio: decoding, mixing and device output; independent of the play core.
+    ("rbaudio", &[]),
     // Platform shells sit on the presentation layer and never become dependencies of it.
-    ("rbandroid", &["rbrender"]),
+    (
+        "rbandroid",
+        &[
+            "rbchart",
+            "rbaudio",
+            "rbrender",
+            "rbsim",
+            "rbtime",
+            "rbviewer-core",
+        ],
+    ),
 ];
 
 fn workspace_dependencies() -> BTreeMap<String, BTreeSet<String>> {

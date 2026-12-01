@@ -1,0 +1,16 @@
+[package]
+name = "rbaudio"
+description = "Audio decode, mixing and cpal output for RecollectBeat"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cpal = "=0.18.2"
+symphonia = { version = "=0.5.4", default-features = false, features = [
+    "ogg",
+    "vorbis",
+    "wav",
+    "pcm",
+] }
