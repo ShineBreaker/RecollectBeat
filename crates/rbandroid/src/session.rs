@@ -109,11 +109,13 @@ impl TouchTelemetry {
         self.events += 1;
         self.lag_sum += u64::try_from(lag.max(0)).unwrap_or(0);
         self.lag_max = self.lag_max.max(lag);
-        if self.events.is_multiple_of(64) {
-            let avg = self.lag_sum as f64 / 64.0;
+        let first = self.events == 1;
+        if first || self.events.is_multiple_of(64) {
+            let window = if first { 1 } else { 64 };
+            let avg = self.lag_sum as f64 / f64::from(window);
             log::info!(
                 target: "rbtelemetry",
-                "touch lag over last 64 events: avg {avg:.1} steps, max {} step(s)",
+                "touch lag over last {window} events: avg {avg:.1} steps, max {} step(s)",
                 self.lag_max
             );
             self.lag_sum = 0;
