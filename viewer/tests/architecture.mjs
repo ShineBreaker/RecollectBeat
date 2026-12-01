@@ -60,6 +60,7 @@ const ownedByModules = [
   ['function formatTime', 'playback-view.mjs'],
   ['function formatClock', 'playback-view.mjs'],
   ['class PlaybackView', 'playback-view.mjs'],
+  ['class SkinView', 'skin-view.mjs'],
   ['function findSong(', 'library.mjs'],
   ['function findSongByPath(', 'library.mjs'],
   ['function filteredSongs(', 'library.mjs'],
@@ -73,7 +74,7 @@ for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'tim
   assert.equal(read(module).includes('document'), false, `${module} must remain DOM-free`);
 }
 
-for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs', 'options.mjs', 'url.mjs', 'loop.mjs', 'transport.mjs', 'detail.mjs', 'cards.mjs', 'keyboard.mjs', 'timeline-view.mjs', 'library-view.mjs', 'audio-view.mjs', 'options-view.mjs', 'layout-view.mjs', 'file-input-view.mjs', 'playback-view.mjs']) {
+for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs', 'options.mjs', 'url.mjs', 'loop.mjs', 'transport.mjs', 'detail.mjs', 'cards.mjs', 'keyboard.mjs', 'timeline-view.mjs', 'library-view.mjs', 'audio-view.mjs', 'options-view.mjs', 'layout-view.mjs', 'file-input-view.mjs', 'playback-view.mjs', 'skin-view.mjs']) {
   assert.equal(main.includes(`from './${module}'`), true, `main.js must import ${module}`);
 }
 
@@ -122,6 +123,13 @@ assert.equal(main.includes('document.body.classList.toggle'), false, 'main.js mu
 assert.equal(main.includes("style.setProperty('--tp-push'"), false, 'main.js must use layout-view.LayoutView');
 assert.equal(main.includes("window.addEventListener('drop'"), false, 'main.js must use file-input-view.FileInputView');
 assert.equal(read('file-input-view.mjs').includes("from './files.mjs'"), true, 'file-input-view.mjs must use files.mjs');
+assert.equal(main.includes('function loadSkin('), false, 'main.js must use skin-view.SkinView');
+assert.equal(main.includes('function softenCardSelect('), false, 'main.js must use skin-view.SkinView');
+assert.equal(main.includes('createImageBitmap('), false, 'main.js must use skin-view.SkinView');
+assert.equal(main.includes('skinCatalog.readAtlas('), false, 'main.js must use skin-view.SkinView');
+assert.equal(main.includes('skinCatalog.readUi('), false, 'main.js must use skin-view.SkinView');
+assert.equal(main.includes("'--card-select-url'"), false, 'main.js must use skin-view.SkinView');
+assert.equal(read('skin-view.mjs').includes("from './skin.mjs'"), false, 'skin-view.mjs must use injected SkinCatalog');
 assert.equal(main.includes('function formatTime('), false, 'main.js must use playback-view.PlaybackView');
 assert.equal(main.includes('function formatClock('), false, 'main.js must use playback-view.PlaybackView');
 assert.equal(main.includes('function updateInfo('), false, 'main.js must use playback-view.PlaybackView');

@@ -33,6 +33,7 @@ import { OptionsView } from './options-view.mjs';
 import { LayoutView } from './layout-view.mjs';
 import { FileInputView } from './file-input-view.mjs';
 import { PlaybackView, errorText, formatClock } from './playback-view.mjs';
+import { SkinView } from './skin-view.mjs';
 
 const $ = (id) => document.getElementById(id);
 // 与 style.css 的移动端断点一致: 该宽度以下曲库是全屏覆盖抽屉,载入谱面后自动收起
@@ -65,7 +66,6 @@ const state = {
   useSongAudio: true,
   useSfx: true,
   eventCursor: null,
-  skin: null,
   ab: { a: null, b: null },
   timelineDragging: false,
   hoverTime: null,
@@ -150,6 +150,16 @@ const optionsView = new OptionsView({
     state.viewer.setSkinEnabled(enabled);
     timelineView.draw();
   },
+});
+const skinView = new SkinView({
+  catalog: skinCatalog,
+  elements: {
+    badge: $('skinBadge'),
+    stats: $('skinStats'),
+  },
+  getViewer: () => state.viewer,
+  onSkinReady: () => optionsView.enableSkin(),
+  onStatus: setStatus,
 });
 const layoutView = new LayoutView({
   controls: {
@@ -270,8 +280,8 @@ async function main() {
   bindUi();
   updateModeUi();
   detailView.render();
-  await loadSkin();
-  softenCardSelect();
+  await skinView.load();
+  skinView.softenCardSelect();
   await initLibrary();
   await applyOptions();
 
@@ -390,7 +400,7 @@ async function main() {
     pause: stopClock,
     options: () => (state.loaded ? state.loaded.options : null),
     status: () => playbackView.status(),
-    skin: () => state.skin,
+    skin: () => skinView.report(),
     openSettings: (open = true) => layoutView.setSettingsOpen(Boolean(open)),
   };
 
@@ -707,70 +717,6 @@ function applyLoaded(loaded, keepTime = false) {
 
 function updateTrackLabel() {
   playbackView.updateTrackLabel({ trackMeta: state.trackMeta, loaded: state.loaded });
-}
-
-/// Load the optional atlas exported from the original game. It is served from a read-only
-/// directory outside the repo; a 404 simply keeps the geometry fallback.
-async function loadSkin() {
-  try {
-    const asset = await skinCatalog.readAtlas();
-    if (!asset) return;
-    const bitmap = await createImageBitmap(asset.blob);
-    const canvas = document.createElement('canvas');
-    canvas.width = bitmap.width;
-    canvas.height = bitmap.height;
-    const context = canvas.getContext('2d', { willReadFrequently: true });
-    if (!context) return;
-    context.drawImage(bitmap, 0, 0);
-    const image = context.getImageData(0, 0, bitmap.width, bitmap.height);
-    const pixels = new Uint8Array(image.data.buffer);
-    const report = state.viewer.setSkin(asset.manifest, pixels, bitmap.width, bitmap.height);
-    state.skin = report;
-    $('skinBadge').textContent = `skin ${report.sprites}`;
-    $('skinStats').textContent = `${report.sprites} sprites · ${bitmap.width}×${bitmap.height}`;
-    optionsView.enableSkin();
-    setStatus(`原版贴图已加载：${report.sprites} 个 sprite`);
-  } catch (error) {
-    $('skinStats').textContent = '未导出（几何示意）';
-    console.warn('skin not loaded:', error);
-  }
-}
-
-/// card_select.png 的内区蒙着一层 alpha≈40% 的洋红染色,原样盖在卡内容上太重。
-/// 这里把那层染色(alpha<200 的洋红像素)降到 1/4,金饰框与上下横杠不动,
-/// 处理后缓存成 blob URL 写进 --card-select-url 给 .song.active::after 用。
-async function softenCardSelect() {
-  try {
-    const sourceBlob = await skinCatalog.readUi('card_select');
-    if (!sourceBlob) return;
-    const bitmap = await createImageBitmap(sourceBlob);
-    const canvas = document.createElement('canvas');
-    canvas.width = bitmap.width;
-    canvas.height = bitmap.height;
-    const context = canvas.getContext('2d', { willReadFrequently: true });
-    if (!context) return;
-    context.drawImage(bitmap, 0, 0);
-    const image = context.getImageData(0, 0, bitmap.width, bitmap.height);
-    const data = image.data;
-    for (let i = 0; i < data.length; i += 4) {
-      const r = data[i];
-      const g = data[i + 1];
-      const b = data[i + 2];
-      const a = data[i + 3];
-      if (a > 20 && a < 200 && r > 150 && b > 100 && g < r - 40) {
-        data[i + 3] = Math.round(a * 0.25);
-      }
-    }
-    context.putImageData(image, 0, 0);
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
-    if (!blob) return;
-    document.documentElement.style.setProperty(
-      '--card-select-url',
-      `url("${URL.createObjectURL(blob)}")`,
-    );
-  } catch {
-    /* 失败就用原贴图 */
-  }
 }
 
 // ---------------------------------------------------------------- library
