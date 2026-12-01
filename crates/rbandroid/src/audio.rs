@@ -40,6 +40,14 @@ impl Sink {
         })
     }
 
+    /// Skip the anchor currently stored by the output: it describes the previous run (or the
+    /// pause), and feeding it to the freshly reset clock would map "now" to the old song
+    /// position for one frame.
+    fn prime_seen_anchor(&self) {
+        self.seen_stream_frames
+            .set(self.output.anchor().map(|anchor| anchor.frames_submitted));
+    }
+
     fn mixer_anchor(&self, anchor: &StreamAnchor) -> Anchor {
         Anchor {
             monotonic_ns: anchor.playback_ns,
@@ -56,7 +64,7 @@ impl AudioSink for Sink {
     fn begin(&mut self, now_ns: MonotonicNs) -> Anchor {
         self.mixer.set_song(Arc::clone(&self.pcm), self.lead_s);
         self.mixer.play();
-        self.seen_stream_frames.set(None);
+        self.prime_seen_anchor();
         // Nominal anchor until the output's first callback reports the DAC position.
         Anchor {
             monotonic_ns: now_ns,
@@ -81,6 +89,7 @@ impl AudioSink for Sink {
         // The mixer kept its position across the pause, so the song resumes exactly where it
         // stopped; the first DAC anchor after this corrects the nominal one.
         self.mixer.play();
+        self.prime_seen_anchor();
         Anchor {
             monotonic_ns: now_ns,
             audio_frames: self.mixer.position_frames(),
