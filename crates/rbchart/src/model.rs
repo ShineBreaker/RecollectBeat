@@ -32,6 +32,36 @@ impl Kind {
     pub fn code(self) -> u8 {
         self as u8
     }
+
+    /// Whether this object has a playable body after its head.
+    pub const fn is_long(self) -> bool {
+        matches!(self, Kind::Long | Kind::SwitchLong)
+    }
+
+    /// Whether this object alternates contact at switch points.
+    pub const fn is_switch_long(self) -> bool {
+        matches!(self, Kind::SwitchLong)
+    }
+
+    /// Whether this object uses the slide-note presentation and timing marker.
+    pub const fn is_slide(self) -> bool {
+        matches!(self, Kind::Slide)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Kind;
+
+    #[test]
+    fn note_kind_semantics_are_canonical() {
+        assert!(!Kind::Tap.is_long());
+        assert!(Kind::Long.is_long());
+        assert!(Kind::SwitchLong.is_long());
+        assert!(Kind::SwitchLong.is_switch_long());
+        assert!(Kind::Slide.is_slide());
+        assert!(!Kind::Long.is_switch_long());
+    }
 }
 
 /// Chart half. Which half is local is a play-request parameter, not a property of the chart: the
@@ -50,6 +80,10 @@ impl Side {
             1 => Some(Side::One),
             _ => None,
         }
+    }
+
+    pub const fn index(self) -> usize {
+        self as usize
     }
 }
 
@@ -76,6 +110,8 @@ pub struct NoteView {
     pub source: bool,
     /// `source` field as an index into the notes array, for reflected objects.
     pub reflected_from: Option<u16>,
+    /// `magicnumber & 0x08`: this note participates in a chain.
+    pub chained: bool,
     /// Chain successor for chained notes (`magicnumber & 0x08`).
     pub chain_next: Option<u16>,
 }
@@ -85,7 +121,7 @@ impl NoteView {
     pub fn from_note(index: usize, n: &Note) -> NoteView {
         let kind = Kind::from_code(n.kind).expect("validated chart");
         let side = Side::from_code(n.side).expect("validated chart");
-        let top = n.istop == 1;
+        let top = n.is_top();
         // Bottom: `position` 0..=6 counts from the right, so the lane is 6 - position (the reflec
         // simulator's mapping and the arcade data agree). Top: position 0..=2 selects the slot.
         let (lane, top_slot) = if top {
@@ -106,17 +142,10 @@ impl NoteView {
             hold_ms: n.lolength,
             lane,
             top_slot,
-            source: n.magicnumber & 0x10 != 0,
-            reflected_from: if n.source >= 0 {
-                Some(n.source as u16)
-            } else {
-                None
-            },
-            chain_next: if n.magicnumber & 0x08 != 0 && n.chainnextid >= 0 {
-                Some(n.chainnextid as u16)
-            } else {
-                None
-            },
+            source: n.is_source(),
+            reflected_from: n.source_index().map(|index| index as u16),
+            chained: n.is_chained(),
+            chain_next: n.chain_next_index().map(|index| index as u16),
         }
     }
 }

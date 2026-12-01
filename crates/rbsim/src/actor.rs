@@ -16,8 +16,6 @@
 //! simulation has a single step clock, so those six frames are the only source of one-step
 //! position differences against that run (see the crate tests).
 
-use rbchart::Kind;
-
 use crate::route::{build_route, segments, sway_slot, Route, RoutePoints, Segment};
 use crate::runtime::RuntimeNote;
 
@@ -98,21 +96,7 @@ impl Actor {
     pub fn spawn(note: &RuntimeNote, frame: i32) -> Actor {
         let elapsed = frame - note.start_frames;
         let c0 = (note.fly_frames - elapsed).max(10);
-        let sway = if note.top {
-            None
-        } else {
-            sway_slot(note.final_slot, note.entry.0, note.route_side, note.rnd16c)
-        };
-        let (points, cmds) = build_route(
-            note.entry,
-            note.final_slot,
-            sway,
-            note.route_side,
-            note.kind,
-            note.top,
-            note.t190,
-            &note.geo,
-        );
+        let (points, cmds) = note_route_template(note);
         let segs = segments(&points, &cmds, c0);
         Actor {
             note_index: note.index,
@@ -132,7 +116,7 @@ impl Actor {
             extra_step_pending: false,
             entry: note.entry,
             pinned: false,
-            pins_at_target: has_long_body(note.kind),
+            pins_at_target: note.is_long(),
         }
     }
 
@@ -210,15 +194,14 @@ impl Actor {
     pub fn route_counter(&self) -> i32 {
         self.route.counter()
     }
-
-    /// Point 4's pixel (the target) of the built template.
-    pub fn target_pixel(&self) -> (i32, i32) {
-        self.target_point()
-    }
 }
 
 /// Build the route template of a note without an actor (verification use).
 pub fn note_route_points(note: &RuntimeNote) -> (RoutePoints, Vec<u8>) {
+    note_route_template(note)
+}
+
+fn note_route_template(note: &RuntimeNote) -> (RoutePoints, Vec<u8>) {
     let sway = if note.top {
         None
     } else {
@@ -234,15 +217,4 @@ pub fn note_route_points(note: &RuntimeNote) -> (RoutePoints, Vec<u8>) {
         note.t190,
         &note.geo,
     )
-}
-
-/// Target pixel of a note's slot (for reflected-object entries).
-pub fn note_target_point(note: &RuntimeNote) -> (i32, i32) {
-    note.geo
-        .slot_point(note.final_slot, note.route_side, note.t190)
-}
-
-/// Whether the note kind uses the long-note body logic.
-pub fn has_long_body(kind: Kind) -> bool {
-    matches!(kind, Kind::Long | Kind::SwitchLong)
 }

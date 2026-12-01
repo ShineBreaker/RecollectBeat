@@ -82,6 +82,12 @@ pub const WINDOWS_B: Windows = Windows {
     great: Window { min: -5, max: 5 },
 };
 
+/// The full timing range in which a switch-long follow-up point can be kept.
+pub const SWITCH_POINT_WINDOW: Window = Window { min: -9, max: 9 };
+
+/// C0 threshold at which an unjudged long-note head becomes a MISS.
+pub const LONG_HEAD_MISS_C0: i32 = -10;
+
 /// Grade of a spatial hit at `c0` (`FUN_1016b050`): the window only selects JUST/GREAT; anything
 /// else is GOOD.
 pub fn grade_for_hit(windows: Windows, c0: i32) -> Grade {
@@ -115,7 +121,7 @@ pub fn half_width(kind: Kind, t190: i32) -> i32 {
         0 => 180,
         1 => 120,
         _ => {
-            if matches!(kind, Kind::Long | Kind::SwitchLong) {
+            if kind.is_long() {
                 144
             } else {
                 130
@@ -135,7 +141,7 @@ pub fn half_width_with_width(kind: Kind, t190: i32, isset: u8) -> i32 {
 
 /// Half height of the touch rectangle: 97 normally, 108 for long notes.
 pub fn half_height(kind: Kind) -> i32 {
-    if matches!(kind, Kind::Long | Kind::SwitchLong) {
+    if kind.is_long() {
         108
     } else {
         97
@@ -211,6 +217,15 @@ mod tests {
         assert_eq!(grade_for_hit(WINDOWS_A, 6), Grade::Good);
         assert_eq!(grade_for_hit(WINDOWS_A, -6), Grade::Good);
         assert_eq!(grade_for_hit(WINDOWS_A, 16), Grade::Good);
+    }
+
+    #[test]
+    fn switch_point_window_uses_the_b_great_boundary_and_good_range() {
+        assert_eq!(WINDOWS_B.great.max, 5);
+        assert!(SWITCH_POINT_WINDOW.contains(-9));
+        assert!(SWITCH_POINT_WINDOW.contains(9));
+        assert!(!SWITCH_POINT_WINDOW.contains(-10));
+        assert_eq!(LONG_HEAD_MISS_C0, -10);
     }
 
     #[test]

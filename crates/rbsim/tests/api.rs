@@ -64,6 +64,80 @@ fn tap_chart() -> Chart {
     ])
 }
 
+#[test]
+fn legacy_bpm_events_use_the_canonical_timeline_semantics() {
+    let mut chart = chart(Vec::new());
+    chart.bpmchanges = vec![
+        BpmChange {
+            kind: 0,
+            id: 0,
+            time: 1_000,
+            event: 180.0,
+        },
+        BpmChange {
+            kind: 4,
+            id: 1,
+            time: 2_000,
+            event: 0.0,
+        },
+    ];
+    chart.numbpmchanges = chart.bpmchanges.len() as u32;
+
+    let runtime = Runtime::build(&chart, 1, 0);
+    assert_eq!(runtime.bpm_at(59), 120.0);
+    assert_eq!(runtime.bpm_at(60), 180.0);
+    assert_eq!(runtime.bpm_at(120), 180.0);
+}
+
+#[test]
+fn runtime_spawn_order_is_time_sorted_and_file_stable() {
+    let runtime = Runtime::build(
+        &chart(vec![
+            note(0, 0, 300, 0, 0, 0, 0x10, 0),
+            note(1, 0, 100, 0, 0, 1, 0x10, 0),
+            note(2, 0, 300, 0, 0, 2, 0x10, 0),
+        ]),
+        1,
+        0,
+    );
+
+    assert_eq!(runtime.spawn_order(), [1, 0, 2]);
+}
+
+#[test]
+fn runtime_note_exposes_canonical_semantics() {
+    let mut chart = tap_chart();
+    chart.notes[0].magicnumber = 0x18;
+    chart.notes[0].chainnextid = 1;
+    chart.notes[1].magicnumber = 0x08;
+    chart.notes[1].chainlastid = 0;
+    chart.notes[1].source = 0;
+    chart.numgeneratednotes = 1;
+    let runtime = Runtime::build(&chart, 1, 0);
+    assert!(runtime.note(0).is_local());
+    assert_eq!(runtime.note(0).player_index(), 0);
+    assert_eq!(runtime.note(0).chart_side_index(), 0);
+    assert_eq!(runtime.note(0).source_index(), None);
+    assert!(!runtime.note(1).is_local());
+    assert_eq!(runtime.note(1).player_index(), 1);
+    assert_eq!(runtime.note(1).chart_side_index(), 1);
+    assert_eq!(runtime.note(1).source_index(), Some(0));
+    assert!(runtime.note(0).is_chained());
+    assert!(runtime.note(0).is_chain_root());
+    assert!(!runtime.note(0).is_chain_member());
+    assert_eq!(runtime.note(0).chain_last_index(), None);
+    assert_eq!(runtime.note(0).chain_next_index(), Some(1));
+    assert!(runtime.note(1).is_chained());
+    assert!(!runtime.note(1).is_chain_root());
+    assert!(runtime.note(1).is_chain_member());
+    assert_eq!(runtime.note(1).chain_last_index(), Some(0));
+    assert_eq!(runtime.note(1).chain_next_index(), None);
+    assert_eq!(runtime.note(0).body_frames(), 0);
+    assert!(!runtime.note(0).is_long());
+    assert!(!runtime.note(0).is_switch_long());
+    assert!(runtime.note(0).switch_segment_on(0));
+}
+
 fn switch_chart() -> Chart {
     let mut chart = chart(vec![note(0, 0, 1000, 1000, 4, 0, 0x10, 0)]);
     chart.sopoints = vec![
@@ -84,6 +158,31 @@ fn switch_chart() -> Chart {
     ];
     chart.numsopoints = chart.sopoints.len() as u32;
     chart
+}
+
+#[test]
+fn runtime_note_body_frames_use_the_canonical_end_rule() {
+    let mut chart = chart(vec![
+        note(0, 0, 1000, 1000, 1, 0, 0x10, 1000),
+        note(1, 0, 1000, 1000, 4, 0, 0x10, 0),
+    ]);
+    chart.sopoints = vec![rbchart::SoPoint {
+        noteid: 1,
+        id: 0,
+        flags: 0,
+        starttime: 2500,
+        flytime: 0,
+    }];
+    chart.numsopoints = 1;
+    let runtime = Runtime::build(&chart, 1, 0);
+    assert!(runtime.note(0).is_long());
+    assert!(!runtime.note(0).is_switch_long());
+    assert!(runtime.note(1).is_long());
+    assert!(runtime.note(1).is_switch_long());
+    assert_eq!(runtime.note(0).body_frames(), 60);
+    assert_eq!(runtime.note(1).body_frames(), 30);
+    assert!(runtime.note(1).switch_segment_on(0));
+    assert!(!runtime.note(1).switch_segment_on(30));
 }
 
 fn switch_sim() -> (Sim, i32, [i32; 2]) {

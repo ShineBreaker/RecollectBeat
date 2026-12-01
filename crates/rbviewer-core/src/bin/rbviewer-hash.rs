@@ -98,14 +98,7 @@ fn main() {
         "frame": playback.frame(),
         "events": state.as_ref().map(|s| s.events),
         "notes": playback.info().notes,
-        "options": {
-            "seed": options.seed,
-            "seed_hex": format!("0x{:08x}", options.seed),
-            "player_side": options.player_side,
-            "show_opponent": options.show_opponent,
-            "mode": options.mode.as_str(),
-            "hi_speed": options.hi_speed,
-        },
+        "options": options.snapshot(),
     });
     println!("{}", serde_json::to_string_pretty(&value).unwrap());
 }

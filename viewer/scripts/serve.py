@@ -20,12 +20,22 @@ from __future__ import annotations
 import argparse
 import json
 import mimetypes
-import os
 import sys
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from config import (  # noqa: E402
+    chart_root,
+    env_path,
+    fumens_root,
+    library_manifest,
+    library_root,
+    sfx_root,
+    skin_root,
+)
 
 MIME = {
     ".wasm": "application/wasm",
@@ -428,25 +438,32 @@ def scan_packages(root: Path, sfx_dir: Path | None) -> dict[str, object]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", default="www", help="static site root (default: www)")
-    data_dir = Path(
-        os.environ.get("RB_DATA_DIR")
-        or Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "recollectbeat"
+    default_charts = chart_root()
+    default_skin = skin_root()
+    default_library = library_root()
+    default_manifest = env_path("RB_LIBRARY_MANIFEST")
+    default_fumens = env_path("RB_FUMENS_DIR")
+    default_sfx = env_path("RB_SFX_DIR")
+    parser.add_argument("--charts", default=str(default_charts), help="flat chart corpus")
+    parser.add_argument("--skin", default=str(default_skin), help="exported skin directory")
+    parser.add_argument(
+        "--library", default=str(default_library), help="canonical RecollectBeat data root"
     )
-    chart_version = os.environ.get("RB_CHART_VERSION", "MBR-J-A-A-2019121100")
-    default_charts = os.environ.get("RB_CHART_DIR") or str(
-        data_dir / "charts" / chart_version / "community"
+    parser.add_argument(
+        "--manifest",
+        default=str(default_manifest) if default_manifest else None,
+        help="library manifest path",
     )
-    default_skin = os.environ.get("RB_SKIN_DIR") or str(data_dir / "skin")
-    default_library = os.environ.get("RB_LIBRARY_DIR") or str(data_dir)
-    default_manifest = os.environ.get("RB_LIBRARY_MANIFEST")
-    default_fumens = os.environ.get("RB_FUMENS_DIR")
-    default_sfx = os.environ.get("RB_SFX_DIR")
-    parser.add_argument("--charts", default=default_charts, help="flat chart corpus")
-    parser.add_argument("--skin", default=default_skin, help="exported skin directory")
-    parser.add_argument("--library", default=default_library, help="canonical RecollectBeat data root")
-    parser.add_argument("--manifest", default=default_manifest, help="library manifest path")
-    parser.add_argument("--fumens", default=default_fumens, help="song package root")
-    parser.add_argument("--sfx", default=default_sfx, help="hit sound directory")
+    parser.add_argument(
+        "--fumens",
+        default=str(default_fumens) if default_fumens else None,
+        help="song package root",
+    )
+    parser.add_argument(
+        "--sfx",
+        default=str(default_sfx) if default_sfx else None,
+        help="hit sound directory",
+    )
     parser.add_argument("--port", type=int, default=8787)
     args = parser.parse_args()
 
@@ -467,19 +484,19 @@ def main() -> int:
     library = Path(args.library).resolve() if args.library else None
     manifest = Path(args.manifest).resolve() if args.manifest else None
     fumens = Path(args.fumens).resolve() if args.fumens else None
-    if fumens is None and library is not None:
-        candidate = library / "fumens"
+    if args.fumens is None and library is not None:
+        candidate = fumens_root(library)
         if candidate.is_dir():
             fumens = candidate
     sfx_dir = Path(args.sfx).resolve() if args.sfx else None
-    if sfx_dir is None and library is not None:
-        candidate = library / "sfx"
+    if args.sfx is None and library is not None:
+        candidate = sfx_root(library)
         if candidate.is_dir():
             sfx_dir = candidate
     library_data = None
     songs: list[object] = []
-    if manifest is None and library is not None:
-        manifest = library / "library.json"
+    if args.manifest is None and library is not None:
+        manifest = library_manifest(library)
     if manifest is not None and manifest.is_file():
         try:
             library_data = json.loads(manifest.read_text(encoding="utf-8"))

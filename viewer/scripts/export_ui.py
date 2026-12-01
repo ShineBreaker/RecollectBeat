@@ -13,12 +13,12 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from arcade_ifs import decode_ifs, load_decoder  # noqa: E402
+from config import skin_root  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -71,13 +71,9 @@ BACKGROUND_TEXTURES = {"bg_00.ifs": {"bg_01": "bg_select.jpg"}}
 
 def main() -> int:
     home = Path.home()
-    data_root = Path(
-        os.environ.get("RB_DATA_DIR")
-        or Path(os.environ.get("XDG_DATA_HOME", home / ".local/share")) / "recollectbeat"
-    )
     default_game = home / "Games/Reflecbeat/contents/data/graphics_rb6"
     default_decoder = REPO.parent / ".agents/workfile/scout/ifs-decoder"
-    default_out = Path(os.environ.get("RB_SKIN_DIR") or data_root / "skin") / "ui"
+    default_out = skin_root() / "ui"
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--graphics", type=Path, default=default_game, help="graphics_rb6 directory")

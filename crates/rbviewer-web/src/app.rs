@@ -15,6 +15,48 @@ pub(crate) fn js_error(message: impl Into<String>) -> JsValue {
     JsValue::from_str(&message.into())
 }
 
+#[derive(Clone, Copy)]
+enum CaptureCoordinates {
+    /// The frame-level capture already contains integer pixel coordinates.
+    Pixel,
+    /// The route-level capture carries float positions and needs pixel rounding for `x`/`y`.
+    Float,
+}
+
+impl CaptureCoordinates {
+    fn pixels(self, row: &[f64; 7]) -> (i32, i32) {
+        match self {
+            CaptureCoordinates::Pixel => (row[2] as i32, row[3] as i32),
+            CaptureCoordinates::Float => (row[2].round() as i32, row[3].round() as i32),
+        }
+    }
+}
+
+fn parse_capture_rows(
+    observations_json: &str,
+    coordinates: CaptureCoordinates,
+) -> Result<Vec<CaptureObs>, JsValue> {
+    let rows: Vec<[f64; 7]> = serde_json::from_str(observations_json)
+        .map_err(|e| js_error(format!("invalid capture rows: {e}")))?;
+    Ok(rows
+        .iter()
+        .map(|row| {
+            let (x, y) = coordinates.pixels(row);
+            CaptureObs {
+                frame: row[0] as i32,
+                note: row[1] as u32,
+                x,
+                y,
+                ax: row[2] as f32,
+                ay: row[3] as f32,
+                c0m: row[4],
+                counter: row[5] as i32,
+                judged: row[6] != 0.0,
+            }
+        })
+        .collect())
+}
+
 #[wasm_bindgen]
 pub struct Viewer {
     renderer: Renderer,
@@ -81,12 +123,6 @@ impl Viewer {
         hi_speed: f32,
     ) -> Result<String, JsValue> {
         let mode = Mode::parse(mode).ok_or_else(|| js_error(format!("unknown mode {mode}")))?;
-        if player_side > 1 {
-            return Err(js_error("player_side must be 0 or 1"));
-        }
-        if !hi_speed.is_finite() || !(1.0..=4.0).contains(&hi_speed) {
-            return Err(js_error("hi_speed must be in 1.0..=4.0"));
-        }
         let options = Options {
             seed,
             player_side,
@@ -94,6 +130,7 @@ impl Viewer {
             mode,
             hi_speed,
         };
+        options.validate().map_err(js_error)?;
         if let Some(playback) = &mut self.playback {
             playback.rebuild(options).map_err(js_error)?;
         }
@@ -250,41 +287,7 @@ impl Viewer {
 
     /// Small snapshot for the HUD (called about ten times per second).
     pub fn state_json(&self) -> String {
-        let mut value = json!({
-            "loaded": self.playback.is_some(),
-            "name": self.chart_name,
-            "backend": self.renderer.backend(),
-            "options": self.options_json(),
-        });
-        let Some(playback) = &self.playback else {
-            return value.to_string();
-        };
-        let local = self
-            .last_scene
-            .as_ref()
-            .map(|s| s.notes.iter().filter(|n| n.local).count())
-            .unwrap_or(0);
-        let total = self.last_scene.as_ref().map(|s| s.notes.len()).unwrap_or(0);
-        value["first_time"] = json!(playback.first_time());
-        value["end_time"] = json!(playback.end_time());
-        value["duration"] = json!(playback.duration_s());
-        value["time"] = json!(playback.time_s());
-        value["frame"] = json!(playback.frame());
-        value["bpm"] = json!(self
-            .last_scene
-            .as_ref()
-            .map(|s| s.bpm)
-            .unwrap_or_else(|| playback.runtime().bpm_at(playback.frame())));
-        value["hash"] = match playback.hash() {
-            Some(hash) => json!(format!("0x{hash:016x}")),
-            None => Value::Null,
-        };
-        value["visible"] = json!({ "local": local, "opponent": total - local });
-        value["game"] = match playback.game_state() {
-            Some(state) => json!(state),
-            None => Value::Null,
-        };
-        value.to_string()
+        self.state_value().to_string()
     }
 
     /// Compare the current chart with an arcade capture supplied as a JSON array of
@@ -299,22 +302,7 @@ impl Viewer {
             .playback
             .as_mut()
             .ok_or_else(|| js_error("no chart loaded"))?;
-        let rows: Vec<[f64; 7]> = serde_json::from_str(observations_json)
-            .map_err(|e| js_error(format!("invalid capture rows: {e}")))?;
-        let observations: Vec<CaptureObs> = rows
-            .iter()
-            .map(|row| CaptureObs {
-                frame: row[0] as i32,
-                note: row[1] as u32,
-                x: row[2] as i32,
-                y: row[3] as i32,
-                ax: row[2] as f32,
-                ay: row[3] as f32,
-                c0m: row[4],
-                counter: row[5] as i32,
-                judged: row[6] != 0.0,
-            })
-            .collect();
+        let observations = parse_capture_rows(observations_json, CaptureCoordinates::Pixel)?;
         let report = playback.compare_capture(&observations, frame_offset);
         self.render();
         serde_json::to_string(&report).map_err(|e| js_error(e.to_string()))
@@ -329,22 +317,7 @@ impl Viewer {
             .playback
             .as_mut()
             .ok_or_else(|| js_error("no chart loaded"))?;
-        let rows: Vec<[f64; 7]> = serde_json::from_str(observations_json)
-            .map_err(|e| js_error(format!("invalid capture rows: {e}")))?;
-        let observations: Vec<CaptureObs> = rows
-            .iter()
-            .map(|row| CaptureObs {
-                frame: row[0] as i32,
-                note: row[1] as u32,
-                x: row[2].round() as i32,
-                y: row[3].round() as i32,
-                ax: row[2] as f32,
-                ay: row[3] as f32,
-                c0m: row[4],
-                counter: row[5] as i32,
-                judged: row[6] != 0.0,
-            })
-            .collect();
+        let observations = parse_capture_rows(observations_json, CaptureCoordinates::Float)?;
         let report = playback.compare_route_float(&observations);
         self.render();
         serde_json::to_string(&report).map_err(|e| js_error(e.to_string()))
@@ -352,7 +325,7 @@ impl Viewer {
 
     /// Full state plus the visible scene; used by the browser smoke test and for debugging.
     pub fn debug_json(&self) -> String {
-        let mut value: Value = serde_json::from_str(&self.state_json()).unwrap_or(Value::Null);
+        let mut value = self.state_value();
         value["scene"] = match &self.last_scene {
             Some(scene) => json!(scene),
             None => Value::Null,
@@ -364,49 +337,70 @@ impl Viewer {
 
     /// Loaded chart summary, bounds and options.
     pub fn loaded_json(&self) -> String {
-        let Some(playback) = &self.playback else {
-            return json!({
-                "loaded": false,
-                "backend": self.renderer.backend(),
-                "options": self.options_json(),
-            })
-            .to_string();
-        };
-        json!({
-            "loaded": true,
-            "name": self.chart_name,
-            "backend": self.renderer.backend(),
-            "first_time": playback.first_time(),
-            "end_time": playback.end_time(),
-            "duration": playback.duration_s(),
-            "time": playback.time_s(),
-            "frame": playback.frame(),
-            "info": playback.info(),
-            "options": self.options_json(),
-        })
-        .to_string()
+        let mut value = self.base_snapshot();
+        if let Some(playback) = &self.playback {
+            value["name"] = json!(self.chart_name);
+            add_playback_fields(&mut value, playback);
+            value["info"] = json!(playback.info());
+        }
+        value.to_string()
     }
 }
 
 impl Viewer {
-    fn options_json(&self) -> Value {
+    fn base_snapshot(&self) -> Value {
         json!({
-            "seed": self.options.seed,
-            "seed_hex": format!("0x{:08x}", self.options.seed),
-            "player_side": self.options.player_side,
-            "show_opponent": self.options.show_opponent,
-            "mode": self.options.mode.as_str(),
-            "hi_speed": self.options.hi_speed,
+            "loaded": self.playback.is_some(),
+            "backend": self.renderer.backend(),
+            "options": self.options.snapshot(),
         })
+    }
+
+    fn state_value(&self) -> Value {
+        let mut value = self.base_snapshot();
+        value["name"] = json!(self.chart_name);
+        let Some(playback) = &self.playback else {
+            return value;
+        };
+        add_playback_fields(&mut value, playback);
+        let local = self
+            .last_scene
+            .as_ref()
+            .map(|s| s.notes.iter().filter(|n| n.local).count())
+            .unwrap_or(0);
+        let total = self.last_scene.as_ref().map(|s| s.notes.len()).unwrap_or(0);
+        value["bpm"] = json!(self
+            .last_scene
+            .as_ref()
+            .map(|s| s.bpm)
+            .unwrap_or_else(|| playback.runtime().bpm_at(playback.frame())));
+        value["hash"] = match playback.hash() {
+            Some(hash) => json!(format!("0x{hash:016x}")),
+            None => Value::Null,
+        };
+        value["visible"] = json!({ "local": local, "opponent": total - local });
+        value["game"] = match playback.game_state() {
+            Some(state) => json!(state),
+            None => Value::Null,
+        };
+        value
     }
 
     fn render(&mut self) {
         self.last_scene = self.playback.as_ref().map(|p| p.scene());
         // Preview mode always shows both halves, so both judgement lines are visible even though
         // the "show opponent" product option is off.
-        let show_opponent = self.options.show_opponent || self.options.mode == Mode::Preview;
+        let show_opponent = self.options.shows_opponent();
         self.render_dirty = !self
             .renderer
             .render(self.last_scene.as_ref(), show_opponent);
     }
+}
+
+fn add_playback_fields(value: &mut Value, playback: &Playback) {
+    value["first_time"] = json!(playback.first_time());
+    value["end_time"] = json!(playback.end_time());
+    value["duration"] = json!(playback.duration_s());
+    value["time"] = json!(playback.time_s());
+    value["frame"] = json!(playback.frame());
 }

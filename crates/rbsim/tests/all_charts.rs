@@ -7,7 +7,7 @@
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 
-use rbchart::Chart;
+use rbchart::{Chart, Kind};
 use rbsim::runtime::Runtime;
 
 fn json_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -64,7 +64,7 @@ fn every_converted_chart_loads() {
         let mut has_type4 = false;
         for n in &chart.notes {
             counts[n.kind as usize] += 1;
-            has_type4 |= n.kind == 4;
+            has_type4 |= Kind::from_code(n.kind) == Some(Kind::SwitchLong);
         }
         if has_type4 {
             type4_charts += 1;

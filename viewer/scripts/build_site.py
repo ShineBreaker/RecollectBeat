@@ -32,18 +32,15 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 DEPLOY = REPO / "viewer" / "deploy"
 
-
-def env_path(name: str, default: Path | None = None) -> Path | None:
-    value = os.environ.get(name)
-    if value:
-        return Path(value).expanduser()
-    return default
-
-
-def data_root() -> Path:
-    base = env_path("XDG_DATA_HOME", Path.home() / ".local" / "share")
-    assert base is not None
-    return env_path("RB_DATA_DIR", base / "recollectbeat")  # type: ignore[return-value]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from config import (  # noqa: E402
+    data_root,
+    fumens_root,
+    library_manifest,
+    library_root,
+    sfx_root,
+    skin_root,
+)
 
 
 def default_out() -> Path:
@@ -126,19 +123,10 @@ def main() -> int:
     else:
         out = default_out()
     www = Path(args.www).resolve()
-    library = Path(args.library).expanduser().resolve() if args.library else env_path(
-        "RB_LIBRARY_DIR", data_root()
-    )
-    assert library is not None
-    fumens = Path(args.fumens).expanduser().resolve() if args.fumens else env_path(
-        "RB_FUMENS_DIR", library / "fumens"
-    )
-    sfx = Path(args.sfx).expanduser().resolve() if args.sfx else env_path(
-        "RB_SFX_DIR", library / "sfx"
-    )
-    skin = Path(args.skin).expanduser().resolve() if args.skin else env_path(
-        "RB_SKIN_DIR", data_root() / "skin"
-    )
+    library = Path(args.library).expanduser().resolve() if args.library else library_root()
+    fumens = Path(args.fumens).expanduser().resolve() if args.fumens else fumens_root(library)
+    sfx = Path(args.sfx).expanduser().resolve() if args.sfx else sfx_root(library)
+    skin = Path(args.skin).expanduser().resolve() if args.skin else skin_root()
     jackets = Path(args.jackets).expanduser().resolve() if args.jackets else library / "jackets"
     charts = Path(args.charts).expanduser().resolve() if args.charts else None
 
@@ -175,7 +163,7 @@ def main() -> int:
         print(f"skeleton site: {out} files={linker.linked + linker.copied}")
         return 0
 
-    index_path = library / "library.json"
+    index_path = library_manifest(library)
     if not index_path.is_file():
         print(f"library index missing: {index_path}", file=sys.stderr)
         return 1

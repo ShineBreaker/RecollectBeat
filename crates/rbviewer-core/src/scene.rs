@@ -2,6 +2,8 @@
 
 use serde::Serialize;
 
+pub use rbchart::Kind;
+
 /// One visible object. Positions are the game's rounded pixel coordinates in the 768x1360
 /// playfield (`x` right, `y` down), exactly the values in the object record's `+0x64/+0x68`.
 #[derive(Debug, Clone, Serialize)]
@@ -99,6 +101,35 @@ pub struct SceneNote {
     pub body_angle: f32,
 }
 
+impl SceneNote {
+    /// The validated note kind used by core consumers. The serialized `kind` field stays a raw
+    /// code because it is part of the viewer's JSON contract.
+    pub fn semantic_kind(&self) -> Option<Kind> {
+        Kind::from_code(self.kind)
+    }
+
+    /// Whether this object uses the ordinary long-note body.
+    pub fn is_long(&self) -> bool {
+        self.semantic_kind().is_some_and(Kind::is_long)
+    }
+
+    /// Whether this object uses the alternating switch-long body.
+    pub fn is_switch_long(&self) -> bool {
+        self.semantic_kind().is_some_and(Kind::is_switch_long)
+    }
+
+    /// Whether this object uses the slide note presentation.
+    pub fn is_slide(&self) -> bool {
+        self.semantic_kind().is_some_and(Kind::is_slide)
+    }
+
+    /// Following note index for a chain link, or `None` when the raw field carries its `-1`
+    /// sentinel.
+    pub fn chain_next_index(&self) -> Option<u32> {
+        (self.chain_next >= 0).then_some(self.chain_next as u32)
+    }
+}
+
 /// Screen geometry of the playfield at the current HI-SPEED factor.
 ///
 /// Every value is a pixel y on the 768x1360 playfield. `line_*` are the judgement lines, `aux_*`
@@ -156,4 +187,63 @@ pub struct Scene {
     /// Whether the opponent has an armed special note in this frame.
     pub opponent_reflect_active: bool,
     pub notes: Vec<SceneNote>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SceneNote;
+    use rbchart::Kind;
+
+    fn note(kind: u8) -> SceneNote {
+        SceneNote {
+            index: 0,
+            kind,
+            isset: 0,
+            top: false,
+            local: true,
+            x: 0.0,
+            y: 0.0,
+            c0: 0,
+            counter: 0,
+            waiting: false,
+            head_done: false,
+            source: -1,
+            chain_next: -1,
+            gold: false,
+            accelerated: false,
+            route_speed: 0.0,
+            switch_on: false,
+            body_steps: 0,
+            body_px: 0.0,
+            body_visible_px: 0.0,
+            tail_pos: None,
+            body_window_steps: 0.0,
+            switch_points: Vec::new(),
+            switch_chain: Vec::new(),
+            switch_marks: Vec::new(),
+            switch_point_kept: Vec::new(),
+            head_kept: None,
+            hold_beat_steps: 0.0,
+            body_failed: false,
+            body_angle: 0.0,
+        }
+    }
+
+    #[test]
+    fn semantic_kind_is_the_single_scene_kind_decoder() {
+        assert_eq!(note(Kind::Tap.code()).semantic_kind(), Some(Kind::Tap));
+        assert_eq!(note(Kind::Long.code()).semantic_kind(), Some(Kind::Long));
+        assert_eq!(note(Kind::Slide.code()).semantic_kind(), Some(Kind::Slide));
+        assert_eq!(
+            note(Kind::SwitchLong.code()).semantic_kind(),
+            Some(Kind::SwitchLong)
+        );
+        assert_eq!(note(2).semantic_kind(), None);
+
+        let mut chained = note(Kind::Tap.code());
+        chained.chain_next = 3;
+        assert_eq!(chained.chain_next_index(), Some(3));
+        chained.chain_next = -1;
+        assert_eq!(chained.chain_next_index(), None);
+    }
 }

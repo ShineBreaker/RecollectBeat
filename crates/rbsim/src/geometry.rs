@@ -25,6 +25,8 @@ pub const ENTRY_INSET: i32 = 72;
 /// the opposing judgement line shifted 72 px into the field.
 pub const ENTRY_FROM_TOP: i32 = LINE_2P + ENTRY_INSET; // 276, local objects enter here
 pub const ENTRY_FROM_BOTTOM: i32 = LINE_1P - ENTRY_INSET; // 1026, opponent objects enter here
+/// Distance from a bottom object's entry line to its judgement line at arcade speed.
+pub const RUNWAY_LENGTH: i32 = LINE_1P - LINE_2P - ENTRY_INSET;
 
 /// `FUN_100a4b70`: -64 iff the slide remap marker is 1.
 fn b70(t190: i32) -> i32 {
@@ -72,33 +74,6 @@ pub fn lane_slot_from_x(x: i32, mirror: bool) -> i32 {
         }
     }
     9
-}
-
-/// Where a source object enters the field: the pixel of its entry lane on the opposing line,
-/// inset 72 px.
-///
-/// The horizontal position is the entry lane's `xslot` in the *unmirrored* frame (screen half 0),
-/// including the slide remap correction: an entry lane 1 with a slide marker of 1 gives x = 128
-/// instead of 192. Verified against every source object of the two captures: 226/226 in the 60 Hz
-/// run and 476/476 in the uncapped run (the latter contains chains, random lanes, slides and top
-/// objects).
-pub fn entry_point(lane: i32, route_side: usize, t190: i32) -> (i32, i32) {
-    Geo::arcade().entry_point(lane, route_side, t190)
-}
-
-/// Judgement line of a screen side.
-pub fn judge_line(route_side: usize) -> i32 {
-    Geo::arcade().judge_line(route_side)
-}
-
-/// Vertical pixel of a slot on the arcade geometry (`speed = 1`).
-pub fn yslot(slot: i32, side: usize) -> i32 {
-    Geo::arcade().yslot(slot, side)
-}
-
-/// Pixel point of a slot on the arcade geometry.
-pub fn slot_point(slot: i32, side: usize, t190: i32) -> (i32, i32) {
-    Geo::arcade().slot_point(slot, side, t190)
 }
 
 /// HI-SPEED geometry: the flight *distance* scaled by the speed factor `k` while the local
@@ -158,7 +133,12 @@ impl Geo {
 
     /// The rigid recede of the opponent half: `round(822 * (k - 1))` px upwards.
     fn shift(&self) -> i32 {
-        (f64::from(LINE_1P - LINE_2P - ENTRY_INSET) * (self.speed - 1.0)).round() as i32
+        (f64::from(RUNWAY_LENGTH) * (self.speed - 1.0)).round() as i32
+    }
+
+    /// Distance from a bottom object's entry line to its judgement line at this speed.
+    pub fn runway_length(&self) -> f64 {
+        f64::from(RUNWAY_LENGTH) * self.speed
     }
 
     /// Judgement line of a screen side. The local line keeps its arcade pixel at every speed;
@@ -288,30 +268,33 @@ mod tests {
 
     #[test]
     fn entry_lanes_use_the_slide_correction_unmirrored() {
-        assert_eq!(entry_point(1, 1, -1), (192, ENTRY_FROM_TOP));
-        assert_eq!(entry_point(5, 0, -1), (576, ENTRY_FROM_BOTTOM));
-        assert_eq!(entry_point(1, 1, 1), (128, ENTRY_FROM_TOP));
-        assert_eq!(entry_point(5, 1, 1), (640, ENTRY_FROM_TOP));
-        assert_eq!(entry_point(3, 0, 1), (384, ENTRY_FROM_BOTTOM));
+        let geo = Geo::arcade();
+        assert_eq!(geo.entry_point(1, 1, -1), (192, ENTRY_FROM_TOP));
+        assert_eq!(geo.entry_point(5, 0, -1), (576, ENTRY_FROM_BOTTOM));
+        assert_eq!(geo.entry_point(1, 1, 1), (128, ENTRY_FROM_TOP));
+        assert_eq!(geo.entry_point(5, 1, 1), (640, ENTRY_FROM_TOP));
+        assert_eq!(geo.entry_point(3, 0, 1), (384, ENTRY_FROM_BOTTOM));
     }
 
     #[test]
     fn bottom_lanes_are_96_apart_and_mirrored() {
+        let geo = Geo::arcade();
         assert_eq!(xslot(9, 0, -1), 96);
         assert_eq!(xslot(15, 0, -1), 672);
         assert_eq!(xslot(9, 1, -1), 672);
         assert_eq!(xslot(15, 1, -1), 96);
-        assert_eq!(yslot(9, 0), LINE_2P);
-        assert_eq!(yslot(9, 1), LINE_1P);
+        assert_eq!(geo.yslot(9, 0), LINE_2P);
+        assert_eq!(geo.yslot(9, 1), LINE_1P);
     }
 
     #[test]
     fn top_slots_use_the_measured_x() {
+        let geo = Geo::arcade();
         assert_eq!(xslot(25, 0, -1), 128);
         assert_eq!(xslot(26, 0, -1), 640);
         assert_eq!(xslot(27, 0, -1), 384);
         assert_eq!(xslot(27, 1, -1), 384);
-        assert_eq!(yslot(25, 1), AUX_1P);
+        assert_eq!(geo.yslot(25, 1), AUX_1P);
     }
 
     #[test]
@@ -324,6 +307,8 @@ mod tests {
     #[test]
     fn arcade_geo_matches_the_original_constants() {
         let geo = Geo::arcade();
+        assert_eq!(RUNWAY_LENGTH, 822);
+        assert_eq!(geo.runway_length(), f64::from(RUNWAY_LENGTH));
         assert_eq!(geo.judge_line(0), LINE_2P);
         assert_eq!(geo.judge_line(1), LINE_1P);
         assert_eq!(geo.yslot(9, 0), LINE_2P);
@@ -342,6 +327,7 @@ mod tests {
     #[test]
     fn hi_speed_recedes_the_opponent_half_and_scales_the_runway() {
         let geo = Geo::new(2.0);
+        assert_eq!(geo.runway_length(), 2.0 * f64::from(RUNWAY_LENGTH));
         // The local half never moves: judgement line, auxiliary line and the border slots keep
         // their arcade pixels, so the spacing the player reads is constant.
         assert_eq!(geo.judge_line(1), LINE_1P);

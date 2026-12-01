@@ -58,33 +58,31 @@ impl ChartInfo {
         let mut bpm_changes = 0;
         let mut time_markers = 0;
 
-        for note in &chart.notes {
-            match Kind::from_code(note.kind) {
-                Some(Kind::Tap) => kinds.tap += 1,
-                Some(Kind::Long) => kinds.long += 1,
-                Some(Kind::Slide) => kinds.slide += 1,
-                Some(Kind::SwitchLong) => kinds.switch_long += 1,
-                None => {}
+        for note in chart.ordered_views() {
+            match note.kind {
+                Kind::Tap => kinds.tap += 1,
+                Kind::Long => kinds.long += 1,
+                Kind::Slide => kinds.slide += 1,
+                Kind::SwitchLong => kinds.switch_long += 1,
             }
-            sides[usize::from(note.side)] += 1;
-            top += usize::from(note.istop == 1);
-            sources += usize::from(note.magicnumber & 0x10 != 0);
-            reflected += usize::from(note.source != -1);
-            chained += usize::from(note.magicnumber & 0x08 != 0);
-            random_lane += usize::from(note.istop == 0 && note.position < 0);
-            first_note_ms = first_note_ms.min(note.starttime);
-            last_note_ms = last_note_ms.max(note.starttime.saturating_add(note.flytime));
+            sides[note.side.index()] += 1;
+            top += usize::from(note.top);
+            sources += usize::from(note.source);
+            reflected += usize::from(note.reflected_from.is_some());
+            chained += usize::from(note.chained);
+            random_lane += usize::from(!note.top && note.lane.is_none());
+            first_note_ms = first_note_ms.min(note.start_ms);
+            last_note_ms = last_note_ms.max(note.arrival_ms);
         }
         for point in &chart.sopoints {
-            if let Some(note) = chart.notes.get(usize::from(point.noteid)) {
-                let _ = note;
+            if chart.notes.get(usize::from(point.noteid)).is_some() {
                 last_note_ms = last_note_ms.max(point.starttime.saturating_add(point.flytime));
             }
         }
         for change in &chart.bpmchanges {
-            if change.kind == 4 {
+            if change.is_time_marker() {
                 time_markers += 1;
-            } else {
+            } else if change.is_bpm_change() {
                 bpm_changes += 1;
                 if change.event.is_finite() && change.event > 0.0 {
                     min_bpm = min_bpm.min(change.event);
@@ -98,6 +96,7 @@ impl ChartInfo {
         if last_note_ms == i32::MIN {
             last_note_ms = chart.length as i32;
         }
+        let has_switch_long = kinds.switch_long != 0;
 
         ChartInfo {
             format_type: chart.format_type,
@@ -118,7 +117,7 @@ impl ChartInfo {
             max_bpm,
             first_note_ms,
             last_note_ms,
-            has_switch_long: chart.notes.iter().any(|n| n.kind == 4),
+            has_switch_long,
         }
     }
 }

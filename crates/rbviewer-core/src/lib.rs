@@ -28,7 +28,9 @@ pub mod playback;
 pub mod scene;
 
 pub use info::{ChartInfo, KindCounts};
-pub use playback::{CaptureObs, CaptureReport, Mode, Options, Playback, DEFAULT_SEED};
+pub use playback::{
+    CaptureObs, CaptureReport, Mode, Options, OptionsSnapshot, Playback, DEFAULT_SEED,
+};
 pub use scene::{Scene, SceneGeo, SceneNote};
 
 /// The arcade game's logic rate. Every step is 1/60 s of chart time.

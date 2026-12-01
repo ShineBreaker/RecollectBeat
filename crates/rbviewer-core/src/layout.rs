@@ -5,10 +5,18 @@
 //! skin", but the viewer letterboxes the whole rectangle so the judged y coordinates stay
 //! comparable with the captured data on any window shape.
 
-/// Logical playfield width.
-pub const PLAY_W: f32 = 768.0;
-/// Logical playfield height.
-pub const PLAY_H: f32 = 1360.0;
+/// Logical playfield width, sourced from the simulation geometry.
+pub const PLAY_W: f32 = rbsim::SCREEN_W as f32;
+/// Logical playfield height, sourced from the simulation geometry.
+pub const PLAY_H: f32 = rbsim::SCREEN_H as f32;
+/// Top border line shared by the simulation and the renderer.
+pub const BORDER_TOP: f32 = rbsim::geometry::BORDER_TOP as f32;
+/// Bottom border line shared by the simulation and the renderer.
+pub const BORDER_BOTTOM: f32 = rbsim::geometry::BORDER_BOTTOM as f32;
+/// Horizontal border inset shared by the simulation and the renderer.
+pub const BORDER_X: f32 = rbsim::geometry::BORDER_INSET as f32;
+/// Top edge of the local hit tint, derived from the simulation's measured hit threshold.
+pub const HIT_ZONE_INSET: f32 = (rbsim::geometry::LINE_1P - rbsim::judge::MIN_BOTTOM_HIT_Y) as f32;
 
 /// The playfield rectangle in physical pixels, clipped to the canvas: `(x, y, width, height)`.
 ///
@@ -78,5 +86,15 @@ mod tests {
         assert!((scale[0] - 2.0 / 1600.0).abs() < 1e-6);
         assert!(offset[0] > -1.0 && offset[0] < 0.0);
         assert!((offset[1] - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn display_geometry_uses_simulation_constants() {
+        assert_eq!(PLAY_W, rbsim::SCREEN_W as f32);
+        assert_eq!(PLAY_H, rbsim::SCREEN_H as f32);
+        assert_eq!(BORDER_TOP, rbsim::geometry::BORDER_TOP as f32);
+        assert_eq!(BORDER_BOTTOM, rbsim::geometry::BORDER_BOTTOM as f32);
+        assert_eq!(BORDER_X, rbsim::geometry::BORDER_INSET as f32);
+        assert_eq!(HIT_ZONE_INSET, 122.0);
     }
 }

@@ -7,7 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{Kind, NoteView, Side};
+use crate::model::NoteView;
 
 /// A whole chart. Counts are kept because the format carries them and the game checks them; the
 /// validator enforces that they agree with the arrays.
@@ -75,6 +75,33 @@ pub struct Note {
     pub chaindeltatime: i32,
 }
 
+impl Note {
+    /// Whether this object uses the upper three-lane route.
+    pub const fn is_top(&self) -> bool {
+        self.istop == 1
+    }
+
+    /// Whether the chart schedules this object directly.
+    pub const fn is_source(&self) -> bool {
+        self.magicnumber & 0x10 != 0
+    }
+
+    /// Whether this object carries the chain extension fields.
+    pub const fn is_chained(&self) -> bool {
+        self.magicnumber & 0x08 != 0
+    }
+
+    /// Source note index for a reflected object, or `None` for a source object.
+    pub fn source_index(&self) -> Option<usize> {
+        (self.source >= 0).then_some(self.source as usize)
+    }
+
+    /// Following note index for a chained object, or `None` when the chain ends here.
+    pub fn chain_next_index(&self) -> Option<usize> {
+        (self.is_chained() && self.chainnextid >= 0).then_some(self.chainnextid as usize)
+    }
+}
+
 fn minus_one() -> i32 {
     -1
 }
@@ -101,6 +128,24 @@ pub struct BpmChange {
     pub event: f64,
 }
 
+impl BpmChange {
+    /// Whether this record uses one of the known community event encodings.
+    pub const fn is_known(&self) -> bool {
+        self.is_bpm_change() || self.is_time_marker()
+    }
+
+    /// Type 4 records mark a time without changing the current BPM.
+    pub const fn is_time_marker(&self) -> bool {
+        self.kind == 4
+    }
+
+    /// Type 3 records change the BPM. Older community files omit the extension key, which
+    /// deserializes it as type 0 and has the same BPM-change meaning.
+    pub const fn is_bpm_change(&self) -> bool {
+        matches!(self.kind, 0 | 3)
+    }
+}
+
 /// One point of a switch long note. The community key `position` holds the arcade record's 32-bit
 /// flags word (0, 1 or 3 in the shipped data; the reference simulator named it `position` before the
 /// layout was known, and the key name is kept so community files stay readable). `starttime` is the
@@ -115,28 +160,90 @@ pub struct SoPoint {
     pub flytime: i32,
 }
 
-/// Everything that is wrong with a chart, collected so a tool can report all of it at once.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct Problems(pub Vec<String>);
+#[cfg(test)]
+mod tests {
+    use super::{BpmChange, Note};
 
-impl Problems {
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
-    fn push(&mut self, msg: String) {
-        self.0.push(msg);
-    }
-}
-
-impl std::fmt::Display for Problems {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        for p in &self.0 {
-            writeln!(f, "- {p}")?;
+    fn note(magicnumber: u8) -> Note {
+        Note {
+            starttime: 0,
+            flytime: 0,
+            id: 0,
+            source: -1,
+            numreflectnotes: 0,
+            reflectnotes: Vec::new(),
+            numalsoreflectednotes: 0,
+            side: 0,
+            istop: 0,
+            kind: 0,
+            lolength: 0,
+            position: -1,
+            isset: 0,
+            magicnumber,
+            param36: 0,
+            chainlastid: -1,
+            chainnextid: -1,
+            chainid: 0,
+            chaindeltatime: 0,
         }
-        Ok(())
+    }
+
+    #[test]
+    fn note_magic_semantics_are_canonical() {
+        let source = note(0x10);
+        assert!(source.is_source());
+        assert!(!source.is_chained());
+
+        let chained = note(0x08);
+        assert!(!chained.is_source());
+        assert!(chained.is_chained());
+    }
+
+    #[test]
+    fn note_structural_semantics_are_canonical() {
+        let mut top = note(0);
+        top.istop = 1;
+        assert!(top.is_top());
+
+        let mut reflected = note(0);
+        reflected.source = 7;
+        assert_eq!(reflected.source_index(), Some(7));
+
+        let mut chained = note(0x08);
+        chained.chainnextid = 9;
+        assert_eq!(chained.chain_next_index(), Some(9));
+
+        chained.chainnextid = -1;
+        assert_eq!(chained.chain_next_index(), None);
+    }
+
+    fn event(kind: u16) -> BpmChange {
+        BpmChange {
+            kind,
+            id: 0,
+            time: 0,
+            event: if kind == 4 { 0.0 } else { 120.0 },
+        }
+    }
+
+    #[test]
+    fn bpm_event_kind_semantics_are_canonical() {
+        for kind in [0, 3] {
+            let change = event(kind);
+            assert!(change.is_known());
+            assert!(change.is_bpm_change());
+            assert!(!change.is_time_marker());
+        }
+        let marker = event(4);
+        assert!(marker.is_known());
+        assert!(!marker.is_bpm_change());
+        assert!(marker.is_time_marker());
+        assert!(!event(1).is_known());
     }
 }
+
+mod validate;
+pub use validate::Problems;
 
 impl Chart {
     /// Parse and validate a chart from JSON text.
@@ -153,179 +260,6 @@ impl Chart {
     pub fn to_json(&self) -> String {
         // The community files are pretty-printed with two spaces; output the same shape.
         serde_json::to_string_pretty(self).expect("chart serialisation cannot fail")
-    }
-
-    /// All consistency checks the runtime relies on. Anything the format cannot represent is reported
-    /// instead of being guessed.
-    pub fn validate(&self) -> Problems {
-        let mut p = Problems::default();
-        if self.format_type != crate::FORMAT_VERSION_CURRENT
-            && self.format_type != crate::FORMAT_VERSION_OLD
-        {
-            p.push(format!(
-                "format type {} is not a known chart version ({} or {})",
-                self.format_type,
-                crate::FORMAT_VERSION_CURRENT,
-                crate::FORMAT_VERSION_OLD
-            ));
-        }
-        if self.numnotes as usize != self.notes.len() {
-            p.push(format!(
-                "numnotes {} does not match {} notes",
-                self.numnotes,
-                self.notes.len()
-            ));
-        }
-        if self.numbpmchanges as usize != self.bpmchanges.len() {
-            p.push(format!(
-                "numbpmchanges {} does not match {} entries",
-                self.numbpmchanges,
-                self.bpmchanges.len()
-            ));
-        }
-        if self.numsopoints as usize != self.sopoints.len() {
-            p.push(format!(
-                "numsopoints {} does not match {} entries",
-                self.numsopoints,
-                self.sopoints.len()
-            ));
-        }
-        if !(self.startbpm.is_finite() && self.startbpm > 0.0) {
-            p.push(format!(
-                "startbpm {} is not a positive finite number",
-                self.startbpm
-            ));
-        }
-
-        let mut generated = 0u32;
-        let mut so_by_note = std::collections::HashMap::<u16, Vec<u16>>::new();
-        for (i, n) in self.notes.iter().enumerate() {
-            let at = |what: &str, msg: String| format!("note {i} (id {}): {what} {msg}", n.id);
-            if n.id as usize != i {
-                p.push(at(
-                    "id",
-                    format!(
-                        "{} is not the array index; id-to-index translation is not implemented",
-                        n.id
-                    ),
-                ));
-            }
-            if Kind::from_code(n.kind).is_none() {
-                p.push(at("type", format!("{} is not a known object kind", n.kind)));
-            }
-            if Side::from_code(n.side).is_none() {
-                p.push(at("side", format!("{} is not 0 or 1", n.side)));
-            }
-            if n.istop > 1 {
-                p.push(at("istop", format!("{} is not 0 or 1", n.istop)));
-            }
-            if n.flytime < 0 {
-                p.push(at("flytime", format!("{} is negative", n.flytime)));
-            }
-            if n.numreflectnotes as usize != n.reflectnotes.len() {
-                p.push(at(
-                    "reflectnotes",
-                    format!(
-                        "numreflectnotes {} but {} ids",
-                        n.numreflectnotes,
-                        n.reflectnotes.len()
-                    ),
-                ));
-            }
-            for r in &n.reflectnotes {
-                if *r as usize >= self.notes.len() {
-                    p.push(at("reflectnotes", format!("id {r} is out of range")));
-                }
-            }
-            for (field, value) in [
-                ("source", n.source),
-                ("chainlastid", n.chainlastid),
-                ("chainnextid", n.chainnextid),
-            ] {
-                if value != -1 && (value < 0 || value as usize >= self.notes.len()) {
-                    p.push(at(field, format!("{value} is neither -1 nor a note index")));
-                }
-            }
-            if n.magicnumber & 0x10 != 0 {
-                generated += 1;
-            }
-            if n.kind == 4 {
-                so_by_note.insert(n.id, Vec::new());
-            }
-            // Type 1 long notes carry their length in `lolength`; in the shipped data every other kind
-            // (including the switch long notes, whose length is implied by their points) has 0.
-            match Kind::from_code(n.kind) {
-                Some(Kind::Long) if n.lolength == 0 => {
-                    p.push(at("lolength", "long object with zero length".to_string()))
-                }
-                Some(k) if k != Kind::Long && n.lolength != 0 => p.push(at(
-                    "lolength",
-                    format!("{k:?} object has length {}", n.lolength),
-                )),
-                _ => {}
-            }
-        }
-        if generated != self.numgeneratednotes {
-            p.push(format!(
-                "numgeneratednotes {} but {generated} notes carry magic & 0x10",
-                self.numgeneratednotes
-            ));
-        }
-
-        for (i, s) in self.sopoints.iter().enumerate() {
-            if s.noteid as usize >= self.notes.len() {
-                p.push(format!("so point {i}: noteid {} is out of range", s.noteid));
-                continue;
-            }
-            let note = &self.notes[s.noteid as usize];
-            if note.kind != 4 {
-                p.push(format!(
-                    "so point {i}: note {} has type {}, but so points belong to type 4 objects",
-                    s.noteid, note.kind
-                ));
-            }
-            if let Some(ids) = so_by_note.get_mut(&s.noteid) {
-                ids.push(s.id);
-            }
-            if s.flytime < 0 {
-                p.push(format!("so point {i}: negative flytime {}", s.flytime));
-            }
-        }
-        for (i, b) in self.bpmchanges.iter().enumerate() {
-            // Times may be negative: a few shipped records sit in the pre-roll before 0 ms.
-            if !matches!(b.kind, 0 | 3 | 4) {
-                p.push(format!(
-                    "bpm change {i}: type {} is not 3, 4 or unspecified",
-                    b.kind
-                ));
-            }
-            if b.kind == 4 && b.event != 0.0 {
-                p.push(format!(
-                    "bpm change {i}: type 4 is a time marker but carries a value ({})",
-                    b.event
-                ));
-            }
-            if !(b.event.is_finite() && b.event > 0.0) && b.kind != 4 {
-                p.push(format!(
-                    "bpm change {i}: event {} is not a positive finite BPM",
-                    b.event
-                ));
-            }
-        }
-        for (noteid, ids) in &so_by_note {
-            if ids.is_empty() {
-                p.push(format!("switch long note {noteid} has no so point"));
-            }
-            let mut sorted = ids.clone();
-            sorted.sort_unstable();
-            if sorted != *ids {
-                p.push(format!(
-                    "so points of note {noteid} are not in id order: {ids:?}"
-                ));
-            }
-        }
-
-        p
     }
 
     /// Notes sorted by arrival time (stable by id), as the runtime consumes them.
