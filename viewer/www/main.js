@@ -32,6 +32,7 @@ import { normalizeMode } from './options.mjs';
 import { OptionsView } from './options-view.mjs';
 import { LayoutView } from './layout-view.mjs';
 import { FileInputView } from './file-input-view.mjs';
+import { PlaybackView, errorText, formatClock } from './playback-view.mjs';
 
 const $ = (id) => document.getElementById(id);
 // 与 style.css 的移动端断点一致: 该宽度以下曲库是全屏覆盖抽屉,载入谱面后自动收起
@@ -64,7 +65,6 @@ const state = {
   useSongAudio: true,
   useSfx: true,
   eventCursor: null,
-  lastStatus: '',
   skin: null,
   ab: { a: null, b: null },
   timelineDragging: false,
@@ -74,6 +74,33 @@ const state = {
   lastDiagnostics: null,
   lastReportedDiagnostic: '',
 };
+
+const playbackView = new PlaybackView({
+  diffNames: DIFF_NAMES,
+  elements: {
+    playPause: $('playPause'),
+    restart: $('restart'),
+    stop: $('stop'),
+    abLoop: $('abLoop'),
+    timeLabel: $('timeLabel'),
+    timelineStats: $('timelineStats'),
+    showOpponent: $('showOpponent'),
+    runToEnd: $('runToEnd'),
+    modeBadge: $('modeBadge'),
+    modeHint: $('modeHint'),
+    trackTitle: $('trackTitle'),
+    trackSub: $('trackSub'),
+    hudTrack: $('hudTrack'),
+    chartInfo: $('chartInfo'),
+    type4Warn: $('type4Warn'),
+    hudTime: $('hudTime'),
+    hudSub: $('hudSub'),
+    hudNotes: $('hudNotes'),
+    hash: $('hash'),
+    events: $('events'),
+    status: $('status'),
+  },
+});
 
 const audioView = new AudioView({
   audio,
@@ -206,6 +233,10 @@ const timelineView = new TimelineView({
 });
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+function setStatus(...args) {
+  return playbackView.setStatus(...args);
+}
 
 main().catch(showBootError);
 
@@ -358,7 +389,7 @@ async function main() {
     play: startClock,
     pause: stopClock,
     options: () => (state.loaded ? state.loaded.options : null),
-    status: () => state.lastStatus,
+    status: () => playbackView.status(),
     skin: () => state.skin,
     openSettings: (open = true) => layoutView.setSettingsOpen(Boolean(open)),
   };
@@ -545,18 +576,14 @@ function seekBy(delta) {
 }
 
 function updateTransport() {
-  const loaded = Boolean(state.loaded);
-  $('playPause').disabled = !loaded;
-  $('restart').disabled = !loaded;
-  $('stop').disabled = !loaded;
-  $('abLoop').disabled = !loaded;
-  $('playPause').textContent = state.playing ? '❚❚' : '▶';
-  $('playPause').setAttribute('aria-label', state.playing ? '暂停' : '播放');
-  $('abLoop').classList.toggle('on', state.ab.a != null && state.ab.b != null);
-  $('timeLabel').textContent = `${formatClock(state.time)} / ${formatClock(state.end)}`;
-  $('timelineStats').textContent = state.density
-    ? `${state.density.bins} bins · ${state.density.total} objects`
-    : '—';
+  playbackView.updateTransport({
+    loaded: Boolean(state.loaded),
+    playing: state.playing,
+    time: state.time,
+    end: state.end,
+    density: state.density,
+    ab: state.ab,
+  });
 }
 
 // ---------------------------------------------------------------- chart loading
@@ -666,15 +693,11 @@ function applyLoaded(loaded, keepTime = false) {
   state.time = clamp(state.time, state.first, state.end);
   state.hud = null;
 
-  $('playPause').disabled = false;
-  $('restart').disabled = false;
-  $('stop').disabled = false;
-  $('abLoop').disabled = false;
   $('empty').classList.add('hidden');
 
   optionsView.applySnapshot(loaded.options);
 
-  updateInfo(loaded);
+  playbackView.updateInfo(loaded);
   updateModeUi();
   updateTrackLabel();
   updateHud();
@@ -683,57 +706,7 @@ function applyLoaded(loaded, keepTime = false) {
 }
 
 function updateTrackLabel() {
-  if (state.trackMeta) {
-    const meta = state.trackMeta;
-    const diff = meta.diff
-      ? ` · ${DIFF_NAMES[meta.diff] || meta.diff}${meta.level != null ? ' ' + meta.level : ''}`
-      : '';
-    $('trackTitle').textContent = meta.title + diff;
-    $('trackSub').textContent = [meta.artist, meta.id, meta.path].filter(Boolean).join(' · ');
-    $('hudTrack').textContent = meta.title + diff;
-  } else if (state.loaded) {
-    $('trackTitle').textContent = state.loaded.name;
-    $('trackSub').textContent = `type ${state.loaded.info.format_type} · ${state.loaded.info.notes} objects · ${formatClock(state.loaded.end_time - state.loaded.first_time)}`;
-    $('hudTrack').textContent = state.loaded.name;
-  } else {
-    $('trackTitle').textContent = '未载入谱面';
-    $('trackSub').textContent = '从左侧曲库选择一首歌';
-    $('hudTrack').textContent = '';
-  }
-}
-
-function updateInfo(loaded) {
-  const info = loaded.info;
-  const list = $('chartInfo');
-  list.replaceChildren();
-  const add = (label, value) => {
-    const dt = document.createElement('dt');
-    dt.textContent = label;
-    const dd = document.createElement('dd');
-    dd.textContent = value;
-    list.append(dt, dd);
-  };
-
-  add('文件', loaded.name);
-  add('格式', `type ${info.format_type} · ${(info.length_ms / 1000).toFixed(2)} s`);
-  add('对象', `${info.notes}（tap ${info.kinds.tap} / long ${info.kinds.long} / slide ${info.kinds.slide} / switch ${info.kinds.switch_long}）`);
-  add('两侧', `side 0: ${info.sides[0]} · side 1: ${info.sides[1]}`);
-  add('顶部', String(info.top));
-  add('源 / 反弹', `${info.sources} / ${info.reflected}`);
-  add('随机 lane', String(info.random_lane));
-  add('BPM', `${info.start_bpm} 起始 · ${info.min_bpm}–${info.max_bpm}`);
-  add('事件', `BPM ${info.bpm_changes} · 时间标记 ${info.time_markers}`);
-  add('SO 点', String(info.so_points));
-  add('种子 / 本地侧', `${loaded.options.seed_hex} / side ${loaded.options.player_side}`);
-
-  const warn = $('type4Warn');
-  if (info.has_switch_long) {
-    warn.textContent =
-      '含 type 4 开关长条：模拟器按单源描述实现，尚无原版对拍样本；参考模拟器 rbsimulator 把 type 4 当作滑动。';
-    warn.classList.remove('hidden');
-  } else {
-    warn.classList.add('hidden');
-  }
+  playbackView.updateTrackLabel({ trackMeta: state.trackMeta, loaded: state.loaded });
 }
 
 /// Load the optional atlas exported from the original game. It is served from a read-only
@@ -908,24 +881,22 @@ async function applyOptions() {
 }
 
 function updateModeUi() {
-  const mode = optionsView.mode();
-  optionsView.setOpponentDisabled(mode === 'preview');
-  $('runToEnd').disabled = !state.loaded || mode === 'preview';
-  $('modeBadge').textContent = mode;
-  $('modeBadge').classList.toggle('accent', mode !== 'preview');
-  $('modeHint').textContent =
-    mode === 'auto'
-      ? 'AutoPlay：双侧对象都在到达帧判定为 JUST，长条/开关长条全程保持，分数与量表按完美演奏累计；默认模式，用于预览和与原版对拍。'
-      : mode === 'game'
-        ? '真实 rbsim::Sim，不注入本地触摸：本地对象按原版 MISS 规则消失；对面默认每个对象准时命中。'
-        : '仅用于读谱：所有对象按谱面 start 生成，不判定、不消失，双侧同时绘制；不代表游戏规则。';
+  playbackView.updateMode({ mode: optionsView.mode(), loaded: Boolean(state.loaded) });
 }
 
 // ---------------------------------------------------------------- HUD / timeline
 
 function updateHud() {
   if (!state.viewer || !state.loaded) {
-    updateTransport();
+    playbackView.updateHud({
+      hud: null,
+      loaded: state.loaded,
+      playing: state.playing,
+      time: state.time,
+      end: state.end,
+      density: state.density,
+      ab: state.ab,
+    });
     return;
   }
   let hud;
@@ -935,38 +906,15 @@ function updateHud() {
     return;
   }
   state.hud = hud;
-  if (!hud.loaded) return;
-
-  $('timeLabel').textContent = `${formatClock(state.time)} / ${formatClock(state.end)}`;
-  $('hudTime').textContent = formatTime(state.time);
-  $('hudSub').textContent = `frame ${hud.frame} · BPM ${Number.isFinite(hud.bpm) ? hud.bpm.toFixed(2) : '—'} · ${state.playing ? 'playing' : 'paused'}`;
-  const local = hud.visible?.local ?? 0;
-  const opponent = hud.visible?.opponent ?? 0;
-  $('hudNotes').textContent = `visible ${local + opponent}`;
-  $('hash').textContent = hud.hash || '—';
-  $('events').textContent = hud.game ? String(hud.game.events) : '—';
-  $('modeBadge').textContent = hud.options.mode;
-  updateTransport();
-}
-
-function formatTime(time) {
-  const negative = time < 0;
-  let ms = Math.round(Math.abs(time) * 1000);
-  const minutes = Math.floor(ms / 60000);
-  ms -= minutes * 60000;
-  const seconds = Math.floor(ms / 1000);
-  const millis = ms % 1000;
-  return `${negative ? '-' : ''}${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(millis).padStart(3, '0')}`;
-}
-
-function formatClock(time) {
-  const negative = time < 0;
-  let cs = Math.round(Math.abs(time) * 100);
-  const minutes = Math.floor(cs / 6000);
-  cs -= minutes * 6000;
-  const seconds = Math.floor(cs / 100);
-  const centis = cs % 100;
-  return `${negative ? '-' : ''}${minutes}:${String(seconds).padStart(2, '0')}.${String(centis).padStart(2, '0')}`;
+  playbackView.updateHud({
+    hud,
+    loaded: state.loaded,
+    playing: state.playing,
+    time: state.time,
+    end: state.end,
+    density: state.density,
+    ab: state.ab,
+  });
 }
 
 function refreshDensity() {
@@ -1267,26 +1215,6 @@ function updateUrl(songId, diff) {
   } catch {
     /* file:// or a sandboxed document */
   }
-}
-
-let statusTimer = 0;
-function setStatus(text, error = false, hold = false) {
-  const box = $('status');
-  state.lastStatus = text ?? '';
-  window.clearTimeout(statusTimer);
-  if (!text) {
-    box.classList.add('hidden');
-    return;
-  }
-  box.textContent = text;
-  box.classList.remove('hidden');
-  box.classList.toggle('error', error);
-  statusTimer = window.setTimeout(() => box.classList.add('hidden'), hold ? 8000 : 3200);
-}
-
-function errorText(error) {
-  const text = typeof error === 'string' ? error : error?.message ?? String(error);
-  return text.split('\n')[0];
 }
 
 function nextFrame() {
