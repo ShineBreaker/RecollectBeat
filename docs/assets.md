@@ -24,6 +24,7 @@ PNG（`/skin/ui/*.png`）叠在 SVG 之上：存在时覆盖显示，便于与�
 | 曲绘 `cover.png` | 可选 | 原版 `graphics_jacket2` | 无 | 曲卡无图 | P1（占位图） |
 | 曲目音频 `audio.ogg` | 可选 | 原版 `sound/2dx*` | 无 | 静音，墙钟驱动 | P1（需授权音频） |
 | 打击音 `sfx/*.ogg` | 可选 | 原版 `sys_sd_rb6` | 无 | 关闭打击音 | P2（可合成） |
+| 界面音效 `assets/sfx/ui/*.ogg` | 可选 | Kenney（CC0） | 21 件 | 静默 | P2（已入库） |
 | 界面贴图 `ui/*.svg` | 可选 | **自制 SVG（已入库）** | `viewer/www/ui/` 92 件 | —（自制即默认） | 已完成 |
 | 字体 | 可选 | 系统字体 | 无 | 系统 serif/mono | 不需要 |
 | 背景画 `bg_select.jpg` | 可选 | 原版 `bg_00.ifs` | 无 | CSS 渐变 | P2 |
@@ -191,7 +192,19 @@ library.json             曲库索引（导出器生成，不入库）
 最少 3 个（`just` / `great` / `good`）就能组成一个可用 set；全部用合成音（正弦衰减、短噪声）即可，
 不需要采样原版。没有打击音时页面关闭音效并给出提示，不影响播放。
 
-### 3.4 谱面与 `song.json`
+### 3.4 界面音效（CC0）
+
+游戏界面的点击、确认、返回、开关、选择、错误与光标移动音已按用途挑选并入库，目录为
+`assets/sfx/ui/`。当前共 21 个 OGG，约 169 KiB，全部来自 Kenney 的
+[Interface Sounds](https://kenney.nl/assets/interface-sounds) 与
+[UI Audio](https://kenney.nl/assets/ui-audio)，两包均以 **CC0-1.0** 发布。CC0 允许商用、修改与
+再分发，且不要求署名；逐文件来源、作者、许可证、下载日期、SHA-256 与用途记录在
+`assets/sfx/ui/MANIFEST.json`，整体说明见 `assets/sfx/CREDITS.md`。
+
+入库时只复制挑中的 OGG 文件，不搬运整个 Kenney 原包，也不含任何原版游戏音频。判定音、长条、
+倒计时与结算音尚未入库，计划按 §3.3 的事件键自行合成。
+
+### 3.5 谱面与 `song.json`
 
 - 谱面是社区自制格式，属于"内容"而不是"贴图素材"，可以入库（`viewer/tests/fixtures/synthetic.json`
   就是自制样例）；

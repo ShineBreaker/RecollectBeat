@@ -1,0 +1,233 @@
+[
+  {
+    "file": "back_back_001.ogg",
+    "source_pack": "Kenney Interface Sounds",
+    "source_url": "https://kenney.nl/assets/interface-sounds",
+    "author": "Kenney (Kenney Vleugels)",
+    "license": "CC0-1.0",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-01T23:47:11+08:00",
+    "sha256": "07db973f79f6ae0f2edc34561e7592e24d0577455919fb602cb8ecc0da991dcf",
+    "used_in": "ui.back.primary"
+  },
+  {
+    "file": "back_back_002.ogg",
+    "source_pack": "Kenney Interface Sounds",
+    "source_url": "https://kenney.nl/assets/interface-sounds",
+    "author": "Kenney (Kenney Vleugels)",
+    "license": "CC0-1.0",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-01T23:47:11+08:00",
+    "sha256": "61581c58194e3f19f531072edabbc344204c7e0a2887b8ededce4357bcf09195",
+    "used_in": "ui.back.alternate"
+  },
+  {
+    "file": "click_click_001.ogg",
+    "source_pack": "Kenney Interface Sounds",
+    "source_url": "https://kenney.nl/assets/interface-sounds",
+    "author": "Kenney (Kenney Vleugels)",
+    "license": "CC0-1.0",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-01T23:47:11+08:00",
+    "sha256": "ccfb7fa0cccdd9faec0eb16033c732b1e308d139d80f799161495d58f7adcdb9",
+    "used_in": "ui.click.primary"
+  },
+  {
+    "file": "click_click_002.ogg",
+    "source_pack": "Kenney Interface Sounds",
+    "source_url": "https://kenney.nl/assets/interface-sounds",
+    "author": "Kenney (Kenney Vleugels)",
+    "license": "CC0-1.0",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-01T23:47:11+08:00",
+    "sha256": "adcd1f4adc35f1b41bc1b5bbefeff7aa44f2f3f0d96d3199b544140c7c1e761c",
+    "used_in": "ui.click.alternate"
+  },
+  {
+    "file": "close_close_001.ogg",
+    "source_pack": "Kenney Interface Sounds",
+    "source_url": "https://kenney.nl/assets/interface-sounds",
+    "author": "Kenney (Kenney Vleugels)",
+    "license": "CC0-1.0",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-01T23:47:11+08:00",
+    "sha256": "44af8249b933e0fd35ec957a638bb1a0b01f85b53fbe9674bf77bd3ca3168ef4",
+    "used_in": "ui.close.primary"
+  },
+  {
+    "file": "close_close_002.ogg",
+    "source_pack": "Kenney Interface Sounds",
+    "source_url": "https://kenney.nl/assets/interface-sounds",
+    "author": "Kenney (Kenney Vleugels)",
+    "license": "CC0-1.0",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-01T23:47:11+08:00",
+    "sha256": "bc4279d2bb2bf86592473eab6a8eab55e51b54a8619315000dbd780a83b102d8",
+    "used_in": "ui.close.alternate"
+  },
+  {
+    "file": "confirm_confirmation_001.ogg",
+    "source_pack": "Kenney Interface Sounds",
+    "source_url": "https://kenney.nl/assets/interface-sounds",
+    "author": "Kenney (Kenney Vleugels)",
+    "license": "CC0-1.0",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-01T23:47:11+08:00",
+    "sha256": "063564703b6094d70718a3e787a55cc9141611e4ecd6b6637f8828f79b4a8c3a",
+    "used_in": "ui.confirm.primary"
+  },
+  {
+    "file": "confirm_confirmation_002.ogg",
+    "source_pack": "Kenney Interface Sounds",
+    "source_url": "https://kenney.nl/assets/interface-sounds",
+    "author": "Kenney (Kenney Vleugels)",
+    "license": "CC0-1.0",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-01T23:47:11+08:00",
+    "sha256": "33b17a9a9a2397c62b285c52c33a907fdffb476909c99e42dde603f6a7a8b12c",
+    "used_in": "ui.confirm.alternate"
+  },
+  {
+    "file": "confirmation_confirmation_003.ogg",
+    "source_pack": "Kenney Interface Sounds",
+    "source_url": "https://kenney.nl/assets/interface-sounds",
+    "author": "Kenney (Kenney Vleugels)",
+    "license": "CC0-1.0",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-01T23:47:11+08:00",
+    "sha256": "3091bf0be0497f825769ee0733ca7bdc3bcd59bd6c6e8f2ba8f93d580ff38022",
+    "used_in": "ui.confirmation.primary"
+  },
+  {
+    "file": "confirmation_confirmation_004.ogg",
+    "source_pack": "Kenney Interface Sounds",
+    "source_url": "https://kenney.nl/assets/interface-sounds",
+    "author": "Kenney (Kenney Vleugels)",
+    "license": "CC0-1.0",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-01T23:47:11+08:00",
+    "sha256": "568967a3d9f8a8f6af54ea01729c4882284308f2a27d78c07ffd7ee0d6951661",
+    "used_in": "ui.confirmation.alternate"
+  },
+  {
+    "file": "error_error_001.ogg",
+    "source_pack": "Kenney Interface Sounds",
+    "source_url": "https://kenney.nl/assets/interface-sounds",
+    "author": "Kenney (Kenney Vleugels)",
+    "license": "CC0-1.0",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-01T23:47:11+08:00",
+    "sha256": "46e67425d16339772e8d328fb36a49426c9467418686e11beeb71ff84b0f6433",
+    "used_in": "ui.error.primary"
+  },
+  {
+    "file": "error_error_002.ogg",
+    "source_pack": "Kenney Interface Sounds",
+    "source_url": "https://kenney.nl/assets/interface-sounds",
+    "author": "Kenney (Kenney Vleugels)",
+    "license": "CC0-1.0",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-01T23:47:11+08:00",
+    "sha256": "76810ec365f41078fd0507101da5bb7b8730fe011dde43908329fdabd8575e79",
+    "used_in": "ui.error.alternate"
+  },
+  {
+    "file": "open_open_001.ogg",
+    "source_pack": "Kenney Interface Sounds",
+    "source_url": "https://kenney.nl/assets/interface-sounds",
+    "author": "Kenney (Kenney Vleugels)",
+    "license": "CC0-1.0",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-01T23:47:11+08:00",
+    "sha256": "a27c6bb0df7da1e6af5dd5937593c98bc58b6e513f42fe6a3254cd6a6949c648",
+    "used_in": "ui.open.primary"
+  },
+  {
+    "file": "open_open_002.ogg",
+    "source_pack": "Kenney Interface Sounds",
+    "source_url": "https://kenney.nl/assets/interface-sounds",
+    "author": "Kenney (Kenney Vleugels)",
+    "license": "CC0-1.0",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-01T23:47:11+08:00",
+    "sha256": "24ff224fe2c09c6aed1b41249825382dc74cf324b887ff279d8494912ce2beee",
+    "used_in": "ui.open.alternate"
+  },
+  {
+    "file": "rollover1_rollover1.ogg",
+    "source_pack": "Kenney UI Audio",
+    "source_url": "https://kenney.nl/assets/ui-audio",
+    "author": "Kenney (Kenney Vleugels)",
+    "license": "CC0-1.0",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-01T23:47:32+08:00",
+    "sha256": "4eb47e2e1540c44847b47a89825e21335c820a4e54cacf8c4c1eb5100e36af42",
+    "used_in": "ui.rollover1"
+  },
+  {
+    "file": "rollover2_rollover2.ogg",
+    "source_pack": "Kenney UI Audio",
+    "source_url": "https://kenney.nl/assets/ui-audio",
+    "author": "Kenney (Kenney Vleugels)",
+    "license": "CC0-1.0",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-01T23:47:32+08:00",
+    "sha256": "d0bc0fcba496d73df1da8c145e5330df75f87ab5a4f33a9b71461b006b5c338e",
+    "used_in": "ui.rollover2"
+  },
+  {
+    "file": "rollover3_rollover3.ogg",
+    "source_pack": "Kenney UI Audio",
+    "source_url": "https://kenney.nl/assets/ui-audio",
+    "author": "Kenney (Kenney Vleugels)",
+    "license": "CC0-1.0",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-01T23:47:32+08:00",
+    "sha256": "641df2c95468f1f035ff0ae964129da10543b4ea8ff6c13f66bcbd899dcfc113",
+    "used_in": "ui.rollover3"
+  },
+  {
+    "file": "select_select_001.ogg",
+    "source_pack": "Kenney Interface Sounds",
+    "source_url": "https://kenney.nl/assets/interface-sounds",
+    "author": "Kenney (Kenney Vleugels)",
+    "license": "CC0-1.0",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-01T23:47:11+08:00",
+    "sha256": "aec0c31ea934a35936ae0d2ab8fac8123c93aa5647f935853a58dbaf90278b7a",
+    "used_in": "ui.select.primary"
+  },
+  {
+    "file": "select_select_002.ogg",
+    "source_pack": "Kenney Interface Sounds",
+    "source_url": "https://kenney.nl/assets/interface-sounds",
+    "author": "Kenney (Kenney Vleugels)",
+    "license": "CC0-1.0",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-01T23:47:11+08:00",
+    "sha256": "4cc6ac5341b9b2c86fef80c347de028e9ab9f2e037586ac7d9fa59a403a1c012",
+    "used_in": "ui.select.alternate"
+  },
+  {
+    "file": "switch_switch_001.ogg",
+    "source_pack": "Kenney Interface Sounds",
+    "source_url": "https://kenney.nl/assets/interface-sounds",
+    "author": "Kenney (Kenney Vleugels)",
+    "license": "CC0-1.0",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-01T23:47:11+08:00",
+    "sha256": "3b74efad87f1e69dbd1d05c5ad952ab90859b5a3d11da6ec5bd79b4f03b42afa",
+    "used_in": "ui.switch.primary"
+  },
+  {
+    "file": "switch_switch_002.ogg",
+    "source_pack": "Kenney Interface Sounds",
+    "source_url": "https://kenney.nl/assets/interface-sounds",
+    "author": "Kenney (Kenney Vleugels)",
+    "license": "CC0-1.0",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-01T23:47:11+08:00",
+    "sha256": "6fc395be2ad1f99ce318a5d28f98fb76dbeb676d83a0b28239d8c1fb90736180",
+    "used_in": "ui.switch.alternate"
+  }
+]
