@@ -35,6 +35,7 @@ import { FileInputView } from './file-input-view.mjs';
 import { PlaybackView, errorText, formatClock } from './playback-view.mjs';
 import { SkinView } from './skin-view.mjs';
 import { PlaybackControlsView } from './playback-controls-view.mjs';
+import { VisualSettingsView } from './visual-settings-view.mjs';
 
 const $ = (id) => document.getElementById(id);
 // 与 style.css 的移动端断点一致: 该宽度以下曲库是全屏覆盖抽屉,载入谱面后自动收起
@@ -265,6 +266,13 @@ const playbackControlsView = new PlaybackControlsView({
   onCycleAb: cycleAb,
   onDecide: decidePlay,
   onRunToEnd: runToEnd,
+});
+const visualSettingsView = new VisualSettingsView({
+  controls: {
+    objectSize: $('objectSize'),
+    objectSizeValue: $('objectSizeValue'),
+  },
+  getViewer: () => state.viewer,
 });
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -840,9 +848,6 @@ async function applyOptions() {
       updateHud();
       timelineView.draw();
       if (wasPlaying) startClock();
-    } else {
-      $('modeBadge').textContent = options.mode;
-      $('modeBadge').classList.toggle('accent', options.mode !== 'preview');
     }
     return loaded;
   } catch (error) {
@@ -1020,22 +1025,7 @@ function bindUi() {
   layoutView.bind();
   fileInputView.bind();
   playbackControlsView.bind();
-
-  // 音符大小(オブジェクトサイズ): 原版滑条 -3(MINI)…0…+1(MAX),线性 10%/档,只影响绘制
-  $('objectSize').addEventListener('input', () => {
-    const steps = clamp(Number($('objectSize').value) || 0, -3, 1);
-    $('objectSizeValue').textContent = String(steps);
-    state.viewer?.setObjectScale(1 + steps * 0.1);
-  });
-  // 多押特效(同時押しエフェクト): 标准=扁平金环,经典=放射光芒环
-  for (const button of document.querySelectorAll('.cseg-btn[data-fx]')) {
-    button.addEventListener('click', () => {
-      for (const other of document.querySelectorAll('.cseg-btn[data-fx]')) {
-        other.classList.toggle('on', other === button);
-      }
-      state.viewer?.setMultiFxClassic(button.dataset.fx === 'classic');
-    });
-  }
+  visualSettingsView.bind();
 
   window.addEventListener('keydown', (event) => {
     const action = keyboardShortcut(event, {

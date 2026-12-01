@@ -62,6 +62,7 @@ const ownedByModules = [
   ['class PlaybackView', 'playback-view.mjs'],
   ['class SkinView', 'skin-view.mjs'],
   ['class PlaybackControlsView', 'playback-controls-view.mjs'],
+  ['class VisualSettingsView', 'visual-settings-view.mjs'],
   ['function findSong(', 'library.mjs'],
   ['function findSongByPath(', 'library.mjs'],
   ['function filteredSongs(', 'library.mjs'],
@@ -75,7 +76,7 @@ for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'tim
   assert.equal(read(module).includes('document'), false, `${module} must remain DOM-free`);
 }
 
-for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs', 'options.mjs', 'url.mjs', 'loop.mjs', 'transport.mjs', 'detail.mjs', 'cards.mjs', 'keyboard.mjs', 'timeline-view.mjs', 'library-view.mjs', 'audio-view.mjs', 'options-view.mjs', 'layout-view.mjs', 'file-input-view.mjs', 'playback-view.mjs', 'skin-view.mjs', 'playback-controls-view.mjs']) {
+for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs', 'options.mjs', 'url.mjs', 'loop.mjs', 'transport.mjs', 'detail.mjs', 'cards.mjs', 'keyboard.mjs', 'timeline-view.mjs', 'library-view.mjs', 'audio-view.mjs', 'options-view.mjs', 'layout-view.mjs', 'file-input-view.mjs', 'playback-view.mjs', 'skin-view.mjs', 'playback-controls-view.mjs', 'visual-settings-view.mjs']) {
   assert.equal(main.includes(`from './${module}'`), true, `main.js must import ${module}`);
 }
 
@@ -134,6 +135,10 @@ assert.equal(read('skin-view.mjs').includes("from './skin.mjs'"), false, 'skin-v
 assert.equal(main.includes('pointerdown'), false, 'main.js must use playback-controls-view.PlaybackControlsView');
 assert.equal(main.includes('state.wasPlaying'), false, 'main.js must use playback-controls-view.PlaybackControlsView');
 assert.equal(main.includes('state.timelineDragging'), false, 'main.js must use playback-controls-view.PlaybackControlsView');
+assert.equal(main.includes("'.cseg-btn[data-fx]'"), false, 'main.js must use visual-settings-view.VisualSettingsView');
+assert.equal(main.includes('setObjectScale(1 +'), false, 'main.js must use visual-settings-view.VisualSettingsView');
+assert.equal(main.includes('setMultiFxClassic('), false, 'main.js must use visual-settings-view.VisualSettingsView');
+assert.equal(main.includes("$('modeBadge').textContent"), false, 'main.js must use playback-view.PlaybackView');
 assert.equal(main.includes('function formatTime('), false, 'main.js must use playback-view.PlaybackView');
 assert.equal(main.includes('function formatClock('), false, 'main.js must use playback-view.PlaybackView');
 assert.equal(main.includes('function updateInfo('), false, 'main.js must use playback-view.PlaybackView');
