@@ -3,14 +3,8 @@
 // This module owns card structure and difficulty-dependent decoration. Selection state and list
 // filtering belong to the library view so card events can call back into the playback workflow.
 
-import { DIFFS, DIFF_NAMES, preferredDiff } from './library.mjs';
+import { availableDiffs, DIFF_NAMES, preferredDiff } from './library.mjs';
 import { createDifficultyDigits } from './difficulty.mjs';
-
-export function availableDiffs(song) {
-  const diffs = DIFFS.filter((diff) => song.charts[diff]);
-  if (diffs.length === 0 && song.charts.x) diffs.push('x');
-  return diffs;
-}
 
 export function displayedDiff(song, browse, selection) {
   if (browse?.id === song.id && song.charts[browse.diff]) return browse.diff;

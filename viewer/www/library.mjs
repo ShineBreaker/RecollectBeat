@@ -70,6 +70,40 @@ export function preferredDiff(song) {
   return Object.keys(song?.charts || {})[0] ?? null;
 }
 
+/// Difficulties of `song` in DIFFS order, with the file-import `x` slot as the fallback when no
+/// numbered difficulty exists. This is the single availability list shared by card rendering,
+/// browse cycling and difficulty resolution.
+export function availableDiffs(song) {
+  const diffs = DIFFS.filter((diff) => song?.charts?.[diff]);
+  if (diffs.length === 0 && song?.charts?.x) diffs.push('x');
+  return diffs;
+}
+
+/// Difficulty to play for `song` given a requested value, or null when the song has no charts.
+/// A requested difficulty is honored only when the song actually carries it; otherwise the
+/// catalog preference order decides, so deep links and explicit picks share one fallback rule.
+export function resolveDiff(song, requested) {
+  if (requested && song?.charts?.[requested]) return requested;
+  return preferredDiff(song);
+}
+
+/// Browse difficulty after clicking a song card, in DIFFS availability order.
+///
+/// Re-clicking the browsed song cycles to the next available difficulty. Browsing a different
+/// song keeps the current selection when that song carries it and otherwise falls back to the
+/// catalog preference order.
+export function cycleBrowseDiff(song, browse, selection) {
+  const diffs = availableDiffs(song);
+  if (diffs.length === 0) return null;
+  if (browse?.id === song.id) {
+    const index = diffs.indexOf(browse.diff);
+    return diffs[(index + 1) % diffs.length];
+  }
+  if (selection?.id === song.id && diffs.includes(selection.diff)) return selection.diff;
+  const preferred = preferredDiff(song);
+  return diffs.includes(preferred) ? preferred : diffs[0];
+}
+
 function fileSong(path) {
   return prepareSong({
     id: path,

@@ -196,8 +196,8 @@ node tests/browser.mjs
 反弹、随机 lane、负 starttime 和 type 4。浏览器测试使用一个单曲测试曲库（1×1 曲绘，不依赖本机
 游戏数据），核对：
 
-- `tests/library.mjs` 使用注入式 fetch 验证曲库 API、文件列表回退、BPM 缓存和资源 URL，并检查
-  `main.js` 不重新拥有曲库端点，曲库模块保持无 DOM 依赖；
+- `tests/library.mjs` 使用注入式 fetch 验证曲库 API、文件列表回退、BPM 缓存、资源 URL 和难度
+  可用/回退/循环规则，并检查 `main.js` 不重新拥有曲库端点，曲库模块保持无 DOM 依赖；
 - `tests/audio.mjs` 使用 fake AudioContext 验证音频加载、播放时钟、偏移、旧请求淘汰、SFX 和
   `main.js` 的 WebAudio 状态边界；
 - `tests/skin.mjs` 使用注入式 fetch 验证 atlas/UI 资源读取、缓存策略和 `/skin` URL 边界；
@@ -208,7 +208,7 @@ node tests/browser.mjs
 - `tests/loop.mjs` 验证 A–B 循环的设置、重设、清除和边界归一规则；
 - `tests/transport.mjs` 验证墙钟回退、音频时钟优先级和谱面边界动作；
 - `tests/difficulty.mjs` 验证卡片和详情共用的难度族名与等级字形映射；
-- `tests/cards.mjs` 验证曲库卡片的可用难度和显示难度选择规则；
+- `tests/cards.mjs` 验证曲库卡片的显示难度选择规则；
 - `tests/keyboard.mjs` 验证快捷键映射、输入控件屏蔽和难度选择 payload；
 - `tests/files.mjs` 验证拖放文件的音频扩展名、JSON 谱面和 Files payload 识别；
 - `tests/library-view.mjs` 验证曲库视图的筛选归一、结果计数和曲库摘要投影；

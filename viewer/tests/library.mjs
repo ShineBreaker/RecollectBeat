@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import {
+  availableDiffs,
+  cycleBrowseDiff,
   LibraryCatalog,
   audioUrl,
   chartApiUrl,
   coverUrl,
+  preferredDiff,
+  resolveDiff,
   sfxUrl,
 } from '../www/library.mjs';
 
@@ -143,4 +147,29 @@ await mediaResources();
 assert.equal(coverUrl({ dir: 'A/B', cover: 'A/B/cover.png' }), '/library/cover/A%2FB');
 assert.equal(audioUrl({ dir: 'A/B', audio: 'A/B/audio.ogg' }), '/library/audio/A%2FB.ogg');
 assert.equal(sfxUrl('sys_shot_default1_just.ogg'), '/library/sfx/sys_shot_default1_just.ogg');
+
+const diffSong = {
+  id: 'song',
+  charts: {
+    h: { level: 10 },
+    w: { level: 12 },
+  },
+};
+assert.deepEqual(availableDiffs(diffSong), ['h', 'w']);
+assert.deepEqual(availableDiffs({ charts: { x: { level: null } } }), ['x']);
+assert.equal(preferredDiff(diffSong), 'h');
+assert.equal(preferredDiff({ charts: {} }), null);
+
+assert.equal(resolveDiff(diffSong, 'w'), 'w');
+assert.equal(resolveDiff(diffSong, 'm'), 'h');
+assert.equal(resolveDiff(diffSong, null), 'h');
+assert.equal(resolveDiff({ charts: {} }, 'h'), null);
+
+assert.equal(cycleBrowseDiff(diffSong, null, null), 'h');
+assert.equal(cycleBrowseDiff(diffSong, { id: 'song', diff: 'h' }, null), 'w');
+assert.equal(cycleBrowseDiff(diffSong, { id: 'song', diff: 'w' }, null), 'h');
+assert.equal(cycleBrowseDiff(diffSong, { id: 'other', diff: 'w' }, { id: 'song', diff: 'w' }), 'w');
+assert.equal(cycleBrowseDiff(diffSong, { id: 'other', diff: 'w' }, { id: 'song', diff: 'm' }), 'h');
+assert.equal(cycleBrowseDiff({ id: 'e', charts: {} }, null, null), null);
+
 console.log('library catalog tests passed');

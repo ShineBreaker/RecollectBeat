@@ -10,15 +10,16 @@
 
 import init, { create_viewer } from './pkg/rbviewer.js';
 import {
+  cycleBrowseDiff,
   DIFF_NAMES,
   LibraryCatalog,
   coverUrl,
-  preferredDiff,
+  resolveDiff,
 } from './library.mjs';
 import { AudioEngine } from './audio.mjs';
 import { SkinCatalog, uiUrl } from './skin.mjs';
 import { DetailView } from './detail.mjs';
-import { SongCardView, availableDiffs } from './cards.mjs';
+import { SongCardView } from './cards.mjs';
 import { keyboardShortcut } from './keyboard.mjs';
 import { ViewerBridge } from './viewer.mjs';
 import { densityFromChart, frameAtTime } from './timeline.mjs';
@@ -472,7 +473,7 @@ async function handleUrlParams() {
     } else if (route.song != null) {
       const song = catalog.findSong(route.song);
       if (song) {
-        await loadSong(song, route.diff && song.charts[route.diff] ? route.diff : preferredDiff(song));
+        await loadSong(song, resolveDiff(song, route.diff));
       }
     }
   } catch (error) {
@@ -696,7 +697,7 @@ async function loadChartFromPath(path, meta = null) {
 
 async function loadSong(song, diff) {
   if (!song) return null;
-  const target = diff && song.charts[diff] ? diff : preferredDiff(song);
+  const target = resolveDiff(song, diff);
   if (!target) return null;
   const chart = song.charts[target];
   state.selection = { id: song.id, diff: target };
@@ -785,21 +786,9 @@ async function loadLocalChartFile(file) {
 /// card again cycles its difficulty instead, mirroring the arcade flow.
 function selectBrowse(song) {
   if (!song) return;
-  const diffs = availableDiffs(song);
-  if (diffs.length === 0) return;
-  if (state.browse?.id === song.id) {
-    const index = diffs.indexOf(state.browse.diff);
-    const next = diffs[(index + 1) % diffs.length];
-    state.browse = { id: song.id, diff: next };
-  } else {
-    const keep = state.selection?.id === song.id && diffs.includes(state.selection.diff)
-      ? state.selection.diff
-      : null;
-    state.browse = {
-      id: song.id,
-      diff: keep ?? (diffs.includes(preferredDiff(song)) ? preferredDiff(song) : diffs[0]),
-    };
-  }
+  const diff = cycleBrowseDiff(song, state.browse, state.selection);
+  if (diff == null) return;
+  state.browse = { id: song.id, diff };
   libraryView.syncSelection(song.id);
   detailView.render();
   libraryView.reveal(song.id);
