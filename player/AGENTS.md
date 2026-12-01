@@ -17,7 +17,7 @@ Rust（`crates/rbandroid` → `rbrender` → `rbviewer-core` / `rbsim`）做游�
 |---|---|
 | JDK | 25（`JAVA_HOME` 指向 guix `openjdk:jdk` 的 store 路径，含 javac） |
 | Gradle / AGP | 9.3.1（wrapper）/ 9.1.1 |
-| Kotlin / Compose | 2.3.10 / BOM 2025.12.01，material3 **1.5.0-beta02**（M3E 正式组件只在 1.5.x 线） |
+| Kotlin / Compose | 2.3.10 / BOM 2025.12.01，material3 **1.5.0**（M3E 正式组件只在 1.5.x 线） |
 | compileSdk / targetSdk / minSdk | 37.2 / 36 / 31 |
 | Android SDK / NDK | `ANDROID_HOME=/home/brokenshine/Programs/Android/SDK`，NDK 28.2.13676358 |
 | Rust | 仓库内隔离工具链：`source .agents/workfile/toolchain/env.sh`（rustc 1.100，含两个 Android target） |
