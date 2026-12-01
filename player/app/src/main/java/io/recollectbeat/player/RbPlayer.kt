@@ -24,6 +24,12 @@ object RbPlayer {
     external fun nativeSetSurface(surface: Surface?)
 
     /**
+     * Installs the note/judgement skin from raw PNG + manifest JSON bytes (the renderer decodes
+     * nothing itself). Returns `{"ok":true,"width":...,"height":...}` or `{"ok":false,"error"}`.
+     */
+    external fun nativeSetSkin(atlasPng: ByteArray, manifestJson: String): String
+
+    /**
      * Loads a song directory (`song.json` + chart + audio). Blocking: decode happens here, so
      * call from a background thread. Returns `{"ok":true,...}` or `{"ok":false,"error":...}`.
      */

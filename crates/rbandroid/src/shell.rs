@@ -27,6 +27,7 @@ use rbviewer_core::Scene;
 use crate::audio;
 use crate::input::RawTouch;
 use crate::session::{self, Session};
+use crate::skin::DecodedSkin;
 use crate::song::LoadedSong;
 
 /// Control message from the Java thread to the render thread.
@@ -42,6 +43,8 @@ pub enum Command {
     Resume,
     Stop,
     Touch(RawTouch),
+    /// Decoded note/judgement skin; applies immediately and to every future presenter.
+    SetSkin(Box<crate::skin::DecodedSkin>),
 }
 
 /// Payload of [`Command::LoadSong`].
@@ -64,6 +67,25 @@ struct Shell {
 }
 
 static SHELL: OnceLock<Shell> = OnceLock::new();
+
+/// Latest decoded skin, applied to the presenter and to any presenter built later
+/// (surface rotation/recreation rebuilds the renderer). Written once at startup in practice.
+static SKIN: Mutex<Option<Arc<DecodedSkin>>> = Mutex::new(None);
+
+fn install_skin(presenter: &mut Presenter) {
+    let skin = SKIN.lock().ok().and_then(|guard| guard.clone());
+    if let Some(skin) = skin {
+        match presenter.renderer.set_skin(
+            &skin.manifest_json,
+            &skin.pixels,
+            skin.width,
+            skin.height,
+        ) {
+            Ok(summary) => info!("skin installed: {summary}"),
+            Err(message) => error!("skin rejected: {message}"),
+        }
+    }
+}
 /// Set from the choreographer callback (same thread, inside the poll); the loop renders on it.
 static FRAME_DUE: AtomicBool = AtomicBool::new(false);
 
@@ -241,7 +263,10 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
             match rx.try_recv() {
                 Ok(Command::SetSurface(Some(window))) => {
                     presenter = match Presenter::new(window) {
-                        Ok(current) => Some(current),
+                        Ok(mut current) => {
+                            install_skin(&mut current);
+                            Some(current)
+                        }
                         Err(message) => {
                             error!("presenter failed: {message}");
                             None
@@ -317,6 +342,22 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                 Ok(Command::Touch(raw)) => {
                     if let Some(active) = session.as_mut() {
                         active.push_touch(raw);
+                    }
+                }
+                Ok(Command::SetSkin(decoded)) => {
+                    info!(
+                        "skin received: {}x{}, {} px",
+                        decoded.width,
+                        decoded.height,
+                        decoded.pixels.len()
+                    );
+                    if let Ok(mut guard) = SKIN.lock() {
+                        *guard = Some(Arc::new(*decoded));
+                    }
+                    if let Some(current) = presenter.as_mut() {
+                        install_skin(current);
+                        // No continuous scene needed: the skin shows at the next frame.
+                        current.render(None);
                     }
                 }
                 Err(TryRecvError::Empty) => break,

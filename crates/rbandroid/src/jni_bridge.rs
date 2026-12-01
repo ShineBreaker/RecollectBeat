@@ -17,7 +17,28 @@ use ndk_sys::{AMotionEvent_fromJava, ANativeWindow_fromSurface};
 
 use crate::input::ffi::decode_motion_event;
 use crate::shell::{self, Command};
+use crate::skin;
 use crate::song;
+
+/// Reads a Java byte array fully; the skin assets are a few hundred kilobytes, small enough
+/// to copy through JNI once at startup.
+fn java_bytes(env: &mut EnvUnowned<'_>, array: &jni::objects::JByteArray<'_>) -> Vec<u8> {
+    let outcome = env
+        .with_env(|env| -> jni::errors::Result<Vec<u8>> {
+            // SAFETY: read-only access (`NoCopyBack`); the array is not mutated by anyone else
+            // while this call runs, and only one guard exists at a time.
+            let elements =
+                unsafe { array.get_elements(env, jni::objects::ReleaseMode::NoCopyBack)? };
+            // `jbyte` is `i8`; the PNG bytes are bit-copied, so reinterpret them.
+            Ok(elements.iter().map(|byte| *byte as u8).collect())
+        })
+        .into_outcome();
+    match outcome {
+        Outcome::Ok(bytes) => bytes,
+        Outcome::Err(error) => panic!("reading a Java byte array failed: {error}"),
+        Outcome::Panic(_) => std::process::abort(),
+    }
+}
 
 /// Builds a Java string for a value produced outside the env (panics inside are caught by
 /// `with_env`; a panic payload aborts because nothing may unwind into the JVM).
@@ -208,6 +229,35 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeState<'local>(
         Outcome::Err(error) => panic!("nativeState: new_string failed: {error}"),
         Outcome::Panic(_) => std::process::abort(),
     }
+}
+
+/// Installs the note/judgement skin from the APK assets (`assets/skin/`). Returns a JSON
+/// status; a rejected skin keeps the geometric fallback.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetSkin<'local>(
+    mut env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    atlas_png: jni::objects::JByteArray<'local>,
+    manifest_json: JString<'local>,
+) -> JString<'local> {
+    let png = java_bytes(&mut env, &atlas_png);
+    let manifest = java_string(&mut env, &manifest_json);
+    let reply = match skin::decode_png_rgba(&png, manifest) {
+        Ok(decoded) => {
+            let summary = serde_json::json!({
+                "ok": true,
+                "width": decoded.width,
+                "height": decoded.height,
+            });
+            if shell::send(Command::SetSkin(Box::new(decoded))) {
+                summary
+            } else {
+                serde_json::json!({"ok": false, "error": "render thread unavailable"})
+            }
+        }
+        Err(error) => serde_json::json!({"ok": false, "error": error}),
+    };
+    json_string(&mut env, &reply)
 }
 
 #[unsafe(no_mangle)]
