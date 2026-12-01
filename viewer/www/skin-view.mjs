@@ -32,32 +32,74 @@ export class SkinView {
 
   async load() {
     try {
-      const asset = await this.catalog.readAtlas();
-      if (!asset) return null;
-      const image = await this.readImage(asset.blob);
-      if (!image) return null;
-      const pixels = new Uint8Array(
-        image.data.data.buffer,
-        image.data.data.byteOffset,
-        image.data.data.byteLength,
-      );
-      const viewer = this.getViewer();
-      if (!viewer) throw new Error('renderer not ready');
-      const report = viewer.setSkin(asset.manifest, pixels, image.width, image.height);
-      this.loaded = { ...report, builtin: Boolean(asset.builtin) };
-      this.elements.badge.textContent = asset.builtin ? `svg ${report.sprites}` : `skin ${report.sprites}`;
-      this.elements.stats.textContent =
-        `${report.sprites} sprites · ${image.width}×${image.height}${asset.builtin ? ' · 自制 SVG' : ''}`;
-      this.onSkinReady(report);
-      this.onStatus(asset.builtin
-        ? `自制 SVG 皮肤已加载：${report.sprites} 个 sprite`
-        : `原版贴图已加载：${report.sprites} 个 sprite`);
+      this.arcadeAsset = await this.catalog.readArcadeAtlas().catch(() => null);
+      const builtinAsset = await this.catalog.readBuiltinAtlas().catch(() => null);
+      const initial = this.arcadeAsset ?? builtinAsset;
+      if (!initial) return null;
+      // Both atlases are decoded once and kept resident: the 原版贴图 toggle swaps between
+      // them by re-uploading pixels instead of re-decoding. The arcade upload happens first
+      // when present, so the renderer never flashes the builtin look for a frame.
+      await this.decodeIntoCache(builtinAsset, 'builtin');
+      if (this.arcadeAsset) await this.decodeIntoCache(this.arcadeAsset, 'arcade');
+      const report = this.upload(this.arcadeAsset ? 'arcade' : 'builtin');
+      if (!report) return null;
       return report;
     } catch (error) {
       this.elements.stats.textContent = '未导出（几何示意）';
       this.console.warn('skin not loaded:', error);
       return null;
     }
+  }
+
+  async decodeIntoCache(asset, kind) {
+    if (!asset) return;
+    const image = await this.readImage(asset.blob);
+    if (!image) throw new Error(`${kind} atlas failed to decode`);
+    (this.cache ??= {})[kind] = {
+      manifest: asset.manifest,
+      width: image.width,
+      height: image.height,
+      pixels: new Uint8Array(
+        image.data.data.buffer,
+        image.data.data.byteOffset,
+        image.data.data.byteLength,
+      ),
+    };
+  }
+
+  upload(kind) {
+    const entry = this.cache?.[kind];
+    if (!entry) return null;
+    const viewer = this.getViewer();
+    if (!viewer) throw new Error('renderer not ready');
+    const report = viewer.setSkin(entry.manifest, entry.pixels, entry.width, entry.height);
+    const arcade = kind === 'arcade';
+    this.loaded = { ...report, builtin: !arcade };
+    this.elements.badge.textContent = arcade ? `skin ${report.sprites}` : `svg ${report.sprites}`;
+    this.elements.stats.textContent =
+      `${report.sprites} sprites · ${entry.width}×${entry.height}${arcade ? '' : ' · 自制 SVG'}`;
+    this.onSkinReady(report, { arcade });
+    if (!this.announced) {
+      this.onStatus(arcade
+        ? `原版贴图已加载：${report.sprites} 个 sprite`
+        : `自制 SVG 皮肤已加载：${report.sprites} 个 sprite`);
+      this.announced = true;
+    }
+    return report;
+  }
+
+  // The 原版贴图 checkbox: on means the exported arcade atlas, off means the builtin svg.
+  // Without an export the checkbox stays disabled and the svg skin is the only look;
+  // the geometry fallback is no longer reachable from the ui.
+  select(arcade) {
+    const kind = arcade && this.cache?.arcade ? 'arcade' : 'builtin';
+    if (!this.cache?.[kind]) return null;
+    this.announced = true;
+    return this.upload(kind);
+  }
+
+  hasArcade() {
+    return Boolean(this.arcadeAsset);
   }
 
   async softenCardSelect() {

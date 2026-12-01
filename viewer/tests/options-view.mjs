@@ -77,9 +77,14 @@ view.cycleHiSpeed(-1);
 assert.equal(controls.hiSpeed.value, '1.5');
 view.setOpponentDisabled(true);
 assert.equal(controls.showOpponent.disabled, true);
-view.enableSkin();
+view.reflectSkinAvailability(true);
 assert.equal(controls.useSkin.disabled, false);
 assert.equal(controls.useSkin.checked, true);
+view.reflectSkinAvailability(false);
+assert.equal(controls.useSkin.disabled, true);
+assert.equal(controls.useSkin.checked, false);
+// restore the checked state the change-dispatch assertion below relies on
+view.reflectSkinAvailability(true);
 
 controls.mode.dispatch('change');
 controls.useSkin.dispatch('change');

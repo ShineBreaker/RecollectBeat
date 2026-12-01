@@ -25,13 +25,20 @@ export class SkinCatalog {
     this.fetchImpl = fetchImpl;
   }
 
-  async readAtlas() {
+  // The exported arcade atlas, or null when it was never exported to this machine.
+  async readArcadeAtlas() {
     const metaResponse = await this.fetchImpl('/skin/atlas.json', { cache: 'no-store' });
-    if (!metaResponse.ok) return this.readBuiltinAtlas();
+    if (!metaResponse.ok) return null;
     const manifest = await metaResponse.text();
     const imageResponse = await this.fetchImpl('/skin/atlas.png', { cache: 'no-store' });
-    if (!imageResponse.ok) return this.readBuiltinAtlas();
+    if (!imageResponse.ok) return null;
     return { manifest, blob: await imageResponse.blob() };
+  }
+
+  // Backwards-compatible alias: readAtlas() used to mean "the export or nothing" before
+  // the builtin svg skin existed. Prefer the explicit names in new code.
+  async readAtlas() {
+    return (await this.readArcadeAtlas()) ?? this.readBuiltinAtlas();
   }
 
   // In-repo SVG recreation of the note/judgement skin. The viewer rasterizes the single

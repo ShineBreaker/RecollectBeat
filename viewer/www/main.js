@@ -150,7 +150,7 @@ const optionsView = new OptionsView({
   },
   onOptionsChange: () => applyOptions(),
   onSkinChange: (enabled) => {
-    state.viewer.setSkinEnabled(enabled);
+    skinView.select(enabled);
     timelineView.draw();
   },
 });
@@ -161,7 +161,7 @@ const skinView = new SkinView({
     stats: $('skinStats'),
   },
   getViewer: () => state.viewer,
-  onSkinReady: () => optionsView.enableSkin(),
+  onSkinReady: () => {},
   onStatus: setStatus,
 });
 const layoutView = new LayoutView({
@@ -321,6 +321,11 @@ async function main() {
   updateModeUi();
   detailView.render();
   await skinView.load();
+  // One-time setup: with an arcade export the checkbox starts checked and toggles between
+  // the two atlases; without it there is nothing to switch, so it stays disabled. This must
+  // not run on later uploads — the checkbox state is user intent, not a mirror of whatever
+  // atlas was uploaded most recently.
+  optionsView.reflectSkinAvailability(skinView.hasArcade());
   skinView.softenCardSelect();
   await initLibrary();
   await applyOptions();

@@ -79,8 +79,13 @@ export class OptionsView {
     this.controls.hiSpeed.value = HI_SPEEDS[next];
   }
 
-  enableSkin() {
-    this.controls.useSkin.disabled = false;
-    this.controls.useSkin.checked = true;
+  // The toggle only exists when an exported arcade atlas is present on this machine;
+  // without it the builtin svg skin is the only look and there is nothing to switch.
+  reflectSkinAvailability(hasArcade) {
+    this.controls.useSkin.disabled = !hasArcade;
+    this.controls.useSkin.checked = hasArcade;
+    this.controls.useSkin.title = hasArcade
+      ? '开：原版导出贴图；关：仓库内自制 SVG 皮肤'
+      : '未导出原版贴图，始终使用仓库内自制 SVG 皮肤';
   }
 }

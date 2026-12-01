@@ -65,8 +65,10 @@ RB_DATA_DIR=/path/to/recollectbeat RB_FIXTURE_DIR=/path/to/fixtures node tests/b
 - 谱面 `side` 是谱面半侧；本地侧由 `player_side` 决定，不要写死。
 - Web 默认 AutoPlay 是前端默认值；`rbviewer-core` 的 `Options::default` 仍是 Game，不要为了
   页面默认值改核心默认值（原生 helper 和 arcade 测试依赖 Game）。
-- 游玩区默认用几何示意；note/判定线原版贴图只能从仓库外加载。界面皮肤用仓库内自制 SVG
-  （`viewer/www/ui/`），不要把它改回纯色降级。长条 body
+- 游玩区默认用仓库内自制 SVG atlas（`viewer/www/ui/atlas.svg`）；note/判定线原版贴图只能从
+  仓库外加载，有导出时优先。界面皮肤用仓库内自制 SVG
+  （`viewer/www/ui/`），不要把它改回纯色降级。「原版贴图」开关在原版 PNG 与自制 SVG 两个
+  atlas 之间切换，几何色块只是双 atlas 都缺失时的兜底，不要把它做成用户可达的状态。长条 body
   长度是 viewer 估计值，slide 复用 normal note 贴图，文档已注明；不要把它们说成逐像素还原。
 - 曲库的谱面路径相对 `fumens/`，封面/音频按 `library.json` 的 `dir` 白名单提供；没有索引时由
   `song.json` 生成同样的白名单；不要允许任意 `/library/` 路径读取。音频用 WebAudio `AudioBuffer` +

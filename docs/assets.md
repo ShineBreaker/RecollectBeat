@@ -107,6 +107,9 @@ chain_local, chain_opponent
 - `<img>`（难度大字/横幅/等级数字）：`skin.mjs` 的 `installUiFallback` 在加载失败时把
   `/skin/ui/<名>.png` 换成 `/ui/<名>.svg`；
 - `--card-select-url` 的洋红淡化处理只作用于原版 PNG blob，SVG 选中框不需要处理。
+- 游玩区贴图：`SkinView` 启动时同时解码原版 PNG atlas（如果有导出）与仓库内 `ui/atlas.svg`。
+  设置里的「原版贴图」开关在两者之间切换——勾选是原版，取消是自制 SVG；没有导出时开关禁用，
+  恒定使用 SVG。几何色块兜底只在两份 atlas 都解码失败时出现，UI 不再可达。
 
 ### 2.2 原版导出契约
 
