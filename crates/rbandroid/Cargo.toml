@@ -1,0 +1,24 @@
+[package]
+name = "rbandroid"
+description = "Android JNI shell for the RecollectBeat playfield renderer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+# Loaded by `System.loadLibrary("recollectbeat_player")` in player/.
+name = "recollectbeat_player"
+crate-type = ["cdylib"]
+
+# Everything is Android-only; on other targets the crate is an empty library so `cargo clippy`
+# and `cargo test` still cover the workspace.
+[target.'cfg(target_os = "android")'.dependencies]
+rbrender = { path = "../rbrender" }
+ndk = { version = "0.9", features = ["nativewindow"] }
+ndk-sys = "0.6"
+jni = "0.22"
+log = "0.4"
+android_logger = "0.15"
+# Same version and feature set as rbrender's native declaration, so the workspace sees one wgpu.
+wgpu = { version = "=30.0.2", default-features = false, features = ["std", "wgsl", "vulkan", "gles"] }
