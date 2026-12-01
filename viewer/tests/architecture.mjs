@@ -55,6 +55,7 @@ const ownedByModules = [
   ['class LibraryView', 'library-view.mjs'],
   ['class AudioView', 'audio-view.mjs'],
   ['class OptionsView', 'options-view.mjs'],
+  ['class LayoutView', 'layout-view.mjs'],
   ['function findSong(', 'library.mjs'],
   ['function findSongByPath(', 'library.mjs'],
   ['function filteredSongs(', 'library.mjs'],
@@ -68,7 +69,7 @@ for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'tim
   assert.equal(read(module).includes('document'), false, `${module} must remain DOM-free`);
 }
 
-for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs', 'options.mjs', 'url.mjs', 'loop.mjs', 'transport.mjs', 'detail.mjs', 'cards.mjs', 'keyboard.mjs', 'files.mjs', 'timeline-view.mjs', 'library-view.mjs', 'audio-view.mjs', 'options-view.mjs']) {
+for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs', 'options.mjs', 'url.mjs', 'loop.mjs', 'transport.mjs', 'detail.mjs', 'cards.mjs', 'keyboard.mjs', 'files.mjs', 'timeline-view.mjs', 'library-view.mjs', 'audio-view.mjs', 'options-view.mjs', 'layout-view.mjs']) {
   assert.equal(main.includes(`from './${module}'`), true, `main.js must import ${module}`);
 }
 
@@ -113,6 +114,8 @@ assert.equal(main.includes('function populateSfxSets('), false, 'main.js must us
 assert.equal(main.includes("audio.loadSfxSet("), false, 'main.js must use audio-view.AudioView');
 assert.equal(main.includes('function readOptionsFromControls('), false, 'main.js must use options-view.OptionsView');
 assert.equal(main.includes('crypto.getRandomValues('), false, 'main.js must use options-view.OptionsView');
+assert.equal(main.includes('document.body.classList.toggle'), false, 'main.js must use layout-view.LayoutView');
+assert.equal(main.includes("style.setProperty('--tp-push'"), false, 'main.js must use layout-view.LayoutView');
 for (const needle of ['function renderDetail(', 'function difasKey(', 'function difDigits(', 'function fillDetailBpm(', 'function songRow(', 'function updateCard(', 'function displayDiff(']) {
   assert.equal(main.includes(needle), false, `main.js must use detail.DetailView for ${needle}`);
 }

@@ -182,6 +182,7 @@ node tests/files.mjs
 node tests/library-view.mjs
 node tests/audio-view.mjs
 node tests/options-view.mjs
+node tests/layout-view.mjs
 node tests/architecture.mjs
 node tests/browser.mjs
 ```
@@ -208,6 +209,7 @@ node tests/browser.mjs
 - `tests/library-view.mjs` 验证曲库视图的筛选归一和结果计数；
 - `tests/audio-view.mjs` 验证音频设置视图的 SFX 集合初始化、切换和缺失降级；
 - `tests/options-view.mjs` 验证播放选项表单、快照回填、HI-SPEED/对面切换和种子重抽；
+- `tests/layout-view.mjs` 验证设置遮罩、曲库/播放条抽屉和播放条高度变量；
 - `tests/architecture.mjs` 集中扫描页面与曲库、音频、皮肤、wasm、时间轴、选项、URL、循环、运输、详情和曲库视图模块的源码边界；
 
 - 页面默认模式是 `auto`，双侧默认绘制；

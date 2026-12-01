@@ -31,6 +31,7 @@ import { LibraryView } from './library-view.mjs';
 import { AudioView } from './audio-view.mjs';
 import { normalizeMode } from './options.mjs';
 import { OptionsView } from './options-view.mjs';
+import { LayoutView } from './layout-view.mjs';
 
 const $ = (id) => document.getElementById(id);
 // 与 style.css 的移动端断点一致: 该宽度以下曲库是全屏覆盖抽屉,载入谱面后自动收起
@@ -68,9 +69,6 @@ const state = {
   ab: { a: null, b: null },
   timelineDragging: false,
   hoverTime: null,
-  settingsOpen: false,
-  libraryCollapsed: false,
-  transportCollapsed: false,
   lastRenderedTime: null,
   lastTimelineTime: null,
   lastDiagnostics: null,
@@ -124,6 +122,19 @@ const optionsView = new OptionsView({
   onSkinChange: (enabled) => {
     state.viewer.setSkinEnabled(enabled);
     timelineView.draw();
+  },
+});
+const layoutView = new LayoutView({
+  controls: {
+    settingsToggle: $('settingsToggle'),
+    settingsClose: $('settingsClose'),
+    settingsOverlay: $('settingsOverlay'),
+    libraryToggle: $('libraryToggle'),
+    libraryClose: $('libraryClose'),
+    libraryTab: $('libraryTab'),
+    transportClose: $('transportClose'),
+    transportTab: $('transportTab'),
+    transport: $('transport'),
   },
 });
 
@@ -212,10 +223,10 @@ async function main() {
 
   new ResizeObserver(sizeCanvas).observe($('viewport'));
   new ResizeObserver(() => timelineView.resize()).observe($('timelineWrap'));
-  new ResizeObserver(measureLayout).observe($('transport'));
+  new ResizeObserver(() => layoutView.measure()).observe($('transport'));
   sizeCanvas();
   timelineView.resize();
-  measureLayout();
+  layoutView.measure();
   bindUi();
   updateModeUi();
   detailView.render();
@@ -340,7 +351,7 @@ async function main() {
     options: () => (state.loaded ? state.loaded.options : null),
     status: () => state.lastStatus,
     skin: () => state.skin,
-    openSettings: (open = true) => setSettingsOpen(Boolean(open)),
+    openSettings: (open = true) => layoutView.setSettingsOpen(Boolean(open)),
   };
 
   await handleUrlParams();
@@ -356,7 +367,7 @@ async function handleUrlParams() {
     opponent: route.opponent,
     hiSpeed: route.hiSpeed,
   });
-  if (route.settings) setSettingsOpen(true);
+  if (route.settings) layoutView.setSettingsOpen(true);
   if (route.speed != null) setSpeed(route.speed);
   libraryView.setFilters(
     Object.fromEntries(Object.entries(route.filters).filter(([, value]) => value != null)),
@@ -568,7 +579,7 @@ async function loadChartText(text, name) {
   updateTrackLabel();
   // 移动端曲库是全屏覆盖: 谱面一载入就收起它露出画面(桌面并排布局不需要)。
   // 每次新谱面都收——覆盖 decide 播放、双击卡片、拖入文件与深链进入。
-  if (mobileQuery.matches) setLibraryCollapsed(true);
+  if (mobileQuery.matches) layoutView.setLibraryCollapsed(true);
   setStatus(`已载入 ${name} · ${loaded.info.notes} 个对象`, false);
   return loaded;
 }
@@ -1061,45 +1072,13 @@ function pollJudgements() {
   state.eventCursor = data.total;
 }
 
-// ---------------------------------------------------------------- settings
-
-function setSettingsOpen(open) {
-  state.settingsOpen = Boolean(open);
-  $('settingsOverlay').classList.toggle('hidden', !state.settingsOpen);
-  $('settingsToggle').setAttribute('aria-expanded', String(state.settingsOpen));
-}
-
-// 两块抽屉共用一套开合状态: body class 驱动 CSS 位移,画布尺寸由
-// viewport/timelineWrap 上的 ResizeObserver 随布局动画持续跟进。
-function setLibraryCollapsed(collapsed) {
-  state.libraryCollapsed = Boolean(collapsed);
-  document.body.classList.toggle('library-collapsed', state.libraryCollapsed);
-  $('libraryToggle').textContent = state.libraryCollapsed ? '›' : '‹';
-}
-
-function toggleLibrary() {
-  setLibraryCollapsed(!state.libraryCollapsed);
-}
-
-function setTransportCollapsed(collapsed) {
-  state.transportCollapsed = Boolean(collapsed);
-  document.body.classList.toggle('transport-collapsed', state.transportCollapsed);
-  measureLayout();
-}
-
-/// 播放条高度用 JS 实测(窄屏按钮换行后高度不固定),展开时把实测值写进
-/// --tp-push 让主区同步让位;曲库宽度是 clamp 静态值,纯 CSS 处理,不用量。
-function measureLayout() {
-  const push = state.transportCollapsed ? 0 : $('transport').offsetHeight;
-  document.documentElement.style.setProperty('--tp-push', push + 'px');
-}
-
 // ---------------------------------------------------------------- UI wiring
 
 function bindUi() {
   libraryView.bind();
   audioView.bind();
   optionsView.bind();
+  layoutView.bind();
   $('openChart').addEventListener('click', () => $('chartFile').click());
   $('chartFile').addEventListener('change', async () => {
     const file = $('chartFile').files?.[0];
@@ -1173,16 +1152,6 @@ function bindUi() {
   });
 
   $('decide').addEventListener('click', decidePlay);
-  $('settingsToggle').addEventListener('click', () => setSettingsOpen(!state.settingsOpen));
-  $('settingsClose').addEventListener('click', () => setSettingsOpen(false));
-  $('settingsOverlay').addEventListener('pointerdown', (event) => {
-    if (event.target === $('settingsOverlay')) setSettingsOpen(false);
-  });
-  $('libraryToggle').addEventListener('click', toggleLibrary);
-  $('libraryClose').addEventListener('click', () => setLibraryCollapsed(true));
-  $('libraryTab').addEventListener('click', () => setLibraryCollapsed(false));
-  $('transportClose').addEventListener('click', () => setTransportCollapsed(true));
-  $('transportTab').addEventListener('click', () => setTransportCollapsed(false));
 
   // 音符大小(オブジェクトサイズ): 原版滑条 -3(MINI)…0…+1(MAX),线性 10%/档,只影响绘制
   $('objectSize').addEventListener('input', () => {
@@ -1204,14 +1173,14 @@ function bindUi() {
 
   window.addEventListener('keydown', (event) => {
     const action = keyboardShortcut(event, {
-      settingsOpen: state.settingsOpen,
+      settingsOpen: layoutView.isSettingsOpen(),
       hasBrowse: Boolean(state.browse),
     });
     if (!action) return;
     if (action.preventDefault) event.preventDefault();
     switch (action.type) {
       case 'close-settings':
-        setSettingsOpen(false);
+        layoutView.setSettingsOpen(false);
         break;
       case 'toggle-play':
         if (state.playing) stopClock();
@@ -1230,10 +1199,10 @@ function bindUi() {
         if (state.loaded) cycleAb();
         break;
       case 'toggle-settings':
-        setSettingsOpen(!state.settingsOpen);
+        layoutView.setSettingsOpen(!layoutView.isSettingsOpen());
         break;
       case 'toggle-library':
-        toggleLibrary();
+        layoutView.toggleLibrary();
         break;
       case 'toggle-opponent':
         optionsView.toggleOpponent();
