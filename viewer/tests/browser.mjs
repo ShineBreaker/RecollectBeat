@@ -619,8 +619,10 @@ async function main() {
     const skin = await evaluate(cdp, sessionId, 'window.__rbViewer.skin()');
     if (skinDir) {
       assert.ok(skin && skin.sprites > 0, `skin failed to load from ${skinDir}`);
+      assert.equal(skin.builtin, false, 'exported arcade skin must win over the builtin svg');
     } else {
-      assert.equal(skin, null, 'no skin must fall back to geometry');
+      assert.ok(skin && skin.sprites > 0, 'builtin svg skin must load without an export');
+      assert.equal(skin.builtin, true, 'no export must use the builtin svg skin');
     }
     results.skin = skin;
 

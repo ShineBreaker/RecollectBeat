@@ -9,6 +9,9 @@
   可以原样搬到 Android 的 Vulkan/GLES surface。
 - 贴图：默认自动加载由 `scripts/export_skin.py` 从本机原版 `gmobject.ifs` / `gmparts.ifs` 导出的
   note / 判定线 atlas；没有导出时回到规则几何示意。仓库不含任何原版素材。
+- 界面皮肤：`viewer/www/ui/` 有一套参考原版视觉重新手绘的自制 SVG（羊皮纸卡片、金饰卷草、
+  难度宝珠、水晶按钮、占位曲绘徽章、选曲背景），开箱即是完整外观；本机导出过原版 UI PNG 时
+  会自动覆盖 SVG 做对照，规格与加载顺序见 `../docs/assets.md` §2。
 - 曲库：默认加载由 `scripts/export_library.py` 从本机原版静态曲表、社区谱面与 `graphics_jacket2`
   导出的全量曲库（当前数据版本 667 首 / 2,315 张谱面 / 664 张曲绘 / 666 首音频），按社区惯例
   排成 `fumens/<歌曲名>/{song.json, cover.png, audio.ogg, notes_<难度>.json}`；支持搜索、版本/难度

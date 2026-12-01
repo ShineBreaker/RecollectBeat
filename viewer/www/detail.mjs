@@ -1,6 +1,16 @@
 // DOM view for the selected song and difficulty.
 //
 import { createDifficultyDigits, difficultyFamily } from './difficulty.mjs';
+import { installUiFallback } from './skin.mjs';
+
+// Orb <span>s carry their art as a CSS background, so they can use the same layering as
+// style.css: the exported arcade PNG on top, the in-repo SVG underneath. The SVG is fully
+// covered whenever the arcade export exists.
+function layeredOrbBackground(uiUrl, name) {
+  const png = uiUrl(`main_dif_base_${name}`);
+  const svg = png.replace(/\/skin\/ui\/([^/]+)\.png$/, '/ui/$1.svg');
+  return `url("${png}"), url("${svg}")`;
+}
 
 // This module owns the arcade-style difficulty slots, stacked HARD/WHITE HARD presentation,
 // detail artwork and BPM lookup. Playback and selection state remain in the page and are exposed
@@ -60,6 +70,7 @@ export class DetailView {
       this.fillBpm(song, browse.diff);
       // 原版大字: WHITE HARD 就是紫色的 HARD,文件名后缀是 wh
       const nameKey = ['b', 'm', 'h'].includes(browse.diff) ? browse.diff : 'wh';
+      installUiFallback(diffnameImg);
       diffnameImg.src = this.uiUrl(`main_dif_${nameKey}`);
       diffnameImg.alt = this.diffNames[browse.diff] || '';
       diffnameImg.classList.remove('hidden');
@@ -120,11 +131,12 @@ export class DetailView {
         const backBanner = this.document.createElement('img');
         backBanner.className = 'dslot-back-banner';
         backBanner.alt = '';
+        installUiFallback(backBanner);
         backBanner.src = this.uiUrl(`main_dif_title_${backKey === 'wh' ? 'wh' : backKey}`);
         back.appendChild(backBanner);
         const backBall = this.document.createElement('span');
         backBall.className = 'dslot-back-orb';
-        backBall.style.backgroundImage = `url("${this.uiUrl(`main_dif_base_${backKey}`)}")`;
+        backBall.style.backgroundImage = layeredOrbBackground(this.uiUrl, backKey);
         back.appendChild(backBall);
         const backDigits = createDifficultyDigits(this.document, this.uiUrl, backDiff, backChart.level);
         backDigits.classList.add('dslot-back-digits');
@@ -135,12 +147,13 @@ export class DetailView {
       const banner = this.document.createElement('img');
       banner.className = 'dslot-banner';
       banner.alt = '';
+      installUiFallback(banner);
       banner.src = this.uiUrl(`main_dif_title_${key === 'wh' ? 'wh' : slot.name}`);
       orb.appendChild(banner);
 
       const ball = this.document.createElement('span');
       ball.className = 'dslot-orb';
-      ball.style.backgroundImage = `url("${this.uiUrl(`main_dif_base_${key}`)}")`;
+      ball.style.backgroundImage = layeredOrbBackground(this.uiUrl, key);
       orb.appendChild(ball);
 
       const digits = createDifficultyDigits(

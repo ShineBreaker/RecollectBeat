@@ -67,7 +67,7 @@ const view = new SkinView({
 const report = await view.load();
 assert.deepEqual(report, { sprites: 7 });
 assert.deepEqual(viewerCalls, [['{"version":1}', new Uint8Array(pixels.buffer), 2, 1]]);
-assert.equal(view.loaded, report);
+assert.deepEqual(view.loaded, { sprites: 7, builtin: false });
 assert.equal(skinReady, 1);
 assert.equal(status[0], '原版贴图已加载：7 个 sprite');
 assert.equal(view.elements.badge.textContent, 'skin 7');

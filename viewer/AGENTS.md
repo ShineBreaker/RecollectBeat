@@ -13,6 +13,9 @@ REFLEC BEAT 悠久のリフレシア 的网页端谱面播放验证器。正式�
 - `rbchart`、`rbsim` 与 `rbviewer-*` 同属根 workspace，通过 `../rbchart` 这类路径依赖引用。核心
   变更应在 `crates/` 完成并跑根 workspace 测试；viewer 不复制它们的实现。
 - 仓库不得出现原版贴图/音频/字体/反编译产物，也不得出现参考项目 `rbsimulator` 的代码。
+- 例外：`viewer/www/ui/` 的 SVG 是参考原版视觉体系**重新手绘**的自制界面皮肤（羊皮纸/金饰/
+  宝珠/按钮），不含任何原版字节，按 `docs/assets.md` §2.1 的命名映射与原版 PNG 一一对应，
+  可以入库；原版 PNG 导出物仍只能从仓库外加载，叠在 SVG 之上做 A/B 对照。
 - 原版采样与真实谱面语料一律通过环境变量指向本机目录（`RB_FIXTURE_DIR`、`RB_CHART_DIR`）；没有
   数据时测试跳过。`tests/fixtures/synthetic.json` 是自制数据。
 - 原版贴图由 `scripts/export_skin.py` 从本机 `gmobject.ifs` / `gmparts.ifs` 导出到仓库外
@@ -62,7 +65,8 @@ RB_DATA_DIR=/path/to/recollectbeat RB_FIXTURE_DIR=/path/to/fixtures node tests/b
 - 谱面 `side` 是谱面半侧；本地侧由 `player_side` 决定，不要写死。
 - Web 默认 AutoPlay 是前端默认值；`rbviewer-core` 的 `Options::default` 仍是 Game，不要为了
   页面默认值改核心默认值（原生 helper 和 arcade 测试依赖 Game）。
-- 默认用几何示意；原版贴图/曲绘只能从仓库外加载，不要把素材或近似贴图放进仓库。长条 body
+- 游玩区默认用几何示意；note/判定线原版贴图只能从仓库外加载。界面皮肤用仓库内自制 SVG
+  （`viewer/www/ui/`），不要把它改回纯色降级。长条 body
   长度是 viewer 估计值，slide 复用 normal note 贴图，文档已注明；不要把它们说成逐像素还原。
 - 曲库的谱面路径相对 `fumens/`，封面/音频按 `library.json` 的 `dir` 白名单提供；没有索引时由
   `song.json` 生成同样的白名单；不要允许任意 `/library/` 路径读取。音频用 WebAudio `AudioBuffer` +

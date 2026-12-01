@@ -7,6 +7,19 @@ export function uiUrl(name) {
   return '/skin/ui/' + encodeURIComponent(name) + '.png';
 }
 
+// In-repo original SVG chrome lives next to the page under /ui/. It is the fallback for
+// every exported arcade PNG: CSS layers the SVG underneath the PNG, and <img> elements get
+// an error handler here that swaps the URL suffix. Anything that never loads the arcade
+// export still renders the same parchment/orb look.
+export function installUiFallback(img) {
+  img.addEventListener?.('error', () => {
+    const src = img.src;
+    if (src.endsWith('.png')) {
+      img.src = src.replace(/\/skin\/ui\/([^/]+)\.png$/, '/ui/$1.svg');
+    }
+  }, { once: true });
+}
+
 export class SkinCatalog {
   constructor(fetchImpl = (...args) => globalThis.fetch(...args)) {
     this.fetchImpl = fetchImpl;
@@ -14,11 +27,28 @@ export class SkinCatalog {
 
   async readAtlas() {
     const metaResponse = await this.fetchImpl('/skin/atlas.json', { cache: 'no-store' });
-    if (!metaResponse.ok) return null;
+    if (!metaResponse.ok) return this.readBuiltinAtlas();
     const manifest = await metaResponse.text();
     const imageResponse = await this.fetchImpl('/skin/atlas.png', { cache: 'no-store' });
-    if (!imageResponse.ok) return null;
+    if (!imageResponse.ok) return this.readBuiltinAtlas();
     return { manifest, blob: await imageResponse.blob() };
+  }
+
+  // In-repo SVG recreation of the note/judgement skin. The viewer rasterizes the single
+  // atlas.svg through the same createImageBitmap path as the exported PNG, and the manifest
+  // speaks the same sprites/roles contract, so nothing downstream needs to know which
+  // source the pixels came from. `builtin` only feeds status text and tests.
+  async readBuiltinAtlas() {
+    try {
+      const metaResponse = await this.fetchImpl('/ui/atlas.json', { cache: 'force-cache' });
+      if (!metaResponse.ok) return null;
+      const manifest = await metaResponse.text();
+      const imageResponse = await this.fetchImpl('/ui/atlas.svg', { cache: 'force-cache' });
+      if (!imageResponse.ok) return null;
+      return { manifest, blob: await imageResponse.blob(), builtin: true };
+    } catch {
+      return null;
+    }
   }
 
   async readUi(name) {

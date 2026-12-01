@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="224" height="74" viewBox="0 0 224 74">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5c9cf0"/><stop offset=".45" stop-color="#2450b8"/>
+      <stop offset="1" stop-color="#101e5e"/></linearGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".85"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+  </defs>
+  <rect x="10" y="8" width="204" height="58" rx="29.0" fill="url(#bg)" stroke="#7a5c1e" stroke-width="2.4"/>
+  <rect x="13.5" y="11.5" width="197" height="51" rx="25.5" fill="none" stroke="#c8e2ff" stroke-width="2" opacity=".8"/>
+  <rect x="20" y="13" width="184" height="19.720000000000002" rx="9.860000000000001" fill="url(#shine)" opacity=".5"/>
+  <g fill="none" stroke="#7a5c1e" stroke-width="1.6">
+    <path d="M14 37.0 c -6 -2, -9 -7, -7 -12 c 2 -4, 7 -4, 8 0 c .8 3, -1.5 5, -4 4"/>
+    <path d="M14 37.0 c -6 2, -9 7, -7 12 c 2 4, 7 4, 8 0 c .8 -3, -1.5 -5, -4 -4"/>
+    <path d="M210 37.0 c 6 -2, 9 -7, 7 -12 c -2 -4, -7 -4, -8 0 c -.8 3, 1.5 5, 4 4"/>
+    <path d="M210 37.0 c 6 2, 9 7, 7 12 c -2 4, -7 4, -8 0 c -.8 -3, 1.5 -5, 4 -4"/>
+  </g>
+  <circle cx="16" cy="37.0" r="2.6" fill="#c9a84c"/>
+  <circle cx="208" cy="37.0" r="2.6" fill="#c9a84c"/>
+</svg>

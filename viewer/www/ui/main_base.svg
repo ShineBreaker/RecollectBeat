@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="752" height="270" viewBox="0 0 752 270">
+  <defs>
+    <linearGradient id="pp" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f7f0d2"/><stop offset=".55" stop-color="#efe2b8"/>
+      <stop offset="1" stop-color="#e6d6a4"/></linearGradient>
+    <radialGradient id="gem" cx=".38" cy=".3" r=".9">
+      <stop offset="0" stop-color="#e8b0ff"/><stop offset=".5" stop-color="#a03cc8"/>
+      <stop offset="1" stop-color="#4e1068"/></radialGradient>
+  </defs>
+  <rect x="4" y="4" width="744" height="262" rx="8" fill="url(#pp)" stroke="#7a5c1e" stroke-width="2"/>
+  <rect x="8" y="8" width="736" height="254" rx="5" fill="none" stroke="#c9a84c" stroke-width=".9" opacity=".75"/>
+  <rect x="18" y="25" width="247" height="220" rx="2" fill="rgba(90,70,30,.1)" stroke="#9c7c46" stroke-width="1.3"/>
+  <g font-family="Georgia,serif">
+    <text x="278" y="31" font-family="Georgia,serif" font-size="9" font-style="italic" fill="#8a6a30">BPM</text>
+    <rect x="278" y="25" width="200" height="21" rx="1.5" fill="rgba(255,252,236,.55)" stroke="#9c7c46" stroke-width="1.2"/>
+    <text x="278" y="52" font-family="Georgia,serif" font-size="9" font-style="italic" fill="#8a6a30">MUSIC</text>
+    <rect x="278" y="46" width="200" height="19" rx="1.5" fill="rgba(255,252,236,.55)" stroke="#9c7c46" stroke-width="1.2"/>
+    <text x="278" y="71" font-family="Georgia,serif" font-size="9" font-style="italic" fill="#8a6a30">ARTIST</text>
+    <rect x="278" y="65" width="200" height="29" rx="1.5" fill="rgba(255,252,236,.55)" stroke="#9c7c46" stroke-width="1.2"/>
+    <text x="278" y="148" font-family="Georgia,serif" font-size="9" font-style="italic" fill="#8a6a30">DIFFICULTY</text>
+  </g>
+  <line x1="265" y1="168" x2="495" y2="168" stroke="#7a5c1e" stroke-width="1.4"/>
+  <line x1="265" y1="170.5" x2="495" y2="170.5" stroke="#e8ce85" stroke-width=".8"/>
+  <rect x="265" y="182" width="230" height="62" rx="3" fill="rgba(255,250,230,.3)" stroke="#9c7c46" stroke-width="1" stroke-dasharray="5 3"/>
+  <line x1="495" y1="28" x2="495" y2="240" stroke="#7a5c1e" stroke-width="1.3"/>
+  <line x1="497.5" y1="28" x2="497.5" y2="240" stroke="#e8ce85" stroke-width=".7"/>
+  <path d="M510 60 C 560 30, 640 30, 690 62" fill="none" stroke="#c9a84c" stroke-width="1.2" opacity=".8"/>
+  <path d="M510 64 C 560 38, 640 38, 690 66" fill="none" stroke="#c9a84c" stroke-width=".7" opacity=".5"/>
+  <text x="516" y="56" font-family="Georgia,serif" font-size="12" font-style="italic" fill="#8a6a30" letter-spacing="2">SKILL RATE</text>
+  <circle cx="600" cy="86" r="14" fill="url(#gem)" stroke="#7a5c1e" stroke-width="1.6"/>
+  <ellipse cx="595" cy="81" rx="4.5" ry="3" fill="#fff" opacity=".75"/>
+  <g transform="translate(6 6) scale(1.7 1.7)" fill="none" stroke="#7a5c1e" stroke-width="1.4" stroke-linecap="round" opacity="1.0"><path d="M1 1 C 8 0.5, 14.5 3.5, 16.5 9.5 C 17.8 13.5, 15 16.8, 11.8 15.8 C 9.5 15, 8.9 12, 10.8 10.6 C 12.3 9.6, 14.2 10.3, 14.4 11.8"/><path d="M18.5 8 C 23 9, 26.5 7.6, 28.8 4.6" stroke-width="1"/><path d="M3.5 2.5 C 6.5 1.6, 9.6 1.9, 12.2 3.4" stroke-width="1" opacity=".7"/><circle cx="1.6" cy="1.6" r="1.8" fill="#c9a84c" stroke="#7a5c1e" stroke-width=".6"/></g>
+  <g transform="translate(746 6) scale(-1.7 1.7)" fill="none" stroke="#7a5c1e" stroke-width="1.4" stroke-linecap="round" opacity="1.0"><path d="M1 1 C 8 0.5, 14.5 3.5, 16.5 9.5 C 17.8 13.5, 15 16.8, 11.8 15.8 C 9.5 15, 8.9 12, 10.8 10.6 C 12.3 9.6, 14.2 10.3, 14.4 11.8"/><path d="M18.5 8 C 23 9, 26.5 7.6, 28.8 4.6" stroke-width="1"/><path d="M3.5 2.5 C 6.5 1.6, 9.6 1.9, 12.2 3.4" stroke-width="1" opacity=".7"/><circle cx="1.6" cy="1.6" r="1.8" fill="#c9a84c" stroke="#7a5c1e" stroke-width=".6"/></g>
+  <g transform="translate(6 264) scale(1.7 -1.7)" fill="none" stroke="#7a5c1e" stroke-width="1.4" stroke-linecap="round" opacity="1.0"><path d="M1 1 C 8 0.5, 14.5 3.5, 16.5 9.5 C 17.8 13.5, 15 16.8, 11.8 15.8 C 9.5 15, 8.9 12, 10.8 10.6 C 12.3 9.6, 14.2 10.3, 14.4 11.8"/><path d="M18.5 8 C 23 9, 26.5 7.6, 28.8 4.6" stroke-width="1"/><path d="M3.5 2.5 C 6.5 1.6, 9.6 1.9, 12.2 3.4" stroke-width="1" opacity=".7"/><circle cx="1.6" cy="1.6" r="1.8" fill="#c9a84c" stroke="#7a5c1e" stroke-width=".6"/></g>
+  <g transform="translate(746 264) scale(-1.7 -1.7)" fill="none" stroke="#7a5c1e" stroke-width="1.4" stroke-linecap="round" opacity="1.0"><path d="M1 1 C 8 0.5, 14.5 3.5, 16.5 9.5 C 17.8 13.5, 15 16.8, 11.8 15.8 C 9.5 15, 8.9 12, 10.8 10.6 C 12.3 9.6, 14.2 10.3, 14.4 11.8"/><path d="M18.5 8 C 23 9, 26.5 7.6, 28.8 4.6" stroke-width="1"/><path d="M3.5 2.5 C 6.5 1.6, 9.6 1.9, 12.2 3.4" stroke-width="1" opacity=".7"/><circle cx="1.6" cy="1.6" r="1.8" fill="#c9a84c" stroke="#7a5c1e" stroke-width=".6"/></g>
+  <g opacity=".5" stroke="#c9a84c" fill="none">
+    <path d="M520 250 C 570 236, 640 236, 700 248" stroke-width="1"/>
+    <path d="M530 14 C 580 4, 650 4, 712 16" stroke-width=".8"/>
+  </g>
+</svg>

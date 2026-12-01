@@ -44,11 +44,14 @@ export class SkinView {
       const viewer = this.getViewer();
       if (!viewer) throw new Error('renderer not ready');
       const report = viewer.setSkin(asset.manifest, pixels, image.width, image.height);
-      this.loaded = report;
-      this.elements.badge.textContent = `skin ${report.sprites}`;
-      this.elements.stats.textContent = `${report.sprites} sprites · ${image.width}×${image.height}`;
+      this.loaded = { ...report, builtin: Boolean(asset.builtin) };
+      this.elements.badge.textContent = asset.builtin ? `svg ${report.sprites}` : `skin ${report.sprites}`;
+      this.elements.stats.textContent =
+        `${report.sprites} sprites · ${image.width}×${image.height}${asset.builtin ? ' · 自制 SVG' : ''}`;
       this.onSkinReady(report);
-      this.onStatus(`原版贴图已加载：${report.sprites} 个 sprite`);
+      this.onStatus(asset.builtin
+        ? `自制 SVG 皮肤已加载：${report.sprites} 个 sprite`
+        : `原版贴图已加载：${report.sprites} 个 sprite`);
       return report;
     } catch (error) {
       this.elements.stats.textContent = '未导出（几何示意）';
@@ -91,13 +94,17 @@ export class SkinView {
   }
 
   async readImage(blob) {
-    const bitmap = await this.createImageBitmap(blob);
+    // headless Chromium (and some drivers) refuse createImageBitmap on SVG blobs even
+    // though the same document renders them; <img> + canvas is the portable rasterizer.
+    const bitmap = blob.type === 'image/svg+xml'
+      ? await this.decodeSvgImage(blob)
+      : await this.createImageBitmap(blob);
     const canvas = this.document.createElement('canvas');
     canvas.width = bitmap.width;
     canvas.height = bitmap.height;
     const context = canvas.getContext('2d', { willReadFrequently: true });
     if (!context) return null;
-    context.drawImage(bitmap, 0, 0);
+    context.drawImage(bitmap.drawSource ?? bitmap, 0, 0);
     return {
       bitmap,
       canvas,
@@ -106,5 +113,23 @@ export class SkinView {
       width: bitmap.width,
       height: bitmap.height,
     };
+  }
+
+  async decodeSvgImage(blob) {
+    const url = this.url.createObjectURL(blob);
+    try {
+      const img = this.document.createElement('img');
+      const loaded = new Promise((resolve, reject) => {
+        img.addEventListener('load', resolve, { once: true });
+        img.addEventListener('error', () => reject(new Error('svg image failed to decode')), { once: true });
+      });
+      img.src = url;
+      await loaded;
+      return { width: img.naturalWidth, height: img.naturalHeight, drawSource: img };
+    } finally {
+      // The object URL must stay alive until drawImage ran; callers draw synchronously right
+      // after this resolves, so revoke lazily instead of immediately.
+      setTimeout(() => this.url.revokeObjectURL(url), 10000);
+    }
   }
 }

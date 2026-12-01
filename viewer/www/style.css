@@ -1,6 +1,7 @@
 /* ReflecBeat Viewer —— 悠久のリフレシア 风格皮肤。
-   视觉系统全部来自原版界面拆解：羊皮纸 + 木纹 + 金描边 + 水晶按钮;
-   原版贴图从仓库外 skin/ui/ 加载,缺图时各项样式仍有纯色/渐变兜底。 */
+   视觉系统参考原版界面拆解自制：羊皮纸 + 木纹 + 金描边 + 水晶按钮。
+   仓库内的自制 SVG 在 /ui/ 下随页面分发,是默认可用的完整皮肤;本机导出的原版 PNG
+   (/skin/ui/*.png) 叠在 SVG 之上,存在时覆盖显示,便于与原版做 A/B 对照。 */
 
 :root {
   --serif: Georgia, "Times New Roman", "Noto Serif SC", "Songti SC", serif;
@@ -42,6 +43,7 @@ body {
   background:
     linear-gradient(180deg, rgba(24, 28, 60, .38) 0%, rgba(20, 30, 24, .30) 60%, rgba(12, 18, 12, .55) 100%),
     url("/skin/ui/bg_select.jpg") center / cover no-repeat,
+    url("/ui/bg_select.svg") center / cover no-repeat,
     linear-gradient(180deg, #2e4f9e 0%, #7fa8d8 45%, #4f7a3a 100%);
 }
 
@@ -166,6 +168,7 @@ body.library-collapsed .library { transform: translateX(calc(-100% - 24px)); }
   position: relative;
   aspect-ratio: 752 / 270;
   background: url("/skin/ui/main_base.png") center / 100% 100% no-repeat,
+    url("/ui/main_base.svg") center / 100% 100% no-repeat,
     linear-gradient(180deg, var(--paper), var(--paper-dim));
   border-radius: 6px;
   filter: drop-shadow(0 4px 10px rgba(0, 0, 0, .45));
@@ -180,7 +183,8 @@ body.library-collapsed .library { transform: translateX(calc(-100% - 24px)); }
   height: 81.5%;
   border-radius: 2px;
   overflow: hidden;
-  background: rgba(60, 48, 20, .18) url("/skin/ui/mj_none.png") center / cover no-repeat;
+  background: url("/skin/ui/mj_none.png") center / cover no-repeat,
+    rgba(60, 48, 20, .18) url("/ui/mj_none.svg") center / cover no-repeat;
   display: grid;
   place-items: center;
 }
@@ -324,7 +328,8 @@ body.library-collapsed .library { transform: translateX(calc(-100% - 24px)); }
   right: -17.5%;
   top: -13%;
   height: 120%;
-  background: url("/skin/ui/main_dif_select.png") center / 100% 100% no-repeat;
+  background: url("/skin/ui/main_dif_select.png") center / 100% 100% no-repeat,
+    url("/ui/main_dif_select.svg") center / 100% 100% no-repeat;
   pointer-events: none;
 }
 .dslot:disabled { cursor: default; filter: saturate(.15) brightness(1.25); }
@@ -349,7 +354,8 @@ body.library-collapsed .library { transform: translateX(calc(-100% - 24px)); }
   height: 29.6%;
   padding: 0;
   border: 0;
-  background: url("/skin/ui/main_decide_bt_base.png") center / 100% 100% no-repeat;
+  background: url("/skin/ui/main_decide_bt_base.png") center / 100% 100% no-repeat,
+    url("/ui/main_decide_bt_base.svg") center / 100% 100% no-repeat;
   cursor: pointer;
   transition: transform .1s ease, filter .1s ease;
 }
@@ -421,10 +427,10 @@ body.library-collapsed .library { transform: translateX(calc(-100% - 24px)); }
   filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .4));
   transition: transform .1s ease;
 }
-.song.diff-b, .song.diff-x { background-image: url("/skin/ui/card_base_b.png"), linear-gradient(180deg, var(--paper), var(--paper-dim)); }
-.song.diff-m { background-image: url("/skin/ui/card_base_m.png"), linear-gradient(180deg, var(--paper), var(--paper-dim)); }
-.song.diff-h { background-image: url("/skin/ui/card_base_h.png"), linear-gradient(180deg, var(--paper), var(--paper-dim)); }
-.song.diff-w, .song.diff-s { background-image: url("/skin/ui/card_base_wh.png"), linear-gradient(180deg, var(--paper), var(--paper-dim)); }
+.song.diff-b, .song.diff-x { background-image: url("/skin/ui/card_base_b.png"), url("/ui/card_base_b.svg"), linear-gradient(180deg, var(--paper), var(--paper-dim)); }
+.song.diff-m { background-image: url("/skin/ui/card_base_m.png"), url("/ui/card_base_m.svg"), linear-gradient(180deg, var(--paper), var(--paper-dim)); }
+.song.diff-h { background-image: url("/skin/ui/card_base_h.png"), url("/ui/card_base_h.svg"), linear-gradient(180deg, var(--paper), var(--paper-dim)); }
+.song.diff-w, .song.diff-s { background-image: url("/skin/ui/card_base_wh.png"), url("/ui/card_base_wh.svg"), linear-gradient(180deg, var(--paper), var(--paper-dim)); }
 .song:hover { transform: translateY(-1px); filter: drop-shadow(0 3px 7px rgba(0, 0, 0, .5)) brightness(1.04); }
 
 /* 选中态整圈框+洋红染色+上下横杠全部由 card_select(318x160) 贴图提供:
@@ -438,7 +444,8 @@ body.library-collapsed .library { transform: translateX(calc(-100% - 24px)); }
   right: 0.6%;
   top: -2.6%;
   bottom: -2.6%;
-  background: var(--card-select-url, url("/skin/ui/card_select.png")) center / 100% 100% no-repeat;
+  background: var(--card-select-url, url("/skin/ui/card_select.png")) center / 100% 100% no-repeat,
+    url("/ui/card_select.svg") center / 100% 100% no-repeat;
   z-index: 3;
   pointer-events: none;
 }
@@ -462,7 +469,8 @@ body.library-collapsed .library { transform: translateX(calc(-100% - 24px)); }
   object-fit: cover;
   border-radius: 1px;
   border: 1.5px solid var(--diff-h);
-  background: rgba(60, 48, 20, .15) url("/skin/ui/mjs_none.png") center / cover no-repeat;
+  background: url("/skin/ui/mjs_none.png") center / cover no-repeat,
+    rgba(60, 48, 20, .15) url("/ui/mjs_none.svg") center / cover no-repeat;
   display: grid;
   place-items: center;
   color: rgba(46, 81, 21, .5);
@@ -539,10 +547,10 @@ img.jacket { display: block; }
   background: transparent center / contain no-repeat;
   pointer-events: none;
 }
-.card-orb.b { background-image: url("/skin/ui/card_dif_base_b.png"); }
-.card-orb.m { background-image: url("/skin/ui/card_dif_base_m.png"); }
-.card-orb.h { background-image: url("/skin/ui/card_dif_base_h.png"); }
-.card-orb.w, .card-orb.s { background-image: url("/skin/ui/card_dif_base_wh.png"); }
+.card-orb.b { background-image: url("/skin/ui/card_dif_base_b.png"), url("/ui/card_dif_base_b.svg"); }
+.card-orb.m { background-image: url("/skin/ui/card_dif_base_m.png"), url("/ui/card_dif_base_m.svg"); }
+.card-orb.h { background-image: url("/skin/ui/card_dif_base_h.png"), url("/ui/card_dif_base_h.svg"); }
+.card-orb.w, .card-orb.s { background-image: url("/skin/ui/card_dif_base_wh.png"), url("/ui/card_dif_base_wh.svg"); }
 /* 等级数字与详情面板一样用原版烘焙字形 */
 .card-orb .lv-digits {
   position: absolute;
@@ -1081,7 +1089,8 @@ kbd {
   height: 52px;
   padding: 0;
   border: 0;
-  background: url("/skin/ui/select_close_bt.png") center / contain no-repeat;
+  background: url("/skin/ui/select_close_bt.png") center / contain no-repeat,
+    url("/ui/select_close_bt.svg") center / contain no-repeat;
   cursor: pointer;
   transition: transform .1s ease, filter .1s ease;
 }

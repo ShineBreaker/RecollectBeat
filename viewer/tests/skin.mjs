@@ -33,13 +33,30 @@ async function atlasAndUi() {
 
 async function missingAssets() {
   const catalog = new SkinCatalog(async (url) => {
-    assert.equal(url, '/skin/atlas.json');
     return response({}, false);
   });
   assert.equal(await catalog.readAtlas(), null);
 }
 
+async function builtinFallback() {
+  const calls = [];
+  const svgBlob = { kind: 'atlas-svg' };
+  const catalog = new SkinCatalog(async (url, options) => {
+    calls.push(url);
+    if (url === '/skin/atlas.json') return response({}, false);
+    if (url === '/ui/atlas.json') return response({ text: '{"version":1,"builtin":true}' });
+    if (url === '/ui/atlas.svg') return response({ blob: svgBlob });
+    throw new Error(`unexpected request ${url}`);
+  });
+  const atlas = await catalog.readAtlas();
+  assert.equal(atlas.manifest, '{"version":1,"builtin":true}');
+  assert.equal(atlas.blob, svgBlob);
+  assert.equal(atlas.builtin, true);
+  assert.deepEqual(calls, ['/skin/atlas.json', '/ui/atlas.json', '/ui/atlas.svg']);
+}
+
 await atlasAndUi();
 await missingAssets();
+await builtinFallback();
 assert.equal(uiUrl('main_difas_wh_00'), '/skin/ui/main_difas_wh_00.png');
 console.log('skin catalog tests passed');
