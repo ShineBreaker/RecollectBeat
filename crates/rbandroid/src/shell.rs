@@ -33,19 +33,23 @@ use crate::song::LoadedSong;
 pub enum Command {
     /// Present to this window from now on; `None` releases the current one (surface destroyed).
     SetSurface(Option<NativeWindow>),
-    /// Replace the session. The song PCM (if any) was decoded on the calling thread; the audio
-    /// sink is opened here, on the render thread, because the output stream never leaves it.
-    LoadSong {
-        loaded: LoadedSong,
-        player_side: u8,
-        hi_speed: f32,
-        pcm: Option<Arc<Pcm>>,
-    },
+    /// Replace the session (boxed: the chart dwarfs the other variants). The song PCM (if any)
+    /// was decoded on the calling thread; the audio sink is opened here, on the render thread,
+    /// because the output stream never leaves it.
+    LoadSong(Box<LoadSong>),
     Play,
     Pause,
     Resume,
     Stop,
     Touch(RawTouch),
+}
+
+/// Payload of [`Command::LoadSong`].
+pub struct LoadSong {
+    pub loaded: LoadedSong,
+    pub player_side: u8,
+    pub hi_speed: f32,
+    pub pcm: Option<Arc<Pcm>>,
 }
 
 /// Latest HUD snapshot, written by the render thread and read by `nativeState()`.
@@ -104,8 +108,8 @@ pub fn send(command: Command) -> bool {
         return false;
     }
     // `&File` implements `Write`; the shell is shared, so the fd is never borrowed mutably.
-    let mut byte = [0u8; 1];
-    (&shell.wake).write_all(&mut byte).is_ok()
+    let byte = [0u8; 1];
+    (&shell.wake).write_all(&byte).is_ok()
 }
 
 extern "C" fn frame_callback(_frame_time_nanos: i64, _data: *mut core::ffi::c_void) {
@@ -253,12 +257,13 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                         info!("surface released");
                     }
                 }
-                Ok(Command::LoadSong {
-                    loaded,
-                    player_side,
-                    hi_speed,
-                    pcm,
-                }) => {
+                Ok(Command::LoadSong(load)) => {
+                    let LoadSong {
+                        loaded,
+                        player_side,
+                        hi_speed,
+                        pcm,
+                    } = *load;
                     if let Some(active) = session.as_mut() {
                         active.stop();
                     }
