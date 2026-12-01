@@ -2,7 +2,8 @@
 //!
 //! The thread runs an `ALooper` so both wake-ups arrive as fd events on one poll: the
 //! choreographer's vsync dispatch and the shell's wake pipe. Commands themselves travel over a
-//! channel; the pipe only breaks the poll.
+//! channel; the pipe only breaks the poll. The thread owns the presenter (surface + renderer) and
+//! the play session; nothing else touches them.
 
 use std::fs::File;
 use std::io::{pipe, Read, Write};
@@ -10,7 +11,7 @@ use std::mem::ManuallyDrop;
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
 
@@ -18,19 +19,44 @@ use log::{error, info, warn};
 use ndk::looper::{FdEvent, ThreadLooper};
 use ndk::native_window::NativeWindow;
 use ndk_sys::{AChoreographer, AChoreographer_getInstance, AChoreographer_postFrameCallback64};
+use rbaudio::Pcm;
 use rbrender::Renderer;
+use rbtime::{MonotonicClock, SystemMonotonic};
+use rbviewer_core::Scene;
+
+use crate::audio;
+use crate::input::RawTouch;
+use crate::session::{self, Session};
+use crate::song::LoadedSong;
 
 /// Control message from the Java thread to the render thread.
 pub enum Command {
     /// Present to this window from now on; `None` releases the current one (surface destroyed).
     SetSurface(Option<NativeWindow>),
+    /// Replace the session. The song PCM (if any) was decoded on the calling thread; the audio
+    /// sink is opened here, on the render thread, because the output stream never leaves it.
+    LoadSong {
+        loaded: LoadedSong,
+        player_side: u8,
+        hi_speed: f32,
+        pcm: Option<Arc<Pcm>>,
+    },
+    Play,
+    Pause,
+    Resume,
+    Stop,
+    Touch(RawTouch),
 }
+
+/// Latest HUD snapshot, written by the render thread and read by `nativeState()`.
+pub type StateCell = Arc<Mutex<String>>;
 
 /// Handle the JNI bridge uses to reach the render thread.
 struct Shell {
     tx: Sender<Command>,
     /// Write end of the wake pipe; the render looper drains the read end.
     wake: File,
+    state: StateCell,
 }
 
 static SHELL: OnceLock<Shell> = OnceLock::new();
@@ -44,14 +70,27 @@ pub fn init() {
     }
     let (tx, rx) = std::sync::mpsc::channel();
     let (wake_read, wake_write) = pipe().expect("wake pipe");
+    let state = Arc::new(Mutex::new(String::from("{\"phase\":\"ready\"}")));
     thread::Builder::new()
         .name("rb-render".into())
-        .spawn(move || run(rx, wake_read.into()))
+        .spawn({
+            let state = Arc::clone(&state);
+            move || run(rx, wake_read.into(), state)
+        })
         .expect("spawn render thread");
     let _ = SHELL.set(Shell {
         tx,
         wake: File::from(OwnedFd::from(wake_write)),
+        state,
     });
+}
+
+/// Latest HUD snapshot as JSON; empty object before `init`.
+pub fn state_json() -> String {
+    SHELL
+        .get()
+        .and_then(|shell| shell.state.lock().ok().map(|guard| guard.clone()))
+        .unwrap_or_else(|| "{}".to_owned())
 }
 
 /// Queues a command and wakes the render thread. Returns `false` if it could not be delivered.
@@ -64,8 +103,8 @@ pub fn send(command: Command) -> bool {
         error!("render thread is gone; command dropped");
         return false;
     }
-    let mut byte = [0u8; 1];
     // `&File` implements `Write`; the shell is shared, so the fd is never borrowed mutably.
+    let mut byte = [0u8; 1];
     (&shell.wake).write_all(&mut byte).is_ok()
 }
 
@@ -140,7 +179,11 @@ impl Presenter {
         self.posted = true;
     }
 
-    fn render(&mut self) {
+    fn size(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
+    fn render(&mut self, scene: Option<&Scene>) {
         let width = self.window.width().max(1) as u32;
         let height = self.window.height().max(1) as u32;
         if (width, height) != (self.width, self.height) {
@@ -148,13 +191,11 @@ impl Presenter {
             self.width = width;
             self.height = height;
         }
-        // No scene yet (milestone A0): the playfield background proves surface, pipeline and
-        // scissor end to end.
-        self.renderer.render(None, true);
+        self.renderer.render(scene, false);
     }
 }
 
-fn run(rx: Receiver<Command>, wake_read: OwnedFd) {
+fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
     let looper = ThreadLooper::prepare();
     looper
         .add_fd_with_callback(wake_read.as_fd(), FdEvent::INPUT, |fd, _| {
@@ -171,10 +212,12 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd) {
     let choreographer = unsafe { AChoreographer_getInstance() };
     if choreographer.is_null() {
         // Unreachable on minSdk 31 (API 24+); surfaced rather than unwrapped.
-        error!("AChoreorer_getInstance returned null; frames will not be paced");
+        error!("AChoreographer_getInstance returned null; frames will not be paced");
     }
 
+    let monotonic = SystemMonotonic;
     let mut presenter: Option<Presenter> = None;
+    let mut session: Option<Session> = None;
     loop {
         match presenter.as_mut() {
             Some(current) => {
@@ -200,10 +243,75 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd) {
                             None
                         }
                     };
+                    if let (Some(current), Some(active)) = (presenter.as_ref(), session.as_mut()) {
+                        let (width, height) = current.size();
+                        active.set_surface(width, height);
+                    }
                 }
                 Ok(Command::SetSurface(None)) => {
                     if presenter.take().is_some() {
                         info!("surface released");
+                    }
+                }
+                Ok(Command::LoadSong {
+                    loaded,
+                    player_side,
+                    hi_speed,
+                    pcm,
+                }) => {
+                    if let Some(active) = session.as_mut() {
+                        active.stop();
+                    }
+                    let audio = audio::sink_for(pcm, session::LEAD_S);
+                    let audio_file = loaded
+                        .audio_path
+                        .as_deref()
+                        .map_or_else(|| "none".to_owned(), |path| path.display().to_string());
+                    info!("loading song: audio {audio_file}");
+                    let summary = serde_json::json!({
+                        "ok": true,
+                        "title": loaded.summary.title,
+                        "artist": loaded.summary.artist,
+                        "difficulty": loaded.summary.difficulty,
+                        "level": loaded.summary.level,
+                        "notes": loaded.summary.notes,
+                        "duration_s": loaded.summary.duration_s,
+                    });
+                    match Session::new(loaded, player_side, hi_speed, audio) {
+                        Ok(mut fresh) => {
+                            if let Some(current) = presenter.as_ref() {
+                                let (width, height) = current.size();
+                                fresh.set_surface(width, height);
+                            }
+                            info!("song loaded: {}", summary);
+                            session = Some(fresh);
+                        }
+                        Err(message) => error!("session failed: {message}"),
+                    }
+                }
+                Ok(Command::Play) => {
+                    if let Some(active) = session.as_mut() {
+                        active.play(monotonic.now_ns());
+                    }
+                }
+                Ok(Command::Pause) => {
+                    if let Some(active) = session.as_mut() {
+                        active.pause();
+                    }
+                }
+                Ok(Command::Resume) => {
+                    if let Some(active) = session.as_mut() {
+                        active.resume(monotonic.now_ns());
+                    }
+                }
+                Ok(Command::Stop) => {
+                    if let Some(active) = session.as_mut() {
+                        active.stop();
+                    }
+                }
+                Ok(Command::Touch(raw)) => {
+                    if let Some(active) = session.as_mut() {
+                        active.push_touch(raw);
                     }
                 }
                 Err(TryRecvError::Empty) => break,
@@ -215,9 +323,18 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd) {
         }
 
         if FRAME_DUE.swap(false, Ordering::SeqCst) {
-            if let Some(current) = presenter.as_mut() {
+            if let (Some(current), Some(active)) = (presenter.as_mut(), session.as_mut()) {
                 current.posted = false;
-                current.render();
+                let (width, height) = current.size();
+                active.set_surface(width, height);
+                active.advance(monotonic.now_ns());
+                current.render(Some(&active.scene()));
+                if let Ok(mut guard) = state.lock() {
+                    *guard = active.state_json();
+                }
+            } else if let Some(current) = presenter.as_mut() {
+                current.posted = false;
+                current.render(None);
             }
         }
     }

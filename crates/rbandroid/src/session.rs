@@ -1,0 +1,319 @@
+//! One play session: a loaded song, the playback cursor driven by the clock model, pointer
+//! input and the audio sink. Owned by the render thread; the JNI bridge only sends commands.
+//!
+//! Chart time runs from `-LEAD_S` (silence) to the chart end. Every touch is converted to chart
+//! time through the same clock model the cursor uses, so a touch is judged in the logic step in
+//! which it physically happened, not the one in which the render thread happened to read it.
+
+use rbsim::Grade;
+use rbtime::{Anchor, ClockModel, MonotonicNs};
+use rbviewer_core::layout::playfield_to_logical;
+use rbviewer_core::{
+    Mode, Options, Playback, PointerAction, PointerEvent, PointerTracker, Scene, DEFAULT_SEED,
+};
+
+use crate::input::{RawTouch, TouchAction};
+use crate::song::LoadedSong;
+
+/// Silence before the song starts; chart time is negative until then.
+pub const LEAD_S: f64 = 2.0;
+/// Arcade gauge ceiling (`rbsim::score` clamps to this value).
+pub const GAUGE_MAX: i32 = 500;
+
+/// What the session needs from an audio output. Implementations: [`SilentSink`] and, once the
+/// audio crate is wired in, the real mixer/output pair.
+pub trait AudioSink {
+    fn sample_rate(&self) -> u32;
+    /// Start (or restart) playback from the beginning; returns the first clock anchor.
+    fn begin(&mut self, now_ns: MonotonicNs) -> Anchor;
+    /// The newest anchor since the last call, if the output reported one.
+    fn latest_anchor(&self) -> Option<Anchor>;
+    fn pause(&mut self);
+    /// Resume from the paused position; `chart_frames` is the stream frame the song resumes at.
+    fn resume(&mut self, now_ns: MonotonicNs, chart_frames: u64) -> Anchor;
+    fn stop(&mut self);
+}
+
+/// No audio device or no audio file: the monotonic clock is the authority and the chart runs at
+/// the nominal rate from an anchor placed at the play instant.
+pub struct SilentSink {
+    rate: u32,
+}
+
+impl SilentSink {
+    pub fn new(rate: u32) -> SilentSink {
+        SilentSink { rate }
+    }
+}
+
+impl AudioSink for SilentSink {
+    fn sample_rate(&self) -> u32 {
+        self.rate
+    }
+
+    fn begin(&mut self, now_ns: MonotonicNs) -> Anchor {
+        Anchor {
+            monotonic_ns: now_ns,
+            audio_frames: 0,
+        }
+    }
+
+    fn latest_anchor(&self) -> Option<Anchor> {
+        None
+    }
+
+    fn pause(&mut self) {}
+
+    fn resume(&mut self, now_ns: MonotonicNs, chart_frames: u64) -> Anchor {
+        Anchor {
+            monotonic_ns: now_ns,
+            audio_frames: chart_frames,
+        }
+    }
+
+    fn stop(&mut self) {}
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Phase {
+    Ready,
+    Playing,
+    Paused,
+    Ended,
+}
+
+pub struct Session {
+    playback: Playback,
+    tracker: PointerTracker,
+    clock: ClockModel,
+    audio: Box<dyn AudioSink>,
+    phase: Phase,
+    surface: (u32, u32),
+    /// Chart time from the clock model, including the lead-in that lies before the playable
+    /// span (`Playback::advance_to` clamps its own cursor, so it cannot report this).
+    chart_t: Option<f64>,
+}
+
+impl Session {
+    pub fn new(
+        loaded: LoadedSong,
+        player_side: u8,
+        hi_speed: f32,
+        audio: Box<dyn AudioSink>,
+    ) -> Result<Session, String> {
+        let options = Options {
+            seed: DEFAULT_SEED,
+            player_side,
+            show_opponent: false,
+            mode: Mode::Game,
+            hi_speed,
+        };
+        let mut playback = Playback::new(loaded.chart, options)?;
+        playback.advance_to(playback.first_time());
+        let clock = ClockModel::new(audio.sample_rate(), LEAD_S);
+        Ok(Session {
+            playback,
+            tracker: PointerTracker::new(),
+            clock,
+            audio,
+            phase: Phase::Ready,
+            surface: (1, 1),
+            chart_t: None,
+        })
+    }
+
+    pub fn set_surface(&mut self, width: u32, height: u32) {
+        self.surface = (width.max(1), height.max(1));
+    }
+
+    pub fn phase(&self) -> Phase {
+        self.phase
+    }
+
+    /// Current chart time (seconds; negative during the lead-in). `-LEAD_S` before play.
+    pub fn chart_time(&self) -> f64 {
+        self.chart_t.unwrap_or(-LEAD_S)
+    }
+
+    pub fn first_time(&self) -> f64 {
+        self.playback.first_time()
+    }
+
+    /// Touches queued but not yet applied to a step.
+    pub fn pending_touches(&self) -> usize {
+        self.tracker.pending_len()
+    }
+
+    /// Index of the first object on the local player's side.
+    pub fn first_local_note(&self) -> Option<usize> {
+        self.playback
+            .runtime()
+            .notes()
+            .iter()
+            .position(|note| note.is_local())
+    }
+
+    /// Where object `index` reaches its judge line, in logical pixels.
+    pub fn target_point(&self, index: usize) -> (i32, i32) {
+        self.playback.runtime().note(index).target_point()
+    }
+
+    /// Chart time at which object `index` arrives.
+    pub fn arrival_time_s(&self, index: usize) -> f64 {
+        rbviewer_core::time_at_frame(self.playback.runtime().note(index).arrival())
+    }
+
+    /// Start from the beginning (also from `Ended`), or resume from `Paused`.
+    pub fn play(&mut self, now_ns: MonotonicNs) {
+        match self.phase {
+            Phase::Paused => self.resume(now_ns),
+            Phase::Ready => {
+                let anchor = self.audio.begin(now_ns);
+                self.clock.anchor(anchor);
+                self.phase = Phase::Playing;
+            }
+            Phase::Ended => {
+                self.playback.restart();
+                self.tracker.reset();
+                self.clock.reset();
+                let anchor = self.audio.begin(now_ns);
+                self.clock.anchor(anchor);
+                self.phase = Phase::Playing;
+            }
+            Phase::Playing => {}
+        }
+    }
+
+    pub fn pause(&mut self) {
+        if self.phase == Phase::Playing {
+            self.audio.pause();
+            self.phase = Phase::Paused;
+        }
+    }
+
+    pub fn resume(&mut self, now_ns: MonotonicNs) {
+        if self.phase != Phase::Paused {
+            return;
+        }
+        let chart_frames = ((self.chart_time() + LEAD_S) * f64::from(self.audio.sample_rate()))
+            .round()
+            .max(0.0) as u64;
+        let anchor = self.audio.resume(now_ns, chart_frames);
+        // The song resumes at a different position than the monotonic clock predicts, so the
+        // model is rebuilt from this anchor instead of smoothing it in.
+        self.clock.reset();
+        self.clock.anchor(anchor);
+        self.phase = Phase::Playing;
+    }
+
+    /// Back to `Ready` at the first frame; the next `play` starts over.
+    pub fn stop(&mut self) {
+        self.audio.stop();
+        self.playback.restart();
+        self.tracker.reset();
+        self.clock.reset();
+        self.chart_t = None;
+        self.phase = Phase::Ready;
+    }
+
+    /// Queue a decoded touch. Presses outside the playfield are ignored; releases are always
+    /// forwarded (clamped) so a pointer that leaves the field cannot stay held.
+    pub fn push_touch(&mut self, raw: RawTouch) {
+        if self.phase != Phase::Playing {
+            return;
+        }
+        let (width, height) = self.surface;
+        let logical = playfield_to_logical(raw.x, raw.y, width, height);
+        let (x, y) = match logical {
+            Some(point) => point,
+            None if raw.action == TouchAction::Up => (
+                raw.x.clamp(0.0, 767.0) as i32,
+                raw.y.clamp(0.0, 1359.0) as i32,
+            ),
+            None => return,
+        };
+        let Some(time_s) = self
+            .clock
+            .chart_time(raw.event_time_ns.max(0) as MonotonicNs)
+        else {
+            return;
+        };
+        let action = match raw.action {
+            TouchAction::Down => PointerAction::Down,
+            TouchAction::Move => PointerAction::Move,
+            TouchAction::Up => PointerAction::Up,
+        };
+        self.tracker.push(PointerEvent {
+            pointer: raw.pointer.max(0) as u32,
+            action,
+            x,
+            y,
+            time_s,
+        });
+    }
+
+    /// Feed new audio anchors, map `now_ns` (CLOCK_MONOTONIC) to chart time and step the simulation.
+    pub fn advance(&mut self, now_ns: MonotonicNs) {
+        if self.phase != Phase::Playing {
+            return;
+        }
+        if let Some(anchor) = self.audio.latest_anchor() {
+            self.clock.anchor(anchor);
+        }
+        let Some(t) = self.clock.chart_time(now_ns) else {
+            return;
+        };
+        self.chart_t = Some(t);
+        self.playback
+            .advance_to_with_input(t, Some(&mut self.tracker));
+        if t >= self.playback.end_time() {
+            self.phase = Phase::Ended;
+        }
+    }
+
+    pub fn scene(&self) -> Scene {
+        self.playback.scene()
+    }
+
+    /// Snapshot for the HUD, in the JSON shape the Kotlin side parses.
+    pub fn state_json(&self) -> String {
+        let state = self.playback.game_state();
+        let counters = state.as_ref().map(|s| s.counters[0]).unwrap_or([0; 5]);
+        // One head judgement per object; KEEP counts long-note ticks, not objects.
+        let judged = counters[Grade::Just.index()]
+            + counters[Grade::Great.index()]
+            + counters[Grade::Good.index()]
+            + counters[Grade::Miss.index()];
+        // Every object the local player judges, reflected and generated ones included.
+        let local_objects = self
+            .playback
+            .runtime()
+            .notes()
+            .iter()
+            .filter(|note| note.is_local())
+            .count();
+        serde_json::json!({
+            "phase": self.phase,
+            "playing": self.phase == Phase::Playing,
+            "ended": self.phase == Phase::Ended,
+            "t": (self.chart_time() * 1000.0).round() / 1000.0,
+            "frame": self.playback.frame(),
+            "score": state.as_ref().map(|s| s.score[0]).unwrap_or(0),
+            "combo": state.as_ref().map(|s| s.combo[0]).unwrap_or(0),
+            "max_combo": state.as_ref().map(|s| s.max_combo[0]).unwrap_or(0),
+            "gauge": state.as_ref().map(|s| s.gauge[0]).unwrap_or(0),
+            "gauge_max": GAUGE_MAX,
+            "just": counters[Grade::Just.index()],
+            "great": counters[Grade::Great.index()],
+            "good": counters[Grade::Good.index()],
+            "keep": counters[Grade::Keep.index()],
+            "miss": counters[Grade::Miss.index()],
+            // Judged heads so far; reflections the opponent sends back can push this past
+            // `total`, which counts the chart's own local objects.
+            "objects": judged,
+            "total": local_objects,
+        })
+        .to_string()
+    }
+}

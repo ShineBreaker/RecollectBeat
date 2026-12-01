@@ -1,0 +1,110 @@
+//! The real audio sink: decoded song -> mixer -> device output, with DAC anchors for the clock.
+
+use std::cell::Cell;
+use std::sync::Arc;
+
+use log::{info, warn};
+use rbaudio::{AudioError, Mixer, Output, Pcm, StreamAnchor};
+use rbtime::{Anchor, MonotonicNs};
+
+use crate::session::AudioSink;
+
+pub struct Sink {
+    mixer: Arc<Mixer>,
+    output: Output,
+    pcm: Arc<Pcm>,
+    lead_s: f64,
+    /// `frames_submitted` of the last anchor handed to the clock.
+    seen_stream_frames: Cell<Option<u64>>,
+}
+
+impl Sink {
+    /// Decoded song plus lead-in; opens the default output device matching the song's format.
+    pub fn new(pcm: Arc<Pcm>, lead_s: f64) -> Result<Sink, AudioError> {
+        let mixer = Arc::new(Mixer::new(pcm.rate, pcm.channels));
+        let output = Output::open(Arc::clone(&mixer))?;
+        info!(
+            "audio output open: {} Hz / {} ch, latency {} frames",
+            pcm.rate,
+            pcm.channels,
+            output
+                .latency_frames()
+                .map_or_else(|| "?".to_owned(), |f| f.to_string())
+        );
+        Ok(Sink {
+            mixer,
+            output,
+            pcm,
+            lead_s,
+            seen_stream_frames: Cell::new(None),
+        })
+    }
+
+    fn mixer_anchor(&self, anchor: &StreamAnchor) -> Anchor {
+        Anchor {
+            monotonic_ns: anchor.playback_ns,
+            audio_frames: anchor.song_frames,
+        }
+    }
+}
+
+impl AudioSink for Sink {
+    fn sample_rate(&self) -> u32 {
+        self.mixer.rate()
+    }
+
+    fn begin(&mut self, now_ns: MonotonicNs) -> Anchor {
+        self.mixer.set_song(Arc::clone(&self.pcm), self.lead_s);
+        self.mixer.play();
+        self.seen_stream_frames.set(None);
+        // Nominal anchor until the output's first callback reports the DAC position.
+        Anchor {
+            monotonic_ns: now_ns,
+            audio_frames: 0,
+        }
+    }
+
+    fn latest_anchor(&self) -> Option<Anchor> {
+        let anchor = self.output.anchor()?;
+        if self.seen_stream_frames.get() == Some(anchor.frames_submitted) {
+            return None;
+        }
+        self.seen_stream_frames.set(Some(anchor.frames_submitted));
+        Some(self.mixer_anchor(&anchor))
+    }
+
+    fn pause(&mut self) {
+        self.mixer.pause();
+    }
+
+    fn resume(&mut self, now_ns: MonotonicNs, _chart_frames: u64) -> Anchor {
+        // The mixer kept its position across the pause, so the song resumes exactly where it
+        // stopped; the first DAC anchor after this corrects the nominal one.
+        self.mixer.play();
+        Anchor {
+            monotonic_ns: now_ns,
+            audio_frames: self.mixer.position_frames(),
+        }
+    }
+
+    fn stop(&mut self) {
+        self.mixer.stop();
+    }
+}
+
+/// Builds the best available sink for a decoded song: the device when it accepts the song's
+/// format, otherwise silence with a logged reason.
+pub fn sink_for(pcm: Option<Arc<Pcm>>, lead_s: f64) -> Box<dyn AudioSink> {
+    match pcm {
+        Some(pcm) => {
+            match Sink::new(pcm, lead_s) {
+                Ok(sink) => Box::new(sink),
+                Err(error) => {
+                    warn!("audio unavailable ({error}); the chart runs on the monotonic clock in silence");
+                    Box::new(super::session::SilentSink::new(48_000))
+                }
+            }
+        }
+        None => Box::new(super::session::SilentSink::new(48_000)),
+    }
+}

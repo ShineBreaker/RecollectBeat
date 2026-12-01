@@ -6,7 +6,7 @@ import android.util.Log
 class RbApp : Application() {
     override fun onCreate() {
         super.onCreate()
-        RbPlayer.nativeInit()
+        RbPlayer.nativeInit(this)
         Log.i(TAG, "native ${RbPlayer.nativeVersion()}")
     }
 
