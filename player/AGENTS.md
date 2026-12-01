@@ -46,14 +46,25 @@ Release 用 `CARGO_PROFILE_RELEASE_PANIC=abort`（脚本内设置）：panic 不
 
 ## JNI 契约（`RbPlayer.kt` ↔ `crates/rbandroid/src/jni_bridge.rs`）
 
-| Kotlin | Rust 导出 | 说明 |
-|---|---|---|
-| `nativeVersion(): String` | `Java_io_recollectbeat_player_RbPlayer_nativeVersion` | 构建标识，占位屏显示 |
-| `nativeInit()` | `…_nativeInit` | 装 `android_logger`，启动渲染线程；`RbApp.onCreate` 调一次 |
-| `nativeSetSurface(Surface?)` | `…_nativeSetSurface` | `SurfaceView` 创建/销毁时传窗口或 `null` |
+| Kotlin | 说明 |
+|---|---|
+| `nativeVersion(): String` | 构建标识 |
+| `nativeInit(context)` | 装 `android_logger`、初始化 ndk-context（cpal 需要）、启动渲染线程；`RbApp.onCreate` 调一次 |
+| `nativeSetSurface(Surface?)` | `SurfaceView` 创建/销毁时传窗口或 `null` |
+| `nativeLoadSong(dir, difficulty, playerSide, hiSpeed): String` | 读 `song.json` 与谱面、解码音频（调用线程，放 `Dispatchers.IO`）；返回 `{"ok":true,title,artist,difficulty,level,notes,duration_s}` 或 `{"ok":false,error}` |
+| `nativePlay(): Boolean` / `nativePause()` / `nativeResume()` / `nativeStop()` | 传输控制；`Play` 从 Ready/Ended 从头开始、从 Paused 继续 |
+| `nativeState(): String` | 最近一帧的 HUD 快照：`phase,playing,ended,t,frame,score,combo,max_combo,gauge,gauge_max,just,great,good,keep,miss,objects,total` |
+| `nativeTouch(event: MotionEvent)` | 整个事件传入；Rust 用 `AMotionEvent_fromJava` 读 action/指针/坐标/`eventTimeNanos` |
 
 改名必须两侧同步。渲染线程自带 `ALooper`，`AChoreographer_postFrameCallback64` 节拍；命令走 mpsc，
-唤醒走管道。所有进入 Rust 的时间戳统一为 `CLOCK_MONOTONIC` 纳秒。
+唤醒走管道。所有进入 Rust 的时间戳统一为 `CLOCK_MONOTONIC` 纳秒。游玩会话（`session.rs`）在渲染线程上：
+`rbaudio` 的 DAC 锚点经 `rbtime::ClockModel` 映射为谱面时间（前导静音 2 s，谱面时间从 -2 起），触摸按
+"首个开始时刻 ≥ 事件时刻的逻辑步"注入 `rbviewer_core::PointerTracker`。触摸→步的滞后每 64 个事件以
+`rbtelemetry` tag 汇总一次，供 A3 校准。
+
+主机侧测试：`cargo test -p rbandroid`（`tests/session.rs`，用合成谱面与 `SilentSink`）。`crates/rbaudio`
+在 Linux 主机链接 ALSA：本机 alsa-lib 不在 Guix profile 里，`.agents/workfile/toolchain/env.sh` 把
+pkg-config 指到 store 里的 x86-64 副本；治本是把它加进 home profile。
 
 ## 在 Waydroid 上验证
 
@@ -70,6 +81,11 @@ adb logcat -s RecollectBeat       # 看到 "presenter ready: Vulkan / … on WxH
 - 固定用一个 adb（本机 Guix 的 36 与 SDK platform-tools 的 41 会互相杀 server）。
 - Waydroid 桌面模式的任务栏会盖住窗口底部，不是应用的 insets 问题。
 - `waydroid shell` / `logcat` 需要 root，不用；走 adb。
+
+## Waydroid 上的测试曲
+
+A1/A2 之前游玩屏从 `getExternalFilesDir(null)/test/` 读取一个曲包目录（`song.json`、`notes_*.json`、
+`audio.ogg`）。推送：`adb push "<曲包>"/* /sdcard/Android/data/io.recollectbeat.player/files/test/`。
 
 ## 目录
 

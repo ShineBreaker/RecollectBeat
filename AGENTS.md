@@ -18,7 +18,9 @@ REFLEC BEAT 悠久のリフレシア 的 Android 纯玩法模拟器（对标 Ast
 | `crates/rbviewer-core` | 网页端/原生共用的播放核心：场景提取、布局变换、街机比对 |
 | `crates/rbrender` | 平台无关的 wgpu 渲染管线（WGSL、实例、皮肤 atlas），web 与 Android 共用；只换 surface |
 | `crates/rbviewer-web` | wasm 绑定与 canvas surface；平台依赖只在 wasm32 下编译，管线本体在 `rbrender` |
-| `crates/rbandroid` | Android JNI 壳：`ANativeWindow` → wgpu surface，`AChoreographer` 节拍的渲染线程；只有 Android 目标下有代码 |
+| `crates/rbtime` | 时钟模型：音频 DAC 锚点（CLOCK_MONOTONIC ↔ 帧）→ 谱面时间，EMA 平滑、流重启重定基；不碰设备 |
+| `crates/rbaudio` | 音频层：Vorbis/WAV 解码、歌曲+打击音混音、cpal 输出（Android 为 AAudio）与锚点上报 |
+| `crates/rbandroid` | Android JNI 壳：`AChoreographer` 渲染线程上跑游玩会话（曲包加载、时钟驱动、`AMotionEvent` 纳秒触摸注入、音频 sink）；`session`/`song` 可移植有主机测试 |
 | `player/` | Android 客户端（Kotlin + Compose，Material 3 Expressive）；构建见 `player/AGENTS.md`，Rust 侧由 `player/scripts/build-rust.sh` 产出 `jniLibs` |
 | `viewer/www` | 网页静态资产（HTML/CSS/JS）；`www/pkg/` 是 wasm 构建产物，不入库 |
 | `viewer/scripts` | 本地服务 `serve.py` 与素材导出器 `export_*.py`（只写仓库外） |
