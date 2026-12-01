@@ -22,6 +22,7 @@ export class LibraryView {
     empty,
     count,
     controls,
+    summary = {},
     getBrowse,
     getSelection,
     onSelect,
@@ -35,6 +36,7 @@ export class LibraryView {
     this.empty = empty;
     this.count = count;
     this.controls = controls;
+    this.summary = summary;
     this.getBrowse = getBrowse;
     this.getSelection = getSelection;
     this.onSelect = onSelect;
@@ -104,6 +106,21 @@ export class LibraryView {
 
   filteredCount() {
     return this.catalog.filtered(this.filters).length;
+  }
+
+  updateCatalogSummary(loaded) {
+    if (!this.summary.source || !this.summary.stats) return;
+    if (loaded.source === 'arcade') {
+      this.summary.source.textContent = loaded.data.data_version || '原版曲库';
+      this.summary.stats.textContent = `${this.catalog.songs.length} 首 · ${this.catalog.chartCount()} 谱面 · ${this.catalog.jacketCount()} 曲绘 · ${this.catalog.audioCount()} 音频 · ${this.catalog.type4ChartCount()} type 4`;
+    } else if (loaded.source === 'files') {
+      this.summary.source.textContent = '文件列表';
+      this.summary.stats.textContent = `${this.catalog.songs.length} 个 JSON（未导出原版曲库）`;
+    } else {
+      // Static hosting: the file picker and drag/drop remain the entry points.
+      this.summary.source.textContent = '';
+      this.summary.stats.textContent = '未导出曲库';
+    }
   }
 
   render() {

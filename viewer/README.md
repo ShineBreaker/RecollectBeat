@@ -211,12 +211,12 @@ node tests/browser.mjs
 - `tests/cards.mjs` 验证曲库卡片的可用难度和显示难度选择规则；
 - `tests/keyboard.mjs` 验证快捷键映射、输入控件屏蔽和难度选择 payload；
 - `tests/files.mjs` 验证拖放文件的音频扩展名、JSON 谱面和 Files payload 识别；
-- `tests/library-view.mjs` 验证曲库视图的筛选归一和结果计数；
+- `tests/library-view.mjs` 验证曲库视图的筛选归一、结果计数和曲库摘要投影；
 - `tests/audio-view.mjs` 验证音频设置视图的 SFX 集合初始化、切换和缺失降级；
 - `tests/options-view.mjs` 验证播放选项表单、快照回填、HI-SPEED/对面切换和种子重抽；
 - `tests/layout-view.mjs` 验证设置遮罩、曲库/播放条抽屉和播放条高度变量；
 - `tests/file-input-view.mjs` 验证文件选择器、拖放遮罩和音频/谱面回调分发；
-- `tests/playback-view.mjs` 验证播放时间、时钟和错误摘要格式化；
+- `tests/playback-view.mjs` 验证播放时间、时钟、错误摘要格式化、fps 投影和空态提示开关；
 - `tests/skin-view.mjs` 验证皮肤 atlas 上传、状态投影和卡片选中态像素降级；
 - `tests/playback-controls-view.mjs` 验证播放按钮、时间轴拖拽暂停/恢复和指针取消状态机；
 - `tests/visual-settings-view.mjs` 验证对象缩放档位归一和多押特效互斥状态；

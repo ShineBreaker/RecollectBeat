@@ -142,6 +142,10 @@ assert.equal(main.includes("$('modeBadge').textContent"), false, 'main.js must u
 assert.equal(main.includes('function formatTime('), false, 'main.js must use playback-view.PlaybackView');
 assert.equal(main.includes('function formatClock('), false, 'main.js must use playback-view.PlaybackView');
 assert.equal(main.includes('function updateInfo('), false, 'main.js must use playback-view.PlaybackView');
+assert.equal(main.includes("$('hudFps').textContent"), false, 'main.js must use playback-view.PlaybackView for fps projection');
+assert.equal(main.includes("$('empty').classList"), false, 'main.js must use playback-view.PlaybackView for empty-hint toggling');
+assert.equal(main.includes("$('librarySource').textContent"), false, 'main.js must use library-view.LibraryView for catalog summary');
+assert.equal(main.includes("$('libraryStats').textContent"), false, 'main.js must use library-view.LibraryView for catalog summary');
 for (const needle of ['function renderDetail(', 'function difasKey(', 'function difDigits(', 'function fillDetailBpm(', 'function songRow(', 'function updateCard(', 'function displayDiff(']) {
   assert.equal(main.includes(needle), false, `main.js must use detail.DetailView for ${needle}`);
 }

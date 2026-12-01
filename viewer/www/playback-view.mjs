@@ -38,6 +38,7 @@ export class PlaybackView {
   }
 
   updateTransport({ loaded, playing, time, end, density, ab }) {
+    this.elements.empty?.classList.toggle('hidden', loaded);
     this.elements.playPause.disabled = !loaded;
     this.elements.restart.disabled = !loaded;
     this.elements.stop.disabled = !loaded;
@@ -49,6 +50,10 @@ export class PlaybackView {
     this.elements.timelineStats.textContent = density
       ? `${density.bins} bins · ${density.total} objects`
       : '—';
+  }
+
+  updateFps(fps) {
+    this.elements.hudFps.textContent = Math.round(fps) + ' fps';
   }
 
   updateMode({ mode, loaded }) {

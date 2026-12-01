@@ -91,6 +91,8 @@ const playbackView = new PlaybackView({
     trackTitle: $('trackTitle'),
     trackSub: $('trackSub'),
     hudTrack: $('hudTrack'),
+    hudFps: $('hudFps'),
+    empty: $('empty'),
     chartInfo: $('chartInfo'),
     type4Warn: $('type4Warn'),
     hudTime: $('hudTime'),
@@ -197,6 +199,10 @@ const libraryView = new LibraryView({
     diff: $('diffFilter'),
     sort: $('sort'),
     reset: $('resetFilters'),
+  },
+  summary: {
+    source: $('librarySource'),
+    stats: $('libraryStats'),
   },
   getBrowse: () => state.browse,
   getSelection: () => state.selection,
@@ -552,7 +558,7 @@ function stepFrame(now) {
     state.fps = fps;
     state.frames = 0;
     state.fpsAt = now;
-    $('hudFps').textContent = Math.round(fps) + ' fps';
+    playbackView.updateFps(fps);
   }
   if (now - state.hudAt >= 100) {
     state.hudAt = now;
@@ -736,8 +742,6 @@ function applyLoaded(loaded, keepTime = false) {
   state.time = clamp(state.time, state.first, state.end);
   state.hud = null;
 
-  $('empty').classList.add('hidden');
-
   optionsView.applySnapshot(loaded.options);
 
   playbackView.updateInfo(loaded);
@@ -756,17 +760,9 @@ function updateTrackLabel() {
 
 async function initLibrary() {
   const loaded = await catalog.load();
+  libraryView.updateCatalogSummary(loaded);
   if (loaded.source === 'arcade') {
-    $('librarySource').textContent = loaded.data.data_version || '原版曲库';
     audioView.populateSfxSets();
-    $('libraryStats').textContent = `${catalog.songs.length} 首 · ${catalog.chartCount()} 谱面 · ${catalog.jacketCount()} 曲绘 · ${catalog.audioCount()} 音频 · ${catalog.type4ChartCount()} type 4`;
-  } else if (loaded.source === 'files') {
-    $('librarySource').textContent = '文件列表';
-    $('libraryStats').textContent = `${catalog.songs.length} 个 JSON（未导出原版曲库）`;
-  } else {
-    // Static hosting: the file picker and drag/drop remain the entry points.
-    $('librarySource').textContent = '';
-    $('libraryStats').textContent = '未导出曲库';
   }
   libraryView.render();
 }
