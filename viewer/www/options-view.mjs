@@ -1,0 +1,86 @@
+// DOM adapter for viewer playback options.
+//
+// options.mjs owns the value conversion and public option shape. This module owns form controls,
+// keyboard-friendly editing and renderer option toggles, while page callbacks apply side effects.
+
+import { controlsFromSnapshot, readOptions } from './options.mjs';
+
+const HI_SPEEDS = Object.freeze(['1', '1.5', '2', '2.5', '3', '3.5', '4']);
+
+export class OptionsView {
+  constructor({ controls, onOptionsChange, onSkinChange, cryptoRef = globalThis.crypto }) {
+    this.controls = controls;
+    this.onOptionsChange = onOptionsChange;
+    this.onSkinChange = onSkinChange;
+    this.crypto = cryptoRef;
+  }
+
+  bind() {
+    this.controls.mode.addEventListener('change', () => {
+      this.onOptionsChange();
+    });
+    for (const control of [this.controls.playerSide, this.controls.showOpponent, this.controls.hiSpeed]) {
+      control.addEventListener('change', () => this.onOptionsChange());
+    }
+    this.controls.useSkin.addEventListener('change', () => {
+      this.onSkinChange(this.controls.useSkin.checked);
+    });
+    this.controls.seed.addEventListener('change', () => this.onOptionsChange());
+    this.controls.seed.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      this.onOptionsChange();
+      this.controls.seed.blur();
+    });
+    this.controls.reroll.addEventListener('click', () => {
+      const [seed] = this.crypto.getRandomValues(new Uint32Array(1));
+      this.controls.seed.value = '0x' + seed.toString(16).padStart(8, '0');
+      this.onOptionsChange();
+    });
+  }
+
+  read() {
+    return readOptions({
+      seed: this.controls.seed.value,
+      side: this.controls.playerSide.value,
+      opponent: this.controls.showOpponent.checked,
+      mode: this.controls.mode.value,
+      hiSpeed: this.controls.hiSpeed.value,
+    });
+  }
+
+  applySnapshot(snapshot) {
+    this.setValues(controlsFromSnapshot(snapshot));
+  }
+
+  setValues(values) {
+    if (values.seed != null) this.controls.seed.value = values.seed;
+    if (values.side != null) this.controls.playerSide.value = String(values.side);
+    if (values.opponent != null) this.controls.showOpponent.checked = Boolean(values.opponent);
+    if (values.mode != null) this.controls.mode.value = values.mode;
+    if (values.hiSpeed != null) this.controls.hiSpeed.value = String(values.hiSpeed);
+  }
+
+  mode() {
+    return this.controls.mode.value;
+  }
+
+  setOpponentDisabled(disabled) {
+    this.controls.showOpponent.disabled = Boolean(disabled);
+  }
+
+  toggleOpponent() {
+    this.controls.showOpponent.checked = !this.controls.showOpponent.checked;
+  }
+
+  cycleHiSpeed(direction) {
+    const index = HI_SPEEDS.indexOf(this.controls.hiSpeed.value);
+    const next = (index + direction + HI_SPEEDS.length) % HI_SPEEDS.length;
+    this.controls.hiSpeed.value = HI_SPEEDS[next];
+  }
+
+  enableSkin() {
+    this.controls.useSkin.disabled = false;
+    this.controls.useSkin.checked = true;
+  }
+}

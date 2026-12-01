@@ -54,6 +54,7 @@ const ownedByModules = [
   ['function normalizeFilters', 'library-view.mjs'],
   ['class LibraryView', 'library-view.mjs'],
   ['class AudioView', 'audio-view.mjs'],
+  ['class OptionsView', 'options-view.mjs'],
   ['function findSong(', 'library.mjs'],
   ['function findSongByPath(', 'library.mjs'],
   ['function filteredSongs(', 'library.mjs'],
@@ -67,7 +68,7 @@ for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'tim
   assert.equal(read(module).includes('document'), false, `${module} must remain DOM-free`);
 }
 
-for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs', 'options.mjs', 'url.mjs', 'loop.mjs', 'transport.mjs', 'detail.mjs', 'cards.mjs', 'keyboard.mjs', 'files.mjs', 'timeline-view.mjs', 'library-view.mjs', 'audio-view.mjs']) {
+for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs', 'options.mjs', 'url.mjs', 'loop.mjs', 'transport.mjs', 'detail.mjs', 'cards.mjs', 'keyboard.mjs', 'files.mjs', 'timeline-view.mjs', 'library-view.mjs', 'audio-view.mjs', 'options-view.mjs']) {
   assert.equal(main.includes(`from './${module}'`), true, `main.js must import ${module}`);
 }
 
@@ -110,6 +111,8 @@ assert.equal(main.includes('createDocumentFragment'), false, 'main.js must use l
 assert.equal(main.includes('.song[data-song='), false, 'main.js must use library-view.LibraryView');
 assert.equal(main.includes('function populateSfxSets('), false, 'main.js must use audio-view.AudioView');
 assert.equal(main.includes("audio.loadSfxSet("), false, 'main.js must use audio-view.AudioView');
+assert.equal(main.includes('function readOptionsFromControls('), false, 'main.js must use options-view.OptionsView');
+assert.equal(main.includes('crypto.getRandomValues('), false, 'main.js must use options-view.OptionsView');
 for (const needle of ['function renderDetail(', 'function difasKey(', 'function difDigits(', 'function fillDetailBpm(', 'function songRow(', 'function updateCard(', 'function displayDiff(']) {
   assert.equal(main.includes(needle), false, `main.js must use detail.DetailView for ${needle}`);
 }

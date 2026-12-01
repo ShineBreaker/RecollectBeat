@@ -29,11 +29,8 @@ import { parseViewerUrl, songUrl } from './url.mjs';
 import { TimelineView } from './timeline-view.mjs';
 import { LibraryView } from './library-view.mjs';
 import { AudioView } from './audio-view.mjs';
-import {
-  controlsFromSnapshot,
-  normalizeMode,
-  readOptions as readOptionsFromFields,
-} from './options.mjs';
+import { normalizeMode } from './options.mjs';
+import { OptionsView } from './options-view.mjs';
 
 const $ = (id) => document.getElementById(id);
 // 与 style.css 的移动端断点一致: 该宽度以下曲库是全屏覆盖抽屉,载入谱面后自动收起
@@ -112,6 +109,22 @@ const audioView = new AudioView({
   },
   onAudioFile: loadAudioFile,
   onStatus: setStatus,
+});
+const optionsView = new OptionsView({
+  controls: {
+    mode: $('mode'),
+    playerSide: $('playerSide'),
+    showOpponent: $('showOpponent'),
+    hiSpeed: $('hiSpeed'),
+    seed: $('seed'),
+    reroll: $('reroll'),
+    useSkin: $('useSkin'),
+  },
+  onOptionsChange: () => applyOptions(),
+  onSkinChange: (enabled) => {
+    state.viewer.setSkinEnabled(enabled);
+    timelineView.draw();
+  },
 });
 
 const cardView = new SongCardView({ coverUrl, uiUrl });
@@ -239,14 +252,12 @@ async function main() {
       return loadSong(song, diff);
     },
     async setOptions(seedHex, side, opponent, mode, hiSpeed) {
-      $('seed').value = seedHex;
-      $('playerSide').value = String(side);
-      $('showOpponent').checked = Boolean(opponent);
-      $('mode').value = normalizeMode(mode);
+      const values = { seed: seedHex, side, opponent, mode: normalizeMode(mode) };
       if (hiSpeed != null) {
         const hs = Number(hiSpeed);
-        if (Number.isFinite(hs) && hs >= 1 && hs <= 4) $('hiSpeed').value = String(hs);
+        if (Number.isFinite(hs) && hs >= 1 && hs <= 4) values.hiSpeed = hs;
       }
+      optionsView.setValues(values);
       return applyOptions();
     },
     setTime(t) {
@@ -338,13 +349,15 @@ async function main() {
 
 async function handleUrlParams() {
   const route = parseViewerUrl(window.location.href);
-  if (route.mode) $('mode').value = route.mode;
-  if (route.side != null) $('playerSide').value = route.side;
-  if (route.seed != null) $('seed').value = route.seed;
-  if (route.opponent != null) $('showOpponent').checked = route.opponent;
+  optionsView.setValues({
+    mode: route.mode,
+    side: route.side,
+    seed: route.seed,
+    opponent: route.opponent,
+    hiSpeed: route.hiSpeed,
+  });
   if (route.settings) setSettingsOpen(true);
   if (route.speed != null) setSpeed(route.speed);
-  if (route.hiSpeed != null) $('hiSpeed').value = String(route.hiSpeed);
   libraryView.setFilters(
     Object.fromEntries(Object.entries(route.filters).filter(([, value]) => value != null)),
   );
@@ -618,7 +631,7 @@ async function loadSong(song, diff) {
 function syncOptionsBeforeLoad() {
   if (!state.viewer) return;
   try {
-    const options = readOptionsFromControls();
+    const options = optionsView.read();
     state.viewer.setOptions(options.seed, options.side, options.opponent, options.mode, options.hiSpeed);
   } catch {
     /* an invalid seed keeps the previous viewer options; chart loading reports no error for that */
@@ -639,12 +652,7 @@ function applyLoaded(loaded, keepTime = false) {
   $('abLoop').disabled = false;
   $('empty').classList.add('hidden');
 
-  const controls = controlsFromSnapshot(loaded.options);
-  $('seed').value = controls.seed;
-  $('playerSide').value = controls.side;
-  $('hiSpeed').value = controls.hiSpeed;
-  $('showOpponent').checked = controls.opponent;
-  $('mode').value = controls.mode;
+  optionsView.applySnapshot(loaded.options);
 
   updateInfo(loaded);
   updateModeUi();
@@ -727,8 +735,7 @@ async function loadSkin() {
     state.skin = report;
     $('skinBadge').textContent = `skin ${report.sprites}`;
     $('skinStats').textContent = `${report.sprites} sprites · ${bitmap.width}×${bitmap.height}`;
-    $('useSkin').disabled = false;
-    $('useSkin').checked = true;
+    optionsView.enableSkin();
     setStatus(`原版贴图已加载：${report.sprites} 个 sprite`);
   } catch (error) {
     $('skinStats').textContent = '未导出（几何示意）';
@@ -829,22 +836,12 @@ function decidePlay() {
 
 // ---------------------------------------------------------------- options
 
-function readOptionsFromControls() {
-  return readOptionsFromFields({
-    seed: $('seed').value,
-    side: $('playerSide').value,
-    opponent: $('showOpponent').checked,
-    mode: $('mode').value,
-    hiSpeed: $('hiSpeed').value,
-  });
-}
-
 async function applyOptions() {
   updateModeUi();
   if (!state.viewer) return { loaded: false };
   let options;
   try {
-    options = readOptionsFromControls();
+    options = optionsView.read();
   } catch (error) {
     setStatus(errorText(error), true);
     return state.viewer.loaded();
@@ -880,8 +877,8 @@ async function applyOptions() {
 }
 
 function updateModeUi() {
-  const mode = $('mode').value;
-  $('showOpponent').disabled = mode === 'preview';
+  const mode = optionsView.mode();
+  optionsView.setOpponentDisabled(mode === 'preview');
   $('runToEnd').disabled = !state.loaded || mode === 'preview';
   $('modeBadge').textContent = mode;
   $('modeBadge').classList.toggle('accent', mode !== 'preview');
@@ -1102,6 +1099,7 @@ function measureLayout() {
 function bindUi() {
   libraryView.bind();
   audioView.bind();
+  optionsView.bind();
   $('openChart').addEventListener('click', () => $('chartFile').click());
   $('chartFile').addEventListener('change', async () => {
     const file = $('chartFile').files?.[0];
@@ -1174,31 +1172,6 @@ function bindUi() {
     if (!state.timelineDragging) timelineView.hideTip();
   });
 
-  $('mode').addEventListener('change', () => {
-    updateModeUi();
-    applyOptions();
-  });
-  $('playerSide').addEventListener('change', applyOptions);
-  $('showOpponent').addEventListener('change', applyOptions);
-  $('hiSpeed').addEventListener('change', applyOptions);
-  $('useSkin').addEventListener('change', () => {
-    state.viewer.setSkinEnabled($('useSkin').checked);
-    timelineView.draw();
-  });
-  $('seed').addEventListener('change', applyOptions);
-  $('seed').addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      applyOptions();
-      $('seed').blur();
-    }
-  });
-  $('reroll').addEventListener('click', () => {
-    const [seed] = crypto.getRandomValues(new Uint32Array(1));
-    $('seed').value = '0x' + seed.toString(16).padStart(8, '0');
-    applyOptions();
-  });
-
   $('decide').addEventListener('click', decidePlay);
   $('settingsToggle').addEventListener('click', () => setSettingsOpen(!state.settingsOpen));
   $('settingsClose').addEventListener('click', () => setSettingsOpen(false));
@@ -1263,14 +1236,11 @@ function bindUi() {
         toggleLibrary();
         break;
       case 'toggle-opponent':
-        $('showOpponent').checked = !$('showOpponent').checked;
+        optionsView.toggleOpponent();
         applyOptions();
         break;
       case 'cycle-hi-speed': {
-        const values = ['1', '1.5', '2', '2.5', '3', '3.5', '4'];
-        const index = values.indexOf($('hiSpeed').value);
-        const next = values[(index + action.direction + values.length) % values.length];
-        $('hiSpeed').value = next;
+        optionsView.cycleHiSpeed(action.direction);
         applyOptions();
         break;
       }

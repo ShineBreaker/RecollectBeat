@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+import { OptionsView } from '../www/options-view.mjs';
+
+function control(value = '') {
+  return {
+    value,
+    checked: false,
+    disabled: false,
+    addEventListener(type, listener) {
+      this.listeners ??= {};
+      this.listeners[type] = listener;
+    },
+    dispatch(type, event = {}) {
+      this.listeners?.[type]?.(event);
+    },
+    blur() {
+      this.blurred = true;
+    },
+  };
+}
+
+const controls = {
+  mode: control('auto'),
+  playerSide: control('0'),
+  showOpponent: control(),
+  hiSpeed: control('1'),
+  seed: control('0x1'),
+  reroll: control(),
+  useSkin: control(),
+};
+const changes = [];
+const skinChanges = [];
+const view = new OptionsView({
+  controls,
+  onOptionsChange: (payload) => changes.push(payload),
+  onSkinChange: (enabled) => skinChanges.push(enabled),
+  cryptoRef: {
+    getRandomValues(values) {
+      values[0] = 0x1234;
+      return values;
+    },
+  },
+});
+
+view.bind();
+assert.deepEqual(view.read(), {
+  seed: 1,
+  side: 0,
+  opponent: false,
+  mode: 'auto',
+  hiSpeed: 1,
+});
+
+view.setValues({ seed: '7', side: 1, opponent: true, mode: 'game', hiSpeed: 2 });
+assert.deepEqual(view.read(), {
+  seed: 7,
+  side: 1,
+  opponent: true,
+  mode: 'game',
+  hiSpeed: 2,
+});
+view.applySnapshot({
+  seed_hex: '0x00000009',
+  player_side: 0,
+  show_opponent: false,
+  mode: 'preview',
+  hi_speed: 1.5,
+});
+assert.equal(view.mode(), 'preview');
+assert.equal(controls.hiSpeed.value, '1.5');
+
+view.toggleOpponent();
+assert.equal(controls.showOpponent.checked, true);
+view.cycleHiSpeed(1);
+assert.equal(controls.hiSpeed.value, '2');
+view.cycleHiSpeed(-1);
+assert.equal(controls.hiSpeed.value, '1.5');
+view.setOpponentDisabled(true);
+assert.equal(controls.showOpponent.disabled, true);
+view.enableSkin();
+assert.equal(controls.useSkin.disabled, false);
+assert.equal(controls.useSkin.checked, true);
+
+controls.mode.dispatch('change');
+controls.useSkin.dispatch('change');
+controls.seed.dispatch('keydown', { key: 'Enter', preventDefault() {} });
+controls.reroll.dispatch('click');
+assert.deepEqual(changes, [undefined, undefined, undefined]);
+assert.deepEqual(skinChanges, [true]);
+assert.equal(controls.seed.value, '0x00001234');
+assert.equal(controls.seed.blurred, true);
+
+console.log('viewer options view tests passed');
