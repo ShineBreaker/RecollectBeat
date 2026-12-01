@@ -186,6 +186,7 @@ node tests/layout-view.mjs
 node tests/file-input-view.mjs
 node tests/playback-view.mjs
 node tests/skin-view.mjs
+node tests/playback-controls-view.mjs
 node tests/architecture.mjs
 node tests/browser.mjs
 ```
@@ -216,6 +217,7 @@ node tests/browser.mjs
 - `tests/file-input-view.mjs` 验证文件选择器、拖放遮罩和音频/谱面回调分发；
 - `tests/playback-view.mjs` 验证播放时间、时钟和错误摘要格式化；
 - `tests/skin-view.mjs` 验证皮肤 atlas 上传、状态投影和卡片选中态像素降级；
+- `tests/playback-controls-view.mjs` 验证播放按钮、时间轴拖拽暂停/恢复和指针取消状态机；
 - `tests/architecture.mjs` 集中扫描页面与曲库、音频、皮肤、wasm、时间轴、选项、URL、循环、运输、详情和曲库视图模块的源码边界；
 
 - 页面默认模式是 `auto`，双侧默认绘制；

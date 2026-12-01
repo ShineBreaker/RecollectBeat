@@ -34,6 +34,7 @@ import { LayoutView } from './layout-view.mjs';
 import { FileInputView } from './file-input-view.mjs';
 import { PlaybackView, errorText, formatClock } from './playback-view.mjs';
 import { SkinView } from './skin-view.mjs';
+import { PlaybackControlsView } from './playback-controls-view.mjs';
 
 const $ = (id) => document.getElementById(id);
 // 与 style.css 的移动端断点一致: 该宽度以下曲库是全屏覆盖抽屉,载入谱面后自动收起
@@ -53,7 +54,6 @@ const state = {
   density: null,
   playing: false,
   seeking: false,
-  wasPlaying: false,
   time: 0,
   first: 0,
   end: 1,
@@ -67,7 +67,6 @@ const state = {
   useSfx: true,
   eventCursor: null,
   ab: { a: null, b: null },
-  timelineDragging: false,
   hoverTime: null,
   lastRenderedTime: null,
   lastTimelineTime: null,
@@ -231,7 +230,7 @@ const timelineView = new TimelineView({
     time: state.time,
     ab: state.ab,
     hoverTime: state.hoverTime,
-    timelineDragging: state.timelineDragging,
+    timelineDragging: playbackControlsView?.isDragging() ?? false,
   }),
   setHoverTime: (time) => {
     state.hoverTime = time;
@@ -240,6 +239,32 @@ const timelineView = new TimelineView({
   onResize: () => {
     state.lastTimelineTime = null;
   },
+});
+const playbackControlsView = new PlaybackControlsView({
+  controls: {
+    playPause: $('playPause'),
+    restart: $('restart'),
+    stop: $('stop'),
+    abLoop: $('abLoop'),
+    speed: $('speed'),
+    timelineWrap: $('timelineWrap'),
+    decide: $('decide'),
+    runToEnd: $('runToEnd'),
+  },
+  timeline: timelineView,
+  getState: () => ({
+    loaded: Boolean(state.loaded),
+    playing: state.playing,
+    first: state.first,
+  }),
+  onOpenChart: () => fileInputView.openChart(),
+  onPlay: startClock,
+  onPause: stopClock,
+  onSeek: seekTo,
+  onSetSpeed: setSpeed,
+  onCycleAb: cycleAb,
+  onDecide: decidePlay,
+  onRunToEnd: runToEnd,
 });
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -994,66 +1019,7 @@ function bindUi() {
   optionsView.bind();
   layoutView.bind();
   fileInputView.bind();
-
-  $('playPause').addEventListener('click', () => {
-    if (!state.loaded) {
-      fileInputView.openChart();
-      return;
-    }
-    if (state.playing) stopClock();
-    else startClock();
-  });
-  $('restart').addEventListener('click', () => seekTo(state.first));
-  $('stop').addEventListener('click', () => {
-    stopClock();
-    seekTo(state.first);
-  });
-  $('abLoop').addEventListener('click', cycleAb);
-  $('speed').addEventListener('change', () => setSpeed($('speed').value));
-
-  const wrap = $('timelineWrap');
-  wrap.addEventListener('pointerdown', (event) => {
-    if (!state.loaded) return;
-    event.preventDefault();
-    try {
-      wrap.setPointerCapture(event.pointerId);
-    } catch {
-      /* synthetic events and some pointer types have no capture target */
-    }
-    state.timelineDragging = true;
-    state.wasPlaying = state.playing;
-    if (state.playing) stopClock();
-    seekTo(timelineView.timeAt(event));
-    timelineView.updateTip(event);
-  });
-  wrap.addEventListener('pointermove', (event) => {
-    if (!state.loaded) return;
-    if (state.timelineDragging) seekTo(timelineView.timeAt(event));
-    timelineView.updateTip(event);
-  });
-  wrap.addEventListener('pointerup', (event) => {
-    if (!state.timelineDragging) return;
-    state.timelineDragging = false;
-    try {
-      wrap.releasePointerCapture(event.pointerId);
-    } catch {
-      /* pointer may already be released */
-    }
-    if (state.wasPlaying) {
-      state.wasPlaying = false;
-      startClock();
-    }
-  });
-  wrap.addEventListener('pointercancel', () => {
-    state.timelineDragging = false;
-    state.wasPlaying = false;
-    timelineView.hideTip();
-  });
-  wrap.addEventListener('pointerleave', () => {
-    if (!state.timelineDragging) timelineView.hideTip();
-  });
-
-  $('decide').addEventListener('click', decidePlay);
+  playbackControlsView.bind();
 
   // 音符大小(オブジェクトサイズ): 原版滑条 -3(MINI)…0…+1(MAX),线性 10%/档,只影响绘制
   $('objectSize').addEventListener('input', () => {
@@ -1070,8 +1036,6 @@ function bindUi() {
       state.viewer?.setMultiFxClassic(button.dataset.fx === 'classic');
     });
   }
-
-  $('runToEnd').addEventListener('click', runToEnd);
 
   window.addEventListener('keydown', (event) => {
     const action = keyboardShortcut(event, {
