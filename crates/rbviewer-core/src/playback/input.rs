@@ -1,0 +1,233 @@
+//! Hardware-timestamped pointer events, converted into the per-step touch sets `rbsim::Sim`
+//! consumes.
+//!
+//! An event at chart time `t` takes effect in the first logic step that starts at or after `t`
+//! (see [`PointerEvent::due_frame`]) — the sampling equivalent of the arcade polling its input
+//! once per frame. Events that lie beyond the step being entered stay pending, so a caller that
+//! is slightly ahead of the input stream never applies an event early. The caller owns the clock:
+//! events are expressed in the same chart time it passes to `Playback::advance_to`.
+//!
+//! Contact sets are iterated by pointer id, so the same event stream yields the same touch list
+//! and therefore the same judgement log, regardless of hash-map iteration order.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use rbsim::Touch;
+
+use crate::{frame_at_time, time_at_frame};
+
+/// What one pointer did at one instant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PointerAction {
+    Down,
+    Move,
+    Up,
+}
+
+/// One pointer sample in logical playfield pixels (768x1360, origin top-left) at chart time
+/// `time_s`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PointerEvent {
+    pub pointer: u32,
+    pub action: PointerAction,
+    pub x: i32,
+    pub y: i32,
+    pub time_s: f64,
+}
+
+impl PointerEvent {
+    /// The first logic step whose start time is at or after this event. An event exactly on a
+    /// step boundary belongs to that step, matching `rbsim`'s own "press during frame N" tests.
+    pub fn due_frame(&self) -> i32 {
+        let frame = frame_at_time(self.time_s);
+        if time_at_frame(frame) >= self.time_s - 1e-9 {
+            frame
+        } else {
+            frame + 1
+        }
+    }
+}
+
+/// Bounded-size pointer state machine: pending events in, one touch set per logic step out.
+///
+/// `Down` marks a contact as new for its step (only a new press can claim a tap or slide); a
+/// contact that persists is reported as a hold; `Up` releases it. A press and release inside the
+/// same step still produce one new press, so a very fast tap is never lost.
+#[derive(Debug, Default)]
+pub struct PointerTracker {
+    pending: Vec<PointerEvent>,
+    contacts: BTreeMap<u32, (i32, i32)>,
+}
+
+impl PointerTracker {
+    pub fn new() -> PointerTracker {
+        PointerTracker::default()
+    }
+
+    /// Queue an event. Timestamps are expected to be non-decreasing, but order is only relied
+    /// upon within one step; events are partitioned by due frame, not sorted.
+    pub fn push(&mut self, event: PointerEvent) {
+        self.pending.push(event);
+    }
+
+    /// Events queued but not yet applied.
+    pub fn pending_len(&self) -> usize {
+        self.pending.len()
+    }
+
+    /// Forget every pending event and every contact (after a seek, restart or mode change).
+    pub fn reset(&mut self) {
+        self.pending.clear();
+        self.contacts.clear();
+    }
+
+    /// The touches active during the logic step that enters `frame`: every event due at or before
+    /// `frame` is applied first. Pointers that went down in this step are new presses; the rest
+    /// are holds.
+    pub fn touches_for_step(&mut self, frame: i32) -> Vec<Touch> {
+        let mut due = Vec::new();
+        let mut later = Vec::new();
+        for event in self.pending.drain(..) {
+            if event.due_frame() <= frame {
+                due.push(event);
+            } else {
+                later.push(event);
+            }
+        }
+        self.pending = later;
+
+        let mut pressed_this_step = BTreeSet::new();
+        let mut taps = Vec::new();
+        for event in due {
+            match event.action {
+                PointerAction::Down => {
+                    self.contacts.insert(event.pointer, (event.x, event.y));
+                    pressed_this_step.insert(event.pointer);
+                }
+                PointerAction::Move => {
+                    if let Some(position) = self.contacts.get_mut(&event.pointer) {
+                        *position = (event.x, event.y);
+                    }
+                }
+                PointerAction::Up => {
+                    self.contacts.remove(&event.pointer);
+                    if pressed_this_step.contains(&event.pointer) {
+                        taps.push(Touch::new_press(event.x, event.y));
+                    }
+                }
+            }
+        }
+
+        let mut touches: Vec<Touch> = self
+            .contacts
+            .iter()
+            .map(|(pointer, (x, y))| {
+                if pressed_this_step.contains(pointer) {
+                    Touch::new_press(*x, *y)
+                } else {
+                    Touch::hold(*x, *y)
+                }
+            })
+            .collect();
+        touches.extend(taps);
+        touches
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn event(pointer: u32, action: PointerAction, x: i32, y: i32, time_s: f64) -> PointerEvent {
+        PointerEvent {
+            pointer,
+            action,
+            x,
+            y,
+            time_s,
+        }
+    }
+
+    fn kinds(touches: &[Touch]) -> Vec<bool> {
+        touches.iter().map(|touch| touch.is_new).collect()
+    }
+
+    #[test]
+    fn due_frame_is_the_first_step_starting_at_or_after_the_event() {
+        assert_eq!(event(0, PointerAction::Down, 0, 0, 2.0).due_frame(), 120);
+        assert_eq!(
+            event(0, PointerAction::Down, 0, 0, 2.0 - 1e-6).due_frame(),
+            120
+        );
+        assert_eq!(
+            event(0, PointerAction::Down, 0, 0, 2.0 + 1e-3).due_frame(),
+            121
+        );
+        assert_eq!(
+            event(0, PointerAction::Down, 0, 0, -1.0 / 60.0).due_frame(),
+            -1
+        );
+        assert_eq!(event(0, PointerAction::Down, 0, 0, 0.0).due_frame(), 0);
+    }
+
+    #[test]
+    fn down_is_a_new_press_then_a_hold_until_up() {
+        let mut tracker = PointerTracker::new();
+        tracker.push(event(7, PointerAction::Down, 10, 20, 1.0));
+        assert!(tracker.touches_for_step(59).is_empty(), "not due yet");
+        let press = tracker.touches_for_step(60);
+        assert_eq!(kinds(&press), vec![true]);
+        assert_eq!((press[0].x, press[0].y), (10, 20));
+        assert_eq!(kinds(&tracker.touches_for_step(61)), vec![false]);
+        tracker.push(event(7, PointerAction::Move, 30, 40, 1.02));
+        let moved = tracker.touches_for_step(62);
+        assert_eq!(kinds(&moved), vec![false]);
+        assert_eq!((moved[0].x, moved[0].y), (30, 40));
+        tracker.push(event(7, PointerAction::Up, 30, 40, 1.03));
+        assert!(tracker.touches_for_step(63).is_empty());
+    }
+
+    #[test]
+    fn press_and_release_inside_one_step_keep_the_tap() {
+        let mut tracker = PointerTracker::new();
+        tracker.push(event(1, PointerAction::Down, 5, 5, 1.0));
+        tracker.push(event(1, PointerAction::Up, 5, 5, 1.005));
+        let touches = tracker.touches_for_step(60);
+        assert_eq!(kinds(&touches), vec![true]);
+        assert!(tracker.touches_for_step(61).is_empty());
+    }
+
+    #[test]
+    fn events_beyond_the_step_stay_pending_and_late_events_apply_next() {
+        let mut tracker = PointerTracker::new();
+        tracker.push(event(0, PointerAction::Down, 1, 1, 1.0));
+        tracker.push(event(1, PointerAction::Down, 2, 2, 2.0));
+        assert_eq!(tracker.touches_for_step(60).len(), 1);
+        assert_eq!(tracker.pending_len(), 1);
+        // Stepping straight past the second event applies it at the first opportunity.
+        let late = tracker.touches_for_step(125);
+        assert_eq!(kinds(&late), vec![false, true]);
+        assert_eq!((late[0].x, late[1].x), (1, 2));
+        assert_eq!(tracker.pending_len(), 0);
+    }
+
+    #[test]
+    fn contacts_are_reported_in_pointer_order_regardless_of_arrival() {
+        let mut a = PointerTracker::new();
+        a.push(event(9, PointerAction::Down, 90, 90, 1.0));
+        a.push(event(3, PointerAction::Down, 30, 30, 1.0));
+        let mut b = PointerTracker::new();
+        b.push(event(3, PointerAction::Down, 30, 30, 1.0));
+        b.push(event(9, PointerAction::Down, 90, 90, 1.0));
+        assert_eq!(a.touches_for_step(60), b.touches_for_step(60));
+    }
+
+    #[test]
+    fn reset_forgets_everything() {
+        let mut tracker = PointerTracker::new();
+        tracker.push(event(0, PointerAction::Down, 1, 1, 5.0));
+        tracker.reset();
+        assert_eq!(tracker.pending_len(), 0);
+        assert!(tracker.touches_for_step(600).is_empty());
+    }
+}

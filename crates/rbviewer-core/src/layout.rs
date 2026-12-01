@@ -55,9 +55,48 @@ pub fn view_transform(width: u32, height: u32) -> ([f32; 2], [f32; 2]) {
     )
 }
 
+/// Inverse of [`view_transform`]: a surface pixel to logical playfield pixels, or `None` when the
+/// pixel lies on a letterbox bar (outside the 768x1360 field). Touch coordinates are converted
+/// with this before they reach the simulation.
+pub fn playfield_to_logical(px: f32, py: f32, width: u32, height: u32) -> Option<(i32, i32)> {
+    let w = width.max(1) as f32;
+    let h = height.max(1) as f32;
+    let scale = (w / PLAY_W).min(h / PLAY_H);
+    let ox = (w - PLAY_W * scale) * 0.5;
+    let oy = (h - PLAY_H * scale) * 0.5;
+    let lx = (px - ox) / scale;
+    let ly = (py - oy) / scale;
+    if (0.0..PLAY_W).contains(&lx) && (0.0..PLAY_H).contains(&ly) {
+        Some((lx.round() as i32, ly.round() as i32))
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pixel_to_logical_inverts_the_letterbox() {
+        assert_eq!(
+            playfield_to_logical(384.0, 680.0, 768, 1360),
+            Some((384, 680))
+        );
+        // Side bars on a wide canvas.
+        assert_eq!(playfield_to_logical(416.0, 0.0, 1600, 1360), Some((0, 0)));
+        assert_eq!(playfield_to_logical(415.0, 10.0, 1600, 1360), None);
+        assert_eq!(playfield_to_logical(1200.0, 10.0, 1600, 1360), None);
+        // Scaled down: a 384x680 surface is half size.
+        assert_eq!(
+            playfield_to_logical(192.0, 340.0, 384, 680),
+            Some((384, 680))
+        );
+        assert_eq!(
+            playfield_to_logical(10.0, 679.0, 384, 680),
+            Some((20, 1358))
+        );
+    }
 
     #[test]
     fn corners_map_to_ndc_corners() {

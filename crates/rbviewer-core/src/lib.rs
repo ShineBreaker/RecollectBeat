@@ -15,9 +15,11 @@
 //!
 //! # Two modes
 //!
-//! * [`Mode::Game`] runs the real simulation (`rbsim::Sim`) with the default on-time opponent and
-//!   no local input. Objects appear, are judged and disappear exactly as the game does. This is the
-//!   mode used to verify the browser playback against the native simulation.
+//! * [`Mode::Game`] runs the real simulation (`rbsim::Sim`) with the default on-time opponent.
+//!   Without local input every local object misses; with a [`PointerTracker`] fed through
+//!   `Playback::advance_to_with_input`, hardware-timestamped touches are judged. Objects appear,
+//!   are judged and disappear exactly as the game does. This is the mode used to verify the
+//!   browser playback against the native simulation, and the mode the Android player runs.
 //! * [`Mode::Preview`] drives the same `rbsim::Actor` routes without judgement, shows both chart
 //!   halves and lets every object leave the field. It exists for chart reading; it is not a game
 //!   rule.
@@ -29,7 +31,8 @@ pub mod scene;
 
 pub use info::{ChartInfo, KindCounts};
 pub use playback::{
-    CaptureObs, CaptureReport, Mode, Options, OptionsSnapshot, Playback, DEFAULT_SEED,
+    CaptureObs, CaptureReport, Mode, Options, OptionsSnapshot, Playback, PointerAction,
+    PointerEvent, PointerTracker, DEFAULT_SEED,
 };
 pub use scene::{Scene, SceneGeo, SceneNote};
 

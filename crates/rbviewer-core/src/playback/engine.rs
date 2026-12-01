@@ -5,6 +5,7 @@
 
 use rbsim::{Actor, JudgementEvent, OnTimeOpponent, PlayerState, Runtime, Sim};
 
+use super::input::PointerTracker;
 use super::{Mode, TrailStore};
 
 pub(super) enum Engine {
@@ -60,11 +61,26 @@ impl Engine {
         }
     }
 
-    pub(super) fn step_to(&mut self, target: i32, runtime: &Runtime, trails: &mut TrailStore) {
+    /// Step until the engine reaches `target`. With `input`, every step entering a frame is fed
+    /// the touches due for that frame (Game mode only; AutoPlay judges by itself and Preview
+    /// does not judge).
+    pub(super) fn step_to(
+        &mut self,
+        target: i32,
+        runtime: &Runtime,
+        trails: &mut TrailStore,
+        mut input: Option<&mut PointerTracker>,
+    ) {
         match self {
             Engine::Game(sim) => {
                 while sim.frame() < target {
-                    sim.step(&[]);
+                    let touches = match input.as_deref_mut() {
+                        Some(tracker) if !sim.autoplay() => {
+                            tracker.touches_for_step(sim.frame() + 1)
+                        }
+                        _ => Vec::new(),
+                    };
+                    sim.step(&touches);
                     trails.record(sim.frame(), sim.actors());
                     sim.compact_dead_actors();
                 }

@@ -15,7 +15,7 @@ viewer 不是正式游戏，唯一的目的是把正式游戏的**核心技术�
 | 渲染 | `rbrender` 的 wgpu 30.0.2 + WGSL（`rbviewer-web` 只做 canvas surface） | 同一个 `rbrender`，Vulkan/GLES surface | 管线、着色器、实例格式、768×1360 变换原样；surface 创建替换 |
 | 皮肤/贴图 | `scripts/export_skin.py` + atlas/roles + wgpu 纹理绑定 | 同一 atlas/manifest 格式，Vulkan/GLES 纹理 | 导出脚本、atlas 格式、角色映射、采样管线原样；资源由正式工程自行导出/打包 |
 | 时间 | 浏览器 WebAudio 时钟 / `performance.now()` | AAudio + `AChoreographer`，音频为权威时钟 | 只复用接口形状：调用方给时间，核心换算步 |
-| 输入 | 无（播放验证） | 触摸事件时间戳 → 逻辑步 | AutoPlay 由 `Sim::new_autoplay` 直接判定，可用于练习/演示模式 |
+| 输入 | 无（播放验证） | 触摸硬件时间戳 → `PointerEvent` → 应生效的逻辑步 → 每步触点集 | `rbviewer-core::PointerTracker` 已实现，`Playback::advance_to_with_input` 原样复用；壳只负责取时间戳与像素→逻辑坐标（`layout::playfield_to_logical`） |
 | UI | DOM（曲库、播放条、设置面板） | 原生/自绘 UI | 不复用 |
 | 曲包/音频导出 | `scripts/export_library.py` + 本机静态曲表/IFS/2DX | 正式工程自带选曲层与资源包 | `~/.local/share/recollectbeat/{library.json,fumens/,sfx/}` 与 `rbchart::SongManifest` 共享；导出数据只作本机预览 |
 | 开发服务器 | `scripts/serve.py` | 无 | 不复用 |

@@ -21,6 +21,8 @@ pub use capture::{CaptureObs, CaptureReport};
 mod contract;
 pub use contract::{GameState, Mode, Options, OptionsSnapshot, DEFAULT_SEED};
 mod engine;
+mod input;
+pub use input::{PointerAction, PointerEvent, PointerTracker};
 mod scene;
 mod scene_render;
 use engine::Engine;
@@ -113,6 +115,16 @@ impl Playback {
 
     /// Advance the cursor to `time_s` seconds. Values outside the playable span are clamped.
     pub fn advance_to(&mut self, time_s: f64) {
+        self.advance_to_with_input(time_s, None);
+    }
+
+    /// Advance the cursor to `time_s` seconds, feeding pointer events to the simulation.
+    ///
+    /// Every event whose due step lies in `(current, target]` is applied in its step; events
+    /// due later stay queued in `input`. Seeking backwards rebuilds the engine and resets the
+    /// tracker, since contact state from before the seek is meaningless. Input only reaches
+    /// [`Mode::Game`]; AutoPlay and Preview ignore it.
+    pub fn advance_to_with_input(&mut self, time_s: f64, mut input: Option<&mut PointerTracker>) {
         if !time_s.is_finite() {
             return;
         }
@@ -120,8 +132,12 @@ impl Playback {
         let target = frame_at_time(time_s).clamp(self.first_frame, self.end_frame);
         if target < self.engine.frame() {
             self.reset_engine();
+            if let Some(tracker) = input.as_deref_mut() {
+                tracker.reset();
+            }
         }
-        self.engine.step_to(target, &self.runtime, &mut self.trails);
+        self.engine
+            .step_to(target, &self.runtime, &mut self.trails, input);
         self.time_s = time_s;
         self.refresh_point_events();
     }
@@ -131,7 +147,7 @@ impl Playback {
         self.reset_engine();
         self.time_s = self.first_time();
         self.engine
-            .step_to(self.first_frame, &self.runtime, &mut self.trails);
+            .step_to(self.first_frame, &self.runtime, &mut self.trails, None);
         self.refresh_point_events();
     }
 
