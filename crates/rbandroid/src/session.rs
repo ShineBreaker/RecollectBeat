@@ -93,6 +93,33 @@ pub struct Session {
     /// Chart time from the clock model, including the lead-in that lies before the playable
     /// span (`Playback::advance_to` clamps its own cursor, so it cannot report this).
     chart_t: Option<f64>,
+    telemetry: TouchTelemetry,
+}
+
+/// Running statistics of touch-to-step latency, logged periodically.
+#[derive(Debug, Default)]
+struct TouchTelemetry {
+    events: u64,
+    lag_sum: u64,
+    lag_max: i32,
+}
+
+impl TouchTelemetry {
+    fn record(&mut self, lag: i32) {
+        self.events += 1;
+        self.lag_sum += u64::try_from(lag.max(0)).unwrap_or(0);
+        self.lag_max = self.lag_max.max(lag);
+        if self.events.is_multiple_of(64) {
+            let avg = self.lag_sum as f64 / 64.0;
+            log::info!(
+                target: "rbtelemetry",
+                "touch lag over last 64 events: avg {avg:.1} steps, max {} step(s)",
+                self.lag_max
+            );
+            self.lag_sum = 0;
+            self.lag_max = 0;
+        }
+    }
 }
 
 impl Session {
@@ -120,6 +147,7 @@ impl Session {
             phase: Phase::Ready,
             surface: (1, 1),
             chart_t: None,
+            telemetry: TouchTelemetry::default(),
         })
     }
 
@@ -244,13 +272,22 @@ impl Session {
             TouchAction::Move => PointerAction::Move,
             TouchAction::Up => PointerAction::Up,
         };
-        self.tracker.push(PointerEvent {
+        let event = PointerEvent {
             pointer: raw.pointer.max(0) as u32,
             action,
             x,
             y,
             time_s,
-        });
+        };
+        // Timing telemetry: how many logic steps late the render thread saw this event relative
+        // to the step it belongs to (0 = in time). Summarised every 64 events for A3 calibration.
+        let lag = self
+            .playback
+            .frame()
+            .saturating_sub(event.due_frame())
+            .max(0);
+        self.telemetry.record(lag);
+        self.tracker.push(event);
     }
 
     /// Feed new audio anchors, map `now_ns` (CLOCK_MONOTONIC) to chart time and step the simulation.
