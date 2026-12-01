@@ -14,7 +14,10 @@ const ALLOWED_WORKSPACE_DEPS: &[(&str, &[&str])] = &[
     ("rbtools", &["rbchart"]),
     ("rbsim", &["rbchart"]),
     ("rbviewer-core", &["rbchart", "rbsim"]),
-    ("rbviewer-web", &["rbviewer-core"]),
+    // Presentation: the shared wgpu pipeline sits between the playback core and the platform
+    // shells; it never depends on a shell.
+    ("rbrender", &["rbviewer-core"]),
+    ("rbviewer-web", &["rbrender", "rbviewer-core"]),
 ];
 
 fn workspace_dependencies() -> BTreeMap<String, BTreeSet<String>> {

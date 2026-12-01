@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use wasm_bindgen::JsValue;
+use log::{error, warn};
 
 #[derive(Clone)]
 pub(super) struct DiagnosticsHandle {
@@ -29,9 +29,7 @@ impl DiagnosticsHandle {
                 diagnostics.uncaptured_errors = diagnostics.uncaptured_errors.saturating_add(1);
                 diagnostics.last_uncaptured_error = Some(error.to_string());
             }
-            web_sys::console::error_1(&JsValue::from_str(&format!(
-                "wgpu uncaptured error: {error}"
-            )));
+            error!("wgpu uncaptured error: {error}");
         }));
 
         let lost_state = Arc::clone(&state);
@@ -40,9 +38,7 @@ impl DiagnosticsHandle {
                 diagnostics.device_lost = true;
                 diagnostics.device_lost_message = Some(format!("{reason:?}: {message}"));
             }
-            web_sys::console::error_1(&JsValue::from_str(&format!(
-                "wgpu device lost ({reason:?}): {message}"
-            )));
+            error!("wgpu device lost ({reason:?}): {message}");
         });
 
         Self { state }
@@ -56,7 +52,7 @@ impl DiagnosticsHandle {
             diagnostics.last_surface_error = Some(message.to_owned());
         }
         if should_log {
-            web_sys::console::warn_1(&JsValue::from_str(&format!("wgpu surface: {message}")));
+            warn!("wgpu surface: {message}");
         }
     }
 

@@ -1,0 +1,24 @@
+[package]
+name = "rbrender"
+description = "Platform-independent wgpu playfield renderer for RecollectBeat"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rbviewer-core = { path = "../rbviewer-core" }
+bytemuck = { version = "1", features = ["derive"] }
+log = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# The web viewer runs wgpu's WebGL2 backend; native builds (Android player, desktop tools) get
+# Vulkan and GLES. Both declarations describe the same wgpu version, so a build that pulls in
+# this crate twice never sees two copies.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wgpu = { version = "=30.0.2", default-features = false, features = ["std", "webgl", "wgsl"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+wgpu = { version = "=30.0.2", default-features = false, features = ["std", "wgsl", "vulkan", "gles"] }
+pollster = "1"

@@ -16,7 +16,8 @@ REFLEC BEAT 悠久のリフレシア 的 Android 纯玩法模拟器（对标 Ast
 | `crates/rbtools` | 开发工具 CLI：`ply2json` / `verify` / `golden` / `batch` / `stats` |
 | `crates/rbsim` | 玩法模拟核心：60Hz 定步长、装载、运动、判定、计分、对手 |
 | `crates/rbviewer-core` | 网页端/原生共用的播放核心：场景提取、布局变换、街机比对 |
-| `crates/rbviewer-web` | wasm 绑定与 wgpu 渲染（平台依赖只在 wasm32 下编译） |
+| `crates/rbrender` | 平台无关的 wgpu 渲染管线（WGSL、实例、皮肤 atlas），web 与 Android 共用；只换 surface |
+| `crates/rbviewer-web` | wasm 绑定与 canvas surface；平台依赖只在 wasm32 下编译，管线本体在 `rbrender` |
 | `viewer/www` | 网页静态资产（HTML/CSS/JS）；`www/pkg/` 是 wasm 构建产物，不入库 |
 | `viewer/scripts` | 本地服务 `serve.py` 与素材导出器 `export_*.py`（只写仓库外） |
 | `viewer/tests` | 浏览器端到端测试与合成谱面 fixture |
@@ -45,7 +46,7 @@ REFLEC BEAT 悠久のリフレシア 的 Android 纯玩法模拟器（对标 Ast
 ```sh
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
-cargo test                                  # 无游戏数据时 real-data 测试自动跳过
+cargo test                                  # 无游戏数据时 real-data 测试自动跳过；主机会原生编译 wgpu（rbrender）
 RB_ARCADE_PLY_DIR=/path/to/data/sound/ply2 cargo test   # 真数据 golden（数据版本固定）
 
 # 网页端（wasm 构建需要 wasm32-unknown-unknown 与 wasm-bindgen 0.2.130）

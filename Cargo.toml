@@ -5,6 +5,7 @@ members = [
     "crates/rbtools",
     "crates/rbsim",
     "crates/rbviewer-core",
+    "crates/rbrender",
     "crates/rbviewer-web",
 ]
 

@@ -294,7 +294,8 @@ RB_CHART_DIR=/home/.../community cargo test -p rbviewer-core --test playback
 | 路径                                        | 内容                                                                                  |
 | ------------------------------------------- | ------------------------------------------------------------------------------------- |
 | `crates/rbviewer-core`                      | 平台无关的播放层：时间→步、场景提取、游戏/AutoPlay/预览模式、密度时间轴、街机采样比对 |
-| `crates/rbviewer-web`                       | wasm-bindgen 入口、wgpu 渲染器、WGSL、`timeline_json`                                 |
+| `crates/rbviewer-web`                       | wasm-bindgen 入口、canvas surface、`timeline_json`                                  |
+| `crates/rbrender`                          | 平台无关的 wgpu 渲染器与 WGSL（web 与 Android 共用，只换 surface）                  |
 | `www/`                                      | 前端：曲库、播放条、设置面板、HUD、WebAudio 时钟、曲包服务                            |
 | `scripts/`                                  | `build.sh`、`dev.sh`、只读开发服务器                                                  |
 | `scripts/export_skin.py`                    | 从本机原版 IFS 导出 note/判定线 atlas 到仓库外                                        |

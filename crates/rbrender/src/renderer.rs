@@ -2,22 +2,21 @@
 //!
 //! Instances are either solid rounded rectangles (lane guides, borders, fallback notes) or textured
 //! quads from an optional skin atlas. The skin is exported from the installed arcade game into a
-//! directory **outside this repository** by `scripts/export_skin.py`; the repository contains no
-//! arcade art. Without a skin the viewer falls back to labelled geometry.
+//! directory **outside this repository** by `viewer/scripts/export_skin.py`; the repository contains
+//! no arcade art. Without a skin the renderer falls back to labelled geometry.
 //!
 //! The web build selects wgpu's WebGL2 backend because it is available in every current browser;
-//! the same shader, pipeline layout and instance data are what the Android game will use with a
-//! Vulkan/GLES surface.
+//! the same shader, pipeline layout and instance data serve the Android player with a Vulkan/GLES
+//! surface. Platform shells create the [`wgpu::Instance`] and the [`wgpu::Surface`]; everything
+//! after that is shared.
 
 use std::mem::size_of;
 
 use bytemuck::{Pod, Zeroable};
 use rbviewer_core::layout::{playfield_rect, view_transform};
 use rbviewer_core::Scene;
-use wasm_bindgen::JsValue;
-use web_sys::HtmlCanvasElement;
 
-use crate::app::js_error;
+use crate::RenderInitError;
 
 mod background;
 mod background_cache;
@@ -133,46 +132,72 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    pub async fn new(canvas: HtmlCanvasElement) -> Result<Renderer, JsValue> {
-        let width = canvas.width().max(1);
-        let height = canvas.height().max(1);
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::GL,
-            ..wgpu::InstanceDescriptor::new_without_display_handle()
-        });
-        let surface = instance
-            .create_surface(wgpu::SurfaceTarget::Canvas(canvas))
-            .map_err(|e| js_error(format!("canvas surface: {e}")))?;
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                compatible_surface: Some(&surface),
-                force_fallback_adapter: false,
-                ..Default::default()
-            })
-            .await
-            .map_err(|e| {
-                js_error(format!(
-                    "no WebGL2 adapter ({e}); enable hardware acceleration or try another browser"
-                ))
-            })?;
-        let info = adapter.get_info();
-        let backend = format!("{:?} / {}", info.backend, info.name);
-
+    /// Web entry point: the browser has no blocking device request, so the adapter and device are
+    /// requested asynchronously before the shared set-up runs. WebGL2 downlevel limits.
+    #[cfg(target_arch = "wasm32")]
+    pub async fn new_web(
+        instance: &wgpu::Instance,
+        surface: wgpu::Surface<'static>,
+        width: u32,
+        height: u32,
+    ) -> Result<Renderer, RenderInitError> {
+        let adapter = request_adapter(instance, &surface).await.map_err(|e| {
+            RenderInitError::NoAdapter(format!(
+                "no WebGL2 adapter ({e}); enable hardware acceleration or try another browser"
+            ))
+        })?;
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
-                label: Some("rbviewer"),
+                label: Some("rbrender"),
                 required_features: wgpu::Features::empty(),
                 required_limits: wgpu::Limits::downlevel_webgl2_defaults(),
                 ..Default::default()
             })
             .await
-            .map_err(|e| js_error(format!("device request: {e}")))?;
+            .map_err(|e| RenderInitError::Device(format!("device request: {e}")))?;
+        Renderer::from_device(device, queue, surface, &adapter, width, height)
+    }
+
+    /// Native entry point (Android player, desktop tools): blocking adapter/device request with
+    /// GLES3-class downlevel limits, so one pipeline description runs on Vulkan and GLES alike.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn new(
+        instance: &wgpu::Instance,
+        surface: wgpu::Surface<'static>,
+        width: u32,
+        height: u32,
+    ) -> Result<Renderer, RenderInitError> {
+        let adapter = pollster::block_on(request_adapter(instance, &surface)).map_err(|e| {
+            RenderInitError::NoAdapter(format!("no Vulkan/GLES adapter for this surface ({e})"))
+        })?;
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("rbrender"),
+            required_features: wgpu::Features::empty(),
+            required_limits: wgpu::Limits::downlevel_defaults(),
+            ..Default::default()
+        }))
+        .map_err(|e| RenderInitError::Device(format!("device request: {e}")))?;
+        Renderer::from_device(device, queue, surface, &adapter, width, height)
+    }
+
+    /// Shared set-up once a device exists; synchronous on every platform.
+    fn from_device(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        surface: wgpu::Surface<'static>,
+        adapter: &wgpu::Adapter,
+        width: u32,
+        height: u32,
+    ) -> Result<Renderer, RenderInitError> {
+        let width = width.max(1);
+        let height = height.max(1);
+        let info = adapter.get_info();
+        let backend = format!("{:?} / {}", info.backend, info.name);
         let diagnostics = DiagnosticsHandle::new(&device);
 
         let mut config = surface
-            .get_default_config(&adapter, width, height)
-            .ok_or_else(|| js_error("surface has no usable configuration"))?;
+            .get_default_config(adapter, width, height)
+            .ok_or_else(|| RenderInitError::Surface("no usable configuration".into()))?;
         config.desired_maximum_frame_latency = 2;
         surface.configure(&device, &config);
         let surface_srgb = config.format.is_srgb();
@@ -413,6 +438,16 @@ impl Renderer {
         }
     }
 
+    /// Swapchain depth (frames the presenter may queue). The default is 2; a latency-sensitive
+    /// player may lower it to 1 where the platform allows. Reconfigures the surface.
+    pub fn set_maximum_frame_latency(&mut self, frames: u32) {
+        let frames = frames.clamp(1, 3);
+        if self.config.desired_maximum_frame_latency != frames {
+            self.config.desired_maximum_frame_latency = frames;
+            self.surface.configure(&self.device, &self.config);
+        }
+    }
+
     pub fn resize(&mut self, width: u32, height: u32) {
         if width == 0 || height == 0 {
             return;
@@ -529,6 +564,20 @@ impl Renderer {
     pub fn diagnostics_json(&self) -> String {
         self.diagnostics.json()
     }
+}
+
+async fn request_adapter(
+    instance: &wgpu::Instance,
+    surface: &wgpu::Surface<'_>,
+) -> Result<wgpu::Adapter, wgpu::RequestAdapterError> {
+    instance
+        .request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            compatible_surface: Some(surface),
+            force_fallback_adapter: false,
+            ..Default::default()
+        })
+        .await
 }
 
 fn create_white_texture(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Texture {

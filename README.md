@@ -18,7 +18,8 @@ REFLEC BEAT 悠久のリフレシア 的纯玩法模拟器（对标 AstroDX 之�
 | `crates/rbsim` | 玩法模拟核心：60 Hz 定步长、装载、运动、判定、计分、对手 |
 | `crates/rbtools` | 开发工具 CLI：`ply2json` / `verify` / `golden` / `batch` / `stats` |
 | `crates/rbviewer-core` | 网页端与原生共用的播放核心：场景提取、布局变换、街机比对 |
-| `crates/rbviewer-web` | wasm 绑定与 wgpu 渲染（平台依赖只在 wasm32 下编译） |
+| `crates/rbrender` | 平台无关的 wgpu 渲染管线（WGSL、实例、皮肤 atlas），web 与 Android 共用 |
+| `crates/rbviewer-web` | wasm 绑定与 canvas surface（平台依赖只在 wasm32 下编译） |
 | `viewer/www` | 网页静态资产；`www/pkg/` 为 wasm 构建产物，不入库 |
 | `viewer/scripts` | 本地服务 `serve.py` 与素材导出器 `export_*.py`（只写仓库外） |
 | `viewer/tests` | 浏览器端到端测试与合成谱面 fixture |

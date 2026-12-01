@@ -12,7 +12,7 @@ viewer 不是正式游戏，唯一的目的是把正式游戏的**核心技术�
 | 谱面格式/校验 | `crates/rbchart` | 同一 crate | 路径依赖/同 workspace，原样 |
 | 装载、路线、判定、计分 | `crates/rbsim` | 同一 crate | 路径依赖/同 workspace，原样 |
 | 播放光标、场景提取、布局变换、街机比对 | `rbviewer-core` | 同层 | 原样（不依赖 wasm/设备） |
-| 渲染 | `rbviewer-web` 的 wgpu 30.0.2 + WGSL | 同一套管线，Vulkan/GLES surface | 管线、着色器、实例格式、768×1360 变换原样；surface 创建替换 |
+| 渲染 | `rbrender` 的 wgpu 30.0.2 + WGSL（`rbviewer-web` 只做 canvas surface） | 同一个 `rbrender`，Vulkan/GLES surface | 管线、着色器、实例格式、768×1360 变换原样；surface 创建替换 |
 | 皮肤/贴图 | `scripts/export_skin.py` + atlas/roles + wgpu 纹理绑定 | 同一 atlas/manifest 格式，Vulkan/GLES 纹理 | 导出脚本、atlas 格式、角色映射、采样管线原样；资源由正式工程自行导出/打包 |
 | 时间 | 浏览器 WebAudio 时钟 / `performance.now()` | AAudio + `AChoreographer`，音频为权威时钟 | 只复用接口形状：调用方给时间，核心换算步 |
 | 输入 | 无（播放验证） | 触摸事件时间戳 → 逻辑步 | AutoPlay 由 `Sim::new_autoplay` 直接判定，可用于练习/演示模式 |

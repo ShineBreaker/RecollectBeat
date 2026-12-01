@@ -60,8 +60,8 @@ RB_DATA_DIR=/path/to/recollectbeat RB_FIXTURE_DIR=/path/to/fixtures node tests/b
 ## 代码约定
 
 - `rbviewer-core` 不读墙钟、不碰设备、不依赖 wasm；时间由调用方传入。
-- 平台相关依赖（wasm-bindgen、wgpu、web-sys）只放在 `target.'cfg(target_arch = "wasm32")'` 下，
-  `cargo test` 在主机上不编译 wgpu。
+- 平台相关依赖（wasm-bindgen、web-sys）只放在 `target.'cfg(target_arch = "wasm32")'` 下；wgpu 管线在
+  `rbrender` 里平台无关（web 用 webgl feature，原生用 vulkan/gles），`cargo test` 在主机会原生编译它。
 - 谱面 `side` 是谱面半侧；本地侧由 `player_side` 决定，不要写死。
 - Web 默认 AutoPlay 是前端默认值；`rbviewer-core` 的 `Options::default` 仍是 Game，不要为了
   页面默认值改核心默认值（原生 helper 和 arcade 测试依赖 Game）。

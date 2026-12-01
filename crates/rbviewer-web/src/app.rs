@@ -4,15 +4,54 @@
 //! the authoritative play time; this module converts that to logic steps, renders the resulting
 //! scene and returns JSON snapshots for the DOM overlay and the browser tests.
 
+use log::{Level, LevelFilter, Metadata, Record};
+use rbrender::Renderer;
 use rbviewer_core::{CaptureObs, Mode, Options, Playback, Scene};
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
-use crate::render::Renderer;
-
 pub(crate) fn js_error(message: impl Into<String>) -> JsValue {
     JsValue::from_str(&message.into())
+}
+
+/// Forwards `log` records from `rbrender` (surface errors, device loss) to the browser console.
+struct ConsoleLogger;
+
+impl log::Log for ConsoleLogger {
+    fn enabled(&self, metadata: &Metadata) -> bool {
+        metadata.level() <= Level::Warn
+    }
+
+    fn log(&self, record: &Record) {
+        if !self.enabled(record.metadata()) {
+            return;
+        }
+        let message = JsValue::from_str(&format!("{}: {}", record.target(), record.args()));
+        match record.level() {
+            Level::Error => web_sys::console::error_1(&message),
+            _ => web_sys::console::warn_1(&message),
+        }
+    }
+
+    fn flush(&self) {}
+}
+
+/// Creates the WebGL2 instance and canvas surface, then hands them to the shared renderer. The
+/// surface step is the only part of the pipeline that is web-specific.
+async fn create_renderer(canvas: HtmlCanvasElement) -> Result<Renderer, JsValue> {
+    let width = canvas.width().max(1);
+    let height = canvas.height().max(1);
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::GL,
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let surface = instance
+        .create_surface(wgpu::SurfaceTarget::Canvas(canvas))
+        .map_err(|e| js_error(format!("canvas surface: {e}")))?;
+    Renderer::new_web(&instance, surface, width, height)
+        .await
+        .map_err(|e| js_error(e.to_string()))
 }
 
 #[derive(Clone, Copy)]
@@ -70,7 +109,9 @@ pub struct Viewer {
 #[wasm_bindgen]
 pub async fn create_viewer(canvas: HtmlCanvasElement) -> Result<Viewer, JsValue> {
     console_error_panic_hook::set_once();
-    let renderer = Renderer::new(canvas).await?;
+    let _ = log::set_boxed_logger(Box::new(ConsoleLogger))
+        .map(|()| log::set_max_level(LevelFilter::Warn));
+    let renderer = create_renderer(canvas).await?;
     let mut viewer = Viewer {
         renderer,
         playback: None,
