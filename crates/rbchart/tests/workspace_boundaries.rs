@@ -18,6 +18,8 @@ const ALLOWED_WORKSPACE_DEPS: &[(&str, &[&str])] = &[
     // shells; it never depends on a shell.
     ("rbrender", &["rbviewer-core"]),
     ("rbviewer-web", &["rbrender", "rbviewer-core"]),
+    // Time: pure clock arithmetic, no workspace dependencies.
+    ("rbtime", &[]),
     // Platform shells sit on the presentation layer and never become dependencies of it.
     ("rbandroid", &["rbrender"]),
 ];

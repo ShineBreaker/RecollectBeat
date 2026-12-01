@@ -1,0 +1,13 @@
+[package]
+name = "rbtime"
+description = "Clock-domain mapping for the RecollectBeat runtime: audio anchors to chart time"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+log = "0.4"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

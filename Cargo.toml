@@ -8,6 +8,7 @@ members = [
     "crates/rbrender",
     "crates/rbviewer-web",
     "crates/rbandroid",
+    "crates/rbtime",
 ]
 
 [workspace.package]
