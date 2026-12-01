@@ -1,7 +1,7 @@
 // DOM view for song cards in the viewer library.
 //
 // This module owns card structure and difficulty-dependent decoration. Selection state and list
-// filtering remain in the page so card events can call back into the playback workflow.
+// filtering belong to the library view so card events can call back into the playback workflow.
 
 import { DIFFS, DIFF_NAMES, preferredDiff } from './library.mjs';
 import { createDifficultyDigits } from './difficulty.mjs';

@@ -1,7 +1,7 @@
 // ReflecBeat Viewer front end.
 //
 // The Rust/wasm side owns chart parsing, the runtime table, the 60 Hz stepping, the judgement and
-// the wgpu draw. This file owns only the platform clock, the song library and the DOM:
+// the wgpu draw. This file coordinates the platform clock, playback workflow and page-level DOM:
 //
 //   performance.now() or audio.currentTime  ->  viewer.advance(time)
 //
@@ -27,6 +27,7 @@ import { cycleLoop, normalizeLoop } from './loop.mjs';
 import { advanceClock, resolveBoundary } from './transport.mjs';
 import { parseViewerUrl, songUrl } from './url.mjs';
 import { TimelineView } from './timeline-view.mjs';
+import { LibraryView } from './library-view.mjs';
 import {
   controlsFromSnapshot,
   normalizeMode,
@@ -67,7 +68,6 @@ const state = {
   lastStatus: '',
   skin: null,
   ab: { a: null, b: null },
-  filters: { query: '', version: '', diff: '', sort: 'title' },
   timelineDragging: false,
   hoverTime: null,
   settingsOpen: false,
@@ -79,6 +79,26 @@ const state = {
   lastReportedDiagnostic: '',
 };
 
+const cardView = new SongCardView({ coverUrl, uiUrl });
+const libraryView = new LibraryView({
+  catalog,
+  cardView,
+  list: $('songList'),
+  empty: $('libraryEmpty'),
+  count: $('libraryCount'),
+  controls: {
+    search: $('search'),
+    version: $('versionFilter'),
+    diff: $('diffFilter'),
+    sort: $('sort'),
+    reset: $('resetFilters'),
+  },
+  getBrowse: () => state.browse,
+  getSelection: () => state.selection,
+  onSelect: selectBrowse,
+  onDecide: decidePlay,
+});
+
 const detailView = new DetailView({
   catalog,
   coverUrl,
@@ -89,13 +109,11 @@ const detailView = new DetailView({
   getTrackMeta: () => state.trackMeta,
   onBrowseChange: (browse) => {
     state.browse = browse;
-    markSelection();
-    refreshCards(browse.id);
+    libraryView.syncSelection(browse.id);
     detailView.render();
   },
   onDecide: decidePlay,
 });
-const cardView = new SongCardView({ coverUrl, uiUrl });
 const timelineView = new TimelineView({
   canvas: $('timeline'),
   wrap: $('timelineWrap'),
@@ -238,7 +256,7 @@ async function main() {
     library: () => ({
       source: catalog.source,
       total: catalog.songs.length,
-      shown: catalog.filtered(state.filters).length,
+      shown: libraryView.filteredCount(),
       charts: catalog.chartCount(),
       type4: catalog.type4ChartCount(),
       audio: catalog.audioCount(),
@@ -294,24 +312,11 @@ async function handleUrlParams() {
   if (route.settings) setSettingsOpen(true);
   if (route.speed != null) setSpeed(route.speed);
   if (route.hiSpeed != null) $('hiSpeed').value = String(route.hiSpeed);
-  if (route.filters.query != null) {
-    $('search').value = route.filters.query;
-    state.filters.query = route.filters.query;
-  }
-  if (route.filters.version != null) {
-    $('versionFilter').value = route.filters.version;
-    state.filters.version = route.filters.version;
-  }
-  if (route.filters.diff != null) {
-    $('diffFilter').value = route.filters.diff;
-    state.filters.diff = route.filters.diff;
-  }
-  if (route.filters.sort != null) {
-    $('sort').value = route.filters.sort;
-    state.filters.sort = route.filters.sort;
-  }
+  libraryView.setFilters(
+    Object.fromEntries(Object.entries(route.filters).filter(([, value]) => value != null)),
+  );
   if (route.filtersChanged) {
-    renderLibrary();
+    libraryView.render();
   }
   await applyOptions();
 
@@ -538,8 +543,7 @@ async function loadChartFromPath(path, meta = null) {
       };
       state.selection = { id: found.song.id, diff: found.diff };
       state.browse = { id: found.song.id, diff: found.diff };
-      markSelection();
-      refreshCards(found.song.id);
+      libraryView.syncSelection(found.song.id);
       detailView.render();
     }
   }
@@ -563,12 +567,10 @@ async function loadSong(song, diff) {
     level: chart.level ?? null,
     path: chart.path,
   };
-  markSelection();
-  refreshCards(song.id);
+  libraryView.syncSelection(song.id);
   detailView.render();
   updateTrackLabel();
-  const row = document.querySelector(`.song[data-song="${cssEscape(song.id)}"]`);
-  if (row) row.scrollIntoView({ block: 'nearest' });
+  libraryView.reveal(song.id);
   try {
     const loaded = await loadChartFromPath(chart.path, state.trackMeta);
     loadSongAudio(song);
@@ -754,54 +756,7 @@ async function initLibrary() {
     $('librarySource').textContent = '';
     $('libraryStats').textContent = '未导出曲库';
   }
-  renderLibrary();
-}
-
-let renderQueued = false;
-function scheduleRender() {
-  if (renderQueued) return;
-  renderQueued = true;
-  requestAnimationFrame(() => {
-    renderQueued = false;
-    renderLibrary();
-  });
-}
-
-function renderLibrary() {
-  const list = catalog.filtered(state.filters);
-  const fragment = document.createDocumentFragment();
-  for (const song of list) fragment.appendChild(cardView.create(song, state.browse, state.selection));
-  $('songList').replaceChildren(fragment);
-  $('libraryEmpty').classList.toggle('hidden', list.length > 0);
-  const filtered = state.filters.query || state.filters.version || state.filters.diff;
-  $('libraryCount').textContent = filtered
-    ? `${list.length} / ${catalog.songs.length} 首`
-    : `${catalog.songs.length} 首`;
-  markSelection();
-  // 横向压缩需要布局完成后才能量 scrollWidth
-  requestAnimationFrame(() => {
-    for (const row of $('songList').children) {
-      squeezeText(row.querySelector('.song-title'));
-      squeezeText(row.querySelector('.song-artist'));
-    }
-  });
-}
-
-/// 原版的曲名/艺术家不省略,而是横向压缩到框内(天ノ弱 vs KOROBUSHKA 的字宽差可见)。
-/// 用 scaleX 实现,压缩下限 55%,再压不住才截断。
-function squeezeText(el) {
-  el.style.transform = '';
-  const overflow = el.scrollWidth - el.clientWidth;
-  if (overflow <= 0) return;
-  const ratio = Math.max(0.55, el.clientWidth / el.scrollWidth);
-  el.style.transform = `scaleX(${ratio.toFixed(3)})`;
-}
-
-function markSelection() {
-  const selected = state.browse;
-  for (const row of $('songList').children) {
-    row.classList.toggle('active', Boolean(selected && row.dataset.song === selected.id));
-  }
+  libraryView.render();
 }
 
 // ---------------------------------------------------------------- detail panel
@@ -826,17 +781,9 @@ function selectBrowse(song) {
       diff: keep ?? (diffs.includes(preferredDiff(song)) ? preferredDiff(song) : diffs[0]),
     };
   }
-  markSelection();
-  refreshCards(song.id);
+  libraryView.syncSelection(song.id);
   detailView.render();
-  const row = document.querySelector(`.song[data-song="${cssEscape(song.id)}"]`);
-  if (row) row.scrollIntoView({ block: 'nearest' });
-}
-
-function refreshCards(songId) {
-  const song = catalog.findSong(songId);
-  const row = document.querySelector(`.song[data-song="${cssEscape(songId)}"]`);
-  if (song && row) cardView.update(row, song, state.browse, state.selection);
+  libraryView.reveal(song.id);
 }
 
 function decidePlay() {
@@ -1147,6 +1094,7 @@ function measureLayout() {
 // ---------------------------------------------------------------- UI wiring
 
 function bindUi() {
+  libraryView.bind();
   $('openChart').addEventListener('click', () => $('chartFile').click());
   $('chartFile').addEventListener('change', async () => {
     const file = $('chartFile').files?.[0];
@@ -1154,7 +1102,7 @@ function bindUi() {
     try {
       state.trackMeta = null;
       state.selection = null;
-      markSelection();
+      libraryView.markSelection();
       await loadChartText(await file.text(), file.name);
     } catch {
       /* the status line already shows the error */
@@ -1242,57 +1190,6 @@ function bindUi() {
     const [seed] = crypto.getRandomValues(new Uint32Array(1));
     $('seed').value = '0x' + seed.toString(16).padStart(8, '0');
     applyOptions();
-  });
-
-  $('search').addEventListener('input', () => {
-    state.filters.query = $('search').value;
-    scheduleRender();
-  });
-  $('versionFilter').addEventListener('change', () => {
-    state.filters.version = $('versionFilter').value;
-    scheduleRender();
-  });
-  $('diffFilter').addEventListener('change', () => {
-    state.filters.diff = $('diffFilter').value;
-    scheduleRender();
-  });
-  $('sort').addEventListener('change', () => {
-    state.filters.sort = $('sort').value;
-    scheduleRender();
-  });
-  $('resetFilters').addEventListener('click', () => {
-    $('search').value = '';
-    $('versionFilter').value = '';
-    $('diffFilter').value = '';
-    $('sort').value = 'title';
-    state.filters = { query: '', version: '', diff: '', sort: 'title' };
-    scheduleRender();
-  });
-
-  $('songList').addEventListener('click', (event) => {
-    const row = event.target.closest('.song');
-    if (!row) return;
-    const song = catalog.findSong(row.dataset.song);
-    if (song) selectBrowse(song);
-  });
-  $('songList').addEventListener('dblclick', (event) => {
-    const row = event.target.closest('.song');
-    if (!row) return;
-    const song = catalog.findSong(row.dataset.song);
-    if (song) {
-      if (state.browse?.id !== song.id) selectBrowse(song);
-      decidePlay();
-    }
-  });
-  $('songList').addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    const row = event.target.closest('.song');
-    if (!row) return;
-    event.preventDefault();
-    const song = catalog.findSong(row.dataset.song);
-    if (!song) return;
-    if (event.key === 'Enter' && state.browse?.id === song.id) decidePlay();
-    else selectBrowse(song);
   });
 
   $('decide').addEventListener('click', decidePlay);
@@ -1417,8 +1314,7 @@ function bindUi() {
         const song = state.browse ? catalog.findSong(state.browse.id) : null;
         if (song?.charts?.[action.diff]) {
           state.browse = { id: song.id, diff: action.diff };
-          markSelection();
-          refreshCards(song.id);
+          libraryView.syncSelection(song.id);
           detailView.render();
         }
         break;
@@ -1459,7 +1355,7 @@ function bindUi() {
       try {
         state.trackMeta = null;
         state.selection = null;
-        markSelection();
+        libraryView.markSelection();
         await loadChartText(await json.text(), json.name);
       } catch {
         /* status line already updated */
@@ -1494,10 +1390,6 @@ function updateUrl(songId, diff) {
   } catch {
     /* file:// or a sandboxed document */
   }
-}
-
-function cssEscape(value) {
-  return window.CSS?.escape ? CSS.escape(value) : String(value).replace(/["\\]/g, '\\$&');
 }
 
 let statusTimer = 0;
