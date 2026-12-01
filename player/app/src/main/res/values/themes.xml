@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark NoActionBar base: the Compose Material 3 theme draws everything; this only avoids a white flash. -->
+    <style name="Theme.RecollectBeat" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#1A1612</item>
+        <item name="android:statusBarColor">#1A1612</item>
+        <item name="android:navigationBarColor">#1A1612</item>
+    </style>
+</resources>

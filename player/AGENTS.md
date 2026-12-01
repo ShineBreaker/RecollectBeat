@@ -1,0 +1,93 @@
+# AGENTS.md — player/（Android 客户端）
+
+## 定位
+
+RecollectBeat 的 Android 游玩客户端：Kotlin + Jetpack Compose（Material 3 Expressive）做应用壳，
+Rust（`crates/rbandroid` → `rbrender` → `rbviewer-core` / `rbsim`）做游玩区渲染与后续的游玩逻辑。
+仓库根的 `AGENTS.md` 与 `viewer/docs/reuse.md` 规定复用边界：壳只负责生命周期、Surface、输入时间戳、
+音频设备与界面，不写业务逻辑。
+
+用户决定（2026-12-01）：Compose 壳；工程放在仓库内 `player/`；minSdk **31**；先在 Waydroid 验证，
+真机（Android 16 / 120 Hz）等软件成形后再测；手机端界面贴图复用 Material 3 Expressive 的设计风格与
+可用素材，选歌界面布局参考 web 端（`viewer/www/`，SVG 可直接用）；音效优先无版权来源。
+
+## 工具链（本机 Guix，与 `~/Projects/apps/android/dakala` 同一配方）
+
+| 项 | 版本 / 位置 |
+|---|---|
+| JDK | 25（`JAVA_HOME` 指向 guix `openjdk:jdk` 的 store 路径，含 javac） |
+| Gradle / AGP | 9.3.1（wrapper）/ 9.1.1 |
+| Kotlin / Compose | 2.3.10 / BOM 2025.12.01，material3 **1.5.0-beta02**（M3E 正式组件只在 1.5.x 线） |
+| compileSdk / targetSdk / minSdk | 37.2 / 36 / 31 |
+| Android SDK / NDK | `ANDROID_HOME=/home/brokenshine/Programs/Android/SDK`，NDK 28.2.13676358 |
+| Rust | 仓库内隔离工具链：`source .agents/workfile/toolchain/env.sh`（rustc 1.100，含两个 Android target） |
+| GRADLE_USER_HOME | 默认 `~/.local/share/gradle`（已缓存发行版与 AGP/Kotlin/Compose 制品） |
+
+网络：本机到 dl.google.com、repo.maven.apache.org、services.gradle.org、github.com、crates.io 的 TLS
+会被重置。`settings.gradle.kts` 已把阿里云镜像排在 `google()`/`mavenCentral()` 之前（`CI=true` 时不加）；
+`~/.local/share/gradle/init.d/aliyun-google-maven.gradle` 兜底；cargo 用 rsproxy 源替换
+（`.agents/workfile/toolchain/cargo/config.toml`）；rustup 组件走 `RUSTUP_DIST_SERVER=https://rsproxy.cn`。
+
+`tools/aapt2/aapt2`：Guix/Nix 非 FHS 布局下 AGP 自带的 aapt2 起不来，`gradlew` 通过
+`android.aapt2FromMavenOverride` 指到这个 wrapper。
+
+## 构建
+
+```sh
+cd player
+./gradlew :app:assembleDebug          # 先跑 scripts/build-rust.sh（两个 ABI），再打包
+./gradlew :app:assembleDebug -PskipRust=true   # 复用上次的 .so
+adb install -r app/build/outputs/apk/debug/app-debug.apk      # 真机
+```
+
+`buildRust` 任务把 `Cargo.toml`、`Cargo.lock`、`crates/` 声明为输入，Rust 源码一改就会重编；
+产物在 `app/build/generated/jniLibs/{arm64-v8a,x86_64}/librecollectbeat_player.so`，不入库。
+Release 用 `CARGO_PROFILE_RELEASE_PANIC=abort`（脚本内设置）：panic 不得跨 JNI 展开。
+
+## JNI 契约（`RbPlayer.kt` ↔ `crates/rbandroid/src/jni_bridge.rs`）
+
+| Kotlin | Rust 导出 | 说明 |
+|---|---|---|
+| `nativeVersion(): String` | `Java_io_recollectbeat_player_RbPlayer_nativeVersion` | 构建标识，占位屏显示 |
+| `nativeInit()` | `…_nativeInit` | 装 `android_logger`，启动渲染线程；`RbApp.onCreate` 调一次 |
+| `nativeSetSurface(Surface?)` | `…_nativeSetSurface` | `SurfaceView` 创建/销毁时传窗口或 `null` |
+
+改名必须两侧同步。渲染线程自带 `ALooper`，`AChoreographer_postFrameCallback64` 节拍；命令走 mpsc，
+唤醒走管道。所有进入 Rust 的时间戳统一为 `CLOCK_MONOTONIC` 纳秒。
+
+## 在 Waydroid 上验证
+
+```sh
+waydroid session start            # 前台进程，放后台跑
+waydroid show-full-ui             # 必须开：没有窗口时容器会被 FROZEN，adbd 跟着冻住
+adb connect 192.168.240.112:5555  # 首次需授权：把 ~/.android/adbkey.pub 写进
+                                  # ~/.local/share/waydroid/data/misc/adb/adb_keys（属主 1000:2000，0640）后重启会话
+adb push app-debug.apk /data/local/tmp/rb.apk && adb shell pm install -r -g /data/local/tmp/rb.apk
+adb logcat -s RecollectBeat       # 看到 "presenter ready: Vulkan / … on WxH" 即渲染线程就绪
+```
+
+- 不要用流式 `adb install`：在 Waydroid 上会把 adbd 的 sync 服务堵死，之后 push/shell 全挂，只能重启会话。
+- 固定用一个 adb（本机 Guix 的 36 与 SDK platform-tools 的 41 会互相杀 server）。
+- Waydroid 桌面模式的任务栏会盖住窗口底部，不是应用的 insets 问题。
+- `waydroid shell` / `logcat` 需要 root，不用；走 adb。
+
+## 目录
+
+```
+player/
+  app/src/main/java/io/recollectbeat/player/
+    RbPlayer.kt        JNI 契约
+    RbSurfaceView.kt   承载 Rust 渲染的 SurfaceView（不处理手势）
+    RbApp.kt           Application：nativeInit
+    MainActivity.kt    A0 占位屏（A2 换成选歌）
+    ui/Theme.kt        M3E 主题占位（羊皮纸/金色，MotionScheme.expressive()）
+  scripts/build-rust.sh  Rust 交叉编译 → jniLibs
+  tools/aapt2/aapt2      Guix/Nix aapt2 wrapper
+```
+
+## 约定
+
+- Kotlin 侧只做壳：不写判定、计分、时间换算；这些在 Rust。
+- 输入走 `SurfaceView.onTouchEvent` → JNI 直通（带硬件时间戳），不经 Compose 手势层。
+- 不把原版素材、系统音效放进 `res/`；素材许可记在根 `docs/assets.md`。
+- 提交前：`./gradlew :app:assembleDebug` 通过，且根目录 `cargo fmt --check` / `clippy` / `test` 绿。

@@ -1,0 +1,16 @@
+# Gradle
+.gradle/
+.kotlin/
+build/
+
+# Machine-local SDK path and signing material
+local.properties
+*.keystore
+keystore.properties
+
+# Rust outputs copied by scripts/build-rust.sh
+app/build/generated/jniLibs/
+
+# APK/AAB
+*.apk
+*.aab

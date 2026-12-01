@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Two judgement lines and a note: a plain placeholder mark drawn for the launcher. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#F5E6C4"
+        android:pathData="M30,38 h48 a4,4 0 0 1 0,8 h-48 a4,4 0 0 1 0,-8 z" />
+    <path
+        android:fillColor="#F5E6C4"
+        android:pathData="M30,62 h48 a4,4 0 0 1 0,8 h-48 a4,4 0 0 1 0,-8 z" />
+    <path
+        android:fillColor="#E4573D"
+        android:pathData="M54,44 a10,10 0 1 1 0,20 a10,10 0 1 1 0,-20 z" />
+</vector>
