@@ -101,6 +101,15 @@ const INSTANCE_ATTRS: [wgpu::VertexAttribute; 9] = [
     },
 ];
 
+/// Visual-style bundle handed to the scene instance builder every frame: the user's customize
+/// choices that affect drawing but never judgement.
+#[derive(Clone, Copy)]
+pub(super) struct VisualStyle {
+    pub object_scale: f32,
+    pub multi_fx: MultiFx,
+    pub lane_guide: bool,
+}
+
 /// Simultaneous-hit ring style (同時押しエフェクト): the arcade customize menu offers the flat
 /// gold ring (スタンダード) and the radiating flare ring (クラシック).
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -128,6 +137,7 @@ pub struct Renderer {
     backend: String,
     object_scale: f32,
     multi_fx: MultiFx,
+    lane_guide: bool,
     diagnostics: DiagnosticsHandle,
 }
 
@@ -319,6 +329,7 @@ impl Renderer {
             backend,
             object_scale: 1.0,
             multi_fx: MultiFx::Standard,
+            lane_guide: true,
             diagnostics,
         })
     }
@@ -337,6 +348,10 @@ impl Renderer {
         } else {
             MultiFx::Standard
         };
+    }
+
+    pub fn set_lane_guide(&mut self, enabled: bool) {
+        self.lane_guide = enabled;
     }
 
     pub fn backend(&self) -> &str {
@@ -477,8 +492,11 @@ impl Renderer {
                     scene,
                     self.surface_srgb,
                     skin,
-                    self.object_scale,
-                    self.multi_fx,
+                    VisualStyle {
+                        object_scale: self.object_scale,
+                        multi_fx: self.multi_fx,
+                        lane_guide: self.lane_guide,
+                    },
                 );
             }
         }

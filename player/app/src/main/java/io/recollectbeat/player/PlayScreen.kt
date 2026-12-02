@@ -195,6 +195,9 @@ fun PlayScreen(
     LaunchedEffect(songReady, settings.multiFxClassic) {
         if (songReady) RbPlayer.nativeSetMultiFxClassic(settings.multiFxClassic)
     }
+    LaunchedEffect(songReady, settings.laneGuide) {
+        if (songReady) RbPlayer.nativeSetLaneGuide(settings.laneGuide)
+    }
 
     // Live-apply the user's audio calibration; positive delays the chart against the audio.
     LaunchedEffect(songReady, settings.audioOffsetMs) {

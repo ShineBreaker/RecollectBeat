@@ -56,6 +56,9 @@ object RbPlayer {
     /** Selects the classic multi-press radiance instead of the flat ring. */
     external fun nativeSetMultiFxClassic(classic: Boolean)
 
+    /** Lane-guide beams announcing incoming objects per judgement slot. */
+    external fun nativeSetLaneGuide(enabled: Boolean)
+
     // PlayerSettings.lowLatencyAudio is persisted on the Kotlin side only; the Rust audio layer
     // does not consume it yet, so there is intentionally no JNI method for it.
 

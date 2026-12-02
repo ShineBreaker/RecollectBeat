@@ -20,6 +20,10 @@ pub struct SceneNote {
     pub local: bool,
     pub x: f32,
     pub y: f32,
+    /// Target pixel x on the judgement line (`RuntimeNote::target_point().0`). The renderer
+    /// uses it for the lane-guide beams and judgement-text anchors; -1 means unknown.
+    #[serde(skip_serializing)]
+    pub target_x: i32,
     /// Steps left until the target point; negative after passing it.
     pub c0: i32,
     /// Route counter (`FUN_100a3ea0` step count).
@@ -203,6 +207,7 @@ mod tests {
             local: true,
             x: 0.0,
             y: 0.0,
+            target_x: -1,
             c0: 0,
             counter: 0,
             waiting: false,

@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use rbviewer_core::Scene;
 
 use super::notes::{note_position, push_chain_links, push_note};
-use super::{Instance, MultiFx, Skin};
+use super::{Instance, Skin, VisualStyle};
 
 pub(super) struct SceneInstanceBuilder {
     chain_positions: HashMap<u32, ((f32, f32), bool, bool)>,
@@ -30,8 +30,7 @@ impl SceneInstanceBuilder {
         scene: &Scene,
         surface_srgb: bool,
         skin: Option<&Skin>,
-        object_scale: f32,
-        multi_fx: MultiFx,
+        style: VisualStyle,
     ) {
         self.chain_positions.clear();
         self.chain_positions.extend(
@@ -40,6 +39,9 @@ impl SceneInstanceBuilder {
                 .iter()
                 .map(|note| (note.index, (note_position(note), note.local, note.top))),
         );
+        if style.lane_guide {
+            push_lane_guides(out, scene, surface_srgb);
+        }
         push_chain_links(out, scene, surface_srgb, skin, &self.chain_positions);
 
         self.simultaneous_groups.clear();
@@ -61,8 +63,66 @@ impl SceneInstanceBuilder {
                 note,
                 surface_srgb,
                 skin,
-                object_scale,
-                simultaneous.then_some(multi_fx),
+                style.object_scale,
+                simultaneous.then_some(style.multi_fx),
+            );
+        }
+    }
+}
+
+/// Lane-guide beams (レーンガイド): a soft vertical pillar at every judgement-slot x that has
+/// an incoming object, announcing the lane before the note itself becomes readable. The arcade
+/// draws them pink for the local player; the exact fade curve is not established, so this uses
+/// a three-strip approximation (soft edge, mid fill, bright core) — a hand-authored
+/// approximation, not a measured original fact. One beam per distinct target x, driven by the
+/// nearest incoming object; objects already past their target point (`c0 <= 0`) no longer
+/// announce themselves.
+fn push_lane_guides(out: &mut Vec<Instance>, scene: &Scene, surface_srgb: bool) {
+    use super::primitives::push_rect;
+    let mut lanes: HashMap<(bool, i32), f32> = HashMap::new();
+    for note in &scene.notes {
+        if note.c0 <= 0 || note.head_done || note.target_x < 0 {
+            continue;
+        }
+        let key = (note.local, note.target_x);
+        let entry = lanes.entry(key).or_insert(note.c0 as f32);
+        *entry = entry.min(note.c0 as f32);
+    }
+    for &(local, target_x) in lanes.keys() {
+        let line = if local {
+            scene.geo.line_local as f32
+        } else {
+            scene.geo.line_opponent as f32
+        };
+        // The beam runs from the judgement line to the nearer auxiliary line of the same half.
+        let aux = if local {
+            scene.geo.aux_local as f32
+        } else {
+            scene.geo.aux_opponent as f32
+        };
+        let height = (line - aux).abs();
+        if height < 4.0 {
+            continue;
+        }
+        let center_y = (line + aux) / 2.0;
+        let x = target_x as f32;
+        // Pink for the local player, a dimmer cyan for the opponent, mirroring the judgement
+        // line colours.
+        let rgb = if local {
+            [1.0, 0.35, 0.6]
+        } else {
+            [0.45, 0.7, 1.0]
+        };
+        for (width, alpha) in [(14.0, 0.09), (8.0, 0.16), (3.0, 0.38)] {
+            push_rect(
+                out,
+                x,
+                center_y,
+                width,
+                height,
+                width * 0.5,
+                [rgb[0], rgb[1], rgb[2], alpha],
+                surface_srgb,
             );
         }
     }

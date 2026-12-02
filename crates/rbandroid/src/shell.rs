@@ -51,6 +51,8 @@ pub enum Command {
     SetObjectScale(f32),
     /// Classic vs flat simultaneous-press ring.
     SetMultiFxClassic(bool),
+    /// Lane-guide beams announcing incoming objects per judgement slot.
+    SetLaneGuide(bool),
     /// Decoded note/judgement skin; applies immediately and to every future presenter.
     SetSkin(Box<crate::skin::DecodedSkin>),
 }
@@ -98,6 +100,38 @@ static SFX_CONFIG: Mutex<session::SfxConfig> = Mutex::new(session::SfxConfig {
 
 pub fn sfx_config() -> session::SfxConfig {
     SFX_CONFIG.lock().map(|guard| *guard).unwrap_or_default()
+}
+
+/// Renderer-side visual options (note scale, multi-fx ring style, lane guides). Kept in a static
+/// for the same reason as the skin: surface rotation/recreation rebuilds the renderer, and the
+/// replacement presenter must not silently lose the user's settings.
+#[derive(Clone, Copy)]
+pub struct VisualConfig {
+    pub object_scale: f32,
+    pub multi_fx_classic: bool,
+    pub lane_guide: bool,
+}
+
+static VISUAL_CONFIG: Mutex<VisualConfig> = Mutex::new(VisualConfig {
+    object_scale: 1.0,
+    multi_fx_classic: false,
+    lane_guide: true,
+});
+
+fn install_visual_config(presenter: &mut Presenter) {
+    let config = VISUAL_CONFIG
+        .lock()
+        .map(|guard| *guard)
+        .unwrap_or(VisualConfig {
+            object_scale: 1.0,
+            multi_fx_classic: false,
+            lane_guide: true,
+        });
+    presenter.renderer.set_object_scale(config.object_scale);
+    presenter
+        .renderer
+        .set_multi_fx_classic(config.multi_fx_classic);
+    presenter.renderer.set_lane_guide(config.lane_guide);
 }
 
 fn install_skin(presenter: &mut Presenter) {
@@ -293,6 +327,7 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                     presenter = match Presenter::new(window) {
                         Ok(mut current) => {
                             install_skin(&mut current);
+                            install_visual_config(&mut current);
                             Some(current)
                         }
                         Err(message) => {
@@ -379,13 +414,27 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                     }
                 }
                 Ok(Command::SetObjectScale(scale)) => {
+                    if let Ok(mut guard) = VISUAL_CONFIG.lock() {
+                        guard.object_scale = scale;
+                    }
                     if let Some(current) = presenter.as_mut() {
                         current.renderer.set_object_scale(scale);
                     }
                 }
                 Ok(Command::SetMultiFxClassic(classic)) => {
+                    if let Ok(mut guard) = VISUAL_CONFIG.lock() {
+                        guard.multi_fx_classic = classic;
+                    }
                     if let Some(current) = presenter.as_mut() {
                         current.renderer.set_multi_fx_classic(classic);
+                    }
+                }
+                Ok(Command::SetLaneGuide(enabled)) => {
+                    if let Ok(mut guard) = VISUAL_CONFIG.lock() {
+                        guard.lane_guide = enabled;
+                    }
+                    if let Some(current) = presenter.as_mut() {
+                        current.renderer.set_lane_guide(enabled);
                     }
                 }
                 Ok(Command::SetSfxConfig(config)) => {

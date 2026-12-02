@@ -668,6 +668,15 @@ private fun SettingsDialog(
                     )
                 }
 
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    SettingsLabel("车道提示光柱", Modifier.weight(1f))
+                    Switch(
+                        checked = settings.laneGuide,
+                        onCheckedChange = { onChange(settings.copy(laneGuide = it)) },
+                    )
+                }
+                SettingsHint("提前在判定槽位亮起光柱，预告有音符将落到该处")
+
                 SettingsGroup("音效")
 
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

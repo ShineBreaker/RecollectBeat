@@ -264,6 +264,16 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetObjectScale<'l
     shell::send(Command::SetObjectScale(scale));
 }
 
+/// Lane-guide beams announcing incoming objects at each judgement slot.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetLaneGuide<'local>(
+    _env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    enabled: jboolean,
+) {
+    shell::send(Command::SetLaneGuide(enabled));
+}
+
 /// Simultaneous-press ring style: flat gold ring or the classic radiance variant.
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetMultiFxClassic<'local>(

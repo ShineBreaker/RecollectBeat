@@ -319,6 +319,7 @@ pub(super) fn scene_note(
         local: visual.local,
         x: actor.x as f32,
         y: actor.y as f32,
+        target_x: note.target_point().0,
         c0: actor.c0,
         counter: actor.route_counter(),
         waiting: actor.waiting,

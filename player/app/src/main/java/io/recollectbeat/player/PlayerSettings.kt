@@ -27,6 +27,8 @@ data class PlayerSettings(
     val correctSfxEnabled: Boolean = true,
     val correctSfxVolume: Int = 70,
     val lowLatencyAudio: Boolean = false,
+    val laneGuide: Boolean = true,
+    val dualPlay: Boolean = false,
 ) {
     /** Renderer scale for [noteSizeSteps]; viewer rule: scale = 1 + steps * 0.1. */
     val noteScale: Float
@@ -59,6 +61,8 @@ data class PlayerSettings(
                 correctSfxVolume = prefs.getInt("correct_sfx_volume", 70)
                     .coerceIn(SFX_VOLUME_MIN, SFX_VOLUME_MAX),
                 lowLatencyAudio = prefs.getBoolean("low_latency_audio", false),
+                laneGuide = prefs.getBoolean("lane_guide", true),
+                dualPlay = prefs.getBoolean("dual_play", false),
             )
         }
 
@@ -79,6 +83,8 @@ data class PlayerSettings(
             .putBoolean("correct_sfx_enabled", correctSfxEnabled)
             .putInt("correct_sfx_volume", correctSfxVolume)
             .putBoolean("low_latency_audio", lowLatencyAudio)
+            .putBoolean("lane_guide", laneGuide)
+            .putBoolean("dual_play", dualPlay)
             .apply()
     }
 }
