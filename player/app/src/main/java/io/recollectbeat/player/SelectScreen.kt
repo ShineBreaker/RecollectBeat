@@ -392,7 +392,7 @@ private fun DifficultySlot(song: SongEntry, occupied: String, active: Boolean, m
     val deco = uiBitmap("main_dif_select")
     val level = song.levels[occupied]
     val digits = level?.takeIf { it in 1..16 }?.let {
-        uiBitmap("main_difas_${family}_${"%02d".format(it - 1)}")
+        uiBitmap("main_difas_${family}_${"%02d".format(it)}")
     }
     Box(modifier) {
         if (banner != null) {
@@ -457,7 +457,7 @@ private fun SongCard(
     val orb = uiBitmap("card_dif_base_$family")
     val orbDiff = browseDiff ?: song.preferredDiff() ?: "b"
     val digits = song.levels[orbDiff]?.takeIf { it in 1..16 }?.let {
-        uiBitmap("main_difas_${difficultyFamily(orbDiff)}_${"%02d".format(it - 1)}")
+        uiBitmap("main_difas_${difficultyFamily(orbDiff)}_${"%02d".format(it)}")
     }
     BoxWithConstraints(
         modifier
