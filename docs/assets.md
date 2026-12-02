@@ -20,7 +20,7 @@ PNG（`/skin/ui/*.png`）叠在 SVG 之上：存在时覆盖显示，便于与�
 | 素材 | 是否必需 | 当前来源 | 仓库内现状 | 缺失时表现 | 自制优先级 |
 |---|---|---|---|---|---|
 | 谱面 JSON | **必需** | 社区自制 / `viewer/tests/fixtures/synthetic.json` | 合成谱面已入库 | 无谱可播 | 已有 |
-| 判定对象与判定线 atlas | 可选 | 原版 `gmobject.ifs` / `gmparts.ifs` | 无 | 几何色块示意 | **P1**（自绘集已入库 `assets/skin/`，Android 端默认使用） |
+| 判定对象与判定线 atlas | 可选 | 原版 `gmobject.ifs` / `gmparts.ifs` | 无 | 几何色块示意 | **P1**（自绘集已入库 `assets/skin/`，为 APK 内置兜底；Android 与 web 一致优先用数据根导出） |
 | 曲绘 `cover.png` | 可选 | 原版 `graphics_jacket2` | 无 | 曲卡无图 | P1（占位图） |
 | 曲目音频 `audio.ogg` | 可选 | 原版 `sound/2dx*` | 无 | 静音，墙钟驱动 | P1（需授权音频） |
 | 打击音 `sfx/*.ogg` | 可选 | 原版 `sys_sd_rb6` | 无 | 关闭打击音 | P2（可合成） |
@@ -78,10 +78,15 @@ atlas.json   {"version":1, "atlas":{"width":1024,"height":1024},
 
 ### 1.3 最小自制集（P1）
 
-> 2026-12-02：**自绘集已入库** `assets/skin/`——32 张手写 SVG（`sprites/`）+ `pack.py`
-> （rsvg-convert 光栅化 + Pillow 打包，输出确定），覆盖 38 个 role；Android APK 默认使用。
-> 缺 7 个 role（`wide_small/big_*`、`douji_ring_classic`、`top_assist_*`），渲染器有回退。
-> web 端仍可用原版导出做 A/B 对照，文件互不共用。
+> 2026-12-02：**自绘集已入库** `assets/skin/`——手写 SVG（`sprites/`）+ `pack.py`
+> （rsvg-convert 光栅化 + Pillow 打包，输出确定），覆盖全部 role 含 `sub_line`/`sub_ring`。
+> 缺 7 个原版对照 role（`wide_small/big_*`、`douji_ring_classic`、`top_assist_*`），渲染器有回退。
+>
+> **两级皮肤策略（web 与 Android 一致）**：本机数据根有原版导出 atlas 时优先使用——
+> web 读 `RB_SKIN_DIR`，Android 读应用外部数据目录 `files/skin/atlas.{png,json}`
+> （导出物只留在设备上，随曲包一样不进库不进包）；没有导出时 web 用几何示意、Android 用
+> APK 内置自绘集。部署导出到 Android：`adb push` 两个文件到
+> `/sdcard/Android/data/io.recollectbeat.player/files/skin/`。
 
 
 只要 12 个 role 就能覆盖主要视觉判断，其余可以暂时让 `atlas.json` 不写（加载器按 missing 处理，
