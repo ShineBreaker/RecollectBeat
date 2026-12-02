@@ -23,8 +23,12 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -108,16 +112,27 @@ data class BrowsePick(val song: SongEntry, val diff: String)
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun SelectScreen(onDecide: (SongEntry, String) -> Unit) {
+fun SelectScreen(
+    settings: PlayerSettings,
+    onSettings: (PlayerSettings) -> Unit,
+    sfx: SfxPlayer?,
+    onDecide: (SongEntry, String) -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var songs by remember { mutableStateOf<List<SongEntry>?>(null) }
     var importLog by remember { mutableStateOf<String?>(null) }
     var importing by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
 
-    // (song id, browse diff) — the card currently shown in the detail panel.
-    var browse by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var lastDecidedDiff by remember { mutableStateOf<String?>(null) }
+    // (song id, browse diff) — survives select→play→select navigation.
+    var browse by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf<Pair<String, String>?>(null)
+    }
+    var lastDecidedDiff by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf<String?>(null)
+    }
 
     fun rescan() {
         scope.launch {
@@ -147,8 +162,19 @@ fun SelectScreen(onDecide: (SongEntry, String) -> Unit) {
 
     androidx.compose.runtime.LaunchedEffect(Unit) { rescan() }
 
-    val list = songs.orEmpty()
-    val browseSong = browse?.let { (id, _) -> list.firstOrNull { it.id == id } }
+    val all = songs.orEmpty()
+    val list = if (query.isBlank()) {
+        all
+    } else {
+        val needle = query.trim().lowercase()
+        all.filter { song ->
+            song.title.lowercase().contains(needle) ||
+                song.artist.lowercase().contains(needle) ||
+                song.versionName.lowercase().contains(needle) ||
+                song.id.lowercase() == needle
+        }
+    }
+    val browseSong = browse?.let { (id, _) -> all.firstOrNull { it.id == id } }
     val browseDiff = browse?.second
 
     Column(Modifier.fillMaxSize()) {
@@ -164,10 +190,18 @@ fun SelectScreen(onDecide: (SongEntry, String) -> Unit) {
             if (importing) {
                 CircularProgressIndicator(Modifier.height(20.dp).width(20.dp), strokeWidth = 2.dp)
             }
-            TextButton(onClick = { importer.launch(null) }, enabled = !importing) {
+            TextButton(onClick = { sfx?.play("open"); importer.launch(null) }, enabled = !importing) {
                 Text(if (importing) "Importing…" else "Import")
             }
+            TextButton(onClick = { sfx?.play("open"); showSettings = true }) { Text("设置") }
         }
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            singleLine = true,
+            label = { Text("搜索") },
+        )
         importLog?.let {
             Text(
                 it,
@@ -192,11 +226,15 @@ fun SelectScreen(onDecide: (SongEntry, String) -> Unit) {
                     onCycle = {
                         browseSong?.let { song ->
                             val next = cycleBrowseDiff(song, browse, lastDecidedDiff)
-                            if (next != null) browse = song.id to next
+                            if (next != null) {
+                                sfx?.play("cycle")
+                                browse = song.id to next
+                            }
                         }
                     },
                     onDecide = {
                         if (browseSong != null && browseDiff != null) {
+                            sfx?.play("decide")
                             lastDecidedDiff = browseDiff
                             onDecide(browseSong, browseDiff)
                         }
@@ -215,7 +253,10 @@ fun SelectScreen(onDecide: (SongEntry, String) -> Unit) {
                             browseDiff = if (browse?.first == song.id) browseDiff else null,
                             onClick = {
                                 val next = cycleBrowseDiff(song, browse, lastDecidedDiff)
-                                if (next != null) browse = song.id to next
+                                if (next != null) {
+                                    sfx?.play("select")
+                                    browse = song.id to next
+                                }
                             },
                             modifier = Modifier.aspectRatio(322f / 152f),
                         )
@@ -224,6 +265,55 @@ fun SelectScreen(onDecide: (SongEntry, String) -> Unit) {
             }
         }
     }
+
+    if (showSettings) {
+        SettingsDialog(
+            settings = settings,
+            onChange = onSettings,
+            onDismiss = { sfx?.play("close"); showSettings = false },
+        )
+    }
+}
+
+@Composable
+private fun SettingsDialog(
+    settings: PlayerSettings,
+    onChange: (PlayerSettings) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
+        title = { Text("设置") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Hi-Speed ${"%.1f".format(settings.hiSpeed)}x")
+                Slider(
+                    value = settings.hiSpeed,
+                    onValueChange = { raw ->
+                        val stepped = (raw / PlayerSettings.HI_SPEED_STEP).toInt() * PlayerSettings.HI_SPEED_STEP
+                        onChange(settings.copy(hiSpeed = stepped.coerceIn(PlayerSettings.HI_SPEED_MIN, PlayerSettings.HI_SPEED_MAX)))
+                    },
+                    valueRange = PlayerSettings.HI_SPEED_MIN..PlayerSettings.HI_SPEED_MAX,
+                    steps = 5,
+                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("UI 音效", Modifier.weight(1f))
+                    Switch(
+                        checked = settings.uiSounds,
+                        onCheckedChange = { onChange(settings.copy(uiSounds = it)) },
+                    )
+                }
+                Text(
+                    "音频延迟校准留待 A3（时钟偏移尚未接入核心）。",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        },
+    )
 }
 
 @Composable
