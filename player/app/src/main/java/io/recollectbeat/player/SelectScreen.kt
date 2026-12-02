@@ -146,9 +146,11 @@ private fun DifficultyOrb(
     diff: String,
     active: Boolean,
     modifier: Modifier = Modifier,
+    dimWhenInactive: Boolean = true,
 ) {
     val hue = difficultyColor(diff)
-    Canvas(modifier.alpha(if (active) 1f else 0.45f)) {
+    val alpha = if (active || !dimWhenInactive) 1f else 0.45f
+    Canvas(modifier.alpha(alpha)) {
         val center = Offset(size.width / 2f, size.height / 2f)
         val radius = size.minDimension / 2f
         if (active) {
@@ -1144,6 +1146,7 @@ private fun SongCard(
                 diff = orbDiff,
                 active = selected,
                 modifier = Modifier.fillMaxSize(),
+                dimWhenInactive = false,
             )
             if (digits != null) {
                 Image(
