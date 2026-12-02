@@ -45,10 +45,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.File
 
 private const val TAG = "RecollectBeat"
-private const val TEST_DIFFICULTY = "m"
 private const val PLAYER_SIDE = 1
 private const val HUD_POLL_MS = 50L
 
@@ -128,12 +126,12 @@ private fun parseLoadReply(json: String): LoadState = runCatching {
 }.getOrElse { LoadState.Failed(it.message ?: "parse error") }
 
 /**
- * Milestone A1 play screen: one song from the app's external `test/` directory, PLAY, a HUD in
- * the letterbox bands fed by `nativeState`, and a result card. Song selection arrives in A2.
+ * Play screen: loads `songDir` at `difficulty`, PLAY overlays the field, a HUD in the bottom
+ * band fed by `nativeState`, and a result card. `onExit` returns to song select.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun PlayScreen(version: String) {
+fun PlayScreen(songDir: String, difficulty: String, onExit: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var load by remember { mutableStateOf<LoadState>(LoadState.Loading) }
@@ -143,10 +141,9 @@ fun PlayScreen(version: String) {
 
     fun loadSong() {
         load = LoadState.Loading
-        val dir = File(context.getExternalFilesDir(null), "test").absolutePath
         scope.launch {
             val reply = withContext(Dispatchers.IO) {
-                runCatching { RbPlayer.nativeLoadSong(dir, TEST_DIFFICULTY, PLAYER_SIDE, 1.0f) }
+                runCatching { RbPlayer.nativeLoadSong(songDir, difficulty, PLAYER_SIDE, 1.0f) }
                     .getOrElse { "{\"ok\":false,\"error\":\"${it.message}\"}" }
             }
             Log.i(TAG, "loadSong: $reply")
@@ -154,7 +151,7 @@ fun PlayScreen(version: String) {
         }
     }
 
-    LaunchedEffect(Unit) { loadSong() }
+    LaunchedEffect(songDir, difficulty) { loadSong() }
 
     // Poll the native snapshot while anything is on screen; it is a cached string, so 20 Hz is cheap.
     LaunchedEffect(Unit) {
@@ -200,7 +197,7 @@ fun PlayScreen(version: String) {
                         listOfNotNull(
                             song?.artist?.takeIf { it.isNotBlank() },
                             song?.difficulty?.uppercase()?.takeIf { it.isNotBlank() }?.let { "${song.difficulty} ${song.level ?: "?"}" },
-                        ).joinToString(" · ").ifEmpty { version }
+                        ).joinToString(" · ")
                     )
                 },
             )
@@ -242,7 +239,7 @@ fun PlayScreen(version: String) {
                 is LoadState.Failed -> FailureCard(state.message, Modifier.padding(24.dp), onRetry = { loadSong() })
                 is LoadState.Ready -> when (hud?.phase ?: Phase.READY) {
                     Phase.READY -> Button(onClick = { RbPlayer.nativePlay() }) { Text("PLAY") }
-                    Phase.ENDED -> hud?.let { ResultCard(it, Modifier.padding(24.dp)) }
+                    Phase.ENDED -> hud?.let { ResultCard(it, Modifier.padding(24.dp), onExit) }
                     Phase.PLAYING, Phase.PAUSED -> Unit
                 }
             }
@@ -284,7 +281,7 @@ private fun Hud(state: HudState) {
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ResultCard(state: HudState, modifier: Modifier = Modifier) {
+private fun ResultCard(state: HudState, modifier: Modifier = Modifier, onExit: () -> Unit = {}) {
     Card(modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Result", style = MaterialTheme.typography.titleLarge)
@@ -296,13 +293,10 @@ private fun ResultCard(state: HudState, modifier: Modifier = Modifier) {
             )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(onClick = { RbPlayer.nativeStop(); RbPlayer.nativePlay() }) { Text("Retry") }
-                OutlinedButton(onClick = { RbPlayer.nativeStop() }) { Text("Back") }
+                OutlinedButton(onClick = { RbPlayer.nativeStop(); onExit() }) { Text("Back") }
             }
         }
     }
 }
 
-@Composable
-fun RecollectBeatApp() {
-    RecollectBeatTheme { PlayScreen(RbPlayer.nativeVersion()) }
-}
+
