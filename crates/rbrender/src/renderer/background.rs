@@ -3,7 +3,7 @@
 use rbviewer_core::layout::{BORDER_BOTTOM, BORDER_TOP, BORDER_X, HIT_ZONE_INSET, PLAY_H, PLAY_W};
 use rbviewer_core::SceneGeo;
 
-use super::primitives::{push_rect, push_sprite};
+use super::primitives::{push_rect, push_rotated_rect, push_sprite};
 use super::{Instance, Skin};
 
 fn draw_judge_line(
@@ -145,35 +145,11 @@ pub(super) fn build_background(
         );
     }
 
-    // Auxiliary (sub-judgement) lines. With a skin these use the neon `sub_line` sprite close to
-    // the arcade visual weight; without one the thin fallback strip stays. Ring count/activation
-    // per difficulty is unknown (needs original-game sampling, docs/sub-judge-line-spec.md), so
-    // the markers stay constant at the three slot centres for now.
-    if let Some((sub, sk)) = skin.and_then(|s| s.role("sub_line").map(|r| (r, s))) {
-        push_sprite(
-            out,
-            PLAY_W / 2.0,
-            aux_local,
-            sub.w as f32,
-            sub.h as f32,
-            sub,
-            sk.atlas_w,
-            sk.atlas_h,
-            [1.0, 1.0, 1.0, 1.0],
-            surface_srgb,
-        );
-    } else {
-        push_rect(
-            out,
-            PLAY_W / 2.0,
-            aux_local,
-            PLAY_W - 2.0 * BORDER_X,
-            1.5,
-            0.0,
-            [0.30, 0.85, 0.95, 0.42],
-            surface_srgb,
-        );
-    }
+    // Auxiliary (sub-judgement) markers. The original draws no full-width line at the aux
+    // positions: the neon segment exists only inside the three judgement-point rings
+    // (measured on gameplay captures, docs/sub-judge-line-spec.md), so nothing spans the field
+    // here. Ring count/activation per difficulty is unknown, so the markers stay constant at
+    // the three slot centres for now.
     push_rect(
         out,
         PLAY_W / 2.0,
@@ -185,7 +161,15 @@ pub(super) fn build_background(
         surface_srgb,
     );
     for x in [128.0, 384.0, 640.0] {
-        push_sub_ring(out, skin, x, aux_local, [1.0, 1.0, 1.0, 0.9], surface_srgb);
+        push_sub_ring(
+            out,
+            skin,
+            x,
+            aux_local,
+            false,
+            [1.0, 1.0, 1.0, 0.9],
+            surface_srgb,
+        );
     }
 
     if show_opponent {
@@ -198,31 +182,6 @@ pub(super) fn build_background(
                 2.0,
                 0.0,
                 [0.55, 0.75, 1.0, 0.55],
-                surface_srgb,
-            );
-        }
-        if let Some((sub, sk)) = skin.and_then(|s| s.role("sub_line").map(|r| (r, s))) {
-            push_sprite(
-                out,
-                PLAY_W / 2.0,
-                aux_opponent,
-                sub.w as f32,
-                sub.h as f32,
-                sub,
-                sk.atlas_w,
-                sk.atlas_h,
-                [1.0, 1.0, 1.0, 0.8],
-                surface_srgb,
-            );
-        } else {
-            push_rect(
-                out,
-                PLAY_W / 2.0,
-                aux_opponent,
-                PLAY_W - 2.0 * BORDER_X,
-                1.5,
-                0.0,
-                [0.55, 0.75, 1.0, 0.30],
                 surface_srgb,
             );
         }
@@ -242,6 +201,7 @@ pub(super) fn build_background(
                 skin,
                 x,
                 aux_opponent,
+                true,
                 [1.0, 1.0, 1.0, 0.75],
                 surface_srgb,
             );
@@ -256,10 +216,20 @@ fn push_sub_ring(
     skin: Option<&Skin>,
     x: f32,
     y: f32,
+    upper: bool,
     tint: [f32; 4],
     surface_srgb: bool,
 ) {
-    if let Some((ring, sk)) = skin.and_then(|s| s.role("sub_ring").map(|r| (r, s))) {
+    // Directional marker measured on the original: the triangle inside the ring points at the
+    // half's judgement line — up in the upper half, down in the lower one.
+    let role = if upper {
+        "sub_ring_up"
+    } else {
+        "sub_ring_down"
+    };
+    if let Some((ring, sk)) =
+        skin.and_then(|s| s.role(role).or_else(|| s.role("sub_ring")).map(|r| (r, s)))
+    {
         push_sprite(
             out,
             x,
@@ -273,15 +243,120 @@ fn push_sub_ring(
             surface_srgb,
         );
     } else {
-        push_rect(
+        push_primitive_ring(out, x, y, upper, tint[3], surface_srgb);
+    }
+}
+
+/// Procedural judgement-point ring, measured on the original gameplay captures: a dark
+/// translucent disc with a thin white outline, an inset dark triangle pointing at the half's
+/// judgement line, and a short neon horizontal bar crossing the ring in the judgement line's
+/// colour (cyan on the upper half, magenta on the lower). The original draws no full-width
+/// auxiliary line outside the rings, so this primitive stands in for both skin-less rendering
+/// and for atlases that carry no ring sprite (the arcade itself has no ring texture: the rings
+/// are not in `gmobject.ifs`).
+fn push_primitive_ring(
+    out: &mut Vec<Instance>,
+    x: f32,
+    y: f32,
+    upper: bool,
+    alpha: f32,
+    surface_srgb: bool,
+) {
+    let neon = if upper {
+        [0.35, 0.78, 1.0]
+    } else {
+        [1.0, 0.30, 0.55]
+    };
+    // Dark disc, then the white outline as a 2px annulus of two stacked circles.
+    push_rect(
+        out,
+        x,
+        y,
+        44.0,
+        44.0,
+        22.0,
+        [0.01, 0.07, 0.03, alpha * 0.4],
+        surface_srgb,
+    );
+    push_rect(
+        out,
+        x,
+        y,
+        44.0,
+        44.0,
+        22.0,
+        [0.88, 0.93, 0.90, alpha * 0.9],
+        surface_srgb,
+    );
+    push_rect(
+        out,
+        x,
+        y,
+        40.5,
+        40.5,
+        20.25,
+        [0.01, 0.07, 0.03, alpha * 0.5],
+        surface_srgb,
+    );
+    // Inset triangle pointing at the judgement line: two sloped edges plus a base bar.
+    let dir = if upper { -1.0 } else { 1.0 };
+    let tip_y = y + dir * 12.0;
+    let base_y = y - dir * 6.0;
+    for sign in [-1.0f32, 1.0] {
+        let x0 = x;
+        let y0 = tip_y;
+        let x1 = x + sign * 13.0;
+        let y1 = base_y;
+        let cx = (x0 + x1) * 0.5;
+        let cy = (y0 + y1) * 0.5;
+        let len = ((x1 - x0).powi(2) + (y1 - y0).powi(2)).sqrt();
+        let rot = (x1 - x0).atan2(y1 - y0);
+        push_rotated_rect(
             out,
-            x,
-            y,
-            14.0,
-            14.0,
-            4.0,
-            [0.30, 0.85, 0.95, tint[3] * 0.5],
+            cx,
+            cy,
+            3.2,
+            len,
+            1.6,
+            [0.0, 0.05, 0.02, alpha],
             surface_srgb,
+            rot,
         );
     }
+    push_rect(
+        out,
+        x,
+        base_y,
+        26.0,
+        3.2,
+        1.6,
+        [0.0, 0.05, 0.02, alpha],
+        surface_srgb,
+    );
+    // Neon bar across the ring, bright core over a soft glow.
+    push_rect(
+        out,
+        x,
+        y,
+        42.0,
+        6.5,
+        3.2,
+        [neon[0], neon[1], neon[2], alpha * 0.6],
+        surface_srgb,
+    );
+    push_rect(
+        out,
+        x,
+        y,
+        42.0,
+        2.4,
+        1.2,
+        [
+            neon[0].min(1.0) + 0.3,
+            neon[1].min(1.0) + 0.2,
+            neon[2].min(1.0) + 0.2,
+            alpha,
+        ],
+        surface_srgb,
+    );
 }
