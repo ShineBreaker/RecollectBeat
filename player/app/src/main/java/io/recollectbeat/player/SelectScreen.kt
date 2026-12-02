@@ -602,10 +602,29 @@ private fun SettingsDialog(
         },
         containerColor = GameTheme.PanelDarkSolid,
         text = {
+            // Original-style pagination (docs/ui-design.md section F): page 1 display, page 2
+            // audio, page 3 calibration/debug. The arcade's page 3 is online-only content that
+            // does not exist here, so the pages collapse to three.
+            var page by remember { mutableStateOf(1) }
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(1 to "表示", 2 to "音效", 3 to "判定").forEach { (index, label) ->
+                        SettingChoice(
+                            label = label,
+                            selected = page == index,
+                            onClick = { page = index },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+
+                if (page == 1) {
                 SettingsGroup("显示")
 
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -707,7 +726,9 @@ private fun SettingsDialog(
                     )
                 }
                 SettingsHint("提前在判定槽位亮起光柱，预告有音符将落到该处")
+                }
 
+                if (page == 3) {
                 SettingsGroup("调试")
 
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -718,7 +739,9 @@ private fun SettingsDialog(
                     )
                 }
                 SettingsHint("游玩屏显示精确时间轴与快照导出按钮，快照写入外部存储应用目录 debug-dumps/")
+                }
 
+                if (page == 2) {
                 SettingsGroup("音效")
 
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -787,7 +810,9 @@ private fun SettingsDialog(
                     )
                 }
                 SettingsHint("实验：重启歌曲生效")
+                }
 
+                if (page == 3) {
                 SettingsGroup("判定与校准")
 
                 SettingsLabel("音频偏移 ${settings.audioOffsetMs} ms")
@@ -802,6 +827,7 @@ private fun SettingsDialog(
                     steps = 39,
                 )
                 SettingsHint("先用默认 0；游玩中如果总感觉早/晚，再回到这里微调。")
+                }
             }
         },
     )

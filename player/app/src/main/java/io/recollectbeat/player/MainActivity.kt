@@ -64,6 +64,10 @@ fun RecollectBeatApp() {
             }
             PlayScreen(
                 settings = settings,
+                onSettings = { next ->
+                    settings = next
+                    next.save(context)
+                },
                 songDir = current.songDir,
                 difficulty = current.difficulty,
                 songId = current.songId,

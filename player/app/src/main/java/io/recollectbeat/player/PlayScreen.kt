@@ -2,6 +2,8 @@ package io.recollectbeat.player
 
 import android.util.Log
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -179,6 +181,7 @@ private fun parseLoadReply(json: String): LoadState = runCatching {
 @Composable
 fun PlayScreen(
     settings: PlayerSettings,
+    onSettings: (PlayerSettings) -> Unit,
     songDir: String,
     difficulty: String,
     songId: String,
@@ -361,22 +364,26 @@ fun PlayScreen(
         if (settings.debugMode && hud != null) {
             hud?.let { DebugOverlay(it, Modifier.align(Alignment.TopEnd)) }
         }
-        // The judgement counters sit in the margin below the lower judgement line when there is
-        // one, compact and translucent, like the original's in-field HUD strip.
+        // Centre score block in the original's position (upper-middle of the field), plus the
+        // bottom judgement-counter strip, both translucent so the field reads through.
         if (hud?.phase == Phase.PLAYING || hud?.phase == Phase.PAUSED) {
-            hud?.let { Hud(it, Modifier.align(Alignment.BottomCenter)) }
+            hud?.let {
+                ScoreBlock(it, Modifier.align(Alignment.Center).padding(bottom = 260.dp))
+                Hud(it, Modifier.align(Alignment.BottomCenter))
+            }
         }
         when (val state = load) {
             is LoadState.Loading -> LoadingIndicator(Modifier.align(Alignment.Center))
             is LoadState.Failed -> FailureCard(state.message, Modifier.align(Alignment.Center).padding(24.dp), onRetry = { loadSong() })
             is LoadState.Ready -> when (hud?.phase ?: Phase.READY) {
-                Phase.READY -> Box(Modifier.align(Alignment.Center)) {
-                    GameSkinButton(
-                        label = "PLAY",
-                        onClick = { sfx?.play("countdown"); RbPlayer.nativePlay() },
-                        base = uiBitmap("main_decide_bt_base"),
-                    )
-                }
+                Phase.READY -> ReadyPanel(
+                    song = song,
+                    settings = settings,
+                    onSettings = onSettings,
+                    onReload = { loadSong() },
+                    onPlay = { sfx?.play("countdown"); RbPlayer.nativePlay() },
+                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 24.dp),
+                )
                 Phase.ENDED -> hud?.let {
                     ResultCard(it, Modifier.align(Alignment.Center).padding(24.dp), songId, difficulty, sfx, onExit)
                 }
@@ -399,41 +406,238 @@ private fun FailureCard(message: String, modifier: Modifier = Modifier, onRetry:
 
 @Composable
 private fun Hud(state: HudState, modifier: Modifier = Modifier) {
-    // Compact in-field strip mirroring the original's HUD band: score and combo large, the four
-    // judgement counts small, all on one translucent row so the field stays readable behind it.
+    // Bottom strip mirroring the original's HUD band (docs/ui-design.md section C): the CLEAR
+    // GAUGE bar with its percentage and the five judgement counters, compact and translucent.
     val mono = FontFamily.Monospace
-    Row(
+    Column(
         modifier
             .fillMaxWidth()
             .background(Color(0xB01A1410))
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 12.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 12.dp, vertical = 4.dp),
     ) {
-        Text(
-            "%08d".format(state.score),
-            style = MaterialTheme.typography.titleMedium,
-            fontFamily = mono,
-            color = GameTheme.GoldBright,
-        )
-        Text(
-            "  ${state.combo}",
-            style = MaterialTheme.typography.titleMedium,
-            fontFamily = mono,
-            color = GameTheme.InkLight,
-            modifier = Modifier.padding(start = 10.dp),
-        )
+        val fraction = (state.gauge.toFloat() / state.gaugeMax.coerceAtLeast(1)).coerceIn(0f, 1f)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "CLEAR GAUGE",
+                fontFamily = GameSerif,
+                color = GameTheme.InkMuted,
+                style = MaterialTheme.typography.labelSmall,
+            )
+            Box(
+                Modifier
+                    .padding(start = 8.dp)
+                    .weight(1f)
+                    .height(6.dp)
+                    .background(Color(0xFF2A2118), androidx.compose.foundation.shape.RoundedCornerShape(3.dp)),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(fraction)
+                        .height(6.dp)
+                        .background(GameTheme.Gold, androidx.compose.foundation.shape.RoundedCornerShape(3.dp)),
+                )
+            }
+            Text(
+                "  %.1f%%".format(fraction * 100f),
+                fontFamily = mono,
+                color = GameTheme.GoldBright,
+                style = MaterialTheme.typography.labelSmall,
+            )
+        }
         Row(
-            Modifier.weight(1f),
-            horizontalArrangement = Arrangement.End,
+            Modifier.fillMaxWidth().padding(top = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text("J${state.just}", fontFamily = mono, color = GameTheme.GoldBright, style = MaterialTheme.typography.bodySmall)
-            Text(" G${state.great}", fontFamily = mono, color = GameTheme.InkLight, style = MaterialTheme.typography.bodySmall)
-            Text(" g${state.good}", fontFamily = mono, color = GameTheme.InkMuted, style = MaterialTheme.typography.bodySmall)
-            Text(" M${state.miss}", fontFamily = mono, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            Text("SCORE %08d".format(state.score), fontFamily = mono, color = GameTheme.GoldBright, style = MaterialTheme.typography.bodySmall)
+            Text("JUST ${state.just}", fontFamily = mono, color = GameTheme.GoldBright, style = MaterialTheme.typography.bodySmall)
+            Text("GREAT ${state.great}", fontFamily = mono, color = GameTheme.InkLight, style = MaterialTheme.typography.bodySmall)
+            Text("GOOD ${state.good}", fontFamily = mono, color = GameTheme.InkMuted, style = MaterialTheme.typography.bodySmall)
+            Text("MISS ${state.miss}", fontFamily = mono, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
+
+/** Centre-of-field score block in the original's layout (section C): YOUR SCORE large in pink
+ *  with the combo beneath it. The rival line only exists in dual play, where the upper half's
+ *  judgements merge into the same score — so it is omitted entirely (documented simplification). */
+@Composable
+private fun ScoreBlock(state: HudState, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            "%d".format(state.score),
+            style = MaterialTheme.typography.displayMedium,
+            fontFamily = GameSerif,
+            color = Color(0xFFFF6FA8),
+        )
+        Text(
+            "YOUR SCORE",
+            style = MaterialTheme.typography.labelSmall,
+            fontFamily = GameSerif,
+            color = Color(0xCCA04070),
+        )
+        Text(
+            "${state.combo}",
+            style = MaterialTheme.typography.headlineMedium,
+            fontFamily = GameSerif,
+            color = GameTheme.InkLight,
+        )
+        Text(
+            "COMBO",
+            style = MaterialTheme.typography.labelSmall,
+            fontFamily = GameSerif,
+            color = GameTheme.InkMuted,
+        )
+    }
+}
+
+/**
+ * READY panel in the original's layout (docs/ui-design.md section D): song info plus the
+ * per-song options — HI-SPEED stepper and the カラーセレクト (red / random / blue) — with the
+ * start button below. Changing an option rewrites the preference and reloads the chart, exactly
+ * like the arcade's per-round choice; random resolves once per load inside `resolvePlayerSide`.
+ */
+@Composable
+private fun ReadyPanel(
+    song: SongInfo?,
+    settings: PlayerSettings,
+    onSettings: (PlayerSettings) -> Unit,
+    onReload: () -> Unit,
+    onPlay: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .goldFrame(corner = 14.dp)
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            song?.title ?: "",
+            style = MaterialTheme.typography.titleLarge,
+            fontFamily = GameSerif,
+            color = GameTheme.GoldBright,
+            maxLines = 1,
+        )
+        Text(
+            listOfNotNull(
+                song?.artist,
+                song?.difficulty?.uppercase(),
+                song?.level?.let { "Lv$it" },
+            ).joinToString("  "),
+            style = MaterialTheme.typography.bodySmall,
+            color = GameTheme.InkMuted,
+        )
+        OrnamentDivider(Modifier.padding(vertical = 2.dp))
+        if (!settings.dualPlay) {
+            // HI-SPEED stepper in 0.5 steps, the arcade's − ×N.N ＋ row.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "HI-SPEED",
+                    fontFamily = GameSerif,
+                    color = GameTheme.InkMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedButton(
+                    onClick = {
+                        val next = (settings.hiSpeed - PlayerSettings.HI_SPEED_STEP)
+                            .coerceAtLeast(PlayerSettings.HI_SPEED_MIN)
+                        onSettings(settings.copy(hiSpeed = next))
+                        onReload()
+                    },
+                ) { Text("−") }
+                Text(
+                    " ×%.1f ".format(settings.hiSpeed),
+                    fontFamily = FontFamily.Monospace,
+                    color = GameTheme.GoldBright,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                OutlinedButton(
+                    onClick = {
+                        val next = (settings.hiSpeed + PlayerSettings.HI_SPEED_STEP)
+                            .coerceAtMost(PlayerSettings.HI_SPEED_MAX)
+                        onSettings(settings.copy(hiSpeed = next))
+                        onReload()
+                    },
+                ) { Text("＋") }
+            }
+            // カラーセレクト: pink / RANDOM / blue orb buttons.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "カラーセレクト",
+                    fontFamily = GameSerif,
+                    color = GameTheme.InkMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f),
+                )
+                ColorOrb("粉", Color(0xFFFF5FA2), settings.playerSide == SIDE_RED) {
+                    onSettings(settings.copy(playerSide = SIDE_RED)); onReload()
+                }
+                ColorOrb("RND", Color(0xFF9A9A9A), settings.playerSide == SIDE_RANDOM) {
+                    onSettings(settings.copy(playerSide = SIDE_RANDOM)); onReload()
+                }
+                ColorOrb("蓝", Color(0xFF53A8FF), settings.playerSide == SIDE_BLUE) {
+                    onSettings(settings.copy(playerSide = SIDE_BLUE)); onReload()
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
+            GameSkinButton(
+                label = "PLAY",
+                onClick = onPlay,
+                base = uiBitmap("main_decide_bt_base"),
+            )
+        }
+    }
+}
+
+/** Small round colour-select button in the spirit of the arcade's orb radio buttons. */
+@Composable
+private fun ColorOrb(label: String, color: Color, selected: Boolean, onClick: () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.padding(horizontal = 8.dp),
+    ) {
+        Box(
+            Modifier
+                .width(34.dp)
+                .height(34.dp)
+                .background(
+                    brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                        listOf(color.copy(alpha = 1f), color.copy(alpha = 0.55f)),
+                    ),
+                    shape = androidx.compose.foundation.shape.CircleShape,
+                )
+                .then(
+                    if (selected) {
+                        Modifier.border(
+                            2.dp,
+                            GameTheme.GoldBright,
+                            androidx.compose.foundation.shape.CircleShape,
+                        )
+                    } else {
+                        Modifier.border(
+                            1.dp,
+                            Color(0x66FFFFFF),
+                            androidx.compose.foundation.shape.CircleShape,
+                        )
+                    }
+                )
+                .clickableOnce(onClick),
+        )
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (selected) GameTheme.GoldBright else GameTheme.InkMuted,
+        )
+    }
+}
+
+/** Plain clickable without extra ripple config. */
+private fun Modifier.clickableOnce(onClick: () -> Unit): Modifier =
+    this.clickable(onClick = onClick)
 
 @Composable
 private fun ResultCard(
@@ -578,9 +782,11 @@ private fun JudgementOverlay(
         val w = constraints.maxWidth.toFloat()
         val h = constraints.maxHeight.toFloat()
         if (w <= 0f || h <= 0f) return@BoxWithConstraints
-        val scale = minOf(w / PLAY_W, h / PLAY_H)
-        val ox = (w - PLAY_W * scale) / 2f
-        val oy = (h - PLAY_H * scale) / 2f
+        // Must mirror the renderer's Fit::WidthFirst (crates/rbviewer-core/src/layout.rs):
+        // width fills exactly, the logical bottom row is flush with the surface bottom.
+        val scale = w / PLAY_W
+        val ox = 0f
+        val oy = h - PLAY_H * scale
         val density = androidx.compose.ui.platform.LocalDensity.current
         val fontSize = with(density) { (30 * scale).sp }
         flashes.forEach { flash ->
