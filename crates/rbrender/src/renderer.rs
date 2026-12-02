@@ -134,6 +134,7 @@ pub struct Renderer {
     skin: Option<Skin>,
     skin_enabled: bool,
     surface_srgb: bool,
+    surface_format: String,
     backend: String,
     object_scale: f32,
     multi_fx: MultiFx,
@@ -211,6 +212,7 @@ impl Renderer {
         config.desired_maximum_frame_latency = 2;
         surface.configure(&device, &config);
         let surface_srgb = config.format.is_srgb();
+        let surface_format = format!("{:?}", config.format);
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("rbviewer quads"),
@@ -326,6 +328,7 @@ impl Renderer {
             skin: None,
             skin_enabled: false,
             surface_srgb,
+            surface_format,
             backend,
             object_scale: 1.0,
             multi_fx: MultiFx::Standard,
@@ -356,6 +359,17 @@ impl Renderer {
 
     pub fn backend(&self) -> &str {
         &self.backend
+    }
+
+    /// Negotiated surface format (`Bgra8UnormSrgb` etc.): sRGB conversion in the shader depends
+    /// on it, so a mismatch shows up as washed-out or crushed colours.
+    pub fn surface_format(&self) -> &str {
+        &self.surface_format
+    }
+
+    /// Size of the letterboxed surface in physical pixels.
+    pub fn surface_size(&self) -> (u32, u32) {
+        (self.config.width, self.config.height)
     }
 
     /// Install a skin atlas. The pixel buffer is RGBA8 with rows top-to-bottom; the manifest was

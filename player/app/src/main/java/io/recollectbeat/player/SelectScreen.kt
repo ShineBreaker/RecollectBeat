@@ -690,6 +690,17 @@ private fun SettingsDialog(
                 }
                 SettingsHint("提前在判定槽位亮起光柱，预告有音符将落到该处")
 
+                SettingsGroup("调试")
+
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    SettingsLabel("调试模式", Modifier.weight(1f))
+                    Switch(
+                        checked = settings.debugMode,
+                        onCheckedChange = { onChange(settings.copy(debugMode = it)) },
+                    )
+                }
+                SettingsHint("游玩屏显示精确时间轴与快照导出按钮，快照写入外部存储应用目录 debug-dumps/")
+
                 SettingsGroup("音效")
 
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

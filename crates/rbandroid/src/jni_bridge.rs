@@ -332,6 +332,22 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeState<'local>(
     }
 }
 
+/// Full-fidelity debug snapshot (session scene + renderer diagnostics) as JSON. Blocks up to
+/// two seconds while the render thread answers; meant for the debug-mode dump button only.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeDebugJson<'local>(
+    mut env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+) -> JString<'local> {
+    let json = shell::debug_json();
+    let outcome = env.with_env(|env| env.new_string(&json)).into_outcome();
+    match outcome {
+        Outcome::Ok(value) => value,
+        Outcome::Err(error) => panic!("nativeDebugJson: new_string failed: {error}"),
+        Outcome::Panic(_) => std::process::abort(),
+    }
+}
+
 /// Installs the note/judgement skin from the APK assets (`assets/skin/`). Returns a JSON
 /// status; a rejected skin keeps the geometric fallback.
 #[unsafe(no_mangle)]

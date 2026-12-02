@@ -364,6 +364,9 @@ fun PlayScreen(
                     onDone = { done -> flashes = flashes.filterNot { it.key == done.key } },
                 )
             }
+            if (settings.debugMode && hud != null) {
+                hud?.let { DebugOverlay(it, Modifier.align(Alignment.TopEnd)) }
+            }
             when (val state = load) {
                 is LoadState.Loading -> LoadingIndicator()
                 is LoadState.Failed -> FailureCard(state.message, Modifier.padding(24.dp), onRetry = { loadSong() })
@@ -642,4 +645,57 @@ private fun judgementColor(grade: String): Color = when (grade) {
     "GREAT" -> Color(0xFF7FE3C8)
     "GOOD" -> Color(0xFF8FA8D8)
     else -> Color(0xFFE35B5B)
+}
+
+/** Debug-mode overlay: exact chart time/frame for capture alignment, pause control, and a
+ * snapshot dump button. The dump is the renderer-owner's own JSON (scene + diagnostics);
+ * files land in `files/debug-dumps/` and are pulled with adb run-as or the device-files shell. */
+@Composable
+private fun DebugOverlay(state: HudState, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var status by remember { mutableStateOf("") }
+    Column(
+        modifier = modifier.padding(8.dp),
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            "t=${"%.3f".format(state.t)} f=${state.frame} ${state.phase}",
+            color = Color(0xFF80FF80),
+            fontFamily = FontFamily.Monospace,
+            fontSize = 12.sp,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            OutlinedButton(
+                onClick = {
+                    if (state.phase == Phase.PLAYING) RbPlayer.nativePause() else RbPlayer.nativeResume()
+                },
+            ) { Text(if (state.phase == Phase.PLAYING) "⏸" else "▶", fontSize = 12.sp) }
+            OutlinedButton(
+                onClick = {
+                    scope.launch {
+                        status = "…"
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val json = RbPlayer.nativeDebugJson()
+                                // External files dir: readable over adb (the shell user is in
+                                // ext_data_rw) and from MTP; the private files dir is not.
+                                val base = context.getExternalFilesDir(null) ?: context.filesDir
+                                val dir = java.io.File(base, "debug-dumps").apply { mkdirs() }
+                                val file = java.io.File(dir, "dump-${System.currentTimeMillis()}.json")
+                                file.writeText(json)
+                                file.name
+                            }.getOrElse { "failed: ${it.message}" }
+                        }
+                        status = result
+                        Log.i(TAG, "debug dump: $result")
+                    }
+                },
+            ) { Text("DUMP", fontSize = 12.sp) }
+        }
+        if (status.isNotEmpty()) {
+            Text(status, color = Color(0xFF80FF80), fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+        }
+    }
 }

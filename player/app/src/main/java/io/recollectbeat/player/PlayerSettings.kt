@@ -29,6 +29,7 @@ data class PlayerSettings(
     val lowLatencyAudio: Boolean = false,
     val laneGuide: Boolean = true,
     val dualPlay: Boolean = false,
+    val debugMode: Boolean = false,
 ) {
     /** Renderer scale for [noteSizeSteps]; viewer rule: scale = 1 + steps * 0.1. */
     val noteScale: Float
@@ -63,6 +64,7 @@ data class PlayerSettings(
                 lowLatencyAudio = prefs.getBoolean("low_latency_audio", false),
                 laneGuide = prefs.getBoolean("lane_guide", true),
                 dualPlay = prefs.getBoolean("dual_play", false),
+                debugMode = prefs.getBoolean("debug_mode", false),
             )
         }
 
@@ -85,6 +87,7 @@ data class PlayerSettings(
             .putBoolean("low_latency_audio", lowLatencyAudio)
             .putBoolean("lane_guide", laneGuide)
             .putBoolean("dual_play", dualPlay)
+            .putBoolean("debug_mode", debugMode)
             .apply()
     }
 }

@@ -55,6 +55,9 @@ pub enum Command {
     SetLaneGuide(bool),
     /// Decoded note/judgement skin; applies immediately and to every future presenter.
     SetSkin(Box<crate::skin::DecodedSkin>),
+    /// Build the full debug snapshot on the render thread (it owns the session and the
+    /// presenter) and send it back over the attached channel.
+    DebugDump(Sender<String>),
 }
 
 /// Payload of [`Command::LoadSong`].
@@ -179,6 +182,22 @@ pub fn state_json() -> String {
         .get()
         .and_then(|shell| shell.state.lock().ok().map(|guard| guard.clone()))
         .unwrap_or_else(|| "{}".to_owned())
+}
+
+/// Full debug snapshot: session scene + renderer diagnostics, built on the render thread.
+/// Blocks the caller for at most two seconds; a missing render thread yields an error object.
+pub fn debug_json() -> String {
+    if SHELL.get().is_none() {
+        return "{\"error\":\"nativeInit was not called\"}".to_owned();
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    if !send(Command::DebugDump(tx)) {
+        return "{\"error\":\"render thread unreachable\"}".to_owned();
+    }
+    match rx.recv_timeout(Duration::from_secs(2)) {
+        Ok(dump) => dump,
+        Err(_) => "{\"error\":\"render thread did not answer in time\"}".to_owned(),
+    }
 }
 
 /// Queues a command and wakes the render thread. Returns `false` if it could not be delivered.
@@ -463,6 +482,52 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                             session.as_ref().map_or(false, Session::shows_opponent),
                         );
                     }
+                }
+                Ok(Command::DebugDump(reply)) => {
+                    let session_json = session
+                        .as_ref()
+                        .map_or_else(|| "null".to_owned(), Session::debug_json);
+                    let renderer_json = presenter.as_ref().map_or_else(
+                        || "null".to_owned(),
+                        |current| {
+                            let (width, height) = current.size();
+                            serde_json::json!({
+                                "backend": current.renderer.backend(),
+                                "surface_format": current.renderer.surface_format(),
+                                "surface_size": [width, height],
+                                "diagnostics": serde_json::from_str::<serde_json::Value>(
+                                    &current.renderer.diagnostics_json(),
+                                )
+                                .unwrap_or(serde_json::Value::Null),
+                            })
+                            .to_string()
+                        },
+                    );
+                    let visual = VISUAL_CONFIG
+                        .lock()
+                        .map(|guard| *guard)
+                        .unwrap_or(VisualConfig {
+                            object_scale: 1.0,
+                            multi_fx_classic: false,
+                            lane_guide: true,
+                        });
+                    let skin_loaded = SKIN.lock().ok().is_some_and(|guard| guard.is_some());
+                    let session_value: serde_json::Value =
+                        serde_json::from_str(&session_json).unwrap_or(serde_json::Value::Null);
+                    let renderer_value: serde_json::Value =
+                        serde_json::from_str(&renderer_json).unwrap_or(serde_json::Value::Null);
+                    let dump = serde_json::json!({
+                        "session": session_value,
+                        "renderer": renderer_value,
+                        "visual": {
+                            "object_scale": visual.object_scale,
+                            "multi_fx_classic": visual.multi_fx_classic,
+                            "lane_guide": visual.lane_guide,
+                        },
+                        "skin_loaded": skin_loaded,
+                    })
+                    .to_string();
+                    let _ = reply.send(dump);
                 }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {

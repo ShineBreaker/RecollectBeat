@@ -122,6 +122,10 @@ pub struct Session {
     sfx: SfxConfig,
     /// Number of judgement events already scanned for sound triggers.
     sfx_cursor: usize,
+    /// Chart identity kept for the debug dump (the playback owns the chart itself).
+    title: String,
+    artist: String,
+    difficulty: String,
 }
 
 /// Running statistics of touch-to-step latency, logged periodically.
@@ -193,6 +197,9 @@ impl Session {
             telemetry: TouchTelemetry::default(),
             sfx: SfxConfig::default(),
             sfx_cursor: 0,
+            title: loaded.summary.title,
+            artist: loaded.summary.artist,
+            difficulty: loaded.summary.difficulty,
         })
     }
 
@@ -405,6 +412,53 @@ impl Session {
 
     pub fn scene(&self) -> Scene {
         self.playback.scene()
+    }
+
+    /// Full-fidelity snapshot for visual debugging: the playback inputs (they fully determine
+    /// the deterministic scene), the chart time, and every visible object with its runtime
+    /// entry/target points. A host-side replay with the same inputs must reproduce the same
+    /// positions bit for bit; any mismatch means the device is not running the inputs it
+    /// reports, and any match means remaining visual differences are in the renderer alone.
+    pub fn debug_json(&self) -> String {
+        let options = self.playback.options();
+        let scene = self.playback.scene();
+        let notes: Vec<serde_json::Value> = scene
+            .notes
+            .iter()
+            .map(|n| {
+                let runtime = self.playback.runtime().notes().get(n.index as usize);
+                serde_json::json!({
+                    "index": n.index,
+                    "x": n.x,
+                    "y": n.y,
+                    "c0": n.c0,
+                    "top": n.top,
+                    "local": n.local,
+                    "kind": n.kind,
+                    "head_done": n.head_done,
+                    "waiting": n.waiting,
+                    "entry": runtime.map(|note| note.entry),
+                    "target": runtime.map(|note| note.target_point()),
+                    "final_slot": runtime.map(|note| note.final_slot),
+                    "route_side": runtime.map(|note| note.route_side),
+                })
+            })
+            .collect();
+        serde_json::json!({
+            "title": self.title,
+            "artist": self.artist,
+            "difficulty": self.difficulty,
+            "player_side": options.player_side,
+            "seed": options.seed,
+            "hi_speed": options.hi_speed,
+            "mode": options.mode.as_str(),
+            "show_opponent": options.show_opponent,
+            "chart_time": (self.chart_time() * 1_000_000.0).round() / 1_000_000.0,
+            "playback_frame": self.playback.frame(),
+            "surface": [self.surface.0, self.surface.1],
+            "notes": notes,
+        })
+        .to_string()
     }
 
     /// Snapshot for the HUD, in the JSON shape the Kotlin side parses.

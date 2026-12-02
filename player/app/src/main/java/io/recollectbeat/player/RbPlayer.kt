@@ -72,6 +72,9 @@ object RbPlayer {
     /** Latest HUD snapshot; cheap enough to poll every frame. */
     external fun nativeState(): String
 
+    /** Full debug snapshot (scene + renderer diagnostics); blocks up to two seconds. */
+    external fun nativeDebugJson(): String
+
     /** Forwards one motion event; Rust reads action, pointer, position and `eventTimeNanos`. */
     external fun nativeTouch(event: MotionEvent)
 }
