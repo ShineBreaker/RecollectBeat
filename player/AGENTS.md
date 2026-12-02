@@ -71,6 +71,10 @@ Gradle 把仓库根 `assets/` 整体打进 APK assets（aapt ignore 掉皮肤构
 在 Linux 主机链接 ALSA：本机 alsa-lib 不在 Guix profile 里，`.agents/workfile/toolchain/env.sh` 把
 pkg-config 指到 store 里的 x86-64 副本；治本是把它加进 home profile。
 
+强制竖屏：`AndroidManifest` 已 `screenOrientation="portrait"`。视觉语言统一为鎏金衬线
+（`GameUi.kt`：`GameTheme` 色板、`goldFrame` 面板、`OrnamentDivider`、`GameSkinButton` 用
+`main_decide_bt_base` 皮肤）；选歌/设置/结算/HUD 同一语言，游玩区保持暗场保证 note 可读性。
+
 ## 屏幕结构（A2）
 
 `MainActivity` 用密封类 Screen 状态机（Select ↔ Play），不用 Navigation 库。`SelectScreen`：
@@ -86,7 +90,8 @@ Waydroid 部署测试曲：`adb push` 在这台 Waydroid 上 `fchown` 必败，�
 ## 已落地的功能面（截至 A3-A5）
 
 - **设置**（`PlayerSettings.kt`）：hi-speed 1.0–4.0 步进 0.5（核心校验范围），UI 音效开关；
-  SharedPreferences 持久化。音频偏移校准占位，**尚未接入时钟**（A3 剩余项）。
+  SharedPreferences 持久化。音频偏移 ±100ms 已接入 `ClockModel.user_offset_s`
+  （正值 = 音符更晚到达），进游玩即应用、改动实时生效；设备延迟本身仍靠锚点，校准语义靠用户手感。
 - **音效**（`SfxPlayer`）：SoundPool 播 Kenney UI 音（`assets/sfx/ui/`）与合成提示音
   （`assets/sfx/game/`，`synth.py` 确定性合成：hit_just/great/good、long_hold、countdown、
   result_in、decide）。aapt 会压缩 ogg，SoundPool 不能 openFd 直读——首次解压到 cacheDir 再 load。
