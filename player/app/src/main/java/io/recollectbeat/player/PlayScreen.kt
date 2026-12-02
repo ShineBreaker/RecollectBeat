@@ -72,9 +72,21 @@ sealed interface LoadState {
 
 enum class Phase { READY, PLAYING, PAUSED, ENDED }
 
+data class JudgementFlash(
+    val frame: Int,
+    val note: Int,
+    val grade: String,
+    val x: Int,
+    val y: Int,
+) {
+    /** Stable key for deduplication across HUD polls. */
+    val key: String get() = "$frame:$note"
+}
+
 /** Latest `nativeState` snapshot; fields default when the native side omits them. */
 data class HudState(
     val phase: Phase,
+    val frame: Int,
     val t: Double,
     val score: Int,
     val combo: Int,
@@ -88,6 +100,7 @@ data class HudState(
     val miss: Int,
     val objects: Int,
     val total: Int,
+    val judgements: List<JudgementFlash> = emptyList(),
 ) {
     companion object {
         fun parse(json: String): HudState? = runCatching {
@@ -108,6 +121,19 @@ data class HudState(
                 miss = o.optInt("miss", 0),
                 objects = o.optInt("objects", 0),
                 total = o.optInt("total", 0),
+                judgements = runCatching {
+                    val array = o.optJSONArray("judgements")
+                    if (array == null) emptyList() else (0 until array.length()).map { index ->
+                        val entry = array.getJSONObject(index)
+                        JudgementFlash(
+                            frame = entry.getInt("frame"),
+                            note = entry.getInt("note"),
+                            grade = entry.getString("grade"),
+                            x = entry.getInt("x"),
+                            y = entry.optInt("y", 1098),
+                        )
+                    }
+                }.getOrDefault(emptyList()),
             )
         }.getOrNull()
     }
@@ -208,7 +234,24 @@ fun PlayScreen(
     LaunchedEffect(Unit) {
         while (true) {
             val next = withContext(Dispatchers.Default) { HudState.parse(RbPlayer.nativeState()) }
-            if (next != null) hud = next
+            if (next != null) {
+                hud = next
+                val fresh = next.judgements.filter { it.key !in consumedFlashes }
+                if (fresh.isNotEmpty()) {
+                    consumedFlashes += fresh.map { it.key }
+                    // A new song resets the frame counter; keys from an earlier song could
+                    // shadow real events. Pruning the trailing end is cheaper than tracking
+                    // song identity and correct in practice: flashes older than 60 frames
+                    // (one second) are long gone from the screen.
+                    if (consumedFlashes.size > 400) {
+                        val cutoff = next.frame - 60
+                        consumedFlashes.removeAll { key ->
+                            key.substringBefore(':').toIntOrNull()?.let { it < cutoff } == true
+                        }
+                    }
+                    flashes = flashes + fresh
+                }
+            }
             delay(HUD_POLL_MS)
         }
     }
@@ -294,6 +337,12 @@ fun PlayScreen(
                 factory = { context -> RbSurfaceView(context) },
                 update = { view -> surfaceView = view },
             )
+            if (hud?.phase == Phase.PLAYING || hud?.phase == Phase.PAUSED) {
+                JudgementOverlay(
+                    flashes = flashes,
+                    onDone = { done -> flashes = flashes.filterNot { it.key == done.key } },
+                )
+            }
             when (val state = load) {
                 is LoadState.Loading -> LoadingIndicator()
                 is LoadState.Failed -> FailureCard(state.message, Modifier.padding(24.dp), onRetry = { loadSong() })
@@ -486,3 +535,90 @@ private fun ResultRow(label: String, value: String, valueColor: Color = GameThem
 }
 
 
+
+// ---- judgement text overlay ----
+
+// Playfield logical geometry mirrored from rbviewer-core (`layout.rs` PLAY_W/PLAY_H, arcade
+// judgement line at scene constants). The overlay repeats the renderer's letterbox transform
+// (scale = min(w/PLAY_W, h/PLAY_H), centred) so text lands exactly on the judgement slots.
+private const val PLAY_W = 768f
+private const val PLAY_H = 1360f
+private const val LINE_LOCAL_Y = 1098f
+private const val FLASH_MS = 460
+
+/**
+ * Flashes the judgement grade text at the three slots of the local judgement line, like the
+ * arcade original. Colours/size/animation are hand-authored approximations in the parchment-gold
+ * visual language — the original's exact text sprites are not reproduced.
+ */
+@Composable
+private fun JudgementOverlay(
+    flashes: List<JudgementFlash>,
+    onDone: (JudgementFlash) -> Unit,
+) {
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        val w = constraints.maxWidth.toFloat()
+        val h = constraints.maxHeight.toFloat()
+        if (w <= 0f || h <= 0f) return@BoxWithConstraints
+        val scale = minOf(w / PLAY_W, h / PLAY_H)
+        val ox = (w - PLAY_W * scale) / 2f
+        val oy = (h - PLAY_H * scale) / 2f
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val fontSize = with(density) { (30 * scale).sp }
+        flashes.forEach { flash ->
+            key(flash.key) {
+                val anim = remember { androidx.compose.animation.core.Animatable(0f) }
+                LaunchedEffect(Unit) {
+                    anim.animateTo(
+                        targetValue = 1f,
+                        animationSpec = androidx.compose.animation.core.tween(
+                            durationMillis = FLASH_MS,
+                            easing = androidx.compose.animation.core.LinearOutSlowInEasing,
+                        ),
+                    )
+                    onDone(flash)
+                }
+                val progress = anim.value
+                // Pop alpha in fast, hold, fade out in the last third; drift upward over time.
+                val alpha = when {
+                    progress < 0.15f -> progress / 0.15f
+                    progress < 0.66f -> 1f
+                    else -> 1f - (progress - 0.66f) / 0.34f
+                }.coerceIn(0f, 1f)
+                val risePx = progress * 60 * scale
+                val cx = ox + flash.x * scale
+                // The flash sits slightly above the judgement line the object targeted; dual
+                // play therefore flashes upper-half judgements on the upper line.
+                val cy = oy + flash.y * scale - 110 * scale - risePx
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(0.dp),
+                ) {
+                    Text(
+                        text = flash.grade,
+                        color = judgementColor(flash.grade).copy(alpha = alpha),
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        fontSize = fontSize,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .graphicsLayer {
+                                translationX = cx - with(density) { 120.dp.toPx() } / 2f
+                                translationY = cy
+                            }
+                            .width(120.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun judgementColor(grade: String): Color = when (grade) {
+    "JUST" -> GameTheme.GoldBright
+    "GREAT" -> Color(0xFF7FE3C8)
+    "GOOD" -> Color(0xFF8FA8D8)
+    else -> Color(0xFFE35B5B)
+}

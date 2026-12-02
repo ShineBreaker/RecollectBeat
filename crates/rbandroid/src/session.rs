@@ -152,6 +152,16 @@ impl TouchTelemetry {
     }
 }
 
+/// Nearest judgement-ring x of the arcade layout. The rings sit at x = 128/384/640 on both
+/// halves (mirrored), so the candidates are the same set on either side of the centre line.
+fn snap_to_judge_ring(x: i32) -> i32 {
+    [128i32, 384, 640]
+        .iter()
+        .min_by_key(|ring| (**ring - x).abs())
+        .copied()
+        .unwrap_or(x)
+}
+
 impl Session {
     pub fn new(
         loaded: LoadedSong,
@@ -406,6 +416,63 @@ impl Session {
             .iter()
             .filter(|note| note.is_local())
             .count();
+        // Recent local head judgements for the judgement-text overlay. The Kotlin side anchors
+        // the text at the three judgement-line slots, so each entry carries the object's target
+        // slot x, not the hit position. The window covers one HUD poll (30 frames at 20 Hz);
+        // consumers deduplicate by (frame, note_index).
+        //
+        // Display mapping is an approximation: hits flash their grade, head/auto/tail misses
+        // flash MISS, and tick/point misses never flash — the original's exact text policy per
+        // event kind is not established (docs/tech-profile.md lists judgement windows only).
+        let frame_now = self.playback.frame();
+        let mut judgements: Vec<serde_json::Value> = self
+            .playback
+            .judgement_events()
+            .iter()
+            .filter(|event| event.player == 0)
+            .filter(|event| frame_now - event.frame < 30)
+            .filter_map(|event| {
+                use rbsim::EventKind;
+                let grade = match event.kind {
+                    EventKind::Hit => event.grade.as_str(),
+                    EventKind::HeadMiss | EventKind::AutoMiss | EventKind::TailMiss => "MISS",
+                    _ => return None,
+                };
+                let target = self
+                    .playback
+                    .runtime()
+                    .notes()
+                    .get(event.note_index)
+                    .map(|note| note.target_point());
+                let (target_x, target_y) = target.unwrap_or((-1, -1));
+                if target_x < 0 {
+                    return None;
+                }
+                // The flash anchors at the judgement-line points, not at the object: outer-lane
+                // objects report at the nearest ring (the arcade's three circles sit at x =
+                // 128/384/640 mirrored per half). Lane-guide beams keep the object's true target.
+                let target_x = snap_to_judge_ring(target_x);
+                Some(serde_json::json!({
+                    "frame": event.frame,
+                    "note": event.note_index,
+                    "grade": grade,
+                    "x": target_x,
+                    "y": target_y,
+                }))
+            })
+            .collect();
+        // The arcade flashes one text per judgement point even when several objects are judged
+        // there on the same frame: later duplicates of the same (x, y, frame) drop. A repeat on
+        // a *later* frame is a separate flash and stays.
+        let mut seen_points = std::collections::HashSet::new();
+        judgements.retain(|entry| {
+            let key = (
+                entry["x"].as_i64(),
+                entry["y"].as_i64(),
+                entry["frame"].as_i64(),
+            );
+            seen_points.insert(key)
+        });
         serde_json::json!({
             "phase": self.phase,
             "playing": self.phase == Phase::Playing,
@@ -426,6 +493,7 @@ impl Session {
             // `total`, which counts the chart's own local objects.
             "objects": judged,
             "total": local_objects,
+            "judgements": judgements,
         })
         .to_string()
     }
