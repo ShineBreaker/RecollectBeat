@@ -93,6 +93,27 @@ def hit_sound(
     return normalize(fade_out((tone + attack) * envelope, 0.006))
 
 
+def correct_chime() -> np.ndarray:
+    """Bright JUST-accent chime: distinct from the percussive tap sounds.
+
+    A short high bell (A6 with a fifth overtone) with a crystalline attack — the
+    正解音 layered on top of the tap sound when a hit lands JUST.
+    """
+    duration = 0.18
+    t = times(duration)
+    envelope = np.exp(-t / 0.045)
+    bell = (
+        0.62 * np.sin(2.0 * math.pi * 1760.0 * t)
+        + 0.30 * np.sin(2.0 * math.pi * 2640.0 * t + 0.3)
+        + 0.12 * np.sin(2.0 * math.pi * 3520.0 * t + 0.9)
+    )
+    noise = np.diff(analytic_noise(t.size, 4.2), prepend=0.0)
+    noise = one_pole_lowpass(noise, 9000.0)
+    noise -= float(np.mean(noise))
+    sparkle = noise * 0.5 * np.exp(-t / 0.0012)
+    return normalize(fade_out((bell + sparkle) * envelope, 0.01))
+
+
 def long_hold() -> np.ndarray:
     """Exactly periodic two-second pad: every component completes whole cycles."""
     duration = 2.0
@@ -221,6 +242,12 @@ def main() -> int:
             "long_hold.wav",
             "Two-second periodic 110/165/220/330/440/660 Hz pad with 0.5 Hz amplitude motion; exact loop.",
             long_hold(),
+        ),
+        (
+            "game.hit_correct",
+            "hit_correct.wav",
+            "Bright A6 bell with fifth overtone — the 正解音 accent layered on JUST hits.",
+            correct_chime(),
         ),
         (
             "game.countdown",

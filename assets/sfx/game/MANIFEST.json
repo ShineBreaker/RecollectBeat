@@ -48,6 +48,18 @@
     "recipe": "Two-second periodic 110/165/220/330/440/660 Hz pad with 0.5 Hz amplitude motion; exact loop."
   },
   {
+    "file": "hit_correct.wav",
+    "bytes": 15920,
+    "sha256": "0477d97ddd5ec491ca42457534139733745f81d0f8946d729d230643d07954cc",
+    "frames": 7938,
+    "duration_s": 0.18,
+    "sample_rate": 44100,
+    "channels": 1,
+    "bits_per_sample": 16,
+    "key": "game.hit_correct",
+    "recipe": "Bright A6 bell with fifth overtone — the 正解音 accent layered on JUST hits."
+  },
+  {
     "file": "countdown.wav",
     "bytes": 81188,
     "sha256": "4ab72abc36ffe3fa3010ad39cc0984ceb35302390dea1a3214b074755bb5df64",
