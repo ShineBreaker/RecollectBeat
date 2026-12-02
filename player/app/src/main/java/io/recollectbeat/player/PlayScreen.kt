@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.Button
@@ -131,7 +133,7 @@ private fun parseLoadReply(json: String): LoadState = runCatching {
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun PlayScreen(songDir: String, difficulty: String, onExit: () -> Unit) {
+fun PlayScreen(songDir: String, difficulty: String, hiSpeed: Float, songId: String, sfx: SfxPlayer?, onExit: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var load by remember { mutableStateOf<LoadState>(LoadState.Loading) }
@@ -143,7 +145,7 @@ fun PlayScreen(songDir: String, difficulty: String, onExit: () -> Unit) {
         load = LoadState.Loading
         scope.launch {
             val reply = withContext(Dispatchers.IO) {
-                runCatching { RbPlayer.nativeLoadSong(songDir, difficulty, PLAYER_SIDE, 1.0f) }
+                runCatching { RbPlayer.nativeLoadSong(songDir, difficulty, PLAYER_SIDE, hiSpeed) }
                     .getOrElse { "{\"ok\":false,\"error\":\"${it.message}\"}" }
             }
             Log.i(TAG, "loadSong: $reply")
@@ -165,6 +167,7 @@ fun PlayScreen(songDir: String, difficulty: String, onExit: () -> Unit) {
     // The playfield only takes touches while the chart runs.
     LaunchedEffect(hud?.phase) {
         surfaceView?.acceptTouch = hud?.phase == Phase.PLAYING
+        if (hud?.phase == Phase.ENDED) sfx?.play("result_in")
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -238,8 +241,8 @@ fun PlayScreen(songDir: String, difficulty: String, onExit: () -> Unit) {
                 is LoadState.Loading -> LoadingIndicator()
                 is LoadState.Failed -> FailureCard(state.message, Modifier.padding(24.dp), onRetry = { loadSong() })
                 is LoadState.Ready -> when (hud?.phase ?: Phase.READY) {
-                    Phase.READY -> Button(onClick = { RbPlayer.nativePlay() }) { Text("PLAY") }
-                    Phase.ENDED -> hud?.let { ResultCard(it, Modifier.padding(24.dp), onExit) }
+                    Phase.READY -> Button(onClick = { sfx?.play("countdown"); RbPlayer.nativePlay() }) { Text("PLAY") }
+                    Phase.ENDED -> hud?.let { ResultCard(it, Modifier.padding(24.dp), songId, difficulty, sfx, onExit) }
                     Phase.PLAYING, Phase.PAUSED -> Unit
                 }
             }
@@ -281,19 +284,62 @@ private fun Hud(state: HudState) {
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ResultCard(state: HudState, modifier: Modifier = Modifier, onExit: () -> Unit = {}) {
+private fun ResultCard(
+    state: HudState,
+    modifier: Modifier = Modifier,
+    songId: String = "",
+    difficulty: String = "",
+    sfx: SfxPlayer? = null,
+    onExit: () -> Unit = {},
+) {
+    val context = LocalContext.current
+    // Submit once per card display; `remember` keeps it stable across recomposition.
+    val newRecord = remember(state.score) {
+        if (songId.isNotBlank()) Records.submit(context, songId, difficulty, state.score) else false
+    }
     Card(modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Result", style = MaterialTheme.typography.titleLarge)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Result", style = MaterialTheme.typography.titleLarge)
+                if (newRecord) {
+                    Text(
+                        "  NEW RECORD",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
             Text("%08d".format(state.score), style = MaterialTheme.typography.headlineMedium, fontFamily = FontFamily.Monospace)
             Text(
-                "MAX COMBO ${state.maxCombo} · JUST ${state.just} · GREAT ${state.great} · " +
-                    "GOOD ${state.good} · MISS ${state.miss}",
+                "MAX COMBO ${state.maxCombo}",
                 style = MaterialTheme.typography.bodyMedium,
+                fontFamily = FontFamily.Monospace,
             )
+            // Judgement distribution: counts plus a proportional bar.
+            val counts = listOf(
+                "JUST" to state.just,
+                "GREAT" to state.great,
+                "GOOD" to state.good,
+                "MISS" to state.miss,
+            )
+            val total = counts.sumOf { it.second }.coerceAtLeast(1)
+            counts.forEach { (label, count) ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "%-5s %4d".format(label, count),
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.width(110.dp),
+                    )
+                    LinearProgressIndicator(
+                        progress = { count.toFloat() / total },
+                        modifier = Modifier.weight(1f).height(6.dp),
+                    )
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = { RbPlayer.nativeStop(); RbPlayer.nativePlay() }) { Text("Retry") }
-                OutlinedButton(onClick = { RbPlayer.nativeStop(); onExit() }) { Text("Back") }
+                Button(onClick = { sfx?.play("confirm"); RbPlayer.nativeStop(); RbPlayer.nativePlay() }) { Text("Retry") }
+                OutlinedButton(onClick = { sfx?.play("back"); RbPlayer.nativeStop(); onExit() }) { Text("Back") }
             }
         }
     }
