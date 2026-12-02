@@ -23,6 +23,13 @@ pub struct SceneNote {
     /// play; in dual play it is the chart half (0 upper, 1 lower) because every object is
     /// local there.
     pub route_side: u8,
+    /// Presentation colour identity: true for the red chart half (side 1), false for the blue
+    /// half (side 0). Object colour is a property of the chart side in the original game — the
+    /// READY screen's カラーセレクト literally picks which chart half the player plays — so it
+    /// does not depend on the local player's side: reflections keep their own half's colour
+    /// while flying through the other half. In dual play bottom objects (side 1) are red and
+    /// top objects (side 0) blue.
+    pub red: bool,
     pub x: f32,
     pub y: f32,
     /// Target pixel x on the judgement line (`RuntimeNote::target_point().0`). The renderer
@@ -211,6 +218,7 @@ mod tests {
             top: false,
             local: true,
             route_side: 1,
+            red: true,
             x: 0.0,
             y: 0.0,
             target_x: -1,

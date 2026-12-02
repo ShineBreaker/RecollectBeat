@@ -13,7 +13,7 @@ use super::{Instance, Skin, VisualStyle};
 
 pub(super) struct SceneInstanceBuilder {
     chain_positions: HashMap<u32, ((f32, f32), bool, bool)>,
-    simultaneous_groups: HashMap<(bool, bool, i32), u32>,
+    simultaneous_groups: HashMap<(u8, bool, i32), u32>,
 }
 
 impl SceneInstanceBuilder {
@@ -46,15 +46,19 @@ impl SceneInstanceBuilder {
 
         self.simultaneous_groups.clear();
         for note in &scene.notes {
+            // Grouped by screen half, not the local flag: in dual play every object is local,
+            // so `local` would merge both halves into one group and ring every simultaneous
+            // pair across the whole field. `route_side` matches the inverted local flag exactly
+            // in single play, keeping that behaviour unchanged.
             *self
                 .simultaneous_groups
-                .entry((note.local, note.top, scene.frame + note.c0))
+                .entry((note.route_side, note.top, scene.frame + note.c0))
                 .or_insert(0) += 1;
         }
         for note in &scene.notes {
             let simultaneous = self
                 .simultaneous_groups
-                .get(&(note.local, note.top, scene.frame + note.c0))
+                .get(&(note.route_side, note.top, scene.frame + note.c0))
                 .copied()
                 .unwrap_or(0)
                 > 1;
@@ -147,6 +151,7 @@ mod tests {
             top,
             local: true,
             route_side: 1,
+            red: true,
             x: target_x as f32,
             y: 700.0,
             target_x,

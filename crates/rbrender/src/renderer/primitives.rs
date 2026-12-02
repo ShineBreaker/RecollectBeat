@@ -181,8 +181,10 @@ fn mix_white(c: [f32; 4], amount: f32) -> [f32; 4] {
     ]
 }
 
-pub(super) fn note_color(kind: Kind, top: bool, local: bool) -> [f32; 4] {
-    if !local {
+/// Fallback colours keyed on the object's chart-side colour identity: `red` true paints the
+/// red-half palette, false the blue-half one.
+pub(super) fn note_color(kind: Kind, top: bool, red: bool) -> [f32; 4] {
+    if !red {
         return match kind {
             Kind::Long | Kind::SwitchLong => [0.55, 0.48, 0.52, 0.30],
             Kind::Slide => [0.30, 0.48, 0.58, 0.30],
@@ -202,16 +204,18 @@ pub(super) fn note_color(kind: Kind, top: bool, local: bool) -> [f32; 4] {
     }
 }
 
-pub(super) fn colour_name(local: bool) -> &'static str {
-    if local {
+/// Skin sprite colour suffix keyed on the chart-side colour identity.
+pub(super) fn colour_name(red: bool) -> &'static str {
+    if red {
         "red"
     } else {
         "blue"
     }
 }
 
-pub(super) fn side_name(local: bool) -> &'static str {
-    if local {
+/// Skin role suffix: `local` roles carry the red half's look, `opponent` the blue half's.
+pub(super) fn side_name(red: bool) -> &'static str {
+    if red {
         "local"
     } else {
         "opponent"

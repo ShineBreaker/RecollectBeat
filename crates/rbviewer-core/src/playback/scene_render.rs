@@ -318,6 +318,7 @@ pub(super) fn scene_note(
         top: visual.top,
         local: visual.local,
         route_side: note.route_side as u8,
+        red: note.side == 1,
         x: actor.x as f32,
         y: actor.y as f32,
         target_x: note.target_point().0,

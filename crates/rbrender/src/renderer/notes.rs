@@ -38,13 +38,13 @@ pub(super) fn push_chain_links(
         let dy = next_y - note_y;
         let length = (dx.hypot(dy) - 72.0).max(10.0);
         let color = {
-            let mut color = note_color(Kind::Slide, note.top, note.local);
-            color[3] = if note.local { 0.68 } else { 0.42 };
+            let mut color = note_color(Kind::Slide, note.top, note.red);
+            color[3] = if note.red { 0.68 } else { 0.42 };
             color
         };
         let rotation = dx.atan2(dy);
         if let Some((sprite, atlas_w, atlas_h)) = skin.and_then(|skin| {
-            let role = if note.local {
+            let role = if note.red {
                 "chain_local"
             } else {
                 "chain_opponent"
@@ -61,7 +61,7 @@ pub(super) fn push_chain_links(
                 sprite,
                 atlas_w,
                 atlas_h,
-                [1.0, 1.0, 1.0, if note.local { 0.68 } else { 0.42 }],
+                [1.0, 1.0, 1.0, if note.red { 0.68 } else { 0.42 }],
                 surface_srgb,
                 rotation,
             );
@@ -89,8 +89,11 @@ fn push_textured_note(
     scale: f32,
 ) -> bool {
     let (note_x, note_y) = note_position(note);
-    let side = side_name(note.local);
-    let colour = colour_name(note.local);
+    // Role side and sprite colour follow the object's chart-side colour identity (`red`), not
+    // the local player's side: reflections keep their own half's colour while crossing the
+    // other half, and in dual play bottom objects are red, top objects blue.
+    let side = side_name(note.red);
+    let colour = colour_name(note.red);
     let alpha = if note.waiting { 0.72 } else { 1.0 };
     let tint = [1.0, 1.0, 1.0, alpha];
 
@@ -112,18 +115,40 @@ fn push_textured_note(
             let Some(sprite) = skin.role_or(&role, &fallback) else {
                 return false;
             };
-            push_sprite(
-                out,
-                note_x,
-                note_y,
-                sprite.w as f32 * scale,
-                sprite.h as f32 * scale,
-                sprite,
-                skin.atlas_w,
-                skin.atlas_h,
-                tint,
-                surface_srgb,
-            );
+            let w = sprite.w as f32 * scale;
+            let h = sprite.h as f32 * scale;
+            if note.top {
+                // The triangle inside the sprite is the flight-direction marker: the original
+                // rotates it towards the target (the round shell is rotation-invariant, so
+                // spinning the whole sprite is the same visual). `body_angle` is the final
+                // segment's orientation with the sprite's +Y axis pointing down-field.
+                push_sprite_rotated(
+                    out,
+                    note_x,
+                    note_y,
+                    w,
+                    h,
+                    sprite,
+                    skin.atlas_w,
+                    skin.atlas_h,
+                    tint,
+                    surface_srgb,
+                    note.body_angle,
+                );
+            } else {
+                push_sprite(
+                    out,
+                    note_x,
+                    note_y,
+                    w,
+                    h,
+                    sprite,
+                    skin.atlas_w,
+                    skin.atlas_h,
+                    tint,
+                    surface_srgb,
+                );
+            }
             true
         }
         Some(Kind::Long | Kind::SwitchLong) => {
@@ -659,14 +684,14 @@ fn push_switch_tail_cap(
     };
     let tail_role = if note.top {
         "switch_tail_top"
-    } else if note.local {
+    } else if note.red {
         "switch_tail_local"
     } else {
         "switch_tail_opponent"
     };
     let bg_role = if note.top {
         "switch_tail_bg_top"
-    } else if note.local {
+    } else if note.red {
         "switch_tail_bg_local"
     } else {
         "switch_tail_bg_opponent"
@@ -758,7 +783,7 @@ pub(super) fn push_note(
     let Some(kind) = note.semantic_kind() else {
         return;
     };
-    let mut color = note_color(kind, note.top, note.local);
+    let mut color = note_color(kind, note.top, note.red);
     if note.waiting {
         color[3] *= 0.72;
     }
@@ -914,7 +939,7 @@ pub(super) fn push_note(
     let core = if note.gold {
         [1.0, 0.82, 0.18, 0.95]
     } else {
-        [1.0, 1.0, 1.0, if note.local { 0.55 } else { 0.18 }]
+        [1.0, 1.0, 1.0, if note.red { 0.55 } else { 0.18 }]
     };
     push_rect(
         out,
