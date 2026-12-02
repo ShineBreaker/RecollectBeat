@@ -70,25 +70,25 @@ impl SceneInstanceBuilder {
     }
 }
 
-/// Lane-guide beams (レーンガイド): a soft vertical pillar at every judgement-slot x that has
-/// an incoming object, announcing the lane before the note itself becomes readable. The arcade
-/// draws them pink for the local player; the exact fade curve is not established, so this uses
-/// a three-strip approximation (soft edge, mid fill, bright core) — a hand-authored
-/// approximation, not a measured original fact. One beam per distinct target x, driven by the
-/// nearest incoming object; objects already past their target point (`c0 <= 0`) no longer
-/// announce themselves.
+/// Lane-guide beams (レーンガイド): a soft vertical pillar marking a judgement slot that has an
+/// incoming object. The guides belong to the three top-object slots (the judgement zones above
+/// the judgement line): sampled original gameplay shows them only under those slots, never at
+/// positions along the judgement line itself, so only top objects (`note.top`) announce beams.
+/// The fade curve is not established, so this uses a three-strip approximation (soft edge, mid
+/// fill, bright core) — a hand-authored approximation, not a measured original fact. Objects
+/// already past their target point (`c0 <= 0`) no longer announce themselves.
 fn push_lane_guides(out: &mut Vec<Instance>, scene: &Scene, surface_srgb: bool) {
     use super::primitives::push_rect;
     let mut lanes: HashMap<(bool, i32), f32> = HashMap::new();
     for note in &scene.notes {
-        if note.c0 <= 0 || note.head_done || note.target_x < 0 {
+        if !note.top || note.c0 <= 0 || note.head_done || note.target_x < 0 {
             continue;
         }
         let key = (note.local, note.target_x);
         let entry = lanes.entry(key).or_insert(note.c0 as f32);
         *entry = entry.min(note.c0 as f32);
     }
-    for &(local, target_x) in lanes.keys() {
+    for &(local, ring_x) in lanes.keys() {
         let line = if local {
             scene.geo.line_local as f32
         } else {
@@ -105,7 +105,7 @@ fn push_lane_guides(out: &mut Vec<Instance>, scene: &Scene, surface_srgb: bool) 
             continue;
         }
         let center_y = (line + aux) / 2.0;
-        let x = target_x as f32;
+        let x = ring_x as f32;
         // Pink for the local player, a dimmer cyan for the opponent, mirroring the judgement
         // line colours.
         let rgb = if local {
