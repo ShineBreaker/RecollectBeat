@@ -127,3 +127,81 @@ fn push_lane_guides(out: &mut Vec<Instance>, scene: &Scene, surface_srgb: bool) 
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rbviewer_core::scene::{Scene, SceneGeo};
+    use rbviewer_core::SceneNote;
+
+    fn scene_note(top: bool, target_x: i32, c0: i32) -> SceneNote {
+        SceneNote {
+            index: 0,
+            kind: 0,
+            isset: 0,
+            top,
+            local: true,
+            x: target_x as f32,
+            y: 700.0,
+            target_x,
+            c0,
+            counter: 0,
+            waiting: false,
+            head_done: false,
+            source: -1,
+            chain_next: -1,
+            gold: false,
+            accelerated: false,
+            route_speed: 0.0,
+            switch_on: false,
+            body_steps: 0,
+            body_px: 0.0,
+            body_visible_px: 0.0,
+            tail_pos: None,
+            body_window_steps: 0.0,
+            switch_points: Vec::new(),
+            switch_chain: Vec::new(),
+            switch_marks: Vec::new(),
+            switch_point_kept: Vec::new(),
+            head_kept: None,
+            hold_beat_steps: 0.0,
+            body_failed: false,
+            body_angle: 0.0,
+        }
+    }
+
+    fn scene_with(notes: Vec<SceneNote>) -> Scene {
+        Scene {
+            frame: 0,
+            time_s: 0.0,
+            bpm: 120.0,
+            speed: 1.0,
+            geo: SceneGeo::default(),
+            opponent_gauge: 0,
+            opponent_reflect_active: false,
+            notes,
+        }
+    }
+
+    /// The lane guide belongs to the three top-object slots: an incoming top object announces
+    /// one beam (three stacked strips), bottom-line objects and objects past their target do
+    /// not. The judgement line itself never carries a guide.
+    #[test]
+    fn lane_guides_only_follow_incoming_top_objects() {
+        let top_incoming = scene_note(true, 384, 40);
+        let bottom_incoming = scene_note(false, 384, 40);
+        let top_past = scene_note(true, 384, -5);
+
+        let mut out = Vec::new();
+        push_lane_guides(&mut out, &scene_with(vec![top_incoming]), false);
+        assert_eq!(out.len(), 3, "one incoming top object, three strips");
+
+        let mut out = Vec::new();
+        push_lane_guides(&mut out, &scene_with(vec![bottom_incoming]), false);
+        assert!(out.is_empty(), "bottom objects never announce a guide");
+
+        let mut out = Vec::new();
+        push_lane_guides(&mut out, &scene_with(vec![top_past]), false);
+        assert!(out.is_empty(), "objects past their target never announce");
+    }
+}
