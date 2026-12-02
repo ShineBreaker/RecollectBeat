@@ -70,7 +70,7 @@ private object UiBitmaps {
 }
 
 @Composable
-private fun uiBitmap(name: String): ImageBitmap? {
+internal fun uiBitmap(name: String): ImageBitmap? {
     val context = LocalContext.current
     return remember(name) { UiBitmaps.load(context, name) }
 }
@@ -185,15 +185,20 @@ fun SelectScreen(
             Text(
                 "RecollectBeat",
                 style = MaterialTheme.typography.titleLarge,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                color = GameTheme.GoldBright,
                 modifier = Modifier.weight(1f),
             )
             if (importing) {
                 CircularProgressIndicator(Modifier.height(20.dp).width(20.dp), strokeWidth = 2.dp)
             }
             TextButton(onClick = { sfx?.play("open"); importer.launch(null) }, enabled = !importing) {
-                Text(if (importing) "Importing…" else "Import")
+                Text(if (importing) "Importing…" else "Import", color = GameTheme.Gold, fontFamily = androidx.compose.ui.text.font.FontFamily.Serif)
             }
-            TextButton(onClick = { sfx?.play("open"); showSettings = true }) { Text("设置") }
+            TextButton(onClick = { sfx?.play("open"); showSettings = true }) {
+                Text("设置", color = GameTheme.Gold, fontFamily = androidx.compose.ui.text.font.FontFamily.Serif)
+            }
         }
         OutlinedTextField(
             value = query,
@@ -202,6 +207,7 @@ fun SelectScreen(
             singleLine = true,
             label = { Text("搜索") },
         )
+        OrnamentDivider(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         importLog?.let {
             Text(
                 it,
@@ -283,11 +289,26 @@ private fun SettingsDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
-        title = { Text("设置") },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("关闭", color = GameTheme.Gold, fontFamily = androidx.compose.ui.text.font.FontFamily.Serif)
+            }
+        },
+        title = {
+            Text(
+                "设置",
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                color = GameTheme.GoldBright,
+            )
+        },
+        containerColor = GameTheme.PanelDarkSolid,
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Hi-Speed ${"%.1f".format(settings.hiSpeed)}x")
+                Text(
+                    "Hi-Speed ${"%.1f".format(settings.hiSpeed)}x",
+                    color = GameTheme.InkLight,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                )
                 Slider(
                     value = settings.hiSpeed,
                     onValueChange = { raw ->
@@ -301,7 +322,7 @@ private fun SettingsDialog(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("UI 音效", Modifier.weight(1f))
+                    Text("UI 音效", Modifier.weight(1f), color = GameTheme.InkLight)
                     Switch(
                         checked = settings.uiSounds,
                         onCheckedChange = { onChange(settings.copy(uiSounds = it)) },
@@ -323,10 +344,17 @@ private fun EmptyLibrary() {
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("曲库为空", style = MaterialTheme.typography.titleLarge)
+        Text(
+            "曲库为空",
+            style = MaterialTheme.typography.titleLarge,
+            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+            color = GameTheme.GoldBright,
+        )
+        OrnamentDivider(Modifier.padding(horizontal = 60.dp))
         Text(
             "点右上角 Import 选一个包含曲包的目录（每首歌一个子目录，含 song.json）。",
             style = MaterialTheme.typography.bodyMedium,
+            color = GameTheme.InkMuted,
         )
     }
 }
