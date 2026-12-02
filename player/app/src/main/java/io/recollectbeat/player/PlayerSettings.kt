@@ -18,6 +18,8 @@ private const val TAG = "RecollectBeat"
 data class PlayerSettings(
     val hiSpeed: Float = 1.5f,
     val audioOffsetMs: Int = 0,
+    /** Chart half preference in single play: 1 = red side, 0 = blue side, 3 = random per song
+     *  (2 is reserved: it is the dual-play sentinel of the core, never a preference). */
     val playerSide: Int = 1,
     val uiSounds: Boolean = true,
     val noteSizeSteps: Int = 0,

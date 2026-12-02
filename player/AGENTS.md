@@ -157,3 +157,15 @@ player/
 - 输入走 `SurfaceView.onTouchEvent` → JNI 直通（带硬件时间戳），不经 Compose 手势层。
 - 不把原版素材、系统音效放进 `res/`；素材许可记在根 `docs/assets.md`。
 - 提交前：`./gradlew :app:assembleDebug` 通过，且根目录 `cargo fmt --check` / `clippy` / `test` 绿。
+
+## 游玩画面布局与视觉契约（2026-12-03，台账 K88）
+
+- **渲染填充**：Android 用 `Fit::WidthFirst`（宽度精确铺满、逻辑底行与屏幕底对齐），宽屏只裁顶部
+  死区；web 保持 `Fit::Letterbox` 默认。触摸映射（session.rs）与渲染（shell.rs）必须保持同一 fit，
+  改动时两侧同步。
+- **note 颜色**：谱面半侧固有身份（side1=红/粉、side0=蓝），与 local/opponent 无关；渲染键
+  `SceneNote.red`。role 名 `local`=红侧外观、`opponent`=蓝侧外观是历史命名，语义已重映射。
+- **游玩侧（カラーセレクト）**：设置项红侧(1)/蓝侧(0)/随机(3, 每曲一次)；双人 sentinel 2 不可作偏好。
+- **判定环**：原版无贴图、程序化绘制；本项目 skin 有 `sub_ring_up/down` 方向性 sprite 时优先，
+  否则 `push_primitive_ring` 程序化回退。副判定线无全宽线。
+- **Compose 布局**：全屏 Box + 顶部半透明 marquee + 底部单行 HUD；无 Scaffold 顶底栏。

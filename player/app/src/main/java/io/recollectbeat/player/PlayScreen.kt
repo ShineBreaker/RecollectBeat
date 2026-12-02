@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -18,12 +19,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MediumFlexibleTopAppBar
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -55,8 +53,18 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 private const val TAG = "RecollectBeat"
-private const val PLAYER_SIDE = 1
 private const val DUAL_PLAYER_SIDE = 2
+private const val SIDE_RED = 1
+private const val SIDE_BLUE = 0
+private const val SIDE_RANDOM = 3
+
+/** Player-side preference -> the chart half passed to the core. Red is side 1 (bottom default),
+ *  blue is side 0; random picks once per song load. */
+private fun resolvePlayerSide(preference: Int): Int = when (preference) {
+    SIDE_BLUE -> SIDE_BLUE
+    SIDE_RANDOM -> if (java.util.Random().nextBoolean()) SIDE_RED else SIDE_BLUE
+    else -> SIDE_RED
+}
 private const val HUD_POLL_MS = 50L
 
 /** What `nativeLoadSong` reports; the subject line of the play screen. */
@@ -202,7 +210,7 @@ fun PlayScreen(
                     RbPlayer.nativeLoadSong(
                         songDir,
                         difficulty,
-                        if (settings.dualPlay) DUAL_PLAYER_SIDE else PLAYER_SIDE,
+                        if (settings.dualPlay) DUAL_PLAYER_SIDE else resolvePlayerSide(settings.playerSide),
                         if (settings.dualPlay) 1.0f else settings.hiSpeed,
                     )
                 }
@@ -303,82 +311,76 @@ fun PlayScreen(
     }
 
     val song = (load as? LoadState.Ready)?.song
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        topBar = {
-            MediumFlexibleTopAppBar(
-                title = {
-                    Text(
-                        song?.title ?: "RecollectBeat",
-                        fontFamily = FontFamily.Serif,
-                        color = GameTheme.GoldBright,
-                    )
-                },
-                subtitle = {
-                    Text(
-                        fontFamily = FontFamily.Serif,
-                        color = GameTheme.InkMuted,
-                        text = listOfNotNull(
-                            song?.artist?.takeIf { it.isNotBlank() },
-                            song?.difficulty?.uppercase()?.takeIf { it.isNotBlank() }?.let { "${song.difficulty} ${song.level ?: "?"}" },
-                        ).joinToString(" · "),
-                    )
-                },
-            )
-        },
-        bottomBar = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                when (val state = load) {
-                    is LoadState.Loading -> LoadingIndicator()
-                    is LoadState.Failed -> Text(state.message, style = MaterialTheme.typography.bodyMedium)
-                    is LoadState.Ready -> if (hud?.phase == Phase.PLAYING || hud?.phase == Phase.PAUSED) {
-                        hud?.let { Hud(it) }
-                    }
-                }
-            }
-        },
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentAlignment = Alignment.Center,
+    // Layout rule, mirroring the original cabinet: the playfield owns the full width, the
+    // header and the judgement counters are thin strips inside its vertical margin rather than
+    // heavyweight bars squeezing it. The field is scaled width-first and centred vertically,
+    // so on taller phones the dead space splits above and below, and on wider phones the
+    // vertical overflow clips — the judgement line keeps the maximum size either way because
+    // width is what sizes a 768-wide field.
+    Box(Modifier.fillMaxSize().background(GameTheme.PanelDarkSolid)) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { context -> RbSurfaceView(context) },
+            update = { view -> surfaceView = view },
+        )
+        // Slim marquee: song title left, difficulty right — one line, translucent, overlays the
+        // field's own top margin instead of consuming layout height.
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            // The native renderer sizes itself from the surface every frame; this box only reserves
-            // the area. Start and result states overlay the field, the HUD lives in the bottom bar.
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { context -> RbSurfaceView(context) },
-                update = { view -> surfaceView = view },
+            Text(
+                song?.title ?: "RecollectBeat",
+                fontFamily = GameSerif,
+                color = GameTheme.GoldBright,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
             )
-            if (hud?.phase == Phase.PLAYING || hud?.phase == Phase.PAUSED) {
-                JudgementOverlay(
-                    flashes = flashes,
-                    onDone = { done -> flashes = flashes.filterNot { it.key == done.key } },
+            song?.let {
+                Text(
+                    "${it.difficulty.uppercase()} ${it.level ?: "?"}",
+                    fontFamily = GameSerif,
+                    color = GameTheme.InkMuted,
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(start = 8.dp),
                 )
             }
-            if (settings.debugMode && hud != null) {
-                hud?.let { DebugOverlay(it, Modifier.align(Alignment.TopEnd)) }
-            }
-            when (val state = load) {
-                is LoadState.Loading -> LoadingIndicator()
-                is LoadState.Failed -> FailureCard(state.message, Modifier.padding(24.dp), onRetry = { loadSong() })
-                is LoadState.Ready -> when (hud?.phase ?: Phase.READY) {
-                    Phase.READY -> GameSkinButton(
+        }
+        if (hud?.phase == Phase.PLAYING || hud?.phase == Phase.PAUSED) {
+            JudgementOverlay(
+                flashes = flashes,
+                onDone = { done -> flashes = flashes.filterNot { it.key == done.key } },
+            )
+        }
+        if (settings.debugMode && hud != null) {
+            hud?.let { DebugOverlay(it, Modifier.align(Alignment.TopEnd)) }
+        }
+        // The judgement counters sit in the margin below the lower judgement line when there is
+        // one, compact and translucent, like the original's in-field HUD strip.
+        if (hud?.phase == Phase.PLAYING || hud?.phase == Phase.PAUSED) {
+            hud?.let { Hud(it, Modifier.align(Alignment.BottomCenter)) }
+        }
+        when (val state = load) {
+            is LoadState.Loading -> LoadingIndicator(Modifier.align(Alignment.Center))
+            is LoadState.Failed -> FailureCard(state.message, Modifier.align(Alignment.Center).padding(24.dp), onRetry = { loadSong() })
+            is LoadState.Ready -> when (hud?.phase ?: Phase.READY) {
+                Phase.READY -> Box(Modifier.align(Alignment.Center)) {
+                    GameSkinButton(
                         label = "PLAY",
                         onClick = { sfx?.play("countdown"); RbPlayer.nativePlay() },
                         base = uiBitmap("main_decide_bt_base"),
                     )
-                    Phase.ENDED -> hud?.let { ResultCard(it, Modifier.padding(24.dp), songId, difficulty, sfx, onExit) }
-                    Phase.PLAYING, Phase.PAUSED -> Unit
                 }
+                Phase.ENDED -> hud?.let {
+                    ResultCard(it, Modifier.align(Alignment.Center).padding(24.dp), songId, difficulty, sfx, onExit)
+                }
+                Phase.PLAYING, Phase.PAUSED -> Unit
             }
         }
     }
@@ -395,48 +397,40 @@ private fun FailureCard(message: String, modifier: Modifier = Modifier, onRetry:
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun Hud(state: HudState) {
+private fun Hud(state: HudState, modifier: Modifier = Modifier) {
+    // Compact in-field strip mirroring the original's HUD band: score and combo large, the four
+    // judgement counts small, all on one translucent row so the field stays readable behind it.
     val mono = FontFamily.Monospace
-    Column(
-        Modifier
+    Row(
+        modifier
             .fillMaxWidth()
-            .goldFrame()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .background(Color(0xB01A1410))
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = 12.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(
-                "%08d".format(state.score),
-                style = MaterialTheme.typography.headlineSmall,
-                fontFamily = mono,
-                color = GameTheme.GoldBright,
-            )
-            Text(
-                "${state.combo}",
-                style = MaterialTheme.typography.headlineSmall,
-                fontFamily = mono,
-                color = GameTheme.InkLight,
-            )
-            Text(
-                "%.1f".format(state.t),
-                style = MaterialTheme.typography.headlineSmall,
-                fontFamily = mono,
-                color = GameTheme.InkMuted,
-            )
-        }
-        LinearProgressIndicator(
-            progress = { state.gauge.toFloat() / state.gaugeMax },
-            modifier = Modifier.fillMaxWidth(),
-            color = GameTheme.Gold,
-            trackColor = GameTheme.PanelDarkSolid,
+        Text(
+            "%08d".format(state.score),
+            style = MaterialTheme.typography.titleMedium,
+            fontFamily = mono,
+            color = GameTheme.GoldBright,
         )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("JUST ${state.just}", fontFamily = mono, color = GameTheme.GoldBright, style = MaterialTheme.typography.bodySmall)
-            Text("GREAT ${state.great}", fontFamily = mono, color = GameTheme.InkLight, style = MaterialTheme.typography.bodySmall)
-            Text("GOOD ${state.good}", fontFamily = mono, color = GameTheme.InkMuted, style = MaterialTheme.typography.bodySmall)
-            Text("MISS ${state.miss}", fontFamily = mono, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        Text(
+            "  ${state.combo}",
+            style = MaterialTheme.typography.titleMedium,
+            fontFamily = mono,
+            color = GameTheme.InkLight,
+            modifier = Modifier.padding(start = 10.dp),
+        )
+        Row(
+            Modifier.weight(1f),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            Text("J${state.just}", fontFamily = mono, color = GameTheme.GoldBright, style = MaterialTheme.typography.bodySmall)
+            Text(" G${state.great}", fontFamily = mono, color = GameTheme.InkLight, style = MaterialTheme.typography.bodySmall)
+            Text(" g${state.good}", fontFamily = mono, color = GameTheme.InkMuted, style = MaterialTheme.typography.bodySmall)
+            Text(" M${state.miss}", fontFamily = mono, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

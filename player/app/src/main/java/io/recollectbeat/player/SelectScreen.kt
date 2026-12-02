@@ -617,6 +617,24 @@ private fun SettingsDialog(
                 }
                 SettingsHint("两侧判定线都由触摸判定，HI-SPEED 锁定 1x（原版规则）；分数与槽合并显示")
 
+                if (!settings.dualPlay) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        SettingsLabel("游玩侧（カラーセレクト）", Modifier.weight(1f))
+                        SelectMenuButton(
+                            label = "",
+                            value = when (settings.playerSide) {
+                                0 -> "蓝侧"
+                                3 -> "随机"
+                                else -> "红侧"
+                            },
+                            options = listOf(1 to "红侧", 0 to "蓝侧", 3 to "随机"),
+                            selected = settings.playerSide,
+                            onSelect = { onChange(settings.copy(playerSide = it)) },
+                        )
+                    }
+                    SettingsHint("原版的第三个 READY 选项：选自己打谱面的红侧（下）还是蓝侧，或随机；note 颜色跟随谱面侧")
+                }
+
                 SettingsLabel("HI-SPEED ${"%.1f".format(if (settings.dualPlay) 1.0f else settings.hiSpeed)}x")
                 if (settings.dualPlay) {
                     SettingsHint("双人模式下锁定 1x")
