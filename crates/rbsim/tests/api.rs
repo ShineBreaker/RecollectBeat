@@ -247,6 +247,53 @@ fn press_at(sim: &mut Sim, note_index: usize, frame: i32) -> Option<Grade> {
 }
 
 #[test]
+fn dual_upper_half_objects_are_touchable_with_the_mirrored_window() {
+    // Dual play routes chart side 0 to the upper screen half. The upper judgement window is the
+    // vertical mirror of the measured lower one (product extension): the mirrored earliest-hit
+    // gate is 326 = 1098 + 204 - 976. An on-time press at the object's own pixel must hit, and
+    // a press before the gate must not claim the object.
+    let runtime = Runtime::build(&tap_chart(), 1, 2);
+    assert_eq!(runtime.note(0).side, 0, "note 0 is the upper-half object");
+    assert_eq!(runtime.note(0).route_side, 0);
+    let mut sim = Sim::new(runtime.clone(), -10, Box::new(OnTimeOpponent));
+
+    // Press before the mirrored gate (object still below y = 326): no hit may be recorded. The
+    // object spawns at frame 60 at entry y = 1026 and crosses the gate around frame 111, so
+    // frame 80 (y ≈ 752) is safely below it.
+    while sim.frame() < 80 {
+        sim.step(&[]);
+    }
+    let pos = sim
+        .actors()
+        .iter()
+        .find(|a| a.note_index == 0 && a.alive)
+        .map(|a| (a.x, a.y))
+        .expect("upper actor flying");
+    assert!(
+        pos.1 > 326,
+        "at frame 80 the object is still below the gate, got y {}",
+        pos.1
+    );
+    sim.step(&[Touch::new_press(pos.0, pos.1)]);
+    assert!(
+        sim.log()
+            .events()
+            .iter()
+            .all(|e| !(e.player == 0 && e.note_index == 0 && e.kind == EventKind::Hit)),
+        "a press before the mirrored gate must not hit"
+    );
+
+    // On-time press at frame 120 (arrival): hits, and JUST like the lower half.
+    let runtime2 = Runtime::build(&tap_chart(), 1, 2);
+    let mut sim2 = Sim::new(runtime2, -10, Box::new(OnTimeOpponent));
+    let grade = press_at(&mut sim2, 0, 120).expect("upper object judged in dual");
+    assert_eq!(grade, Grade::Just);
+    // The lower-half object of the same chart hits the same way.
+    let grade_lo = press_at(&mut sim2, 1, 120).expect("lower object judged in dual");
+    assert_eq!(grade_lo, Grade::Just);
+}
+
+#[test]
 fn on_time_press_is_just_and_deterministic() {
     let runtime = Runtime::build(&tap_chart(), 1, 0);
     let mut a = Sim::new(runtime.clone(), -10, Box::new(OnTimeOpponent));
