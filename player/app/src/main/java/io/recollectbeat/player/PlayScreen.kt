@@ -194,13 +194,21 @@ fun PlayScreen(songDir: String, difficulty: String, hiSpeed: Float, songId: Stri
         modifier = Modifier.fillMaxSize(),
         topBar = {
             MediumFlexibleTopAppBar(
-                title = { Text(song?.title ?: "RecollectBeat") },
+                title = {
+                    Text(
+                        song?.title ?: "RecollectBeat",
+                        fontFamily = FontFamily.Serif,
+                        color = GameTheme.GoldBright,
+                    )
+                },
                 subtitle = {
                     Text(
-                        listOfNotNull(
+                        fontFamily = FontFamily.Serif,
+                        color = GameTheme.InkMuted,
+                        text = listOfNotNull(
                             song?.artist?.takeIf { it.isNotBlank() },
                             song?.difficulty?.uppercase()?.takeIf { it.isNotBlank() }?.let { "${song.difficulty} ${song.level ?: "?"}" },
-                        ).joinToString(" · ")
+                        ).joinToString(" · "),
                     )
                 },
             )
@@ -241,7 +249,11 @@ fun PlayScreen(songDir: String, difficulty: String, hiSpeed: Float, songId: Stri
                 is LoadState.Loading -> LoadingIndicator()
                 is LoadState.Failed -> FailureCard(state.message, Modifier.padding(24.dp), onRetry = { loadSong() })
                 is LoadState.Ready -> when (hud?.phase ?: Phase.READY) {
-                    Phase.READY -> Button(onClick = { sfx?.play("countdown"); RbPlayer.nativePlay() }) { Text("PLAY") }
+                    Phase.READY -> GameSkinButton(
+                        label = "PLAY",
+                        onClick = { sfx?.play("countdown"); RbPlayer.nativePlay() },
+                        base = uiBitmap("main_decide_bt_base"),
+                    )
                     Phase.ENDED -> hud?.let { ResultCard(it, Modifier.padding(24.dp), songId, difficulty, sfx, onExit) }
                     Phase.PLAYING, Phase.PAUSED -> Unit
                 }
@@ -265,24 +277,48 @@ private fun FailureCard(message: String, modifier: Modifier = Modifier, onRetry:
 @Composable
 private fun Hud(state: HudState) {
     val mono = FontFamily.Monospace
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("%08d".format(state.score), style = MaterialTheme.typography.headlineSmall, fontFamily = mono)
-        Text("${state.combo}", style = MaterialTheme.typography.headlineSmall, fontFamily = mono)
-        Text("%.1f".format(state.t), style = MaterialTheme.typography.headlineSmall, fontFamily = mono)
-    }
-    LinearProgressIndicator(
-        progress = { state.gauge.toFloat() / state.gaugeMax },
-        modifier = Modifier.fillMaxWidth(),
-    )
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("JUST ${state.just}", fontFamily = mono)
-        Text("GREAT ${state.great}", fontFamily = mono)
-        Text("GOOD ${state.good}", fontFamily = mono)
-        Text("MISS ${state.miss}", fontFamily = mono)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .goldFrame()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(
+                "%08d".format(state.score),
+                style = MaterialTheme.typography.headlineSmall,
+                fontFamily = mono,
+                color = GameTheme.GoldBright,
+            )
+            Text(
+                "${state.combo}",
+                style = MaterialTheme.typography.headlineSmall,
+                fontFamily = mono,
+                color = GameTheme.InkLight,
+            )
+            Text(
+                "%.1f".format(state.t),
+                style = MaterialTheme.typography.headlineSmall,
+                fontFamily = mono,
+                color = GameTheme.InkMuted,
+            )
+        }
+        LinearProgressIndicator(
+            progress = { state.gauge.toFloat() / state.gaugeMax },
+            modifier = Modifier.fillMaxWidth(),
+            color = GameTheme.Gold,
+            trackColor = GameTheme.PanelDarkSolid,
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("JUST ${state.just}", fontFamily = mono, color = GameTheme.GoldBright, style = MaterialTheme.typography.bodySmall)
+            Text("GREAT ${state.great}", fontFamily = mono, color = GameTheme.InkLight, style = MaterialTheme.typography.bodySmall)
+            Text("GOOD ${state.good}", fontFamily = mono, color = GameTheme.InkMuted, style = MaterialTheme.typography.bodySmall)
+            Text("MISS ${state.miss}", fontFamily = mono, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ResultCard(
     state: HudState,
@@ -297,50 +333,82 @@ private fun ResultCard(
     val newRecord = remember(state.score) {
         if (songId.isNotBlank()) Records.submit(context, songId, difficulty, state.score) else false
     }
-    Card(modifier = modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Result", style = MaterialTheme.typography.titleLarge)
-                if (newRecord) {
-                    Text(
-                        "  NEW RECORD",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-            Text("%08d".format(state.score), style = MaterialTheme.typography.headlineMedium, fontFamily = FontFamily.Monospace)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .goldFrame(corner = 14.dp)
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "MAX COMBO ${state.maxCombo}",
-                style = MaterialTheme.typography.bodyMedium,
-                fontFamily = FontFamily.Monospace,
+                "Result",
+                style = MaterialTheme.typography.titleLarge,
+                fontFamily = FontFamily.Serif,
+                color = GameTheme.GoldBright,
             )
-            // Judgement distribution: counts plus a proportional bar.
-            val counts = listOf(
-                "JUST" to state.just,
-                "GREAT" to state.great,
-                "GOOD" to state.good,
-                "MISS" to state.miss,
-            )
-            val total = counts.sumOf { it.second }.coerceAtLeast(1)
-            counts.forEach { (label, count) ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "%-5s %4d".format(label, count),
-                        fontFamily = FontFamily.Monospace,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.width(110.dp),
-                    )
+            if (newRecord) {
+                Text(
+                    "  NEW RECORD",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+        OrnamentDivider()
+        Text(
+            "%08d".format(state.score),
+            style = MaterialTheme.typography.headlineMedium,
+            fontFamily = FontFamily.Monospace,
+            color = GameTheme.InkLight,
+        )
+        Text(
+            "MAX COMBO ${state.maxCombo}",
+            style = MaterialTheme.typography.bodyMedium,
+            fontFamily = FontFamily.Monospace,
+            color = GameTheme.InkMuted,
+        )
+        // Judgement distribution: counts plus a proportional bar (empty when the count is zero).
+        val counts = listOf(
+            "JUST" to state.just,
+            "GREAT" to state.great,
+            "GOOD" to state.good,
+            "MISS" to state.miss,
+        )
+        val total = counts.sumOf { it.second }.coerceAtLeast(1)
+        counts.forEach { (label, count) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "%-5s %4d".format(label, count),
+                    fontFamily = FontFamily.Monospace,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (label == "MISS") MaterialTheme.colorScheme.error else GameTheme.InkLight,
+                    modifier = Modifier.width(110.dp),
+                )
+                if (count > 0) {
                     LinearProgressIndicator(
                         progress = { count.toFloat() / total },
                         modifier = Modifier.weight(1f).height(6.dp),
+                        color = if (label == "MISS") MaterialTheme.colorScheme.error else GameTheme.Gold,
+                        trackColor = GameTheme.PanelDarkSolid,
                     )
+                } else {
+                    Box(Modifier.weight(1f).height(6.dp))
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = { sfx?.play("confirm"); RbPlayer.nativeStop(); RbPlayer.nativePlay() }) { Text("Retry") }
-                OutlinedButton(onClick = { sfx?.play("back"); RbPlayer.nativeStop(); onExit() }) { Text("Back") }
-            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            GameSkinButton(
+                label = "Retry",
+                onClick = { sfx?.play("confirm"); RbPlayer.nativeStop(); RbPlayer.nativePlay() },
+                base = uiBitmap("main_decide_bt_base"),
+            )
+            GameSkinButton(
+                label = "Back",
+                onClick = { sfx?.play("back"); RbPlayer.nativeStop(); onExit() },
+                base = uiBitmap("main_decide_bt_base"),
+                emphasized = false,
+            )
         }
     }
 }
