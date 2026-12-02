@@ -30,6 +30,12 @@ android {
         }
     }
 
+    aaptOptions {
+        // aapt matches ignore patterns per path component; these names only exist under
+        // assets/skin/ as build-time inputs of the committed atlas, not runtime content.
+        ignoreAssetsPattern = "sprites:pack.py:preview.png:__pycache__"
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
