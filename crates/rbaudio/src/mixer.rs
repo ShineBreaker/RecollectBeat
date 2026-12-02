@@ -68,6 +68,7 @@ struct SfxVoice {
     samples: Vec<f32>,
     frames: usize,
     position: usize,
+    gain: f32,
 }
 
 impl Mixer {
@@ -132,6 +133,15 @@ impl Mixer {
 
     /// Queue a one-shot effect. It is mixed with the song until its samples run out.
     pub fn trigger(&self, sfx: Arc<Pcm>) {
+        self.trigger_gain(sfx, 1.0);
+    }
+
+    /// Queue a one-shot effect with a linear gain applied at mix time.
+    ///
+    /// Negative, NaN or infinite gains are treated as silence. The gain is applied per-sample
+    /// in the callback; a gain of zero still consumes a voice slot for simplicity — the effect
+    /// is inaudible either way.
+    pub fn trigger_gain(&self, sfx: Arc<Pcm>, gain: f32) {
         if sfx.rate == 0 || sfx.channels == 0 {
             return;
         }
@@ -148,6 +158,7 @@ impl Mixer {
                 samples,
                 frames,
                 position: 0,
+                gain: if gain.is_finite() { gain.max(0.0) } else { 0.0 },
             });
         }
     }
@@ -213,7 +224,7 @@ impl Mixer {
                 }
                 for voice in voices.iter() {
                     if voice.position < voice.frames {
-                        mixed += voice.samples[voice.position * channels + channel];
+                        mixed += voice.samples[voice.position * channels + channel] * voice.gain;
                     }
                 }
                 out[frame * channels + channel] = soft_clip(mixed);
