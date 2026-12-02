@@ -140,6 +140,11 @@ pub struct Renderer {
     multi_fx: MultiFx,
     lane_guide: bool,
     fit: Fit,
+    /// X positions of the judgement-point rings on the auxiliary line. BASIC/MEDIUM use the
+    /// two outer slots, HARD/WHITE HARD all three (measured on the original, docs/ui-design.md);
+    /// the caller derives the count from the difficulty key, since community charts carry no
+    /// reliable per-difficulty ring metadata.
+    ring_xs: Vec<f32>,
     diagnostics: DiagnosticsHandle,
 }
 
@@ -335,6 +340,7 @@ impl Renderer {
             multi_fx: MultiFx::Standard,
             lane_guide: true,
             fit: Fit::default(),
+            ring_xs: vec![128.0, 384.0, 640.0],
             diagnostics,
         })
     }
@@ -364,6 +370,17 @@ impl Renderer {
 
     pub fn fit(&self) -> Fit {
         self.fit
+    }
+
+    /// Judgement-point ring x positions; see the `ring_xs` field docs.
+    pub fn set_ring_xs(&mut self, xs: Vec<f32>) {
+        if !xs.is_empty() {
+            self.ring_xs = xs;
+        }
+    }
+
+    pub fn ring_xs(&self) -> &[f32] {
+        &self.ring_xs
     }
 
     pub fn set_lane_guide(&mut self, enabled: bool) {
@@ -510,8 +527,13 @@ impl Renderer {
             let instances = self.instance_buffer.data_mut();
             let skin = self.skin.as_ref().filter(|_| self.skin_enabled);
             let geo = scene.map(|scene| scene.geo).unwrap_or_default();
-            self.background_cache
-                .prepare(show_opponent, geo, self.surface_srgb, skin);
+            self.background_cache.prepare(
+                show_opponent,
+                geo,
+                self.surface_srgb,
+                skin,
+                &self.ring_xs,
+            );
             instances.extend_from_slice(self.background_cache.instances());
             if let Some(scene) = scene {
                 self.scene_instances.push_scene_instances(

@@ -5,16 +5,27 @@ use rbviewer_core::SceneGeo;
 use super::background::build_background;
 use super::{Instance, Skin};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct BackgroundKey {
     show_opponent: bool,
     geo: [i32; 6],
     skin_enabled: bool,
     surface_srgb: bool,
+    ring_xs: [f32; 3],
+    ring_count: usize,
 }
 
 impl BackgroundKey {
-    fn new(show_opponent: bool, geo: SceneGeo, skin: Option<&Skin>, surface_srgb: bool) -> Self {
+    fn new(
+        show_opponent: bool,
+        geo: SceneGeo,
+        skin: Option<&Skin>,
+        surface_srgb: bool,
+        ring_xs: &[f32],
+    ) -> Self {
+        let mut padded = [0.0f32; 3];
+        let count = ring_xs.len().min(3);
+        padded[..count].copy_from_slice(&ring_xs[..count]);
         Self {
             show_opponent,
             geo: [
@@ -27,6 +38,8 @@ impl BackgroundKey {
             ],
             skin_enabled: skin.is_some(),
             surface_srgb,
+            ring_xs: padded,
+            ring_count: count,
         }
     }
 }
@@ -52,13 +65,21 @@ impl BackgroundCache {
         geo: SceneGeo,
         surface_srgb: bool,
         skin: Option<&Skin>,
+        ring_xs: &[f32],
     ) {
-        let key = BackgroundKey::new(show_opponent, geo, skin, surface_srgb);
+        let key = BackgroundKey::new(show_opponent, geo, skin, surface_srgb, ring_xs);
         if self.key == Some(key) {
             return;
         }
         self.instances.clear();
-        build_background(&mut self.instances, show_opponent, geo, surface_srgb, skin);
+        build_background(
+            &mut self.instances,
+            show_opponent,
+            geo,
+            surface_srgb,
+            skin,
+            ring_xs,
+        );
         self.key = Some(key);
     }
 

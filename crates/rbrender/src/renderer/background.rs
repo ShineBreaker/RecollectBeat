@@ -50,6 +50,7 @@ pub(super) fn build_background(
     geo: SceneGeo,
     surface_srgb: bool,
     skin: Option<&Skin>,
+    ring_xs: &[f32],
 ) {
     // Every gameplay line comes from the scene's HI-SPEED geometry: the in-field lines are the
     // fixed arcade constants at every factor, only the entry bands recede with the speed.
@@ -160,7 +161,7 @@ pub(super) fn build_background(
         [0.55, 0.62, 0.78, 0.12],
         surface_srgb,
     );
-    for x in [128.0, 384.0, 640.0] {
+    for &x in ring_xs {
         push_sub_ring(
             out,
             skin,
@@ -195,7 +196,7 @@ pub(super) fn build_background(
             [0.55, 0.62, 0.78, 0.10],
             surface_srgb,
         );
-        for x in [128.0, 384.0, 640.0] {
+        for &x in ring_xs {
             push_sub_ring(
                 out,
                 skin,

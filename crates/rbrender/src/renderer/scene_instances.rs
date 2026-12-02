@@ -55,6 +55,25 @@ impl SceneInstanceBuilder {
                 .entry((note.route_side, note.top, scene.frame + note.c0))
                 .or_insert(0) += 1;
         }
+        // Connecting beams of the simultaneous-press effect: the original draws a horizontal
+        // pink beam through every object that shares its arrival frame (docs/ui-design.md,
+        // measured on the カスタマイズ preview thumbnails). Beam segments link group members
+        // in x order at their current positions.
+        let mut groups: HashMap<(u8, bool, i32), Vec<(f32, f32)>> = HashMap::new();
+        for note in &scene.notes {
+            let key = (note.route_side, note.top, scene.frame + note.c0);
+            if self.simultaneous_groups.get(&key).copied().unwrap_or(0) > 1 {
+                groups.entry(key).or_default().push(note_position(note));
+            }
+        }
+        for positions in groups.values_mut() {
+            positions.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+            for pair in positions.windows(2) {
+                let (x0, y0) = pair[0];
+                let (x1, y1) = pair[1];
+                push_beam(out, x0, y0, x1, y1, surface_srgb);
+            }
+        }
         for note in &scene.notes {
             let simultaneous = self
                 .simultaneous_groups
@@ -135,6 +154,42 @@ fn push_lane_guides(out: &mut Vec<Instance>, scene: &Scene, surface_srgb: bool) 
             );
         }
     }
+}
+
+/// One segment of the simultaneous-press connecting beam: a hot pink core over a wider soft
+/// glow, both rotated rects between the two object centres. Colours are a self-drawn
+/// approximation of the arcade's pink beam (the exact glow curve is not sampled).
+fn push_beam(out: &mut Vec<Instance>, x0: f32, y0: f32, x1: f32, y1: f32, surface_srgb: bool) {
+    use super::primitives::push_rotated_rect;
+    let cx = (x0 + x1) * 0.5;
+    let cy = (y0 + y1) * 0.5;
+    let len = ((x1 - x0).powi(2) + (y1 - y0).powi(2)).sqrt();
+    if len < 1.0 {
+        return;
+    }
+    let rot = (x1 - x0).atan2(y1 - y0);
+    push_rotated_rect(
+        out,
+        cx,
+        cy,
+        7.0,
+        len,
+        3.5,
+        [1.0, 0.30, 0.62, 0.35],
+        surface_srgb,
+        rot,
+    );
+    push_rotated_rect(
+        out,
+        cx,
+        cy,
+        2.6,
+        len,
+        1.3,
+        [1.0, 0.55, 0.80, 0.85],
+        surface_srgb,
+        rot,
+    );
 }
 
 #[cfg(test)]
