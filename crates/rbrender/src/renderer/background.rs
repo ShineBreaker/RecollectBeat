@@ -145,17 +145,35 @@ pub(super) fn build_background(
         );
     }
 
-    // Auxiliary and entry lines, and the top slot markers.
-    push_rect(
-        out,
-        PLAY_W / 2.0,
-        aux_local,
-        PLAY_W - 2.0 * BORDER_X,
-        1.5,
-        0.0,
-        [0.30, 0.85, 0.95, 0.42],
-        surface_srgb,
-    );
+    // Auxiliary (sub-judgement) lines. With a skin these use the neon `sub_line` sprite close to
+    // the arcade visual weight; without one the thin fallback strip stays. Ring count/activation
+    // per difficulty is unknown (needs original-game sampling, docs/sub-judge-line-spec.md), so
+    // the markers stay constant at the three slot centres for now.
+    if let Some((sub, sk)) = skin.and_then(|s| s.role("sub_line").map(|r| (r, s))) {
+        push_sprite(
+            out,
+            PLAY_W / 2.0,
+            aux_local,
+            sub.w as f32,
+            sub.h as f32,
+            sub,
+            sk.atlas_w,
+            sk.atlas_h,
+            [1.0, 1.0, 1.0, 1.0],
+            surface_srgb,
+        );
+    } else {
+        push_rect(
+            out,
+            PLAY_W / 2.0,
+            aux_local,
+            PLAY_W - 2.0 * BORDER_X,
+            1.5,
+            0.0,
+            [0.30, 0.85, 0.95, 0.42],
+            surface_srgb,
+        );
+    }
     push_rect(
         out,
         PLAY_W / 2.0,
@@ -167,16 +185,7 @@ pub(super) fn build_background(
         surface_srgb,
     );
     for x in [128.0, 384.0, 640.0] {
-        push_rect(
-            out,
-            x,
-            aux_local,
-            14.0,
-            14.0,
-            4.0,
-            [0.30, 0.85, 0.95, 0.45],
-            surface_srgb,
-        );
+        push_sub_ring(out, skin, x, aux_local, [1.0, 1.0, 1.0, 0.9], surface_srgb);
     }
 
     if show_opponent {
@@ -192,16 +201,31 @@ pub(super) fn build_background(
                 surface_srgb,
             );
         }
-        push_rect(
-            out,
-            PLAY_W / 2.0,
-            aux_opponent,
-            PLAY_W - 2.0 * BORDER_X,
-            1.5,
-            0.0,
-            [0.55, 0.75, 1.0, 0.30],
-            surface_srgb,
-        );
+        if let Some((sub, sk)) = skin.and_then(|s| s.role("sub_line").map(|r| (r, s))) {
+            push_sprite(
+                out,
+                PLAY_W / 2.0,
+                aux_opponent,
+                sub.w as f32,
+                sub.h as f32,
+                sub,
+                sk.atlas_w,
+                sk.atlas_h,
+                [1.0, 1.0, 1.0, 0.8],
+                surface_srgb,
+            );
+        } else {
+            push_rect(
+                out,
+                PLAY_W / 2.0,
+                aux_opponent,
+                PLAY_W - 2.0 * BORDER_X,
+                1.5,
+                0.0,
+                [0.55, 0.75, 1.0, 0.30],
+                surface_srgb,
+            );
+        }
         push_rect(
             out,
             PLAY_W / 2.0,
@@ -213,16 +237,51 @@ pub(super) fn build_background(
             surface_srgb,
         );
         for x in [128.0, 384.0, 640.0] {
-            push_rect(
+            push_sub_ring(
                 out,
+                skin,
                 x,
                 aux_opponent,
-                12.0,
-                12.0,
-                4.0,
-                [0.55, 0.75, 1.0, 0.38],
+                [1.0, 1.0, 1.0, 0.75],
                 surface_srgb,
             );
         }
+    }
+}
+
+/// The judgement-point ring on the auxiliary line: the `sub_ring` sprite when the skin packs
+/// it, otherwise the old small fallback square so the marker never disappears entirely.
+fn push_sub_ring(
+    out: &mut Vec<Instance>,
+    skin: Option<&Skin>,
+    x: f32,
+    y: f32,
+    tint: [f32; 4],
+    surface_srgb: bool,
+) {
+    if let Some((ring, sk)) = skin.and_then(|s| s.role("sub_ring").map(|r| (r, s))) {
+        push_sprite(
+            out,
+            x,
+            y,
+            ring.w as f32,
+            ring.h as f32,
+            ring,
+            sk.atlas_w,
+            sk.atlas_h,
+            tint,
+            surface_srgb,
+        );
+    } else {
+        push_rect(
+            out,
+            x,
+            y,
+            14.0,
+            14.0,
+            4.0,
+            [0.30, 0.85, 0.95, tint[3] * 0.5],
+            surface_srgb,
+        );
     }
 }

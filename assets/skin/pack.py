@@ -54,6 +54,8 @@ SPRITES = {
     "line_blue": (798, 12),
     "line_red_bg": (798, 72),
     "line_blue_bg": (798, 72),
+    "sub_line": (798, 8),
+    "sub_ring": (48, 48),
     "eff_douji_normal": (102, 102),
 }
 
@@ -103,6 +105,8 @@ ROLE_SOURCES: dict[str, str | None] = {
     "judge_line_opponent": "line_blue",
     "judge_bg_local": "line_red_bg",
     "judge_bg_opponent": "line_blue_bg",
+    "sub_line": "sub_line",
+    "sub_ring": "sub_ring",
     "top_assist_bg": None,
     "top_assist_line": None,
 }

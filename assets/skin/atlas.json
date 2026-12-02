@@ -6,13 +6,13 @@
   },
   "sprites": {
     "chain_local": {
-      "x": 220,
+      "x": 269,
       "y": 533,
       "w": 24,
       "h": 46
     },
     "chain_opponent": {
-      "x": 245,
+      "x": 294,
       "y": 533,
       "w": 24,
       "h": 46
@@ -149,6 +149,18 @@
       "w": 72,
       "h": 72
     },
+    "sub_line": {
+      "x": 1,
+      "y": 632,
+      "w": 798,
+      "h": 8
+    },
+    "sub_ring": {
+      "x": 220,
+      "y": 533,
+      "w": 48,
+      "h": 48
+    },
     "swich_long_body_off": {
       "x": 280,
       "y": 1,
@@ -223,6 +235,8 @@
     "long_tail_top": "long_tail_top",
     "slide_local": "tap_local",
     "slide_opponent": "tap_opponent",
+    "sub_line": "sub_line",
+    "sub_ring": "sub_ring",
     "switch_body_off": "swich_long_body_off",
     "switch_body_on": "swich_long_body_on",
     "switch_head_off": "swich_off_00",
