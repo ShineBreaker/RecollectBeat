@@ -71,6 +71,18 @@ Gradle 把仓库根 `assets/` 整体打进 APK assets（aapt ignore 掉皮肤构
 在 Linux 主机链接 ALSA：本机 alsa-lib 不在 Guix profile 里，`.agents/workfile/toolchain/env.sh` 把
 pkg-config 指到 store 里的 x86-64 副本；治本是把它加进 home profile。
 
+## 屏幕结构（A2）
+
+`MainActivity` 用密封类 Screen 状态机（Select ↔ Play），不用 Navigation 库。`SelectScreen`：
+扫描 `getExternalFilesDir(null)/songs/` 的曲包（`song.json` 目录，格式见 docs/chart-format.md §2.6），
+Import 走 SAF `OpenDocumentTree` 整树复制（单包或一包一目录的容器）；卡片网格 322:152、详情面板
+752:270，槽位百分比与难度循环语义复刻 `viewer/www/library.mjs`（`cycleBrowseDiff`/`availableDiffs`/
+preferred h,w,m,b,s）。等级数字字形 `main_difas_*_NN` 的 NN **就是等级本身**（`_13` 画 13）。
+`PlayScreen(songDir, difficulty)` 参数化；Back 键停止播放并返回。
+
+Waydroid 部署测试曲：`adb push` 在这台 Waydroid 上 `fchown` 必败，用 tar 管道：
+`tar cf - 目录… | adb shell "cd /sdcard/Android/data/…/files/songs && tar xf -"`，之后 chmod -R 777。
+
 ## 在 Waydroid 上验证
 
 ```sh
