@@ -93,4 +93,8 @@ export class ViewerBridge {
   setMultiFxClassic(classic) {
     this.raw.set_multi_fx_classic(classic);
   }
+
+  setRingXs(xs) {
+    this.raw.set_ring_xs(Float32Array.from(xs));
+  }
 }

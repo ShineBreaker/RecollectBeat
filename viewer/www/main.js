@@ -721,6 +721,9 @@ async function loadSong(song, diff) {
   libraryView.reveal(song.id);
   try {
     const loaded = await loadChartFromPath(chart.path, state.trackMeta);
+    // Ring count follows the original difficulty split (docs/ui-design.md): BASIC/MEDIUM use
+    // the two outer slots, HARD/WHITE HARD all three.
+    state.viewer?.setRingXs(target === 'b' || target === 'm' ? [128, 640] : [128, 384, 640]);
     loadSongAudio(song);
     updateUrl(song.id, target);
     return loaded;
