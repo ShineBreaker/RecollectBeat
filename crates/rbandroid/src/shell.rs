@@ -392,12 +392,22 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                         "notes": loaded.summary.notes,
                         "duration_s": loaded.summary.duration_s,
                     });
+                    // Ring count follows the original difficulty split (docs/ui-design.md):
+                    // BASIC/MEDIUM two outer rings, HARD/WHITE HARD all three. The key, not the
+                    // level number, decides — community charts carry no reliable ring metadata.
+                    let two_ring = matches!(loaded.summary.difficulty.as_str(), "b" | "m");
+                    let ring_xs = if two_ring {
+                        vec![128.0, 640.0]
+                    } else {
+                        vec![128.0, 384.0, 640.0]
+                    };
                     match Session::new(loaded, player_side, hi_speed, audio) {
                         Ok(mut fresh) => {
                             fresh.set_sfx_config(sfx_config());
-                            if let Some(current) = presenter.as_ref() {
+                            if let Some(current) = presenter.as_mut() {
                                 let (width, height) = current.size();
                                 fresh.set_surface(width, height);
+                                current.renderer.set_ring_xs(ring_xs);
                             }
                             info!("song loaded: {}", summary);
                             session = Some(fresh);
