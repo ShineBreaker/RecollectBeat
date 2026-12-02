@@ -99,6 +99,22 @@ Waydroid 部署测试曲：`adb push` 在这台 Waydroid 上 `fchown` 必败，�
   原版多数机型实际不开打击音，先确认产品决策）。
 - **结算**：判定分布条、NEW RECORD；`Records` 按 (曲ID,难度) 存最好分。
 
+## 双人模式与调试链（2026-12-02 起）
+
+- **双人模式契约**（自制实现，非原版事实）：`player_side = 2` 时对象按谱面半侧分屏——side 0 飞
+  上半（与原版单人视角中对手侧的几何一致：底部入场、向 y=204 判定线上飞），side 1 飞下半；
+  两线都可触打。上半对象的触摸判定窗是下半测量窗过屏幕中线的垂直镜像（自制近似，原版从不触摸
+  判定上半对象）。HI-SPEED 锁定 1x。分数与量表合并进 player 0。
+- **调试模式**：设置里开「调试模式」后，游玩屏右上显示 `t/f/phase`、暂停键与 DUMP 键。DUMP 把
+  会话场景快照（逐物件 index/位置/entry/target/final_slot/route_side、配置回声、渲染器诊断）写到
+  外部存储应用目录 `debug-dumps/`。拉取：`adb shell "cat /storage/emulated/0/Android/data/
+  io.recollectbeat.player/files/debug-dumps/dump-*.json"`。**run-as 在 Waydroid 上不可用**
+  （`setegid` 拒绝），应用私有目录对 shell 用户不可读，所以快照必须写外部应用目录。
+- **宿主对比**：`rbviewer-scenediff <dump.json> --chart <谱面.json>`（`cargo build -p rbviewer-core
+  --bin rbviewer-scenediff`）按快照里的 seed/player_side/hi_speed/mode 在宿主重放到同一谱面时间，
+  逐物件比对位置与路由。核心定步长确定：同输入必然同场景，`scene-match` 表示双端一致、剩余差异
+  只在渲染层；`scene-diverged` 表示设备没按报告的配置运行。
+
 ## 在 Waydroid 上验证
 
 ```sh
