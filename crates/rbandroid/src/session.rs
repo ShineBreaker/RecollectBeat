@@ -169,12 +169,15 @@ impl Session {
         hi_speed: f32,
         audio: Box<dyn AudioSink>,
     ) -> Result<Session, String> {
+        // Dual play (player_side 2) shows both halves — they are both touch-driven — and the
+        // arcade dual rule locks HI-SPEED at 1x (docs/tech-profile.md).
+        let dual = player_side == 2;
         let options = Options {
             seed: DEFAULT_SEED,
             player_side,
-            show_opponent: false,
+            show_opponent: dual,
             mode: Mode::Game,
-            hi_speed,
+            hi_speed: if dual { 1.0 } else { hi_speed },
         };
         let mut playback = Playback::new(loaded.chart, options)?;
         playback.advance_to(playback.first_time());
@@ -199,6 +202,11 @@ impl Session {
 
     pub fn phase(&self) -> Phase {
         self.phase
+    }
+
+    /// Whether the opponent half is part of the presentation (dual play drives both halves).
+    pub fn shows_opponent(&self) -> bool {
+        self.playback.options().shows_opponent()
     }
 
     /// Current chart time (seconds; negative during the lead-in). `-LEAD_S` before play.

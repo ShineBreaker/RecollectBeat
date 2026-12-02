@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.Button
@@ -38,7 +39,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.key
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -52,6 +56,7 @@ import org.json.JSONObject
 
 private const val TAG = "RecollectBeat"
 private const val PLAYER_SIDE = 1
+private const val DUAL_PLAYER_SIDE = 2
 private const val HUD_POLL_MS = 50L
 
 /** What `nativeLoadSong` reports; the subject line of the play screen. */
@@ -108,6 +113,7 @@ data class HudState(
             HudState(
                 phase = runCatching { Phase.valueOf(o.getString("phase").uppercase()) }
                     .getOrDefault(Phase.READY),
+                frame = o.optInt("frame", 0),
                 t = o.optDouble("t", 0.0),
                 score = o.optInt("score", 0),
                 combo = o.optInt("combo", 0),
@@ -176,14 +182,29 @@ fun PlayScreen(
     var load by remember { mutableStateOf<LoadState>(LoadState.Loading) }
     var hud by remember { mutableStateOf<HudState?>(null) }
     var surfaceView by remember { mutableStateOf<RbSurfaceView?>(null) }
+    // Judgement-text flashes (JUST/GREAT/GOOD/MISS at the three judgement-line slots). The HUD
+    // JSON replays a 30-frame window of events, so a consumed-key set deduplicates across polls.
+    val consumedFlashes = remember { mutableSetOf<String>() }
+    var flashes by remember { mutableStateOf<List<JudgementFlash>>(emptyList()) }
     var pausedByLifecycle by remember { mutableStateOf(false) }
 
     fun loadSong() {
         load = LoadState.Loading
+        // A fresh chart restarts the frame counter at zero, so flash keys from the previous
+        // song would shadow real events; drop them together with any on-screen leftovers.
+        consumedFlashes.clear()
+        flashes = emptyList()
         scope.launch {
             val reply = withContext(Dispatchers.IO) {
                 runCatching {
-                    RbPlayer.nativeLoadSong(songDir, difficulty, PLAYER_SIDE, settings.hiSpeed)
+                    // Dual play: both halves are touch-driven (side 2) and HI-SPEED is locked
+                    // to 1x by the arcade rule; the Rust side re-enforces both.
+                    RbPlayer.nativeLoadSong(
+                        songDir,
+                        difficulty,
+                        if (settings.dualPlay) DUAL_PLAYER_SIDE else PLAYER_SIDE,
+                        if (settings.dualPlay) 1.0f else settings.hiSpeed,
+                    )
                 }
                     .getOrElse { "{\"ok\":false,\"error\":\"${it.message}\"}" }
             }

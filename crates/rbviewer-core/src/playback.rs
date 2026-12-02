@@ -308,13 +308,22 @@ mod tests {
     #[test]
     fn options_validation_has_one_authoritative_rule() {
         assert!(Options::default().validate().is_ok());
-        assert_eq!(
+        assert!(
             Options {
                 player_side: 2,
                 ..Options::default()
             }
+            .validate()
+            .is_ok(),
+            "dual-play sentinel validates"
+        );
+        assert_eq!(
+            Options {
+                player_side: 3,
+                ..Options::default()
+            }
             .validate(),
-            Err("player_side must be 0 or 1".to_owned())
+            Err("player_side must be 0, 1 or 2 (dual)".to_owned())
         );
         assert_eq!(
             Options {

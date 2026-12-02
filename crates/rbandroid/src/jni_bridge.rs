@@ -167,7 +167,7 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeLoadSong<'local>(
         };
         let delivered = shell::send(Command::LoadSong(Box::new(shell::LoadSong {
             loaded,
-            player_side: player_side.clamp(0, 1) as u8,
+            player_side: player_side.clamp(0, 2) as u8,
             hi_speed,
             pcm,
         })));

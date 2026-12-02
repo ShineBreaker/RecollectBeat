@@ -96,10 +96,11 @@ impl Options {
         }
     }
 
-    /// Validate values that are shared by every playback entry point.
+    /// Validate values that are shared by every playback entry point. `player_side = 2` is the
+    /// dual-play sentinel (both halves touch-driven; see `rbsim::Runtime::build_with_speed`).
     pub fn validate(self) -> Result<(), String> {
-        if self.player_side > 1 {
-            return Err("player_side must be 0 or 1".to_owned());
+        if self.player_side > 2 {
+            return Err("player_side must be 0, 1 or 2 (dual)".to_owned());
         }
         if !self.hi_speed.is_finite() || !(1.0..=4.0).contains(&self.hi_speed) {
             return Err("hi_speed must be in 1.0..=4.0".to_owned());

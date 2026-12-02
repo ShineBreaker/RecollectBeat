@@ -271,7 +271,7 @@ impl Presenter {
         (self.width, self.height)
     }
 
-    fn render(&mut self, scene: Option<&Scene>) {
+    fn render(&mut self, scene: Option<&Scene>, show_opponent: bool) {
         let width = self.window.width().max(1) as u32;
         let height = self.window.height().max(1) as u32;
         if (width, height) != (self.width, self.height) {
@@ -279,7 +279,7 @@ impl Presenter {
             self.width = width;
             self.height = height;
         }
-        self.renderer.render(scene, false);
+        self.renderer.render(scene, show_opponent);
     }
 }
 
@@ -458,7 +458,10 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                     if let Some(current) = presenter.as_mut() {
                         install_skin(current);
                         // No continuous scene needed: the skin shows at the next frame.
-                        current.render(None);
+                        current.render(
+                            None,
+                            session.as_ref().map_or(false, Session::shows_opponent),
+                        );
                     }
                 }
                 Err(TryRecvError::Empty) => break,
@@ -475,13 +478,13 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                 let (width, height) = current.size();
                 active.set_surface(width, height);
                 active.advance(monotonic.now_ns());
-                current.render(Some(&active.scene()));
+                current.render(Some(&active.scene()), active.shows_opponent());
                 if let Ok(mut guard) = state.lock() {
                     *guard = active.state_json();
                 }
             } else if let Some(current) = presenter.as_mut() {
                 current.posted = false;
-                current.render(None);
+                current.render(None, false);
             }
         }
     }

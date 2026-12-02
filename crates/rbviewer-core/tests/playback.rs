@@ -452,14 +452,32 @@ fn long_body_never_exceeds_its_cap_and_the_tail_follows_the_trail() {
 #[test]
 fn invalid_side_is_rejected() {
     let options = Options {
-        player_side: 2,
+        player_side: 3,
         ..Options::default()
     };
     let err = match Playback::new(chart(), options) {
-        Ok(_) => panic!("player_side 2 must be rejected"),
+        Ok(_) => panic!("player_side 3 must be rejected"),
         Err(err) => err,
     };
     assert!(err.contains("player_side"));
+}
+
+#[test]
+fn dual_side_makes_every_object_local() {
+    // Dual play (player_side 2): both halves judge by touch, so no note may load as foreign.
+    let options = Options {
+        player_side: 2,
+        ..Options::default()
+    };
+    let playback = Playback::new(chart(), options).expect("dual side loads");
+    assert!(
+        playback
+            .runtime()
+            .notes()
+            .iter()
+            .all(|note| note.is_local()),
+        "dual runtime: every object is local"
+    );
 }
 
 #[test]

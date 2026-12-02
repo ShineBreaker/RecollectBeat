@@ -608,9 +608,22 @@ private fun SettingsDialog(
             ) {
                 SettingsGroup("显示")
 
-                SettingsLabel("HI-SPEED ${"%.1f".format(settings.hiSpeed)}x")
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    SettingsLabel("双人模式", Modifier.weight(1f))
+                    Switch(
+                        checked = settings.dualPlay,
+                        onCheckedChange = { onChange(settings.copy(dualPlay = it)) },
+                    )
+                }
+                SettingsHint("两侧判定线都由触摸判定，HI-SPEED 锁定 1x（原版规则）；分数与槽合并显示")
+
+                SettingsLabel("HI-SPEED ${"%.1f".format(if (settings.dualPlay) 1.0f else settings.hiSpeed)}x")
+                if (settings.dualPlay) {
+                    SettingsHint("双人模式下锁定 1x")
+                }
                 Slider(
-                    value = settings.hiSpeed,
+                    value = if (settings.dualPlay) 1.0f else settings.hiSpeed,
+                    enabled = !settings.dualPlay,
                     onValueChange = { raw ->
                         val stepped = (raw / PlayerSettings.HI_SPEED_STEP).toInt() * PlayerSettings.HI_SPEED_STEP
                         onChange(

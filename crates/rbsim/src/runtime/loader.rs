@@ -34,8 +34,13 @@ impl Runtime {
     /// while every in-field line stays on its arcade pixel (see [`crate::geometry::Geo`]); the
     /// flight time in steps is unchanged. The original game has no such feature: speed = 1 is
     /// the only geometry the capture verification covers.
+    ///
+    /// `player_side = 2` is the dual-play sentinel (also foreign to the original): every object
+    /// of both halves becomes `is_local`, so both judgement lines are touch-driven and the
+    /// opponent policy never fires. Score and gauge merge into player 0 in this mode — a
+    /// deliberate single-player approximation, since per-half scoring is a separate feature.
     pub fn build_with_speed(chart: &Chart, seed: u32, player_side: u8, speed: f32) -> Runtime {
-        assert!(player_side <= 1, "player_side must be 0 or 1");
+        assert!(player_side <= 2, "player_side must be 0, 1 or 2 (dual)");
         let geo = Geo::new(speed);
         let n = chart.notes.len();
         let mut notes: Vec<RuntimeNote> = Vec::with_capacity(n);
@@ -89,7 +94,8 @@ impl Runtime {
                 fly_frames,
                 lol_frames,
                 lane160: slot,
-                f148: u8::from(chart_note.side != player_side),
+                // Dual play (player_side 2): both halves judge by touch, so nothing is foreign.
+                f148: u8::from(player_side != 2 && chart_note.side != player_side),
                 t190,
                 dur154: 0,
                 mask: [false; 10],
