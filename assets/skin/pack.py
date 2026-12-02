@@ -1,0 +1,303 @@
+#!/usr/bin/env python3
+"""Pack the hand-authored RecollectBeat skin into a deterministic atlas.
+
+The renderer consumes the same atlas.json shape as the reference exporter:
+1024px-wide RGBA atlas, row-packed with a 1px margin, plus semantic roles.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import tempfile
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont
+
+
+ROOT = Path(__file__).resolve().parent
+SPRITE_DIR = ROOT / "sprites"
+ATLAS_WIDTH = 1024
+PAD = 1
+
+# Sprite names and the exact logical sizes required by the renderer.
+SPRITES = {
+    "tap_local": (72, 72),
+    "tap_opponent": (72, 72),
+    "top_local": (72, 72),
+    "top_opponent": (72, 72),
+    "gold_local": (72, 72),
+    "gold_opponent": (72, 72),
+    "long_head_local": (72, 72),
+    "long_head_opponent": (72, 72),
+    "long_head_top_local": (72, 72),
+    "long_head_top_opponent": (72, 72),
+    "long_body_local": (92, 312),
+    "long_body_opponent": (92, 312),
+    "long_body_top": (92, 312),
+    "long_tail_local": (72, 72),
+    "long_tail_opponent": (72, 72),
+    "long_tail_top": (72, 72),
+    "long_tail_bg_local": (72, 72),
+    "long_tail_bg_opponent": (72, 72),
+    "long_tail_bg_top": (72, 72),
+    "long_tail_switch": (72, 72),
+    "long_tail_bg_switch": (72, 72),
+    "swich_on": (72, 72),
+    "swich_off_00": (72, 72),
+    "swich_long_body_on": (92, 312),
+    "swich_long_body_off": (92, 312),
+    "chain_local": (24, 46),
+    "chain_opponent": (24, 46),
+    "line_red": (798, 12),
+    "line_blue": (798, 12),
+    "line_red_bg": (798, 72),
+    "line_blue_bg": (798, 72),
+    "eff_douji_normal": (102, 102),
+}
+
+# Complete role table from docs/assets.md section 1.2. None means that this
+# hand-authored set intentionally has no matching sprite yet.
+ROLE_SOURCES: dict[str, str | None] = {
+    "tap_local": "tap_local",
+    "tap_opponent": "tap_opponent",
+    "slide_local": "tap_local",
+    "slide_opponent": "tap_opponent",
+    "top_local": "top_local",
+    "top_opponent": "top_opponent",
+    "gold_local": "gold_local",
+    "gold_opponent": "gold_opponent",
+    "wide_small_local": None,
+    "wide_small_opponent": None,
+    "wide_big_local": None,
+    "wide_big_opponent": None,
+    "long_head_local": "long_head_local",
+    "long_head_opponent": "long_head_opponent",
+    "long_head_top_local": "long_head_top_local",
+    "long_head_top_opponent": "long_head_top_opponent",
+    "long_body_local": "long_body_local",
+    "long_body_opponent": "long_body_opponent",
+    "long_body_top": "long_body_top",
+    "long_tail_local": "long_tail_local",
+    "long_tail_opponent": "long_tail_opponent",
+    "long_tail_top": "long_tail_top",
+    "long_tail_bg_local": "long_tail_bg_local",
+    "long_tail_bg_opponent": "long_tail_bg_opponent",
+    "long_tail_bg_top": "long_tail_bg_top",
+    "switch_tail_local": "long_tail_switch",
+    "switch_tail_opponent": "long_tail_switch",
+    "switch_tail_top": "long_tail_switch",
+    "switch_tail_bg_local": "long_tail_bg_switch",
+    "switch_tail_bg_opponent": "long_tail_bg_switch",
+    "switch_tail_bg_top": "long_tail_bg_switch",
+    "switch_head_on": "swich_on",
+    "switch_head_off": "swich_off_00",
+    "switch_body_on": "swich_long_body_on",
+    "switch_body_off": "swich_long_body_off",
+    "chain_local": "chain_local",
+    "chain_opponent": "chain_opponent",
+    "douji_ring": "eff_douji_normal",
+    "douji_ring_classic": None,
+    "judge_line_local": "line_red",
+    "judge_line_opponent": "line_blue",
+    "judge_bg_local": "line_red_bg",
+    "judge_bg_opponent": "line_blue_bg",
+    "top_assist_bg": None,
+    "top_assist_line": None,
+}
+
+
+def check_svg_header(path: Path, expected: tuple[int, int]) -> None:
+    root = ET.parse(path).getroot()
+    width = root.attrib.get("width")
+    height = root.attrib.get("height")
+    view_box = root.attrib.get("viewBox")
+    expected_width, expected_height = expected
+    if width != str(expected_width) or height != str(expected_height):
+        raise SystemExit(
+            f"{path.name}: expected width/height {expected_width}x{expected_height}, "
+            f"got {width}x{height}"
+        )
+    if view_box is None:
+        raise SystemExit(f"{path.name}: missing viewBox")
+    values = view_box.replace(",", " ").split()
+    if values != ["0", "0", str(expected_width), str(expected_height)]:
+        raise SystemExit(f"{path.name}: unexpected viewBox {view_box!r}")
+
+
+def render_sprite(path: Path, width: int, height: int, output: Path) -> Image.Image:
+    result = subprocess.run(
+        [
+            "rsvg-convert",
+            "-w",
+            str(width),
+            "-h",
+            str(height),
+            "-o",
+            str(output),
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        raise SystemExit(
+            f"rsvg-convert failed for {path.name}:\n{result.stderr.strip()}"
+        )
+    with Image.open(output) as opened:
+        image = opened.convert("RGBA")
+    if image.size != (width, height):
+        raise SystemExit(
+            f"{path.name}: rendered {image.width}x{image.height}, expected {width}x{height}"
+        )
+    return image
+
+
+def shelf_layout(names: list[str], images: dict[str, Image.Image]) -> tuple[dict[str, tuple[int, int]], int]:
+    placements: dict[str, tuple[int, int]] = {}
+    x = PAD
+    y = PAD
+    row_height = 0
+    for name in names:
+        width = images[name].width
+        height = images[name].height
+        if x + width > ATLAS_WIDTH - PAD:
+            x = PAD
+            y += row_height + PAD
+            row_height = 0
+        placements[name] = (x, y)
+        x += width + PAD
+        row_height = max(row_height, height)
+    needed_height = y + row_height + PAD
+    atlas_height = 1
+    while atlas_height < needed_height:
+        atlas_height *= 2
+    return placements, atlas_height
+
+
+def build_atlas(images: dict[str, Image.Image]) -> tuple[Image.Image, dict[str, dict[str, int]], int]:
+    names = sorted(images, key=lambda name: (-images[name].height, -images[name].width, name))
+    placements, atlas_height = shelf_layout(names, images)
+    atlas = Image.new("RGBA", (ATLAS_WIDTH, atlas_height), (0, 0, 0, 0))
+    rectangles: dict[str, dict[str, int]] = {}
+    for name in names:
+        image = images[name]
+        x, y = placements[name]
+        atlas.alpha_composite(image, dest=(x, y))
+        rectangles[name] = {
+            "x": x,
+            "y": y,
+            "w": image.width,
+            "h": image.height,
+        }
+    return atlas, rectangles, atlas_height
+
+
+def build_preview(images: dict[str, Image.Image]) -> Image.Image:
+    margin = 16
+    gap = 10
+    label_height = 16
+    names = sorted(images, key=lambda name: (-images[name].height, -images[name].width, name))
+    font = ImageFont.load_default()
+    measure = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+    placements: dict[str, tuple[int, int]] = {}
+    label_widths = {
+        name: measure.textbbox((0, 0), name, font=font)[2] for name in names
+    }
+    x = margin
+    y = margin
+    row_height = 0
+    for name in names:
+        image = images[name]
+        cell_width = max(image.width, label_widths[name])
+        if x + cell_width > ATLAS_WIDTH - margin:
+            x = margin
+            y += row_height + gap
+            row_height = 0
+        placements[name] = (x, y)
+        x += cell_width + gap
+        row_height = max(row_height, image.height + label_height)
+
+    preview_height = y + row_height + margin
+    preview = Image.new("RGB", (ATLAS_WIDTH, preview_height), (18, 19, 24))
+    draw = ImageDraw.Draw(preview)
+    for name in names:
+        image = images[name]
+        x, y = placements[name]
+        cell_width = max(image.width, label_widths[name])
+        image_x = x + (cell_width - image.width) // 2
+        label_x = x + (cell_width - label_widths[name]) // 2
+        draw.rounded_rectangle(
+            (x - 3, y - 3, x + cell_width + 2, y + image.height + label_height + 1),
+            radius=4,
+            fill=(28, 30, 38),
+            outline=(54, 58, 70),
+        )
+        preview.paste(image, (image_x, y), image)
+        draw.text(
+            (label_x, y + image.height + 2),
+            name,
+            fill=(218, 222, 235),
+            font=font,
+        )
+    return preview
+
+
+def main() -> int:
+    actual = sorted(path.name for path in SPRITE_DIR.glob("*.svg"))
+    expected = sorted(f"{name}.svg" for name in SPRITES)
+    if actual != expected:
+        missing = sorted(set(expected) - set(actual))
+        extra = sorted(set(actual) - set(expected))
+        if missing:
+            print("missing sprites:", ", ".join(missing))
+        if extra:
+            print("unexpected sprites:", ", ".join(extra))
+        return 1
+
+    with tempfile.TemporaryDirectory(prefix="recollectbeat-skin-") as temporary:
+        temporary_dir = Path(temporary)
+        images: dict[str, Image.Image] = {}
+        for name in sorted(SPRITES):
+            width, height = SPRITES[name]
+            svg_path = SPRITE_DIR / f"{name}.svg"
+            check_svg_header(svg_path, (width, height))
+            png_path = temporary_dir / f"{name}.png"
+            images[name] = render_sprite(svg_path, width, height, png_path)
+
+    atlas, rectangles, atlas_height = build_atlas(images)
+    atlas.save(ROOT / "atlas.png", format="PNG", compress_level=9)
+
+    roles = {
+        role: sprite
+        for role, sprite in ROLE_SOURCES.items()
+        if sprite is not None and sprite in rectangles
+    }
+    missing_roles = sorted(
+        role
+        for role, sprite in ROLE_SOURCES.items()
+        if sprite is None or sprite not in rectangles
+    )
+    manifest = {
+        "version": 1,
+        "atlas": {"width": ATLAS_WIDTH, "height": atlas_height},
+        "sprites": {name: rectangles[name] for name in sorted(rectangles)},
+        "roles": {role: roles[role] for role in sorted(roles)},
+    }
+    with (ROOT / "atlas.json").open("w", encoding="utf-8", newline="\n") as output:
+        json.dump(manifest, output, ensure_ascii=False, indent=2)
+        output.write("\n")
+
+    preview = build_preview(images)
+    preview.save(ROOT / "preview.png", format="PNG", compress_level=9)
+
+    print(f"atlas: {ATLAS_WIDTH}x{atlas_height}, {len(images)} sprites, {len(roles)} roles")
+    print(f"preview: {preview.width}x{preview.height}")
+    if missing_roles:
+        print("missing roles:", ", ".join(missing_roles))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

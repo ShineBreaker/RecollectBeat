@@ -1,0 +1,241 @@
+{
+  "version": 1,
+  "atlas": {
+    "width": 1024,
+    "height": 1024
+  },
+  "sprites": {
+    "chain_local": {
+      "x": 220,
+      "y": 533,
+      "w": 24,
+      "h": 46
+    },
+    "chain_opponent": {
+      "x": 245,
+      "y": 533,
+      "w": 24,
+      "h": 46
+    },
+    "eff_douji_normal": {
+      "x": 466,
+      "y": 1,
+      "w": 102,
+      "h": 102
+    },
+    "gold_local": {
+      "x": 800,
+      "y": 387,
+      "w": 72,
+      "h": 72
+    },
+    "gold_opponent": {
+      "x": 873,
+      "y": 387,
+      "w": 72,
+      "h": 72
+    },
+    "line_blue": {
+      "x": 1,
+      "y": 606,
+      "w": 798,
+      "h": 12
+    },
+    "line_blue_bg": {
+      "x": 1,
+      "y": 314,
+      "w": 798,
+      "h": 72
+    },
+    "line_red": {
+      "x": 1,
+      "y": 619,
+      "w": 798,
+      "h": 12
+    },
+    "line_red_bg": {
+      "x": 1,
+      "y": 387,
+      "w": 798,
+      "h": 72
+    },
+    "long_body_local": {
+      "x": 1,
+      "y": 1,
+      "w": 92,
+      "h": 312
+    },
+    "long_body_opponent": {
+      "x": 94,
+      "y": 1,
+      "w": 92,
+      "h": 312
+    },
+    "long_body_top": {
+      "x": 187,
+      "y": 1,
+      "w": 92,
+      "h": 312
+    },
+    "long_head_local": {
+      "x": 946,
+      "y": 387,
+      "w": 72,
+      "h": 72
+    },
+    "long_head_opponent": {
+      "x": 1,
+      "y": 460,
+      "w": 72,
+      "h": 72
+    },
+    "long_head_top_local": {
+      "x": 74,
+      "y": 460,
+      "w": 72,
+      "h": 72
+    },
+    "long_head_top_opponent": {
+      "x": 147,
+      "y": 460,
+      "w": 72,
+      "h": 72
+    },
+    "long_tail_bg_local": {
+      "x": 220,
+      "y": 460,
+      "w": 72,
+      "h": 72
+    },
+    "long_tail_bg_opponent": {
+      "x": 293,
+      "y": 460,
+      "w": 72,
+      "h": 72
+    },
+    "long_tail_bg_switch": {
+      "x": 366,
+      "y": 460,
+      "w": 72,
+      "h": 72
+    },
+    "long_tail_bg_top": {
+      "x": 439,
+      "y": 460,
+      "w": 72,
+      "h": 72
+    },
+    "long_tail_local": {
+      "x": 512,
+      "y": 460,
+      "w": 72,
+      "h": 72
+    },
+    "long_tail_opponent": {
+      "x": 585,
+      "y": 460,
+      "w": 72,
+      "h": 72
+    },
+    "long_tail_switch": {
+      "x": 658,
+      "y": 460,
+      "w": 72,
+      "h": 72
+    },
+    "long_tail_top": {
+      "x": 731,
+      "y": 460,
+      "w": 72,
+      "h": 72
+    },
+    "swich_long_body_off": {
+      "x": 280,
+      "y": 1,
+      "w": 92,
+      "h": 312
+    },
+    "swich_long_body_on": {
+      "x": 373,
+      "y": 1,
+      "w": 92,
+      "h": 312
+    },
+    "swich_off_00": {
+      "x": 804,
+      "y": 460,
+      "w": 72,
+      "h": 72
+    },
+    "swich_on": {
+      "x": 877,
+      "y": 460,
+      "w": 72,
+      "h": 72
+    },
+    "tap_local": {
+      "x": 950,
+      "y": 460,
+      "w": 72,
+      "h": 72
+    },
+    "tap_opponent": {
+      "x": 1,
+      "y": 533,
+      "w": 72,
+      "h": 72
+    },
+    "top_local": {
+      "x": 74,
+      "y": 533,
+      "w": 72,
+      "h": 72
+    },
+    "top_opponent": {
+      "x": 147,
+      "y": 533,
+      "w": 72,
+      "h": 72
+    }
+  },
+  "roles": {
+    "chain_local": "chain_local",
+    "chain_opponent": "chain_opponent",
+    "douji_ring": "eff_douji_normal",
+    "gold_local": "gold_local",
+    "gold_opponent": "gold_opponent",
+    "judge_bg_local": "line_red_bg",
+    "judge_bg_opponent": "line_blue_bg",
+    "judge_line_local": "line_red",
+    "judge_line_opponent": "line_blue",
+    "long_body_local": "long_body_local",
+    "long_body_opponent": "long_body_opponent",
+    "long_body_top": "long_body_top",
+    "long_head_local": "long_head_local",
+    "long_head_opponent": "long_head_opponent",
+    "long_head_top_local": "long_head_top_local",
+    "long_head_top_opponent": "long_head_top_opponent",
+    "long_tail_bg_local": "long_tail_bg_local",
+    "long_tail_bg_opponent": "long_tail_bg_opponent",
+    "long_tail_bg_top": "long_tail_bg_top",
+    "long_tail_local": "long_tail_local",
+    "long_tail_opponent": "long_tail_opponent",
+    "long_tail_top": "long_tail_top",
+    "slide_local": "tap_local",
+    "slide_opponent": "tap_opponent",
+    "switch_body_off": "swich_long_body_off",
+    "switch_body_on": "swich_long_body_on",
+    "switch_head_off": "swich_off_00",
+    "switch_head_on": "swich_on",
+    "switch_tail_bg_local": "long_tail_bg_switch",
+    "switch_tail_bg_opponent": "long_tail_bg_switch",
+    "switch_tail_bg_top": "long_tail_bg_switch",
+    "switch_tail_local": "long_tail_switch",
+    "switch_tail_opponent": "long_tail_switch",
+    "switch_tail_top": "long_tail_switch",
+    "tap_local": "tap_local",
+    "tap_opponent": "tap_opponent",
+    "top_local": "top_local",
+    "top_opponent": "top_opponent"
+  }
+}
