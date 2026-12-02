@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,9 +24,12 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
@@ -105,6 +109,60 @@ fun cycleBrowseDiff(song: SongEntry, browse: Pair<String, String>?, selectionDif
 
 data class BrowsePick(val song: SongEntry, val diff: String)
 
+/** Sort orders for the song grid; [SongSortMode.Level] uses the active browse difficulty. */
+private enum class SongSortMode(val menuLabel: String, val shortLabel: String) {
+    Title("标题", "标题"),
+    Artist("曲师", "曲师"),
+    Level("等级（当前难度）", "等级"),
+}
+
+/** Filters for the song grid, all relative to the active browse difficulty. */
+private enum class SongFilterMode(val menuLabel: String, val shortLabel: String) {
+    All("全部", "全部"),
+    Playable("仅当前难度可玩", "可玩"),
+    Level10("等级≥10", "≥10"),
+    Level12("等级≥12", "≥12"),
+}
+
+/** Level at [diff], but only when the song actually carries a chart for that difficulty. */
+private fun SongEntry.levelAt(diff: String): Int? =
+    if (charts.containsKey(diff)) levels[diff] else null
+
+private fun SongEntry.matchesFilter(filter: SongFilterMode, diff: String): Boolean {
+    val level = levelAt(diff)
+    return when (filter) {
+        SongFilterMode.All -> true
+        SongFilterMode.Playable -> charts.containsKey(diff)
+        SongFilterMode.Level10 -> level != null && level >= 10
+        SongFilterMode.Level12 -> level != null && level >= 12
+    }
+}
+
+/**
+ * Title and artist sort ascending; level sorts descending (matching the web viewer's level sort,
+ * `library.mjs` `filtered()`), with songs missing the active difficulty last.
+ */
+private fun songComparator(sort: SongSortMode, diff: String): Comparator<SongEntry> {
+    val byTitle = compareBy(String.CASE_INSENSITIVE_ORDER) { song: SongEntry -> song.title }
+    return when (sort) {
+        SongSortMode.Title -> byTitle
+        SongSortMode.Artist ->
+            compareBy(String.CASE_INSENSITIVE_ORDER) { song: SongEntry -> song.artist }.then(byTitle)
+
+        SongSortMode.Level ->
+            Comparator<SongEntry> { a, b ->
+                val levelA = a.levelAt(diff)
+                val levelB = b.levelAt(diff)
+                when {
+                    levelA == null && levelB == null -> 0
+                    levelA == null -> 1
+                    levelB == null -> -1
+                    else -> levelB.compareTo(levelA)
+                }
+            }.then(byTitle)
+    }
+}
+
 /**
  * Song-select screen (A2): detail panel over a card grid. Layout proportions follow the arcade
  * structure documented in `.agents/workfile/main/analysis/web-select-layout.md` §6: card 322:152,
@@ -125,6 +183,12 @@ fun SelectScreen(
     var importing by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
+    var sortMode by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf(SongSortMode.Title)
+    }
+    var filterMode by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf(SongFilterMode.All)
+    }
 
     // (song id, browse diff) — survives select→play→select navigation.
     var browse by androidx.compose.runtime.saveable.rememberSaveable {
@@ -163,7 +227,12 @@ fun SelectScreen(
     androidx.compose.runtime.LaunchedEffect(Unit) { rescan() }
 
     val all = songs.orEmpty()
-    val list = if (query.isBlank()) {
+    val browseSong = browse?.let { (id, _) -> all.firstOrNull { it.id == id } }
+    val browseDiff = browse?.second
+    // Before the first card is selected there is no browse difficulty; use the last decided one,
+    // then HARD (head of the catalog preference order) so level sort/filter stays well-defined.
+    val activeDiff = browseDiff ?: lastDecidedDiff ?: "h"
+    val searched = if (query.isBlank()) {
         all
     } else {
         val needle = query.trim().lowercase()
@@ -174,8 +243,9 @@ fun SelectScreen(
                 song.id.lowercase() == needle
         }
     }
-    val browseSong = browse?.let { (id, _) -> all.firstOrNull { it.id == id } }
-    val browseDiff = browse?.second
+    val list = searched
+        .filter { it.matchesFilter(filterMode, activeDiff) }
+        .sortedWith(songComparator(sortMode, activeDiff))
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -200,13 +270,39 @@ fun SelectScreen(
                 Text("设置", color = GameTheme.Gold, fontFamily = androidx.compose.ui.text.font.FontFamily.Serif)
             }
         }
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
+        Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            singleLine = true,
-            label = { Text("搜索") },
-        )
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                label = { Text("搜索") },
+            )
+            SelectMenuButton(
+                label = "排序",
+                value = sortMode.shortLabel,
+                options = SongSortMode.entries.map { it to it.menuLabel },
+                selected = sortMode,
+                onSelect = {
+                    sortMode = it
+                    sfx?.play("cycle")
+                },
+            )
+            SelectMenuButton(
+                label = "筛选",
+                value = filterMode.shortLabel,
+                options = SongFilterMode.entries.map { it to it.menuLabel },
+                selected = filterMode,
+                onSelect = {
+                    filterMode = it
+                    sfx?.play("cycle")
+                },
+            )
+        }
         OrnamentDivider(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         importLog?.let {
             Text(
@@ -278,6 +374,74 @@ fun SelectScreen(
             onChange = onSettings,
             onDismiss = { sfx?.play("close"); showSettings = false },
         )
+    }
+}
+
+/** Compact gold-framed dropdown used by the search bar; closes without firing on same-value picks. */
+@Composable
+private fun <T> SelectMenuButton(
+    label: String,
+    value: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier) {
+        Column(
+            Modifier
+                .goldFrame(8.dp)
+                .clickable { expanded = true }
+                .padding(horizontal = 9.dp, vertical = 5.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = GameSerif,
+                color = GameTheme.InkMuted,
+                maxLines = 1,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    value,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontFamily = GameSerif,
+                    color = GameTheme.GoldBright,
+                    maxLines = 1,
+                )
+                Text(
+                    "▾",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = GameTheme.GoldDim,
+                    modifier = Modifier.padding(start = 2.dp),
+                )
+            }
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = GameTheme.PanelDarkSolid,
+            shape = RoundedCornerShape(8.dp),
+            border = BorderStroke(1.dp, GameTheme.LineGold),
+        ) {
+            options.forEach { (option, optionLabel) ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            optionLabel,
+                            fontFamily = GameSerif,
+                            color = if (option == selected) GameTheme.GoldBright else GameTheme.InkLight,
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        if (option != selected) onSelect(option)
+                    },
+                )
+            }
+        }
     }
 }
 

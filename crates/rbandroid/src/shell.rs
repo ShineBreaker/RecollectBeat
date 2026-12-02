@@ -45,6 +45,12 @@ pub enum Command {
     Touch(RawTouch),
     /// User audio offset calibration in milliseconds; applies to the running session.
     SetAudioOffsetMs(i32),
+    /// Judgement sound volumes; zero mutes. Applies to the running session and future ones.
+    SetSfxConfig(session::SfxConfig),
+    /// Note object scale (renderer-only, never judgement).
+    SetObjectScale(f32),
+    /// Classic vs flat simultaneous-press ring.
+    SetMultiFxClassic(bool),
     /// Decoded note/judgement skin; applies immediately and to every future presenter.
     SetSkin(Box<crate::skin::DecodedSkin>),
 }
@@ -73,6 +79,26 @@ static SHELL: OnceLock<Shell> = OnceLock::new();
 /// Latest decoded skin, applied to the presenter and to any presenter built later
 /// (surface rotation/recreation rebuilds the renderer). Written once at startup in practice.
 static SKIN: Mutex<Option<Arc<DecodedSkin>>> = Mutex::new(None);
+
+/// Decoded judgement sounds. JNI writes entries; sinks read them when a judgement fires.
+/// One bank per process: sinks hold an `Arc` to it, so installs need no command round-trip.
+pub static SFX_BANK: std::sync::OnceLock<Arc<audio::SfxBank>> = std::sync::OnceLock::new();
+
+pub fn sfx_bank() -> Arc<audio::SfxBank> {
+    Arc::clone(
+        SFX_BANK.get_or_init(|| Arc::new(std::sync::RwLock::new(std::collections::HashMap::new()))),
+    )
+}
+
+/// Judgement sound volumes applied to every new session (updated live for the running one).
+static SFX_CONFIG: Mutex<session::SfxConfig> = Mutex::new(session::SfxConfig {
+    hit_gain: 0.0,
+    correct_gain: 0.0,
+});
+
+pub fn sfx_config() -> session::SfxConfig {
+    SFX_CONFIG.lock().map(|guard| *guard).unwrap_or_default()
+}
 
 fn install_skin(presenter: &mut Presenter) {
     let skin = SKIN.lock().ok().and_then(|guard| guard.clone());
@@ -294,7 +320,7 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                     if let Some(active) = session.as_mut() {
                         active.stop();
                     }
-                    let audio = audio::sink_for(pcm, session::LEAD_S);
+                    let audio = audio::sink_for(pcm, session::LEAD_S, sfx_bank());
                     let audio_file = loaded
                         .audio_path
                         .as_deref()
@@ -311,6 +337,7 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                     });
                     match Session::new(loaded, player_side, hi_speed, audio) {
                         Ok(mut fresh) => {
+                            fresh.set_sfx_config(sfx_config());
                             if let Some(current) = presenter.as_ref() {
                                 let (width, height) = current.size();
                                 fresh.set_surface(width, height);
@@ -349,6 +376,24 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                 Ok(Command::SetAudioOffsetMs(ms)) => {
                     if let Some(active) = session.as_mut() {
                         active.set_user_offset_ms(ms);
+                    }
+                }
+                Ok(Command::SetObjectScale(scale)) => {
+                    if let Some(current) = presenter.as_mut() {
+                        current.renderer.set_object_scale(scale);
+                    }
+                }
+                Ok(Command::SetMultiFxClassic(classic)) => {
+                    if let Some(current) = presenter.as_mut() {
+                        current.renderer.set_multi_fx_classic(classic);
+                    }
+                }
+                Ok(Command::SetSfxConfig(config)) => {
+                    if let Ok(mut guard) = SFX_CONFIG.lock() {
+                        *guard = config;
+                    }
+                    if let Some(active) = session.as_mut() {
+                        active.set_sfx_config(config);
                     }
                 }
                 Ok(Command::SetSkin(decoded)) => {

@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::ptr::NonNull;
 use std::sync::Arc;
 
-use jni::objects::{JObject, JString};
+use jni::objects::{JObject, JObjectArray, JString};
 use jni::sys::{jboolean, jfloat, jint, JNI_FALSE, JNI_TRUE};
 use jni::{EnvUnowned, Outcome};
 use ndk::native_window::NativeWindow;
@@ -191,6 +191,87 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativePlay<'local>(
     } else {
         JNI_FALSE
     }
+}
+
+/// Installs judgement sound files. `keys` and `paths` are parallel Java arrays
+/// (`hit_just`/`hit_great`/`hit_good`/`hit_correct`); each file is decoded now, off the audio
+/// path, and atomically replaces that slot. Returns a JSON summary.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeInstallHitSfx<'local>(
+    mut env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    keys: JObjectArray<'local>,
+    paths: JObjectArray<'local>,
+) -> JString<'local> {
+    let outcome = env
+        .with_env(|env| -> Result<Vec<String>, jni::errors::Error> {
+            let count = keys.len(env)?;
+            let mut done = Vec::new();
+            for index in 0..count {
+                let key_obj = keys.get_element(env, index)?;
+                let path_obj = paths.get_element(env, index)?;
+                let key_jstr = unsafe { JString::from_raw(env, key_obj.as_raw()) };
+                let path_jstr = unsafe { JString::from_raw(env, path_obj.as_raw()) };
+                let key: String = key_jstr.try_to_string(env)?;
+                let path: String = path_jstr.try_to_string(env)?;
+                // The wrappers own the local refs `get_element` created and release them on drop.
+                match rbaudio::decode_file(std::path::Path::new(&path)) {
+                    Ok(pcm) => {
+                        if let Ok(mut bank) = shell::sfx_bank().write() {
+                            bank.insert(key.clone(), Arc::new(pcm));
+                            done.push(key);
+                        }
+                    }
+                    Err(error) => {
+                        log::error!("hit sfx {key} decode failed: {error}");
+                    }
+                }
+            }
+            Ok(done)
+        })
+        .into_outcome();
+    let reply = match outcome {
+        Outcome::Ok(done) => serde_json::json!({"ok": true, "installed": done}),
+        Outcome::Err(error) => serde_json::json!({"ok": false, "error": error.to_string()}),
+        Outcome::Panic(_) => std::process::abort(),
+    };
+    json_string(&mut env, &reply)
+}
+
+/// Judgement sound volumes in percent (0-100). `hit` drives the graded tap sounds,
+/// `correct` the 正解音 JUST accent; zero mutes that layer entirely.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetHitSfxConfig<'local>(
+    _env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    hit_volume: jint,
+    correct_volume: jint,
+) {
+    let pct = |value: jint| (value.clamp(0, 100) as f32) / 100.0;
+    shell::send(Command::SetSfxConfig(crate::session::SfxConfig {
+        hit_gain: pct(hit_volume),
+        correct_gain: pct(correct_volume),
+    }));
+}
+
+/// Note size in renderer scale units (`1 + steps * 0.1`, MINI -3 .. MAX +1 like the viewer).
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetObjectScale<'local>(
+    _env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    scale: jfloat,
+) {
+    shell::send(Command::SetObjectScale(scale));
+}
+
+/// Simultaneous-press ring style: flat gold ring or the classic radiance variant.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetMultiFxClassic<'local>(
+    _env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    classic: jboolean,
+) {
+    shell::send(Command::SetMultiFxClassic(classic));
 }
 
 /// Applies the user's audio-offset calibration (milliseconds, positive = notes arrive later).

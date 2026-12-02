@@ -9,18 +9,23 @@ use rbtime::{Anchor, MonotonicNs};
 
 use crate::session::AudioSink;
 
+/// Decoded judgement sounds keyed by slot name (`hit_just`, …), shared with JNI installs
+/// through an `Arc` so `nativeInstallHitSfx` can replace entries at any time.
+pub type SfxBank = std::sync::RwLock<std::collections::HashMap<String, Arc<Pcm>>>;
+
 pub struct Sink {
     mixer: Arc<Mixer>,
     output: Output,
     pcm: Arc<Pcm>,
     lead_s: f64,
+    sfx_bank: Arc<SfxBank>,
     /// `frames_submitted` of the last anchor handed to the clock.
     seen_stream_frames: Cell<Option<u64>>,
 }
 
 impl Sink {
     /// Decoded song plus lead-in; opens the default output device matching the song's format.
-    pub fn new(pcm: Arc<Pcm>, lead_s: f64) -> Result<Sink, AudioError> {
+    pub fn new(pcm: Arc<Pcm>, lead_s: f64, sfx_bank: Arc<SfxBank>) -> Result<Sink, AudioError> {
         let mixer = Arc::new(Mixer::new(pcm.rate, pcm.channels));
         let output = Output::open(Arc::clone(&mixer))?;
         info!(
@@ -36,6 +41,7 @@ impl Sink {
             output,
             pcm,
             lead_s,
+            sfx_bank,
             seen_stream_frames: Cell::new(None),
         })
     }
@@ -57,6 +63,17 @@ impl Sink {
 }
 
 impl AudioSink for Sink {
+    fn trigger_sfx(&self, key: &str, gain: f32) {
+        let pcm = self
+            .sfx_bank
+            .read()
+            .ok()
+            .and_then(|bank| bank.get(key).cloned());
+        if let Some(pcm) = pcm {
+            self.mixer.trigger_gain(pcm, gain);
+        }
+    }
+
     fn sample_rate(&self) -> u32 {
         self.mixer.rate()
     }
@@ -103,10 +120,10 @@ impl AudioSink for Sink {
 
 /// Builds the best available sink for a decoded song: the device when it accepts the song's
 /// format, otherwise silence with a logged reason.
-pub fn sink_for(pcm: Option<Arc<Pcm>>, lead_s: f64) -> Box<dyn AudioSink> {
+pub fn sink_for(pcm: Option<Arc<Pcm>>, lead_s: f64, sfx_bank: Arc<SfxBank>) -> Box<dyn AudioSink> {
     match pcm {
         Some(pcm) => {
-            match Sink::new(pcm, lead_s) {
+            match Sink::new(pcm, lead_s, sfx_bank) {
                 Ok(sink) => Box::new(sink),
                 Err(error) => {
                     warn!("audio unavailable ({error}); the chart runs on the monotonic clock in silence");

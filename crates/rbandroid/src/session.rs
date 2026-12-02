@@ -23,6 +23,10 @@ pub const GAUGE_MAX: i32 = 500;
 /// What the session needs from an audio output. Implementations: [`SilentSink`] and, once the
 /// audio crate is wired in, the real mixer/output pair.
 pub trait AudioSink {
+    /// Queue a judgement sound effect at the given linear gain. Silent sinks ignore it.
+    fn trigger_sfx(&self, key: &str, gain: f32) {
+        let _ = (key, gain);
+    }
     fn sample_rate(&self) -> u32;
     /// Start (or restart) playback from the beginning; returns the first clock anchor.
     fn begin(&mut self, now_ns: MonotonicNs) -> Anchor;
@@ -83,6 +87,27 @@ pub enum Phase {
     Ended,
 }
 
+/// Hit/correct judgement sound configuration, shared with the JNI layer.
+///
+/// `hit_gain <= 0` mutes the percussive tap sound (hit_just/great/good by grade);
+/// `correct_gain <= 0` mutes the 正解音 accent layered on JUST hits. Keys map to decoded PCM
+/// installed through `nativeInstallHitSfx`; a missing or undecodable file simply never sounds.
+#[derive(Debug, Clone, Copy)]
+pub struct SfxConfig {
+    pub hit_gain: f32,
+    pub correct_gain: f32,
+}
+
+impl Default for SfxConfig {
+    fn default() -> Self {
+        // Off until Kotlin installs files and the user enables them in settings.
+        SfxConfig {
+            hit_gain: 0.0,
+            correct_gain: 0.0,
+        }
+    }
+}
+
 pub struct Session {
     playback: Playback,
     tracker: PointerTracker,
@@ -94,6 +119,9 @@ pub struct Session {
     /// span (`Playback::advance_to` clamps its own cursor, so it cannot report this).
     chart_t: Option<f64>,
     telemetry: TouchTelemetry,
+    sfx: SfxConfig,
+    /// Number of judgement events already scanned for sound triggers.
+    sfx_cursor: usize,
 }
 
 /// Running statistics of touch-to-step latency, logged periodically.
@@ -150,6 +178,8 @@ impl Session {
             surface: (1, 1),
             chart_t: None,
             telemetry: TouchTelemetry::default(),
+            sfx: SfxConfig::default(),
+            sfx_cursor: 0,
         })
     }
 
@@ -207,6 +237,7 @@ impl Session {
                 self.playback.restart();
                 self.tracker.reset();
                 self.clock.reset();
+                self.sfx_cursor = 0;
                 let anchor = self.audio.begin(now_ns);
                 self.clock.anchor(anchor);
                 self.phase = Phase::Playing;
@@ -243,6 +274,7 @@ impl Session {
         self.playback.restart();
         self.tracker.reset();
         self.clock.reset();
+        self.sfx_cursor = 0;
         self.chart_t = None;
         self.phase = Phase::Ready;
     }
@@ -297,6 +329,42 @@ impl Session {
         self.clock.set_user_offset_s(f64::from(ms) / 1000.0);
     }
 
+    /// Live-update the judgement sound configuration (volumes double as on/off switches).
+    pub fn set_sfx_config(&mut self, sfx: SfxConfig) {
+        self.sfx = sfx;
+    }
+
+    /// Scan new judgement events and trigger sounds for the local player's successful hits.
+    ///
+    /// The percussive tap sound is graded (hit_just/great/good); the 正解音 accent additionally
+    /// fires on JUST. Misses are silent — that absence is the feedback, matching how rhythm
+    /// games treat missed notes. The long-note keep loop is deliberately out of scope here:
+    /// looping keyed sfx need a voice-lifetime model the one-shot mixer does not have yet.
+    fn sound_new_judgements(&mut self) {
+        use rbsim::{EventKind, Grade};
+        let events = self.playback.judgement_events();
+        for event in events.iter().skip(self.sfx_cursor) {
+            if event.player != 0 || event.kind != EventKind::Hit {
+                continue;
+            }
+            let key = match event.grade {
+                Grade::Just => Some("hit_just"),
+                Grade::Great => Some("hit_great"),
+                Grade::Good => Some("hit_good"),
+                _ => None,
+            };
+            if let Some(key) = key {
+                if self.sfx.hit_gain > 0.0 {
+                    self.audio.trigger_sfx(key, self.sfx.hit_gain);
+                }
+                if event.grade == Grade::Just && self.sfx.correct_gain > 0.0 {
+                    self.audio.trigger_sfx("hit_correct", self.sfx.correct_gain);
+                }
+            }
+        }
+        self.sfx_cursor = events.len();
+    }
+
     /// Feed new audio anchors, map `now_ns` (CLOCK_MONOTONIC) to chart time and step the simulation.
     pub fn advance(&mut self, now_ns: MonotonicNs) {
         if self.phase != Phase::Playing {
@@ -311,6 +379,7 @@ impl Session {
         self.chart_t = Some(t);
         self.playback
             .advance_to_with_input(t, Some(&mut self.tracker));
+        self.sound_new_judgements();
         if t >= self.playback.end_time() {
             self.phase = Phase::Ended;
         }
