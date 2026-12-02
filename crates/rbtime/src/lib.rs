@@ -79,6 +79,11 @@ pub struct ClockModel {
     smoothing: Smoothing,
     /// `chart_time(monotonic) = (monotonic_s + offset_s) - lead_s`.
     offset_s: Option<f64>,
+    /// User calibration: positive delays the chart relative to the audio clock (the player
+    /// experiences notes arriving later); applied last in `chart_time`. This is a manual
+    /// compensation knob, NOT a measured device latency — device latency enters through the
+    /// anchors themselves.
+    user_offset_s: f64,
     /// Frames per monotonic second implied by recent anchors; ~1.0 * sample_rate.
     rate: f64,
     last: Option<Anchor>,
@@ -93,6 +98,7 @@ impl ClockModel {
             lead_s,
             smoothing: Smoothing::default(),
             offset_s: None,
+            user_offset_s: 0.0,
             rate: f64::from(sample_rate.max(1)),
             last: None,
         }
@@ -165,7 +171,16 @@ impl ClockModel {
             (monotonic_ns.saturating_sub(last.monotonic_ns)) as f64 * 1e-9
         });
         let audio_s = mono_s + offset + since * (self.rate / f64::from(self.sample_rate) - 1.0);
-        Some(audio_s - self.lead_s)
+        Some(audio_s - self.lead_s - self.user_offset_s)
+    }
+
+    /// User calibration offset in seconds; see the field docs for the sign convention.
+    pub fn set_user_offset_s(&mut self, offset_s: f64) {
+        self.user_offset_s = offset_s;
+    }
+
+    pub fn user_offset_s(&self) -> f64 {
+        self.user_offset_s
     }
 
     /// Forget every anchor (a stopped session); the next anchor starts fresh.
@@ -310,5 +325,19 @@ mod tests {
         let b = clock.now_ns();
         assert!(b > a);
         assert!(b - a < 1_000_000_000, "monotonic must not jump");
+    }
+    #[test]
+    fn user_offset_delays_chart_time() {
+        let clock = FakeClock::default();
+        let mut model = ClockModel::new(48_000, 2.0);
+        model.anchor(Anchor {
+            monotonic_ns: clock.now_ns(),
+            audio_frames: 0,
+        });
+        model.set_user_offset_s(0.030);
+        clock.advance_s(3.0);
+        let t = model.chart_time(clock.now_ns()).expect("chart time");
+        // 3 s of audio, minus 2 s lead-in, minus 30 ms user delay.
+        assert!((t - 0.97).abs() < 1e-6, "t={t}");
     }
 }
