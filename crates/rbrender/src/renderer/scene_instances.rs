@@ -79,23 +79,27 @@ impl SceneInstanceBuilder {
 /// already past their target point (`c0 <= 0`) no longer announce themselves.
 fn push_lane_guides(out: &mut Vec<Instance>, scene: &Scene, surface_srgb: bool) {
     use super::primitives::push_rect;
-    let mut lanes: HashMap<(bool, i32), f32> = HashMap::new();
+    // Keyed by screen half, not by the local flag: in dual play every object is local and the
+    // guides must still split by the half the object actually flies in (`route_side` matches
+    // the inverted local flag exactly in single play, so the two keyings are identical there).
+    let mut lanes: HashMap<(u8, i32), f32> = HashMap::new();
     for note in &scene.notes {
         if !note.top || note.c0 <= 0 || note.head_done || note.target_x < 0 {
             continue;
         }
-        let key = (note.local, note.target_x);
+        let key = (note.route_side, note.target_x);
         let entry = lanes.entry(key).or_insert(note.c0 as f32);
         *entry = entry.min(note.c0 as f32);
     }
-    for &(local, ring_x) in lanes.keys() {
-        let line = if local {
+    for &(half, ring_x) in lanes.keys() {
+        let lower = half == 1;
+        let line = if lower {
             scene.geo.line_local as f32
         } else {
             scene.geo.line_opponent as f32
         };
         // The beam runs from the judgement line to the nearer auxiliary line of the same half.
-        let aux = if local {
+        let aux = if lower {
             scene.geo.aux_local as f32
         } else {
             scene.geo.aux_opponent as f32
@@ -106,9 +110,10 @@ fn push_lane_guides(out: &mut Vec<Instance>, scene: &Scene, surface_srgb: bool) 
         }
         let center_y = (line + aux) / 2.0;
         let x = ring_x as f32;
-        // Pink for the local player, a dimmer cyan for the opponent, mirroring the judgement
-        // line colours.
-        let rgb = if local {
+        // Pink on the lower judgement line, a dimmer cyan on the upper one, mirroring the
+        // judgement line colours. In dual play both halves are touchable, but the guides still
+        // follow the line colour of their own half.
+        let rgb = if lower {
             [1.0, 0.35, 0.6]
         } else {
             [0.45, 0.7, 1.0]
@@ -141,6 +146,7 @@ mod tests {
             isset: 0,
             top,
             local: true,
+            route_side: 1,
             x: target_x as f32,
             y: 700.0,
             target_x,

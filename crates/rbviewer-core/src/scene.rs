@@ -16,8 +16,13 @@ pub struct SceneNote {
     /// not a sprite selector — wide notes fly as ordinary round notes.
     pub isset: u8,
     pub top: bool,
-    /// True for the local player's half (`+0x148 == 0`).
+    /// True for the local player's half (`+0x148 == 0`). In dual play every object is local,
+    /// so renderers that need the screen half must use `route_side` instead.
     pub local: bool,
+    /// Screen half the object flies in: 0 upper, 1 lower. Matches `local` inverted in single
+    /// play; in dual play it is the chart half (0 upper, 1 lower) because every object is
+    /// local there.
+    pub route_side: u8,
     pub x: f32,
     pub y: f32,
     /// Target pixel x on the judgement line (`RuntimeNote::target_point().0`). The renderer
@@ -205,6 +210,7 @@ mod tests {
             isset: 0,
             top: false,
             local: true,
+            route_side: 1,
             x: 0.0,
             y: 0.0,
             target_x: -1,

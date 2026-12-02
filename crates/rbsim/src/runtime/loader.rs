@@ -376,8 +376,20 @@ impl Runtime {
         // ---- entry points and screen half ----------------------------------------------------------------
         // The route tables use screen half 1 for the local player's objects (ledger K46/K37
         // measured: the local objects arrive on the lower line regardless of the chart half).
+        // Dual play routes by the chart half instead: every object is local, so routing by
+        // locality would stack both halves on the lower line. Chart side 0 plays on the upper
+        // screen half (the screen shows exactly what the opponent's side shows in a solo run,
+        // which is measured behaviour) and chart side 1 on the lower half; both judgement
+        // lines are touch-driven. Which chart half sits at the bottom is a design choice —
+        // the chart format has no 1P/2P assignment beyond the two verified runs using
+        // player_side 0 and 1 — but the default solo request plays side 1, so that half keeps
+        // the familiar bottom arrangement.
         for note in notes.iter_mut() {
-            note.route_side = usize::from(note.is_local());
+            note.route_side = if player_side == 2 {
+                usize::from(note.side)
+            } else {
+                usize::from(note.is_local())
+            };
         }
         // Entry lanes: a source object enters at its own random lane, a chain member at its
         // chain root's lane (measured on the uncapped run: following `chainlast` backwards gives

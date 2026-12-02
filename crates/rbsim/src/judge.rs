@@ -156,7 +156,13 @@ pub const MIN_BOTTOM_HIT_Y: i32 = 976;
 /// The rectangle is centred on the object's *current pixel position*. For bottom objects the
 /// vertical range is clamped to the judge line band: top edge `line_y - 108 - half_h`, bottom
 /// edge mirrored around the object's y, so the window grows downwards as the object passes the
-/// line. An object whose y is below 976 is not hittable at all.
+/// line. An object whose y is above 976 is not hittable at all.
+///
+/// The original game only ever touch-judges objects of the lower half, so the single-sided
+/// rules above are an arcade measurement. Dual play (player_side 2) needs the same window on
+/// the upper half, whose objects fly *towards* their judgement line; that variant mirrors
+/// every vertical constant of the lower half through the screen centre — a product extension,
+/// not an arcade fact.
 #[allow(clippy::too_many_arguments)]
 pub fn point_in_rect(
     kind: Kind,
@@ -192,12 +198,27 @@ pub fn point_in_rect_with_width(
     if top {
         return (tap_y - y).abs() <= half_h;
     }
-    if y < MIN_BOTTOM_HIT_Y {
-        return false;
+    // The line below the screen centre uses the measured lower-half window; the upper half
+    // (dual play only) uses its exact vertical mirror through the screen centre
+    // `(LINE_1P + LINE_2P) / 2`: the earliest-hittable y 976 mirrors to 326, and the band
+    // opens towards the flight direction.
+    let lower_half = line_y > (crate::geometry::LINE_1P + crate::geometry::LINE_2P) / 2;
+    if lower_half {
+        if y < MIN_BOTTOM_HIT_Y {
+            return false;
+        }
+        let upper = line_y - 108 - half_h;
+        let lower = 2 * y - upper;
+        (upper..=lower).contains(&tap_y)
+    } else {
+        let mirrored_gate = crate::geometry::LINE_1P + crate::geometry::LINE_2P - MIN_BOTTOM_HIT_Y;
+        if y > mirrored_gate {
+            return false;
+        }
+        let lower_edge = line_y + 108 + half_h;
+        let upper_edge = 2 * y - lower_edge;
+        (upper_edge..=lower_edge).contains(&tap_y)
     }
-    let upper = line_y - 108 - half_h;
-    let lower = 2 * y - upper;
-    (upper..=lower).contains(&tap_y)
 }
 
 // The pass-line rules (`y + 36 > bottom border + 18`, ledger K52: still alive at y = 1200,

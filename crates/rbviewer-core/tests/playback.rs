@@ -481,6 +481,39 @@ fn dual_side_makes_every_object_local() {
 }
 
 #[test]
+fn dual_side_routes_by_chart_half() {
+    // Dual play must not collapse both halves onto the lower line: chart side 0 flies in the
+    // upper screen half (route_side 0), chart side 1 in the lower one. Objects of both halves
+    // therefore approach their own judgement lines, exactly what the opponent side of a solo
+    // run already does in the measured geometry.
+    let options = Options {
+        player_side: 2,
+        ..Options::default()
+    };
+    let playback = Playback::new(chart(), options).expect("dual side loads");
+    let mut counts = [0usize; 2];
+    for note in playback.runtime().notes() {
+        assert_eq!(
+            note.route_side,
+            usize::from(note.side),
+            "dual route of note {}",
+            note.index
+        );
+        counts[note.route_side] += 1;
+    }
+    assert!(counts[0] > 0 && counts[1] > 0, "both screen halves used");
+    // The y of the target point must sit on the half's own judgement line, not stacked on the
+    // lower one.
+    for note in playback.runtime().notes() {
+        let target = note.target_point();
+        let line = note.geo.judge_line(note.route_side);
+        if !note.top {
+            assert_eq!(target.1, line, "note {} target line", note.index);
+        }
+    }
+}
+
+#[test]
 fn frame_mapping_is_stable_across_samples() {
     assert_eq!(frame_at_time(0.0), 0);
     assert_eq!(frame_at_time(time_at_frame(1234)), 1234);
