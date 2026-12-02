@@ -193,6 +193,16 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativePlay<'local>(
     }
 }
 
+/// Applies the user's audio-offset calibration (milliseconds, positive = notes arrive later).
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetAudioOffset<'local>(
+    _env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    offset_ms: jint,
+) {
+    shell::send(Command::SetAudioOffsetMs(offset_ms));
+}
+
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativePause<'local>(
     _env: EnvUnowned<'local>,

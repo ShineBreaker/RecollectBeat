@@ -43,6 +43,8 @@ pub enum Command {
     Resume,
     Stop,
     Touch(RawTouch),
+    /// User audio offset calibration in milliseconds; applies to the running session.
+    SetAudioOffsetMs(i32),
     /// Decoded note/judgement skin; applies immediately and to every future presenter.
     SetSkin(Box<crate::skin::DecodedSkin>),
 }
@@ -342,6 +344,11 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                 Ok(Command::Touch(raw)) => {
                     if let Some(active) = session.as_mut() {
                         active.push_touch(raw);
+                    }
+                }
+                Ok(Command::SetAudioOffsetMs(ms)) => {
+                    if let Some(active) = session.as_mut() {
+                        active.set_user_offset_ms(ms);
                     }
                 }
                 Ok(Command::SetSkin(decoded)) => {

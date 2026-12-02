@@ -292,6 +292,11 @@ impl Session {
         self.tracker.push(event);
     }
 
+    /// User calibration offset in milliseconds; applied live, mid-run included.
+    pub fn set_user_offset_ms(&mut self, ms: i32) {
+        self.clock.set_user_offset_s(f64::from(ms) / 1000.0);
+    }
+
     /// Feed new audio anchors, map `now_ns` (CLOCK_MONOTONIC) to chart time and step the simulation.
     pub fn advance(&mut self, now_ns: MonotonicNs) {
         if self.phase != Phase::Playing {
