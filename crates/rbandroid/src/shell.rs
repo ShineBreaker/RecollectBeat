@@ -253,8 +253,11 @@ impl Presenter {
         };
         let surface = unsafe { instance.create_surface_unsafe(target) }
             .map_err(|e| format!("surface: {e}"))?;
-        let renderer =
+        let mut renderer =
             Renderer::new(&instance, surface, width, height).map_err(|e| e.to_string())?;
+        // Phones are always wider than the 768x1360 field aspect: width-first fit keeps the
+        // judgement lines at their measured positions and crops only dead margin.
+        renderer.set_fit(rbviewer_core::layout::Fit::WidthFirst);
         info!(
             "presenter ready: {} on {}x{}",
             renderer.backend(),

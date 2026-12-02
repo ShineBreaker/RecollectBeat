@@ -18,18 +18,55 @@ pub const BORDER_X: f32 = rbsim::geometry::BORDER_INSET as f32;
 /// Top edge of the local hit tint, derived from the simulation's measured hit threshold.
 pub const HIT_ZONE_INSET: f32 = (rbsim::geometry::LINE_1P - rbsim::judge::MIN_BOTTOM_HIT_Y) as f32;
 
+/// How the logical field maps onto a surface whose aspect differs from 768x1360.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Fit {
+    /// Uniform scale, centred, bars on the unused axis. The whole judgement geometry stays
+    /// visible; used by the web viewer, where embedding inside a page makes arbitrary canvas
+    /// shapes normal.
+    #[default]
+    Letterbox,
+    /// Width fills the surface exactly and the height overflows *above the top edge*: the
+    /// logical bottom row stays flush with the surface bottom, so on wider screens the dead
+    /// top margin crops first and both judgement lines plus the lower entry edge — everything
+    /// touchable — always stays visible. This matches the phone use case: the original cabinet
+    /// fits by width too, and every shipped phone is wider than 768x1360. On narrower (taller)
+    /// screens the slack appears as margin at the top, where the original puts its cabinet
+    /// header art. Touch input uses the same inverse mapping, so cropped rows are unreachable —
+    /// correct, since they carry no judgable geometry.
+    WidthFirst,
+}
+
+fn fit_scale_offsets(width: u32, height: u32, fit: Fit) -> (f32, f32, f32) {
+    let w = width.max(1) as f32;
+    let h = height.max(1) as f32;
+    let scale = match fit {
+        Fit::Letterbox => (w / PLAY_W).min(h / PLAY_H),
+        // Width is the sizing dimension on a phone regardless of height: wider screens crop
+        // margin vertically, narrower (taller) ones gain margin. Exactly the cabinet rule.
+        Fit::WidthFirst => w / PLAY_W,
+    };
+    let panel_w = PLAY_W * scale;
+    let panel_h = PLAY_H * scale;
+    let oy = match fit {
+        Fit::Letterbox => (h - panel_h) * 0.5,
+        // Bottom-aligned: negative when the field overflows upward, positive slack on tall
+        // screens — either way the lower judgement line never leaves the surface.
+        Fit::WidthFirst => h - panel_h,
+    };
+    (scale, (w - panel_w) * 0.5, oy)
+}
+
 /// The playfield rectangle in physical pixels, clipped to the canvas: `(x, y, width, height)`.
 ///
 /// The renderer uses this as a scissor rectangle so objects on exit routes cannot draw over the
-/// letterbox bars outside the field.
-pub fn playfield_rect(width: u32, height: u32) -> (u32, u32, u32, u32) {
+/// margins outside the field.
+pub fn playfield_rect_fit(width: u32, height: u32, fit: Fit) -> (u32, u32, u32, u32) {
     let w = width.max(1) as f32;
     let h = height.max(1) as f32;
-    let scale = (w / PLAY_W).min(h / PLAY_H);
+    let (scale, ox, oy) = fit_scale_offsets(width, height, fit);
     let panel_w = PLAY_W * scale;
     let panel_h = PLAY_H * scale;
-    let ox = (w - panel_w) * 0.5;
-    let oy = (h - panel_h) * 0.5;
     let x0 = ox.floor().clamp(0.0, w) as u32;
     let y0 = oy.floor().clamp(0.0, h) as u32;
     let x1 = (ox + panel_w).ceil().clamp(0.0, w) as u32;
@@ -37,33 +74,41 @@ pub fn playfield_rect(width: u32, height: u32) -> (u32, u32, u32, u32) {
     (x0, y0, (x1 - x0).max(1), (y1 - y0).max(1))
 }
 
+/// [`playfield_rect_fit`] with the default letterbox fit.
+pub fn playfield_rect(width: u32, height: u32) -> (u32, u32, u32, u32) {
+    playfield_rect_fit(width, height, Fit::Letterbox)
+}
+
 /// Playfield -> NDC transform for a canvas of `width` x `height` physical pixels.
 ///
 /// Returns `(scale, offset)` such that `ndc = logical * scale + offset`. The playfield is scaled
-/// uniformly and centred, producing bars on the unused axis.
-pub fn view_transform(width: u32, height: u32) -> ([f32; 2], [f32; 2]) {
+/// uniformly and centred, producing bars on the unused axis under the letterbox fit.
+pub fn view_transform_fit(width: u32, height: u32, fit: Fit) -> ([f32; 2], [f32; 2]) {
     let w = width.max(1) as f32;
     let h = height.max(1) as f32;
-    let scale = (w / PLAY_W).min(h / PLAY_H);
-    let panel_w = PLAY_W * scale;
-    let panel_h = PLAY_H * scale;
-    let ox = (w - panel_w) * 0.5;
-    let oy = (h - panel_h) * 0.5;
+    let (scale, ox, oy) = fit_scale_offsets(width, height, fit);
     (
         [2.0 * scale / w, -2.0 * scale / h],
         [2.0 * ox / w - 1.0, 1.0 - 2.0 * oy / h],
     )
 }
 
-/// Inverse of [`view_transform`]: a surface pixel to logical playfield pixels, or `None` when the
-/// pixel lies on a letterbox bar (outside the 768x1360 field). Touch coordinates are converted
-/// with this before they reach the simulation.
-pub fn playfield_to_logical(px: f32, py: f32, width: u32, height: u32) -> Option<(i32, i32)> {
-    let w = width.max(1) as f32;
-    let h = height.max(1) as f32;
-    let scale = (w / PLAY_W).min(h / PLAY_H);
-    let ox = (w - PLAY_W * scale) * 0.5;
-    let oy = (h - PLAY_H * scale) * 0.5;
+/// [`view_transform_fit`] with the default letterbox fit.
+pub fn view_transform(width: u32, height: u32) -> ([f32; 2], [f32; 2]) {
+    view_transform_fit(width, height, Fit::Letterbox)
+}
+
+/// Inverse of the view transform: a surface pixel to logical playfield pixels, or `None` when
+/// the pixel lies outside the 768x1360 field (a letterbox bar, or a row cropped away under the
+/// width-first fit). Touch coordinates are converted with this before they reach the simulation.
+pub fn playfield_to_logical_fit(
+    px: f32,
+    py: f32,
+    width: u32,
+    height: u32,
+    fit: Fit,
+) -> Option<(i32, i32)> {
+    let (scale, ox, oy) = fit_scale_offsets(width, height, fit);
     let lx = (px - ox) / scale;
     let ly = (py - oy) / scale;
     if (0.0..PLAY_W).contains(&lx) && (0.0..PLAY_H).contains(&ly) {
@@ -71,6 +116,11 @@ pub fn playfield_to_logical(px: f32, py: f32, width: u32, height: u32) -> Option
     } else {
         None
     }
+}
+
+/// [`playfield_to_logical_fit`] with the default letterbox fit.
+pub fn playfield_to_logical(px: f32, py: f32, width: u32, height: u32) -> Option<(i32, i32)> {
+    playfield_to_logical_fit(px, py, width, height, Fit::Letterbox)
 }
 
 #[cfg(test)]

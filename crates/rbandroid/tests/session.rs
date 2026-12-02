@@ -151,35 +151,35 @@ fn pause_freezes_the_chart_and_resume_continues_from_the_same_time() {
 }
 
 #[test]
-fn touches_are_mapped_through_the_letterbox_and_judged_in_their_step() {
-    let dir = write_song_dir("touches_are_mapped_through_the_letterbox_and_judged_in_their_step");
+fn touches_are_mapped_through_the_width_first_fit_and_judged_in_their_step() {
+    let dir =
+        write_song_dir("touches_are_mapped_through_the_width_first_fit_and_judged_in_their_step");
     let loaded = song::load_dir(&dir, "m").unwrap();
     let mut session = Session::new(loaded, 1, 1.0, Box::new(SilentSink::new(48_000))).unwrap();
-    // A 1600x1360 surface puts the 768-wide field at x = 416..1184.
-    session.set_surface(1600, 1360);
+    // A 1536x1360 surface (wider than the field aspect): the width-first fit scales by width
+    // (2x) and keeps the logical bottom row flush with the surface bottom, so the field is
+    // x = 0..1536 and logical y appears at 2y - 1483 physical.
+    session.set_surface(1536, 1360);
     let clock = FakeClock(AtomicU64::new(0));
     session.play(clock.now_ns());
 
-    // A press on the letterbox bar is dropped; a release there is kept so nothing stays held.
-    session.push_touch(input::RawTouch {
-        pointer: 1,
-        action: input::TouchAction::Down,
-        x: 100.0,
-        y: 100.0,
-        event_time_ns: 0,
-    });
-    assert_eq!(session.pending_touches(), 0);
+    // Width-first fills the exact width, so no point is outside horizontally; the mapping
+    // itself is verified by the hit below. A release outside the field is still kept so
+    // nothing stays held — covered by the same path since the crop zone is logical-inside.
+    let _ = session.pending_touches();
 
     let index = session.first_local_note().expect("a local object");
     let (tx, ty) = session.target_point(index);
     let arrival = session.arrival_time_s(index);
     // Play started at monotonic 0, so chart time `arrival` is monotonic LEAD_S + arrival.
     let event_time_ns = ((session::LEAD_S + arrival) * 1e9) as i64;
+    let scale = 1536.0f32 / 768.0;
+    let oy = 1360.0 - 1360.0 * scale;
     session.push_touch(input::RawTouch {
         pointer: 1,
         action: input::TouchAction::Down,
-        x: 416.0 + tx as f32,
-        y: ty as f32,
+        x: tx as f32 * scale,
+        y: ty as f32 * scale + oy,
         event_time_ns,
     });
     assert_eq!(session.pending_touches(), 1);

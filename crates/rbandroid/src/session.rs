@@ -7,7 +7,7 @@
 
 use rbsim::Grade;
 use rbtime::{Anchor, ClockModel, MonotonicNs};
-use rbviewer_core::layout::playfield_to_logical;
+use rbviewer_core::layout::{playfield_to_logical_fit, Fit};
 use rbviewer_core::{
     Mode, Options, Playback, PointerAction, PointerEvent, PointerTracker, Scene, DEFAULT_SEED,
 };
@@ -311,7 +311,8 @@ impl Session {
             return;
         }
         let (width, height) = self.surface;
-        let logical = playfield_to_logical(raw.x, raw.y, width, height);
+        // Must match the renderer's fit — the shell sets WidthFirst on phones.
+        let logical = playfield_to_logical_fit(raw.x, raw.y, width, height, Fit::WidthFirst);
         let (x, y) = match logical {
             Some(point) => point,
             None if raw.action == TouchAction::Up => (

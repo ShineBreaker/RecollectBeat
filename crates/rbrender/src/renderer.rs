@@ -13,7 +13,7 @@
 use std::mem::size_of;
 
 use bytemuck::{Pod, Zeroable};
-use rbviewer_core::layout::{playfield_rect, view_transform};
+use rbviewer_core::layout::{playfield_rect_fit, view_transform_fit, Fit};
 use rbviewer_core::Scene;
 
 use crate::RenderInitError;
@@ -139,6 +139,7 @@ pub struct Renderer {
     object_scale: f32,
     multi_fx: MultiFx,
     lane_guide: bool,
+    fit: Fit,
     diagnostics: DiagnosticsHandle,
 }
 
@@ -333,6 +334,7 @@ impl Renderer {
             object_scale: 1.0,
             multi_fx: MultiFx::Standard,
             lane_guide: true,
+            fit: Fit::default(),
             diagnostics,
         })
     }
@@ -351,6 +353,17 @@ impl Renderer {
         } else {
             MultiFx::Standard
         };
+    }
+
+    /// How the logical field fits the surface. The web viewer keeps the default letterbox;
+    /// the Android player switches to width-first so the field always spans the phone width
+    /// and only the dead vertical margin crops on wider screens.
+    pub fn set_fit(&mut self, fit: Fit) {
+        self.fit = fit;
+    }
+
+    pub fn fit(&self) -> Fit {
+        self.fit
     }
 
     pub fn set_lane_guide(&mut self, enabled: bool) {
@@ -523,7 +536,7 @@ impl Renderer {
         self.instance_buffer
             .upload_dynamic(&self.queue, self.background_cache.len());
 
-        let (scale, offset) = view_transform(self.config.width, self.config.height);
+        let (scale, offset) = view_transform_fit(self.config.width, self.config.height, self.fit);
         let globals = Globals { scale, offset };
         self.queue
             .write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
@@ -575,7 +588,8 @@ impl Renderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            let (sx, sy, sw, sh) = playfield_rect(self.config.width, self.config.height);
+            let (sx, sy, sw, sh) =
+                playfield_rect_fit(self.config.width, self.config.height, self.fit);
             pass.set_scissor_rect(sx, sy, sw, sh);
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.bind_group, &[]);
