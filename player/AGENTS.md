@@ -55,12 +55,17 @@ Release 用 `CARGO_PROFILE_RELEASE_PANIC=abort`（脚本内设置）：panic 不
 | `nativePlay(): Boolean` / `nativePause()` / `nativeResume()` / `nativeStop()` | 传输控制；`Play` 从 Ready/Ended 从头开始、从 Paused 继续 |
 | `nativeState(): String` | 最近一帧的 HUD 快照：`phase,playing,ended,t,frame,score,combo,max_combo,gauge,gauge_max,just,great,good,keep,miss,objects,total` |
 | `nativeTouch(event: MotionEvent)` | 整个事件传入；Rust 用 `AMotionEvent_fromJava` 读 action/指针/坐标/`eventTimeNanos` |
+| `nativeSetSkin(atlasPng: ByteArray, manifestJson: String): String` | 装皮肤 atlas；PNG 必须 8bit RGBA（否则拒绝，保留几何回退）。应用到当前与未来所有 presenter（surface 重建不丢）。返回 `{"ok":true,width,height}` 或错误 |
 
 改名必须两侧同步。渲染线程自带 `ALooper`，`AChoreographer_postFrameCallback64` 节拍；命令走 mpsc，
 唤醒走管道。所有进入 Rust 的时间戳统一为 `CLOCK_MONOTONIC` 纳秒。游玩会话（`session.rs`）在渲染线程上：
 `rbaudio` 的 DAC 锚点经 `rbtime::ClockModel` 映射为谱面时间（前导静音 2 s，谱面时间从 -2 起），触摸按
 "首个开始时刻 ≥ 事件时刻的逻辑步"注入 `rbviewer_core::PointerTracker`。触摸→步的滞后每 64 个事件以
 `rbtelemetry` tag 汇总一次，供 A3 校准。
+
+皮肤：`assets/skin/` 入库（32 张手写 SVG + `pack.py` 确定性打包出 `atlas.png`/`atlas.json`，38 个 role）；
+Gradle 把仓库根 `assets/` 整体打进 APK assets（aapt ignore 掉皮肤构建源），`RbApp.onCreate` 在
+`nativeInit` 后装皮肤。web 端用的是原版纹理导出（仓库外，仅 A/B 对照），两者互不共用文件。
 
 主机侧测试：`cargo test -p rbandroid`（`tests/session.rs`，用合成谱面与 `SilentSink`）。`crates/rbaudio`
 在 Linux 主机链接 ALSA：本机 alsa-lib 不在 Guix profile 里，`.agents/workfile/toolchain/env.sh` 把
@@ -78,7 +83,8 @@ adb logcat -s RecollectBeat       # 看到 "presenter ready: Vulkan / … on WxH
 ```
 
 - 不要用流式 `adb install`：在 Waydroid 上会把 adbd 的 sync 服务堵死，之后 push/shell 全挂，只能重启会话。
-- 固定用一个 adb（本机 Guix 的 36 与 SDK platform-tools 的 41 会互相杀 server）。
+- 固定用一个 adb（本机 Guix 的 36 与 SDK platform-tools 的 41 会互相杀 server）。`env.sh` 把 SDK
+  platform-tools 加进了 PATH：含 adb 的命令行里**不要 source env.sh**（Gradle 内部用它编 Rust 无影响）。
 - Waydroid 桌面模式的任务栏会盖住窗口底部，不是应用的 insets 问题。
 - `waydroid shell` / `logcat` 需要 root，不用；走 adb。
 
