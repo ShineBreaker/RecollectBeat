@@ -625,7 +625,7 @@ private fun SettingsDialog(
                 )
 
                 SettingsLabel("音符大小 ${settings.noteSizeSteps}")
-                SettingsHint("只影响绘制，不改变判定")
+                SettingsHint("MINI -3 … 0 … +1 MAX，只影响绘制")
                 Slider(
                     value = settings.noteSizeSteps.toFloat(),
                     onValueChange = { raw ->
@@ -999,7 +999,7 @@ private fun DifficultySlots(song: SongEntry?, diff: String?, modifier: Modifier 
     }
 }
 
-/** One detail orb: banner on top, baked orb base, level digits inside, selection deco when active. */
+/** One detail orb: banner on top, drawn orb, level digits inside, selection deco when active. */
 @Composable
 private fun DifficultySlot(song: SongEntry, occupied: String, active: Boolean, modifier: Modifier = Modifier) {
     val family = difficultyFamily(occupied)
