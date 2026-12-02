@@ -1,18 +1,44 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 72 72">
   <defs>
-    <radialGradient id="body" cx="32%" cy="25%" r="78%">
-      <stop offset="0" stop-color="#ffc0b7"/>
-      <stop offset=".5" stop-color="#ff5a4a"/>
-      <stop offset="1" stop-color="#a52d28"/>
+    <radialGradient id="core" cx=".42" cy=".36" r=".75">
+      <stop offset="0" stop-color="#FF88DD"/>
+      <stop offset=".38" stop-color="#FF88DD"/>
+      <stop offset="1" stop-color="#A0006F"/>
     </radialGradient>
-    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#fff0a8"/>
-      <stop offset=".5" stop-color="#ffcf4a"/>
-      <stop offset="1" stop-color="#a87410"/>
+    <linearGradient id="silver" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F2F0F4"/>
+      <stop offset=".45" stop-color="#C5C5C5"/>
+      <stop offset=".62" stop-color="#8C9092"/>
+      <stop offset="1" stop-color="#E0E2E4"/>
     </linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9A9D9E"/>
+      <stop offset="1" stop-color="#555758"/>
+    </linearGradient>
+    <linearGradient id="goldband" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFDE05"/>
+      <stop offset=".5" stop-color="#FFB800"/>
+      <stop offset="1" stop-color="#D59502"/>
+    </linearGradient>
+    <radialGradient id="sheen" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#fff" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
   </defs>
-  <circle cx="36" cy="36" r="31" fill="url(#body)" stroke="url(#gold)" stroke-width="4"/>
-  <circle cx="36" cy="36" r="26" fill="none" stroke="#fff0a8" stroke-opacity=".55" stroke-width="1.5"/>
-  <circle cx="36" cy="36" r="8" fill="#fff" fill-opacity=".95"/>
-  <ellipse cx="27" cy="22" rx="11" ry="6" fill="#fff" fill-opacity=".2" transform="rotate(-28 27 22)"/>
+  <!-- outer silver edge -->
+  <circle cx="36" cy="36" r="34" fill="url(#edge)"/>
+  <!-- coloured outer band -->
+  <circle cx="36" cy="36" r="30.5" fill="url(#goldband)"/>
+  <!-- deep body with hot core -->
+  <circle cx="36" cy="36" r="24" fill="#A0006F"/>
+  <circle cx="36" cy="36" r="24" fill="url(#core)"/>
+  <!-- silver inner ring: measured as a crisp bright ring around r 20-22 -->
+  <circle cx="36" cy="36" r="20.5" fill="none" stroke="url(#silver)" stroke-width="2.6"/>
+  <!-- glassy top-left sheen -->
+  <ellipse cx="26" cy="20" rx="13" ry="7.5" fill="url(#sheen)" transform="rotate(-24 26 20)"/>
+  <!-- hand-drawn swirl motif echoing the crystal core (two nested commas) -->
+  <g fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="1.6" stroke-linecap="round">
+    <path d="M36 24 C 45 24 48 31 44.5 36 C 41 41 33 41.5 30.5 37 C 28.6 33.6 31 29.5 35 29.8"/>
+    <path d="M36 48 C 27 48 24 41 27.5 36" stroke-opacity=".45"/>
+  </g>
 </svg>

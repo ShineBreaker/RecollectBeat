@@ -1,14 +1,32 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 72 72">
   <defs>
-    <radialGradient id="body" cx="32%" cy="25%" r="78%">
-      <stop offset="0" stop-color="#c9f3ff"/>
-      <stop offset=".5" stop-color="#45c8ff"/>
-      <stop offset="1" stop-color="#156a92"/>
+    <linearGradient id="silver" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F2F0F4"/>
+      <stop offset=".45" stop-color="#C5C5C5"/>
+      <stop offset=".62" stop-color="#8C9092"/>
+      <stop offset="1" stop-color="#E0E2E4"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9A9D9E"/>
+      <stop offset="1" stop-color="#555758"/>
+    </linearGradient>
+    <radialGradient id="green" cx=".5" cy=".42" r=".72">
+      <stop offset="0" stop-color="#4BFB0D"/>
+      <stop offset=".62" stop-color="#30F106"/>
+      <stop offset="1" stop-color="#1C8F02"/>
+    </radialGradient>
+    <radialGradient id="crystal" cx=".42" cy=".34" r=".8">
+      <stop offset="0" stop-color="#90CAFB"/>
+      <stop offset=".55" stop-color="#90CAFB"/>
+      <stop offset="1" stop-color="#07469C"/>
     </radialGradient>
   </defs>
-  <path d="M36 2 L47 17 L25 17 Z" fill="#c9f3ff" stroke="#fff" stroke-opacity=".85" stroke-width="1.5" stroke-linejoin="round"/>
-  <circle cx="36" cy="40" r="28" fill="url(#body)" stroke="#c9f3ff" stroke-opacity=".8" stroke-width="2"/>
-  <circle cx="36" cy="40" r="19" fill="none" stroke="#fff" stroke-opacity=".24" stroke-width="2"/>
-  <circle cx="36" cy="40" r="8" fill="#fff" fill-opacity=".95"/>
-  <ellipse cx="27" cy="28" rx="11" ry="6" fill="#fff" fill-opacity=".16" transform="rotate(-28 27 28)"/>
+  <!-- outer silver ring -->
+  <circle cx="36" cy="36" r="34" fill="url(#edge)"/>
+  <circle cx="36" cy="36" r="31" fill="url(#silver)"/>
+  <!-- green disc -->
+  <circle cx="36" cy="36" r="25.5" fill="url(#green)"/>
+  <!-- down-pointing crystal triangle (the flight direction marker) -->
+  <path d="M36 54 L17 22 L55 22 Z" fill="url(#crystal)" stroke="#fff" stroke-opacity=".55" stroke-width="1.2" stroke-linejoin="round"/>
+  <path d="M36 47 L25 27 L47 27 Z" fill="#fff" fill-opacity=".22"/>
 </svg>
