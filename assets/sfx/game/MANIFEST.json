@@ -1,0 +1,86 @@
+[
+  {
+    "file": "hit_just.wav",
+    "bytes": 9746,
+    "sha256": "15f78958f7c33e3890cdc0b689ce9cdd5df35cbd870315543628d3e73dc0b596",
+    "frames": 4851,
+    "duration_s": 0.11,
+    "sample_rate": 44100,
+    "channels": 1,
+    "bits_per_sample": 16,
+    "key": "game.hit_just",
+    "recipe": "High-passed deterministic noise attack over a downward 2400→420 Hz sweep and a 920 Hz body, 110 ms decay."
+  },
+  {
+    "file": "hit_great.wav",
+    "bytes": 10628,
+    "sha256": "63cc093eb27502b25b7e33997346277b58930fd6eaed95fb7871edef8ba5c155",
+    "frames": 5292,
+    "duration_s": 0.12,
+    "sample_rate": 44100,
+    "channels": 1,
+    "bits_per_sample": 16,
+    "key": "game.hit_great",
+    "recipe": "Same transient family with lower sweep and body, plus a 7 kHz lowpass for a duller tone."
+  },
+  {
+    "file": "hit_good.wav",
+    "bytes": 12392,
+    "sha256": "e885c98961acfb842d158ba6ebd58bd464460652a9b8b3d11dfbb678da2f8d85",
+    "frames": 6174,
+    "duration_s": 0.14,
+    "sample_rate": 44100,
+    "channels": 1,
+    "bits_per_sample": 16,
+    "key": "game.hit_good",
+    "recipe": "Lowest and softest of the hit family, with a 3.6 kHz lowpass and reduced noise."
+  },
+  {
+    "file": "long_hold.wav",
+    "bytes": 176444,
+    "sha256": "01740143a0d80c88706d576cd7c36c231b1638e8f4e200ae7274abb392a51018",
+    "frames": 88200,
+    "duration_s": 2.0,
+    "sample_rate": 44100,
+    "channels": 1,
+    "bits_per_sample": 16,
+    "key": "game.long_hold",
+    "recipe": "Two-second periodic 110/165/220/330/440/660 Hz pad with 0.5 Hz amplitude motion; exact loop."
+  },
+  {
+    "file": "countdown.wav",
+    "bytes": 81188,
+    "sha256": "4ab72abc36ffe3fa3010ad39cc0984ceb35302390dea1a3214b074755bb5df64",
+    "frames": 40572,
+    "duration_s": 0.92,
+    "sample_rate": 44100,
+    "channels": 1,
+    "bits_per_sample": 16,
+    "key": "game.countdown",
+    "recipe": "Three 880 Hz short ticks and one longer 1320 Hz beep inside 0.92 seconds."
+  },
+  {
+    "file": "result_in.wav",
+    "bytes": 141164,
+    "sha256": "2261686553bdbc7ec65a7bb100d6adc011dd14fa66ae348e209440f271fad18d",
+    "frames": 70560,
+    "duration_s": 1.6,
+    "sample_rate": 44100,
+    "channels": 1,
+    "bits_per_sample": 16,
+    "key": "game.result_in",
+    "recipe": "Rising C5/E5/G5/C6/E6 bell arpeggio with soft second and third harmonics."
+  },
+  {
+    "file": "decide.wav",
+    "bytes": 31796,
+    "sha256": "7c0098a1aebe33b9b6e315ac5a4f7563b762377200e12445f5842a514eaad0ab",
+    "frames": 15876,
+    "duration_s": 0.36,
+    "sample_rate": 44100,
+    "channels": 1,
+    "bits_per_sample": 16,
+    "key": "game.decide",
+    "recipe": "Dry rising E6→B6 two-note confirmation with a 1 ms attack and short decay."
+  }
+]
