@@ -133,7 +133,7 @@ private fun parseLoadReply(json: String): LoadState = runCatching {
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun PlayScreen(songDir: String, difficulty: String, hiSpeed: Float, songId: String, sfx: SfxPlayer?, onExit: () -> Unit) {
+fun PlayScreen(songDir: String, difficulty: String, hiSpeed: Float, audioOffsetMs: Int, songId: String, sfx: SfxPlayer?, onExit: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var load by remember { mutableStateOf<LoadState>(LoadState.Loading) }
@@ -154,6 +154,9 @@ fun PlayScreen(songDir: String, difficulty: String, hiSpeed: Float, songId: Stri
     }
 
     LaunchedEffect(songDir, difficulty) { loadSong() }
+
+    // Live-apply the user's audio calibration; positive delays the chart against the audio.
+    LaunchedEffect(audioOffsetMs) { RbPlayer.nativeSetAudioOffset(audioOffsetMs) }
 
     // Poll the native snapshot while anything is on screen; it is a cached string, so 20 Hz is cheap.
     LaunchedEffect(Unit) {

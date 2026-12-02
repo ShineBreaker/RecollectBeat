@@ -38,6 +38,9 @@ object RbPlayer {
     /** Starts from the beginning (from Ready/Ended) or resumes from Paused. */
     external fun nativePlay(): Boolean
 
+    /** User audio calibration, milliseconds (positive = notes arrive later); live-applied. */
+    external fun nativeSetAudioOffset(offsetMs: Int)
+
     external fun nativePause()
 
     external fun nativeResume()

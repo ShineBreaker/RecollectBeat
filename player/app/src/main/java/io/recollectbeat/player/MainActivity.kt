@@ -66,6 +66,7 @@ fun RecollectBeatApp() {
                 songDir = current.songDir,
                 difficulty = current.difficulty,
                 hiSpeed = settings.hiSpeed,
+                audioOffsetMs = settings.audioOffsetMs,
                 songId = current.songId,
                 sfx = sfx,
                 onExit = { screen = Screen.Select },

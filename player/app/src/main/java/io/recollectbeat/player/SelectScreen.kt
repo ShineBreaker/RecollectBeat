@@ -329,8 +329,23 @@ private fun SettingsDialog(
                     )
                 }
                 Text(
-                    "音频延迟校准留待 A3（时钟偏移尚未接入核心）。",
+                    "音频偏移 ${settings.audioOffsetMs} ms（正值 = 音符更晚到达）",
+                    color = GameTheme.InkLight,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                )
+                Slider(
+                    value = settings.audioOffsetMs.toFloat(),
+                    onValueChange = { raw ->
+                        val stepped = (raw / 5f).toInt() * 5
+                        onChange(settings.copy(audioOffsetMs = stepped))
+                    },
+                    valueRange = -100f..100f,
+                    steps = 39,
+                )
+                Text(
+                    "先用默认 0；游玩中如果总感觉早/晚，再回到这里微调。",
                     style = MaterialTheme.typography.bodySmall,
+                    color = GameTheme.InkMuted,
                 )
             }
         },
