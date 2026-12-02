@@ -6,7 +6,10 @@ import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,7 +27,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -45,9 +50,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -57,6 +70,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.roundToInt
+import org.json.JSONArray
+import org.json.JSONObject
 
 private const val TAG = "RecollectBeat"
 
@@ -93,6 +109,102 @@ private fun decodeCover(file: File): ImageBitmap? = runCatching {
 /** Which art family a difficulty uses (WHITE HARD shares the purple HARD family). */
 fun difficultyFamily(diff: String): String =
     if (diff == "b" || diff == "m" || diff == "h") diff else "wh"
+
+/** Difficulty hues from the arcade screenshots: BASIC green, MEDIUM amber, HARD red, etc. */
+private fun difficultyColor(diff: String): Color = when (diff) {
+    "b" -> Color(0xFF4FC46A)
+    "m" -> Color(0xFFE8A13A)
+    "h" -> Color(0xFFE05244)
+    "s" -> Color(0xFF4E9DF5)
+    "w" -> Color(0xFFE8E9ED)
+    else -> Color(0xFFE05244)
+}
+
+private val CoverSelectGreen = Color(0xFF66D98C)
+
+/** Digit tint for the purple WH glyph variant: white on blue, dark on silver. */
+private fun digitTint(diff: String): ColorFilter? = when (diff) {
+    "s" -> ColorFilter.tint(Color.White, BlendMode.SrcIn)
+    "w" -> ColorFilter.tint(Color(0xFF3A3440), BlendMode.SrcIn)
+    else -> null
+}
+
+/** Banner tint for the purple WH banner variant so it follows the SPECIAL/WHITE HARD hue. */
+private fun bannerTint(diff: String): ColorFilter? = when (diff) {
+    "s" -> ColorFilter.tint(difficultyColor("s"), BlendMode.SrcIn)
+    "w" -> ColorFilter.tint(difficultyColor("w"), BlendMode.SrcIn)
+    else -> null
+}
+
+/**
+ * Compose-drawn difficulty orb. The bundled `*_dif_base_*` PNGs only cover green/amber/red/
+ * purple, while the arcade palette also needs blue SPECIAL and silver WHITE HARD; drawing the
+ * orb keeps every difficulty on the same gold-rimmed language.
+ */
+@Composable
+private fun DifficultyOrb(
+    diff: String,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val hue = difficultyColor(diff)
+    Canvas(modifier.alpha(if (active) 1f else 0.45f)) {
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val radius = size.minDimension / 2f
+        if (active) {
+            drawCircle(hue.copy(alpha = 0.18f), radius = radius, center = center)
+            drawCircle(
+                hue.copy(alpha = 0.38f),
+                radius = radius * 0.96f,
+                center = center,
+                style = Stroke(width = radius * 0.08f),
+            )
+        }
+        drawCircle(GameTheme.GoldDim, radius = radius * 0.98f, center = center)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.55f),
+                    hue,
+                    hue.copy(alpha = 0.72f),
+                    Color(0xFF201608),
+                ),
+                center = Offset(size.width * 0.36f, size.height * 0.30f),
+                radius = radius * 1.5f,
+            ),
+            radius = radius * 0.86f,
+            center = center,
+        )
+        drawCircle(
+            GameTheme.GoldBright.copy(alpha = if (active) 1f else 0.6f),
+            radius = radius * 0.86f,
+            center = center,
+            style = Stroke(width = radius * 0.065f),
+        )
+        drawCircle(
+            Color.White.copy(alpha = if (active) 0.55f else 0.3f),
+            radius = radius * 0.16f,
+            center = Offset(size.width * 0.37f, size.height * 0.28f),
+        )
+    }
+}
+
+/**
+ * First BPM in a chart file. The dispatch names a `bpm` field; charts in this repository expose
+ * `startbpm` (docs/chart-format.md §2.1), so accept both and prefer `bpm` when present.
+ */
+private fun readChartBpm(file: File): Int? = runCatching {
+    val json = JSONObject(file.readText())
+    val first = when (val value = json.opt("bpm")) {
+        is Number -> value.toDouble()
+        is JSONArray -> (0 until value.length())
+            .mapNotNull { index -> (value.opt(index) as? Number)?.toDouble() }
+            .firstOrNull()
+        is String -> value.toDoubleOrNull()
+        else -> null
+    }
+    (first ?: (json.opt("startbpm") as? Number)?.toDouble())?.roundToInt()
+}.getOrNull()
 
 /** Browse difficulty after (re)selecting a card — a port of viewer `cycleBrowseDiff`. */
 fun cycleBrowseDiff(song: SongEntry, browse: Pair<String, String>?, selectionDiff: String?): String? {
@@ -247,6 +359,26 @@ fun SelectScreen(
         .filter { it.matchesFilter(filterMode, activeDiff) }
         .sortedWith(songComparator(sortMode, activeDiff))
 
+    var detailBpm by remember { mutableStateOf<Int?>(null) }
+    var bpmLoading by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(browseSong?.dir?.absolutePath, browseDiff) {
+        detailBpm = null
+        val song = browseSong
+        val chart = if (song != null && browseDiff != null) song.charts[browseDiff] else null
+        if (song == null || chart == null) {
+            bpmLoading = false
+        } else {
+            bpmLoading = true
+            detailBpm = withContext(Dispatchers.IO) { readChartBpm(File(song.dir, chart)) }
+            bpmLoading = false
+        }
+    }
+    val bpmText = when {
+        bpmLoading -> "BPM …"
+        detailBpm != null -> "BPM $detailBpm"
+        else -> "BPM —"
+    }
+
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -321,6 +453,7 @@ fun SelectScreen(
                 DetailPanel(
                     song = browseSong,
                     diff = browseDiff,
+                    bpmText = bpmText,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
@@ -455,48 +588,157 @@ private fun SettingsDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("关闭", color = GameTheme.Gold, fontFamily = androidx.compose.ui.text.font.FontFamily.Serif)
+                Text("关闭", color = GameTheme.Gold, fontFamily = GameSerif)
             }
         },
         title = {
             Text(
                 "设置",
-                fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                fontFamily = GameSerif,
                 color = GameTheme.GoldBright,
             )
         },
         containerColor = GameTheme.PanelDarkSolid,
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    "Hi-Speed ${"%.1f".format(settings.hiSpeed)}x",
-                    color = GameTheme.InkLight,
-                    fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
-                )
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SettingsGroup("显示")
+
+                SettingsLabel("HI-SPEED ${"%.1f".format(settings.hiSpeed)}x")
                 Slider(
                     value = settings.hiSpeed,
                     onValueChange = { raw ->
                         val stepped = (raw / PlayerSettings.HI_SPEED_STEP).toInt() * PlayerSettings.HI_SPEED_STEP
-                        onChange(settings.copy(hiSpeed = stepped.coerceIn(PlayerSettings.HI_SPEED_MIN, PlayerSettings.HI_SPEED_MAX)))
+                        onChange(
+                            settings.copy(
+                                hiSpeed = stepped.coerceIn(
+                                    PlayerSettings.HI_SPEED_MIN,
+                                    PlayerSettings.HI_SPEED_MAX,
+                                ),
+                            ),
+                        )
                     },
                     valueRange = PlayerSettings.HI_SPEED_MIN..PlayerSettings.HI_SPEED_MAX,
                     steps = 5,
                 )
+
+                SettingsLabel("音符大小 ${settings.noteSizeSteps}")
+                SettingsHint("只影响绘制，不改变判定")
+                Slider(
+                    value = settings.noteSizeSteps.toFloat(),
+                    onValueChange = { raw ->
+                        onChange(
+                            settings.copy(
+                                noteSizeSteps = raw.roundToInt().coerceIn(
+                                    PlayerSettings.NOTE_SIZE_MIN,
+                                    PlayerSettings.NOTE_SIZE_MAX,
+                                ),
+                            ),
+                        )
+                    },
+                    valueRange =
+                        PlayerSettings.NOTE_SIZE_MIN.toFloat()..PlayerSettings.NOTE_SIZE_MAX.toFloat(),
+                    steps = 3,
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    SettingsHint("MINI -3")
+                    SettingsHint("MAX +1")
+                }
+
+                SettingsLabel("多押特效")
                 Row(
                     Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("UI 音效", Modifier.weight(1f), color = GameTheme.InkLight)
+                    SettingChoice(
+                        label = "标准",
+                        selected = !settings.multiFxClassic,
+                        onClick = { onChange(settings.copy(multiFxClassic = false)) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    SettingChoice(
+                        label = "经典",
+                        selected = settings.multiFxClassic,
+                        onClick = { onChange(settings.copy(multiFxClassic = true)) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                SettingsGroup("音效")
+
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    SettingsLabel("打击音", Modifier.weight(1f))
+                    Switch(
+                        checked = settings.hitSfxEnabled,
+                        onCheckedChange = { onChange(settings.copy(hitSfxEnabled = it)) },
+                    )
+                }
+                SettingsLabel("音量 ${settings.hitSfxVolume}")
+                Slider(
+                    value = settings.hitSfxVolume.toFloat(),
+                    onValueChange = { raw ->
+                        onChange(
+                            settings.copy(
+                                hitSfxVolume = raw.roundToInt().coerceIn(
+                                    PlayerSettings.SFX_VOLUME_MIN,
+                                    PlayerSettings.SFX_VOLUME_MAX,
+                                ),
+                            ),
+                        )
+                    },
+                    valueRange =
+                        PlayerSettings.SFX_VOLUME_MIN.toFloat()..PlayerSettings.SFX_VOLUME_MAX.toFloat(),
+                    enabled = settings.hitSfxEnabled,
+                )
+
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    SettingsLabel("正解音（判定音）", Modifier.weight(1f))
+                    Switch(
+                        checked = settings.correctSfxEnabled,
+                        onCheckedChange = { onChange(settings.copy(correctSfxEnabled = it)) },
+                    )
+                }
+                SettingsLabel("音量 ${settings.correctSfxVolume}")
+                Slider(
+                    value = settings.correctSfxVolume.toFloat(),
+                    onValueChange = { raw ->
+                        onChange(
+                            settings.copy(
+                                correctSfxVolume = raw.roundToInt().coerceIn(
+                                    PlayerSettings.SFX_VOLUME_MIN,
+                                    PlayerSettings.SFX_VOLUME_MAX,
+                                ),
+                            ),
+                        )
+                    },
+                    valueRange =
+                        PlayerSettings.SFX_VOLUME_MIN.toFloat()..PlayerSettings.SFX_VOLUME_MAX.toFloat(),
+                    enabled = settings.correctSfxEnabled,
+                )
+
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    SettingsLabel("UI 音效", Modifier.weight(1f))
                     Switch(
                         checked = settings.uiSounds,
                         onCheckedChange = { onChange(settings.copy(uiSounds = it)) },
                     )
                 }
-                Text(
-                    "音频偏移 ${settings.audioOffsetMs} ms（正值 = 音符更晚到达）",
-                    color = GameTheme.InkLight,
-                    fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
-                )
+
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    SettingsLabel("低延迟音频", Modifier.weight(1f))
+                    Switch(
+                        checked = settings.lowLatencyAudio,
+                        onCheckedChange = { onChange(settings.copy(lowLatencyAudio = it)) },
+                    )
+                }
+                SettingsHint("实验：重启歌曲生效")
+
+                SettingsGroup("判定与校准")
+
+                SettingsLabel("音频偏移 ${settings.audioOffsetMs} ms")
+                SettingsHint("正值 = 音符更晚到达")
                 Slider(
                     value = settings.audioOffsetMs.toFloat(),
                     onValueChange = { raw ->
@@ -506,14 +748,72 @@ private fun SettingsDialog(
                     valueRange = -100f..100f,
                     steps = 39,
                 )
-                Text(
-                    "先用默认 0；游玩中如果总感觉早/晚，再回到这里微调。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = GameTheme.InkMuted,
-                )
+                SettingsHint("先用默认 0；游玩中如果总感觉早/晚，再回到这里微调。")
             }
         },
     )
+}
+
+@Composable
+private fun SettingsGroup(title: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        OrnamentDivider()
+        Text(
+            title,
+            style = MaterialTheme.typography.titleSmall,
+            fontFamily = GameSerif,
+            color = GameTheme.GoldBright,
+        )
+    }
+}
+
+@Composable
+private fun SettingsLabel(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        modifier = modifier,
+        style = MaterialTheme.typography.bodyMedium,
+        color = GameTheme.InkLight,
+        fontFamily = GameSerif,
+    )
+}
+
+@Composable
+private fun SettingsHint(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = GameTheme.InkMuted,
+    )
+}
+
+@Composable
+private fun SettingChoice(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) GameTheme.GoldDim.copy(alpha = 0.45f) else GameTheme.PanelDark)
+            .border(
+                1.dp,
+                if (selected) GameTheme.GoldBright else GameTheme.LineGold,
+                RoundedCornerShape(8.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (selected) GameTheme.GoldBright else GameTheme.InkMuted,
+            fontFamily = GameSerif,
+        )
+    }
 }
 
 @Composable
@@ -543,6 +843,7 @@ private fun EmptyLibrary() {
 private fun DetailPanel(
     song: SongEntry?,
     diff: String?,
+    bpmText: String,
     modifier: Modifier = Modifier,
     onCycle: () -> Unit,
     onDecide: () -> Unit,
@@ -565,7 +866,14 @@ private fun DetailPanel(
             Modifier
                 .offset(x = w * 0.024f, y = h * 0.093f)
                 .width(w * 0.328f)
-                .height(h * 0.815f),
+                .height(h * 0.815f)
+                .then(
+                    if (song != null) {
+                        Modifier.border(2.dp, CoverSelectGreen, RoundedCornerShape(2.dp))
+                    } else {
+                        Modifier
+                    },
+                ),
             contentAlignment = Alignment.Center,
         ) {
             val cover = remember(song?.coverFile) { song?.coverFile?.let(::decodeCover) }
@@ -586,6 +894,16 @@ private fun DetailPanel(
                 }
             }
         }
+        // BPM slot: left 42.5%, top 9.3%, width 21%.
+        Text(
+            bpmText,
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = FontFamily.Monospace,
+            color = GameTheme.InkLight,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.offset(x = w * 0.425f, y = h * 0.093f).width(w * 0.21f),
+        )
         // Title slot: left 37%, top 24.1%, width 27%.
         Text(
             song?.title ?: "",
@@ -632,8 +950,9 @@ private fun DetailPanel(
                 )
             }
             Text(
-                "播放这首乐曲",
+                "游玩这首",
                 style = MaterialTheme.typography.titleSmall,
+                fontFamily = GameSerif,
                 maxLines = 1,
                 color = if (song != null && diff != null) {
                     MaterialTheme.colorScheme.onSurface
@@ -684,7 +1003,6 @@ private fun DifficultySlots(song: SongEntry?, diff: String?, modifier: Modifier 
 @Composable
 private fun DifficultySlot(song: SongEntry, occupied: String, active: Boolean, modifier: Modifier = Modifier) {
     val family = difficultyFamily(occupied)
-    val orb = uiBitmap("main_dif_base_$family")
     val banner = uiBitmap("main_dif_title_$family")
     val deco = uiBitmap("main_dif_select")
     val level = song.levels[occupied]
@@ -701,6 +1019,7 @@ private fun DifficultySlot(song: SongEntry, occupied: String, active: Boolean, m
                     .fillMaxWidth(0.62f)
                     .aspectRatio(50f / 24f),
                 contentScale = ContentScale.Fit,
+                colorFilter = bannerTint(occupied),
             )
         }
         Box(
@@ -710,14 +1029,11 @@ private fun DifficultySlot(song: SongEntry, occupied: String, active: Boolean, m
                 .aspectRatio(1f),
             contentAlignment = Alignment.Center,
         ) {
-            if (orb != null) {
-                Image(
-                    bitmap = orb,
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    alpha = if (active) 1f else 0.45f,
-                )
-            }
+            DifficultyOrb(
+                diff = occupied,
+                active = active,
+                modifier = Modifier.fillMaxSize(),
+            )
             if (digits != null) {
                 Image(
                     bitmap = digits,
@@ -725,6 +1041,7 @@ private fun DifficultySlot(song: SongEntry, occupied: String, active: Boolean, m
                     modifier = Modifier.fillMaxHeight(0.4f).aspectRatio(36f / 32f),
                     contentScale = ContentScale.Fit,
                     alpha = if (active) 1f else 0.45f,
+                    colorFilter = digitTint(occupied),
                 )
             }
             if (active && deco != null) {
@@ -751,7 +1068,6 @@ private fun SongCard(
     val family = difficultyFamily(browseDiff ?: song.preferredDiff() ?: "b")
     val base = uiBitmap("card_base_$family")
     val frame = uiBitmap("card_select")
-    val orb = uiBitmap("card_dif_base_$family")
     val orbDiff = browseDiff ?: song.preferredDiff() ?: "b"
     val digits = song.levels[orbDiff]?.takeIf { it in 1..16 }?.let {
         uiBitmap("main_difas_${difficultyFamily(orbDiff)}_${"%02d".format(it)}")
@@ -824,15 +1140,18 @@ private fun SongCard(
                 .height(w * 0.13f),
             contentAlignment = Alignment.Center,
         ) {
-            if (orb != null) {
-                Image(bitmap = orb, contentDescription = null, modifier = Modifier.fillMaxSize())
-            }
+            DifficultyOrb(
+                diff = orbDiff,
+                active = selected,
+                modifier = Modifier.fillMaxSize(),
+            )
             if (digits != null) {
                 Image(
                     bitmap = digits,
                     contentDescription = null,
                     modifier = Modifier.fillMaxHeight(0.4f).aspectRatio(36f / 32f),
                     contentScale = ContentScale.Fit,
+                    colorFilter = digitTint(orbDiff),
                 )
             }
         }

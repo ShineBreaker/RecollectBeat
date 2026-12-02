@@ -1,6 +1,7 @@
 package io.recollectbeat.player
 
 import android.util.Log
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.WindowInsets
@@ -34,8 +34,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -82,6 +84,7 @@ data class HudState(
     val just: Int,
     val great: Int,
     val good: Int,
+    val keep: Int,
     val miss: Int,
     val objects: Int,
     val total: Int,
@@ -101,6 +104,7 @@ data class HudState(
                 just = o.optInt("just", 0),
                 great = o.optInt("great", 0),
                 good = o.optInt("good", 0),
+                keep = o.optInt("keep", 0),
                 miss = o.optInt("miss", 0),
                 objects = o.optInt("objects", 0),
                 total = o.optInt("total", 0),
@@ -133,7 +137,14 @@ private fun parseLoadReply(json: String): LoadState = runCatching {
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun PlayScreen(songDir: String, difficulty: String, hiSpeed: Float, audioOffsetMs: Int, songId: String, sfx: SfxPlayer?, onExit: () -> Unit) {
+fun PlayScreen(
+    settings: PlayerSettings,
+    songDir: String,
+    difficulty: String,
+    songId: String,
+    sfx: SfxPlayer?,
+    onExit: () -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var load by remember { mutableStateOf<LoadState>(LoadState.Loading) }
@@ -145,7 +156,9 @@ fun PlayScreen(songDir: String, difficulty: String, hiSpeed: Float, audioOffsetM
         load = LoadState.Loading
         scope.launch {
             val reply = withContext(Dispatchers.IO) {
-                runCatching { RbPlayer.nativeLoadSong(songDir, difficulty, PLAYER_SIDE, hiSpeed) }
+                runCatching {
+                    RbPlayer.nativeLoadSong(songDir, difficulty, PLAYER_SIDE, settings.hiSpeed)
+                }
                     .getOrElse { "{\"ok\":false,\"error\":\"${it.message}\"}" }
             }
             Log.i(TAG, "loadSong: $reply")
@@ -155,8 +168,38 @@ fun PlayScreen(songDir: String, difficulty: String, hiSpeed: Float, audioOffsetM
 
     LaunchedEffect(songDir, difficulty) { loadSong() }
 
+    // Native hit-sound decoding is not free; unpack/install on IO before the chart can start.
+    LaunchedEffect(Unit) {
+        val reply = withContext(Dispatchers.IO) {
+            runCatching { installHitSfx(context) }
+                .getOrElse { "{\"ok\":false,\"error\":\"${it.message}\"}" }
+        }
+        Log.i(TAG, "installHitSfx: $reply")
+    }
+
+    // Volumes double as switches: zero mutes. Rust keeps this config for future sessions too.
+    LaunchedEffect(
+        settings.hitSfxEnabled,
+        settings.hitSfxVolume,
+        settings.correctSfxEnabled,
+        settings.correctSfxVolume,
+    ) {
+        applyHitSfxConfig(settings)
+    }
+
+    // Renderer/session commands only land once the song is loaded; re-run when values change.
+    val songReady = load is LoadState.Ready
+    LaunchedEffect(songReady, settings.noteSizeSteps) {
+        if (songReady) RbPlayer.nativeSetObjectScale(settings.noteScale)
+    }
+    LaunchedEffect(songReady, settings.multiFxClassic) {
+        if (songReady) RbPlayer.nativeSetMultiFxClassic(settings.multiFxClassic)
+    }
+
     // Live-apply the user's audio calibration; positive delays the chart against the audio.
-    LaunchedEffect(audioOffsetMs) { RbPlayer.nativeSetAudioOffset(audioOffsetMs) }
+    LaunchedEffect(songReady, settings.audioOffsetMs) {
+        if (songReady) RbPlayer.nativeSetAudioOffset(settings.audioOffsetMs)
+    }
 
     // Poll the native snapshot while anything is on screen; it is a cached string, so 20 Hz is cheap.
     LaunchedEffect(Unit) {
@@ -336,71 +379,67 @@ private fun ResultCard(
     val newRecord = remember(state.score) {
         if (songId.isNotBlank()) Records.submit(context, songId, difficulty, state.score) else false
     }
+    val total = state.total.coerceAtLeast(0)
+    // Self-devised approximation: the arcade achievement formula is unknown. Weight successful
+    // judgements as JUST=3, GREAT=2, GOOD=1, MISS=0 over every object's maximum of 3.
+    val achievement = if (total > 0) {
+        (state.just * 3 + state.great * 2 + state.good).toDouble() / (total * 3) * 100.0
+    } else {
+        0.0
+    }
+    // Self-devised RANK thresholds; the arcade mapping is unknown.
+    val rank = when {
+        achievement >= 95.0 -> "S"
+        achievement >= 80.0 -> "A"
+        achievement >= 60.0 -> "B"
+        else -> "C"
+    }
     Column(
         modifier
             .fillMaxWidth()
             .goldFrame(corner = 14.dp)
             .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "Result",
-                style = MaterialTheme.typography.titleLarge,
-                fontFamily = FontFamily.Serif,
-                color = GameTheme.GoldBright,
-            )
-            if (newRecord) {
+            Column(Modifier.weight(1f)) {
+                // The current gauge never empties, so every run shows CLEAR. FAILED would need
+                // the arcade hard-gauge mode, which is not implemented.
                 Text(
-                    "  NEW RECORD",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    "CLEAR",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontFamily = GameSerif,
+                    color = GameTheme.GoldBright,
                 )
-            }
-        }
-        OrnamentDivider()
-        Text(
-            "%08d".format(state.score),
-            style = MaterialTheme.typography.headlineMedium,
-            fontFamily = FontFamily.Monospace,
-            color = GameTheme.InkLight,
-        )
-        Text(
-            "MAX COMBO ${state.maxCombo}",
-            style = MaterialTheme.typography.bodyMedium,
-            fontFamily = FontFamily.Monospace,
-            color = GameTheme.InkMuted,
-        )
-        // Judgement distribution: counts plus a proportional bar (empty when the count is zero).
-        val counts = listOf(
-            "JUST" to state.just,
-            "GREAT" to state.great,
-            "GOOD" to state.good,
-            "MISS" to state.miss,
-        )
-        val total = counts.sumOf { it.second }.coerceAtLeast(1)
-        counts.forEach { (label, count) ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "%-5s %4d".format(label, count),
-                    fontFamily = FontFamily.Monospace,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (label == "MISS") MaterialTheme.colorScheme.error else GameTheme.InkLight,
-                    modifier = Modifier.width(110.dp),
-                )
-                if (count > 0) {
-                    LinearProgressIndicator(
-                        progress = { count.toFloat() / total },
-                        modifier = Modifier.weight(1f).height(6.dp),
-                        color = if (label == "MISS") MaterialTheme.colorScheme.error else GameTheme.Gold,
-                        trackColor = GameTheme.PanelDarkSolid,
+                if (newRecord) {
+                    Text(
+                        "NEW RECORD",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
                     )
-                } else {
-                    Box(Modifier.weight(1f).height(6.dp))
                 }
             }
+            Text(
+                rank,
+                style = MaterialTheme.typography.displayMedium,
+                fontFamily = GameSerif,
+                color = GameTheme.GoldBright,
+            )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        OrnamentDivider(Modifier.padding(vertical = 6.dp))
+        ResultRow("SCORE", "%08d".format(state.score))
+        ResultRow("JUST", "${state.just}")
+        ResultRow("GREAT", "${state.great}")
+        ResultRow("GOOD", "${state.good}")
+        ResultRow("KEEP", "${state.keep}")
+        ResultRow("MISS", "${state.miss}", valueColor = MaterialTheme.colorScheme.error)
+        ResultRow("JUST REFLEC", "${state.just}/$total")
+        ResultRow("MAX COMBO", "${state.maxCombo}/$total")
+        ResultRow("ACHIEVEMENT RATE", "%.1f%%".format(achievement))
+        Row(
+            Modifier.padding(top = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             GameSkinButton(
                 label = "Retry",
                 onClick = { sfx?.play("confirm"); RbPlayer.nativeStop(); RbPlayer.nativePlay() },
@@ -413,6 +452,33 @@ private fun ResultCard(
                 emphasized = false,
             )
         }
+    }
+}
+
+/** One arcade-style result row: label left, monospace value right, thin gold rule below. */
+@Composable
+private fun ResultRow(label: String, value: String, valueColor: Color = GameTheme.InkLight) {
+    Column {
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                label,
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = GameSerif,
+                color = GameTheme.InkMuted,
+            )
+            Text(
+                value,
+                modifier = Modifier.weight(1f),
+                textAlign = TextAlign.End,
+                style = MaterialTheme.typography.bodyMedium,
+                fontFamily = FontFamily.Monospace,
+                color = valueColor,
+            )
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(GameTheme.LineGold.copy(alpha = 0.45f)))
     }
 }
 

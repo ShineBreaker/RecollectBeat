@@ -5,24 +5,42 @@ import android.content.SharedPreferences
 import android.media.AudioAttributes
 import android.media.SoundPool
 import android.util.Log
+import java.io.File
 
 private const val TAG = "RecollectBeat"
 
 /**
  * Player-facing settings, persisted in SharedPreferences. `hiSpeed` is the runway speed factor
- * validated by the core (1.0..=4.0); audio offset is reserved for A3 calibration and currently
- * informational only — it is NOT wired into the clock yet.
+ * validated by the core (1.0..=4.0). Audio offset and the hit/correct sound levels are applied
+ * by the play screen; note size and multi-FX style are renderer-only. `lowLatencyAudio` is
+ * persisted for a future audio-layer change and is not consumed by Rust yet.
  */
 data class PlayerSettings(
     val hiSpeed: Float = 1.5f,
     val audioOffsetMs: Int = 0,
     val playerSide: Int = 1,
     val uiSounds: Boolean = true,
+    val noteSizeSteps: Int = 0,
+    val multiFxClassic: Boolean = false,
+    val hitSfxEnabled: Boolean = true,
+    val hitSfxVolume: Int = 70,
+    val correctSfxEnabled: Boolean = true,
+    val correctSfxVolume: Int = 70,
+    val lowLatencyAudio: Boolean = false,
 ) {
+    /** Renderer scale for [noteSizeSteps]; viewer rule: scale = 1 + steps * 0.1. */
+    val noteScale: Float
+        get() = 1f + noteSizeSteps * NOTE_SIZE_STEP
+
     companion object {
         const val HI_SPEED_MIN = 1.0f
         const val HI_SPEED_MAX = 4.0f
         const val HI_SPEED_STEP = 0.5f
+        const val NOTE_SIZE_MIN = -3
+        const val NOTE_SIZE_MAX = 1
+        const val NOTE_SIZE_STEP = 0.1f
+        const val SFX_VOLUME_MIN = 0
+        const val SFX_VOLUME_MAX = 100
 
         fun load(context: Context): PlayerSettings {
             val prefs = prefs(context)
@@ -31,6 +49,16 @@ data class PlayerSettings(
                 audioOffsetMs = prefs.getInt("audio_offset_ms", 0),
                 playerSide = prefs.getInt("player_side", 1),
                 uiSounds = prefs.getBoolean("ui_sounds", true),
+                noteSizeSteps = prefs.getInt("note_size_steps", 0)
+                    .coerceIn(NOTE_SIZE_MIN, NOTE_SIZE_MAX),
+                multiFxClassic = prefs.getBoolean("multi_fx_classic", false),
+                hitSfxEnabled = prefs.getBoolean("hit_sfx_enabled", true),
+                hitSfxVolume = prefs.getInt("hit_sfx_volume", 70)
+                    .coerceIn(SFX_VOLUME_MIN, SFX_VOLUME_MAX),
+                correctSfxEnabled = prefs.getBoolean("correct_sfx_enabled", true),
+                correctSfxVolume = prefs.getInt("correct_sfx_volume", 70)
+                    .coerceIn(SFX_VOLUME_MIN, SFX_VOLUME_MAX),
+                lowLatencyAudio = prefs.getBoolean("low_latency_audio", false),
             )
         }
 
@@ -44,8 +72,52 @@ data class PlayerSettings(
             .putInt("audio_offset_ms", audioOffsetMs)
             .putInt("player_side", playerSide)
             .putBoolean("ui_sounds", uiSounds)
+            .putInt("note_size_steps", noteSizeSteps)
+            .putBoolean("multi_fx_classic", multiFxClassic)
+            .putBoolean("hit_sfx_enabled", hitSfxEnabled)
+            .putInt("hit_sfx_volume", hitSfxVolume)
+            .putBoolean("correct_sfx_enabled", correctSfxEnabled)
+            .putInt("correct_sfx_volume", correctSfxVolume)
+            .putBoolean("low_latency_audio", lowLatencyAudio)
             .apply()
     }
+}
+
+private val HIT_SFX_KEYS = listOf("hit_just", "hit_great", "hit_good", "hit_correct")
+
+/**
+ * Unpacks the synthesized judgement WAVs into `filesDir/hit_sfx/` (skipping files whose size
+ * already matches) and installs them in the native mixer. Native decoding happens on the calling
+ * thread, so call this from an IO dispatcher.
+ */
+fun installHitSfx(context: Context): String {
+    val dir = File(context.filesDir, "hit_sfx").apply { mkdirs() }
+    val keys = ArrayList<String>(HIT_SFX_KEYS.size)
+    val paths = ArrayList<String>(HIT_SFX_KEYS.size)
+    for (key in HIT_SFX_KEYS) {
+        val asset = "sfx/game/$key.wav"
+        val out = File(dir, "$key.wav")
+        runCatching {
+            val bytes = context.assets.open(asset).use { it.readBytes() }
+            if (!out.isFile || out.length() != bytes.size.toLong()) {
+                out.outputStream().use { it.write(bytes) }
+            }
+            keys += key
+            paths += out.absolutePath
+        }.onFailure { Log.w(TAG, "hit sfx missing: $asset", it) }
+    }
+    if (keys.isEmpty()) return """{"ok":false,"error":"no hit sfx assets"}"""
+    return RbPlayer.nativeInstallHitSfx(keys.toTypedArray(), paths.toTypedArray())
+}
+
+/** Maps the hit/correct enabled flags to native percent gains; zero mutes a layer. */
+fun applyHitSfxConfig(settings: PlayerSettings) {
+    val hit = if (settings.hitSfxEnabled) settings.hitSfxVolume else 0
+    val correct = if (settings.correctSfxEnabled) settings.correctSfxVolume else 0
+    RbPlayer.nativeSetHitSfxConfig(
+        hit.coerceIn(PlayerSettings.SFX_VOLUME_MIN, PlayerSettings.SFX_VOLUME_MAX),
+        correct.coerceIn(PlayerSettings.SFX_VOLUME_MIN, PlayerSettings.SFX_VOLUME_MAX),
+    )
 }
 
 /** Best-result records per (song id, difficulty), persisted as JSON-ish flat keys. */

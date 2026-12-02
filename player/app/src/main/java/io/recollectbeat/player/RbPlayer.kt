@@ -41,6 +41,24 @@ object RbPlayer {
     /** User audio calibration, milliseconds (positive = notes arrive later); live-applied. */
     external fun nativeSetAudioOffset(offsetMs: Int)
 
+    /**
+     * Installs decoded judgement sounds. [keys] and [paths] are parallel arrays; each path is a
+     * readable device file decoded on the calling thread. Returns `{"ok":true,"installed":[...]}`.
+     */
+    external fun nativeInstallHitSfx(keys: Array<String>, paths: Array<String>): String
+
+    /** Judgement sound levels in percent (0-100); zero mutes the graded hit or 正解音 layer. */
+    external fun nativeSetHitSfxConfig(hitVolume: Int, correctVolume: Int)
+
+    /** Renderer note scale (`1 + steps * 0.1`, MINI -3 .. MAX +1); never affects judgement. */
+    external fun nativeSetObjectScale(scale: Float)
+
+    /** Selects the classic multi-press radiance instead of the flat ring. */
+    external fun nativeSetMultiFxClassic(classic: Boolean)
+
+    // PlayerSettings.lowLatencyAudio is persisted on the Kotlin side only; the Rust audio layer
+    // does not consume it yet, so there is intentionally no JNI method for it.
+
     external fun nativePause()
 
     external fun nativeResume()
