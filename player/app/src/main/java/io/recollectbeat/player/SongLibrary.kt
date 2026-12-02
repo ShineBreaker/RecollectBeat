@@ -1,0 +1,170 @@
+package io.recollectbeat.player
+
+import android.content.Context
+import android.net.Uri
+import androidx.documentfile.provider.DocumentFile
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * Song library model and scanning. The package layout is `docs/chart-format.md` §2.6: one
+ * directory per song with `song.json` + `notes_*.json` + optional `cover.png`/`audio.ogg`.
+ *
+ * Difficulty semantics replicate `viewer/www/library.mjs`: availability in DIFFS order, catalog
+ * preference h,w,m,b,s, browse cycling per `cycleBrowseDiff`.
+ */
+private val DIFFS = listOf("b", "m", "h", "s", "w")
+private val PREFERRED_DIFFS = listOf("h", "w", "m", "b", "s")
+
+val DIFF_NAMES = mapOf(
+    "b" to "BASIC",
+    "m" to "MEDIUM",
+    "h" to "HARD",
+    "s" to "SPECIAL",
+    "w" to "WHITE HARD",
+)
+
+data class SongEntry(
+    val dir: File,
+    val id: String,
+    val title: String,
+    val artist: String,
+    val version: Int,
+    val versionName: String,
+    /** difficulty key → chart file name inside [dir] */
+    val charts: Map<String, String>,
+    /** difficulty key → level (null allowed in the format) */
+    val levels: Map<String, Int?>,
+    val type4: Map<String, Boolean>,
+    val coverFile: File?,
+    val hasAudio: Boolean,
+) {
+    /** Difficulties present on this song, in DIFFS order (viewer `availableDiffs`). */
+    val availableDiffs: List<String>
+        get() = DIFFS.filter { charts.containsKey(it) }
+
+    val maxLevel: Int
+        get() = availableDiffs.mapNotNull { levels[it] }.maxOrNull() ?: 0
+
+    /** Viewer `preferredDiff`: first available in h,w,m,b,s order. */
+    fun preferredDiff(): String? =
+        PREFERRED_DIFFS.firstOrNull { charts.containsKey(it) } ?: availableDiffs.firstOrNull()
+
+    /** Viewer `resolveDiff`: honor the request only when the song carries it. */
+    fun resolveDiff(requested: String?): String? =
+        if (requested != null && charts.containsKey(requested)) requested else preferredDiff()
+}
+
+/** Root of the imported library; songs live in per-song subdirectories. */
+fun songsDir(context: Context): File = File(context.getExternalFilesDir(null), "songs")
+
+private fun JSONObject.stringMap(key: String): Map<String, String> {
+    val obj = optJSONObject(key) ?: return emptyMap()
+    return obj.keys().asSequence().associateWith { obj.optString(it) }
+        .filterValues { it.isNotBlank() }
+}
+
+private fun JSONObject.levelMap(key: String): Map<String, Int?> {
+    val obj = optJSONObject(key) ?: return emptyMap()
+    return obj.keys().asSequence().associateWith { if (obj.isNull(it)) null else obj.optInt(it) }
+}
+
+private fun JSONObject.boolMap(key: String): Map<String, Boolean> {
+    val obj = optJSONObject(key) ?: return emptyMap()
+    return obj.keys().asSequence().associateWith { obj.optBoolean(it) }
+}
+
+private fun parseEntry(dir: File): SongEntry? {
+    val manifestFile = File(dir, "song.json")
+    if (!manifestFile.isFile) return null
+    val json = runCatching { JSONObject(manifestFile.readText()) }.getOrNull() ?: return null
+    val charts = json.stringMap("charts")
+    if (charts.isEmpty()) return null
+    // Format constraint: chart files must live inside the song directory itself.
+    if (charts.values.any { it.contains('/') || it.contains("..") || !File(dir, it).isFile }) {
+        return null
+    }
+    val coverName = if (json.isNull("cover")) null else json.optString("cover")
+    val coverFile = coverName
+        ?.takeIf { it.isNotBlank() && !it.contains('/') && !it.contains("..") }
+        ?.let { File(dir, it) }
+        ?.takeIf { it.isFile }
+    val audioName = if (json.isNull("audio")) null else json.optString("audio")
+    return SongEntry(
+        dir = dir,
+        id = json.optString("id", ""),
+        title = json.optString("title", dir.name),
+        artist = json.optString("artist", ""),
+        version = json.optInt("version", 0),
+        versionName = json.optString("version_name", ""),
+        charts = charts,
+        levels = json.levelMap("levels"),
+        type4 = json.boolMap("type4"),
+        coverFile = coverFile,
+        hasAudio = audioName != null && File(dir, audioName).isFile,
+    )
+}
+
+/** Scans `root`'s immediate subdirectories for song packages. Broken packages are skipped. */
+fun scanLibrary(root: File): List<SongEntry> {
+    val dirs = root.listFiles { file -> file.isDirectory } ?: return emptyList()
+    return dirs.mapNotNull(::parseEntry)
+        .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+}
+
+data class ImportResult(
+    val songs: Int,
+    val files: Int,
+    val skipped: Int,
+    val errors: List<String>,
+)
+
+/**
+ * Copies a SAF-picked tree into [dest]: either one song package (a directory that directly
+ * contains `song.json`) or a container of song packages (each immediate child with `song.json`
+ * becomes its own directory under `dest`). Existing files are overwritten. Directory names are
+ * sanitized but otherwise preserved so re-imports update in place.
+ */
+fun importTree(context: Context, tree: Uri, dest: File): ImportResult {
+    val root = DocumentFile.fromTreeUri(context, tree)
+        ?: return ImportResult(0, 0, 0, listOf("cannot open tree"))
+    val packages: List<Pair<DocumentFile, String>> = when {
+        root.findFile("song.json") != null ->
+            listOf(root to sanitizeName(root.name ?: "imported"))
+        else -> {
+            val children = root.listFiles().filter { it.isDirectory }
+            children.mapNotNull { child ->
+                if (child.findFile("song.json") != null) {
+                    child to sanitizeName(child.name ?: child.hashCode().toString(16))
+                } else {
+                    null
+                }
+            }
+        }
+    }
+    if (packages.isEmpty()) {
+        return ImportResult(0, 0, 0, listOf("no song.json found in the selected tree"))
+    }
+    var files = 0
+    val errors = mutableListOf<String>()
+    for ((pkgDir, name) in packages) {
+        val target = File(dest, name)
+        target.mkdirs()
+        for (file in pkgDir.listFiles()) {
+            if (!file.isFile) continue // packages are flat; nested dirs are not part of the format
+            val fileName = file.name ?: continue
+            if (fileName.contains('/') || fileName.contains("..")) continue
+            val out = File(target, fileName)
+            val copied = runCatching {
+                context.contentResolver.openInputStream(file.uri)?.use { input ->
+                    out.outputStream().use { output -> input.copyTo(output) }
+                } != null
+            }.getOrDefault(false)
+            if (copied) files += 1 else errors += "${name}/$fileName"
+        }
+    }
+    return ImportResult(packages.size, files, 0, errors)
+}
+
+private fun sanitizeName(name: String): String =
+    name.replace(Regex("[/\\\\\\x00-\\x1f]"), "_").trim().ifBlank { "imported" }
