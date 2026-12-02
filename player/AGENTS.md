@@ -83,6 +83,17 @@ preferred h,w,m,b,s）。等级数字字形 `main_difas_*_NN` 的 NN **就是等
 Waydroid 部署测试曲：`adb push` 在这台 Waydroid 上 `fchown` 必败，用 tar 管道：
 `tar cf - 目录… | adb shell "cd /sdcard/Android/data/…/files/songs && tar xf -"`，之后 chmod -R 777。
 
+## 已落地的功能面（截至 A3-A5）
+
+- **设置**（`PlayerSettings.kt`）：hi-speed 1.0–4.0 步进 0.5（核心校验范围），UI 音效开关；
+  SharedPreferences 持久化。音频偏移校准占位，**尚未接入时钟**（A3 剩余项）。
+- **音效**（`SfxPlayer`）：SoundPool 播 Kenney UI 音（`assets/sfx/ui/`）与合成提示音
+  （`assets/sfx/game/`，`synth.py` 确定性合成：hit_just/great/good、long_hold、countdown、
+  result_in、decide）。aapt 会压缩 ogg，SoundPool 不能 openFd 直读——首次解压到 cacheDir 再 load。
+  **判定打击音尚未接入播放**——需要在 Rust 混音器侧做 keyed sfx 触发（A5 剩余项，注意
+  原版多数机型实际不开打击音，先确认产品决策）。
+- **结算**：判定分布条、NEW RECORD；`Records` 按 (曲ID,难度) 存最好分。
+
 ## 在 Waydroid 上验证
 
 ```sh
