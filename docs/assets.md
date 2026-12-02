@@ -79,7 +79,7 @@ atlas.json   {"version":1, "atlas":{"width":1024,"height":1024},
 ### 1.3 最小自制集（P1）
 
 > 2026-12-02：**自绘集已入库** `assets/skin/`——手写 SVG（`sprites/`）+ `pack.py`
-> （rsvg-convert 光栅化 + Pillow 打包，输出确定），覆盖全部 role 含 `sub_line`/`sub_ring`。
+> （rsvg-convert 光栅化 + Pillow 打包，输出确定），覆盖全部 role 含 `sub_ring_up`/`sub_ring_down`。
 > 缺 7 个原版对照 role（`wide_small/big_*`、`douji_ring_classic`、`top_assist_*`），渲染器有回退。
 >
 > **两级皮肤策略（web 与 Android 一致）**：本机数据根有原版导出 atlas 时优先使用——
