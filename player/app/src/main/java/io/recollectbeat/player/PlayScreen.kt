@@ -247,6 +247,13 @@ fun PlayScreen(
 
     // Renderer/session commands only land once the song is loaded; re-run when values change.
     val songReady = load is LoadState.Ready
+    // "下次不再提醒" for the READY panel: once the chart is loaded, start playback immediately.
+    LaunchedEffect(songReady, settings.skipReadyPanel, hud?.phase) {
+        if (songReady && settings.skipReadyPanel && hud?.phase == Phase.READY) {
+            sfx?.play("countdown")
+            RbPlayer.nativePlay()
+        }
+    }
     LaunchedEffect(songReady, settings.noteSizeSteps) {
         if (songReady) RbPlayer.nativeSetObjectScale(settings.noteScale)
     }
@@ -255,6 +262,16 @@ fun PlayScreen(
     }
     LaunchedEffect(songReady, settings.laneGuide) {
         if (songReady) RbPlayer.nativeSetLaneGuide(settings.laneGuide)
+    }
+    LaunchedEffect(songReady, settings.simBeam, settings.simBeamColor) {
+        if (songReady) {
+            RbPlayer.nativeSetBeam(
+                settings.simBeam,
+                (settings.simBeamColor shr 16) and 0xFF,
+                (settings.simBeamColor shr 8) and 0xFF,
+                settings.simBeamColor and 0xFF,
+            )
+        }
     }
 
     // Live-apply the user's audio calibration; positive delays the chart against the audio.
@@ -588,6 +605,21 @@ private fun ReadyPanel(
                 label = "PLAY",
                 onClick = onPlay,
                 base = uiBitmap("main_decide_bt_base"),
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            androidx.compose.material3.Checkbox(
+                checked = settings.skipReadyPanel,
+                onCheckedChange = { onSettings(settings.copy(skipReadyPanel = it)) },
+            )
+            Text(
+                "下次不再提醒（进曲直接开始）",
+                style = MaterialTheme.typography.bodySmall,
+                color = GameTheme.InkMuted,
             )
         }
     }

@@ -726,6 +726,36 @@ private fun SettingsDialog(
                     )
                 }
                 SettingsHint("提前在判定槽位亮起光柱，预告有音符将落到该处")
+
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    SettingsLabel("同押连线", Modifier.weight(1f))
+                    Switch(
+                        checked = settings.simBeam,
+                        onCheckedChange = { onChange(settings.copy(simBeam = it)) },
+                    )
+                }
+                SettingsHint("原版没有的扩展显示：用横线连接同刻到达的物件；关闭后只保留同押环")
+                if (settings.simBeam) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SettingsLabel("连线颜色", Modifier.weight(1f))
+                        listOf(
+                            0xFFC833 to "金",
+                            0xFF4D9E to "粉",
+                            0x53A8FF to "蓝",
+                            0xEEEEEE to "白",
+                        ).forEach { (rgb, label) ->
+                            SettingChoice(
+                                label = label,
+                                selected = settings.simBeamColor == rgb,
+                                onClick = { onChange(settings.copy(simBeamColor = rgb)) },
+                            )
+                        }
+                    }
+                }
                 }
 
                 if (page == 3) {

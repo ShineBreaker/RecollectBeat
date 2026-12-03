@@ -32,6 +32,12 @@ data class PlayerSettings(
     val laneGuide: Boolean = true,
     val dualPlay: Boolean = false,
     val debugMode: Boolean = false,
+    /** Simultaneous-press connecting beam: a project extension the arcade does not have, so it
+     *  can be hidden; the colour is a packed Int (0xRRGGBB), default gold. */
+    val simBeam: Boolean = true,
+    val simBeamColor: Int = 0xFFC833,
+    /** Skip the per-song READY panel and start playback immediately on entry. */
+    val skipReadyPanel: Boolean = false,
 ) {
     /** Renderer scale for [noteSizeSteps]; viewer rule: scale = 1 + steps * 0.1. */
     val noteScale: Float
@@ -67,6 +73,9 @@ data class PlayerSettings(
                 laneGuide = prefs.getBoolean("lane_guide", true),
                 dualPlay = prefs.getBoolean("dual_play", false),
                 debugMode = prefs.getBoolean("debug_mode", false),
+                simBeam = prefs.getBoolean("sim_beam", true),
+                simBeamColor = prefs.getInt("sim_beam_color", 0xFFC833),
+                skipReadyPanel = prefs.getBoolean("skip_ready_panel", false),
             )
         }
 
@@ -90,6 +99,9 @@ data class PlayerSettings(
             .putBoolean("lane_guide", laneGuide)
             .putBoolean("dual_play", dualPlay)
             .putBoolean("debug_mode", debugMode)
+            .putBoolean("sim_beam", simBeam)
+            .putInt("sim_beam_color", simBeamColor)
+            .putBoolean("skip_ready_panel", skipReadyPanel)
             .apply()
     }
 }

@@ -58,6 +58,7 @@ object RbPlayer {
 
     /** Lane-guide beams announcing incoming objects per judgement slot. */
     external fun nativeSetLaneGuide(enabled: Boolean)
+    external fun nativeSetBeam(enabled: Boolean, r: Int, g: Int, b: Int)
 
     // PlayerSettings.lowLatencyAudio is persisted on the Kotlin side only; the Rust audio layer
     // does not consume it yet, so there is intentionally no JNI method for it.
