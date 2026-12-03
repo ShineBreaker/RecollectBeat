@@ -41,6 +41,12 @@ data class PlayerSettings(
     /** Hit sound selection: empty = synthesized defaults; otherwise a name inside
      *  `files/sfx/hit/` (family directory or single file, docs/assets.md). */
     val hitSound: String = "",
+    /** Judgement caption tuning, both percent values (user request: the captions read too
+     *  big on phones and float too low). `judgeTextSize` scales the hand-authored base size;
+     *  `judgeTextPos` is the fraction inside the caption zone measured from the judgement
+     *  line toward the ring line: 50 = centred with equal margins. */
+    val judgeTextSize: Int = 100,
+    val judgeTextPos: Int = 50,
 ) {
     /** Renderer scale for [noteSizeSteps]; viewer rule: scale = 1 + steps * 0.1. */
     val noteScale: Float
@@ -50,6 +56,12 @@ data class PlayerSettings(
         const val HI_SPEED_MIN = 1.0f
         const val HI_SPEED_MAX = 4.0f
         const val HI_SPEED_STEP = 0.5f
+        /** Fine-tune step (user request: the original adjusts in ±0.1 increments). */
+        const val HI_SPEED_FINE = 0.1f
+        const val JUDGE_TEXT_SIZE_MIN = 50
+        const val JUDGE_TEXT_SIZE_MAX = 200
+        const val JUDGE_TEXT_POS_MIN = 20
+        const val JUDGE_TEXT_POS_MAX = 80
         const val NOTE_SIZE_MIN = -3
         const val NOTE_SIZE_MAX = 1
         const val NOTE_SIZE_STEP = 0.1f
@@ -80,6 +92,10 @@ data class PlayerSettings(
                 simBeamColor = prefs.getInt("sim_beam_color", 0xFFC833),
                 skipReadyPanel = prefs.getBoolean("skip_ready_panel", false),
                 hitSound = prefs.getString("hit_sound", "") ?: "",
+                judgeTextSize = prefs.getInt("judge_text_size", 100)
+                    .coerceIn(JUDGE_TEXT_SIZE_MIN, JUDGE_TEXT_SIZE_MAX),
+                judgeTextPos = prefs.getInt("judge_text_pos", 50)
+                    .coerceIn(JUDGE_TEXT_POS_MIN, JUDGE_TEXT_POS_MAX),
             )
         }
 
@@ -107,6 +123,8 @@ data class PlayerSettings(
             .putInt("sim_beam_color", simBeamColor)
             .putBoolean("skip_ready_panel", skipReadyPanel)
             .putString("hit_sound", hitSound)
+            .putInt("judge_text_size", judgeTextSize)
+            .putInt("judge_text_pos", judgeTextPos)
             .apply()
     }
 }
@@ -144,12 +162,16 @@ fun scanHitSounds(context: Context): List<String> {
 private fun hitVariant(root: File, name: String, grade: String): File? {
     val dir = File(root, name)
     if (dir.isDirectory) {
-        for (stem in listOf(grade, "just")) {
+        // Grade variants fall back to `just`; long-note slots never do — a missing long_loop
+        // must stay silent instead of firing the tap sound in a loop.
+        val stems = if (grade.startsWith("long_")) listOf(grade) else listOf(grade, "just")
+        for (stem in stems) {
             for (ext in AUDIO_EXTS) {
                 val candidate = File(dir, "$stem.$ext")
                 if (candidate.isFile) return candidate
             }
         }
+        if (grade.startsWith("long_")) return null
         return dir.listFiles()?.firstOrNull { it.extension.lowercase() in AUDIO_EXTS }
     }
     for (ext in AUDIO_EXTS) {
@@ -177,8 +199,18 @@ fun installHitSfx(context: Context, hitSound: String = ""): String {
                 paths += it.absolutePath
             }
         }
-        // correct accent: the family's `long_on` is closer to the arcade feel than silence is
-        // not — but the original never layers it on JUST, so the synth correct stays below.
+        // Long-note voices: the original ships them globally (one longon/loop/end set, not per
+        // family); the export mirrors that by storing them only under default1/. Families use
+        // their own copies when present and fall back to default1's — missing slots stay absent
+        // and the mixer simply skips them.
+        for (grade in listOf("long_on", "long_loop", "long_end")) {
+            val variant = hitVariant(hitRoot, family, grade)
+                ?: hitVariant(hitRoot, "default1", grade)
+            variant?.let {
+                keys += grade
+                paths += it.absolutePath
+            }
+        }
     }
     if (keys.size < 3) {
         keys.clear()
@@ -323,3 +355,56 @@ class SfxPlayer(context: Context, private val enabled: () -> Boolean) {
         )
     }
 }
+
+/**
+ * Plays one hit-sound sample as a picker preview (user request: tapping an option must sound
+ * it immediately). Resolution mirrors `installHitSfx`: the family's `just` variant wins, the
+ * bundled synthesized tap is the fallback for the empty/default option. SoundPool load is
+ * asynchronous, so a first tap can be silent on a cold cache — acceptable for a preview.
+ */
+object HitSoundPreview {
+    private var pool: SoundPool? = null
+    private val cache = HashMap<String, Int>()
+
+    private fun pool(): SoundPool = pool ?: SoundPool.Builder()
+        .setMaxStreams(2)
+        .setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_GAME)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build(),
+        )
+        .build()
+        .also { pool = it }
+
+    fun play(context: Context, hitSound: String) {
+        val appContext = context.applicationContext
+        val cacheKey = hitSound.ifEmpty { "\$default" }
+        val loaded = cache[cacheKey]
+        val soundPool = pool()
+        if (loaded != null) {
+            soundPool.play(loaded, 1f, 1f, 1, 0, 1f)
+            return
+        }
+        val file = if (hitSound.isEmpty()) {
+            val out = File(appContext.filesDir, "hit_sfx/hit_just.wav")
+            if (!out.isFile) {
+                runCatching {
+                    out.parentFile?.mkdirs()
+                    appContext.assets.open("sfx/game/hit_just.wav").use { input ->
+                        out.outputStream().use { input.copyTo(it) }
+                    }
+                }.onFailure { Log.w(TAG, "preview unpack failed", it) }
+            }
+            out
+        } else {
+            hitVariant(File(sfxDir(appContext), "hit"), hitSound, "just")
+        } ?: return
+        val id = soundPool.load(file.absolutePath, 1)
+        cache[cacheKey] = id
+        soundPool.setOnLoadCompleteListener { _, sampleId, status ->
+            if (status == 0 && sampleId == id) soundPool.play(sampleId, 1f, 1f, 1, 0, 1f)
+        }
+    }
+}
+

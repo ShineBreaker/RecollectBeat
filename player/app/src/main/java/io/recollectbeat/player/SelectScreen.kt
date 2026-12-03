@@ -616,6 +616,8 @@ private fun <T> SelectMenuButton(
     selected: T,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
+    /** Runs on every option tap, selection or not — used for hit-sound previews. */
+    onPreview: ((T) -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box(modifier) {
@@ -667,6 +669,7 @@ private fun <T> SelectMenuButton(
                     },
                     onClick = {
                         expanded = false
+                        onPreview?.invoke(option)
                         if (option != selected) onSelect(option)
                     },
                 )
@@ -750,15 +753,28 @@ private fun SettingsDialog(
                     SettingsHint("原版的第三个 READY 选项：选自己打谱面的红侧（下）还是蓝侧，或随机；note 颜色跟随谱面侧")
                 }
 
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    SettingsLabel("跳过 READY 面板", Modifier.weight(1f))
+                    Switch(
+                        checked = settings.skipReadyPanel,
+                        onCheckedChange = { onChange(settings.copy(skipReadyPanel = it)) },
+                    )
+                }
+                SettingsHint("进曲直接开始；关掉了才能再调每曲的 HI-SPEED 与红蓝侧")
+
                 SettingsLabel("HI-SPEED ${"%.1f".format(if (settings.dualPlay) 1.0f else settings.hiSpeed)}x")
                 if (settings.dualPlay) {
                     SettingsHint("双人模式下锁定 1x")
                 }
+                // 0.1 granularity matches the original's ±0.1 fine tuning (user request);
+                // the READY stepper keeps 0.5 as the long-press coarse step.
                 Slider(
                     value = if (settings.dualPlay) 1.0f else settings.hiSpeed,
                     enabled = !settings.dualPlay,
                     onValueChange = { raw ->
-                        val stepped = (raw / PlayerSettings.HI_SPEED_STEP).toInt() * PlayerSettings.HI_SPEED_STEP
+                        // Round in integer tenths: /step*step float math drifts below the
+                        // intended value and toInt() then truncates it a notch too low.
+                        val stepped = (raw * 10).roundToInt() / 10f
                         onChange(
                             settings.copy(
                                 hiSpeed = stepped.coerceIn(
@@ -769,7 +785,7 @@ private fun SettingsDialog(
                         )
                     },
                     valueRange = PlayerSettings.HI_SPEED_MIN..PlayerSettings.HI_SPEED_MAX,
-                    steps = 5,
+                    steps = 29,
                 )
 
                 SettingsLabel("音符大小 ${settings.noteSizeSteps}")
@@ -794,6 +810,46 @@ private fun SettingsDialog(
                     SettingsHint("MINI -3")
                     SettingsHint("MAX +1")
                 }
+
+                // Judgement captions: user request — they read oversized and low on phones,
+                // so both size and zone position are tunable. Position is the fraction inside
+                // the caption zone from the judgement line toward the ring line; 50 centres
+                // the caption with equal margins.
+                SettingsLabel("判定文字大小 ${settings.judgeTextSize}%")
+                Slider(
+                    value = settings.judgeTextSize.toFloat(),
+                    onValueChange = { raw ->
+                        onChange(
+                            settings.copy(
+                                judgeTextSize = raw.roundToInt().coerceIn(
+                                    PlayerSettings.JUDGE_TEXT_SIZE_MIN,
+                                    PlayerSettings.JUDGE_TEXT_SIZE_MAX,
+                                ),
+                            ),
+                        )
+                    },
+                    valueRange =
+                        PlayerSettings.JUDGE_TEXT_SIZE_MIN.toFloat()..PlayerSettings.JUDGE_TEXT_SIZE_MAX.toFloat(),
+                    steps = 14,
+                )
+                SettingsLabel("判定文字位置 ${settings.judgeTextPos}%")
+                SettingsHint("0% 贴判定线，100% 贴判定环；50% 上下等距")
+                Slider(
+                    value = settings.judgeTextPos.toFloat(),
+                    onValueChange = { raw ->
+                        onChange(
+                            settings.copy(
+                                judgeTextPos = raw.roundToInt().coerceIn(
+                                    PlayerSettings.JUDGE_TEXT_POS_MIN,
+                                    PlayerSettings.JUDGE_TEXT_POS_MAX,
+                                ),
+                            ),
+                        )
+                    },
+                    valueRange =
+                        PlayerSettings.JUDGE_TEXT_POS_MIN.toFloat()..PlayerSettings.JUDGE_TEXT_POS_MAX.toFloat(),
+                    steps = 11,
+                )
 
                 SettingsLabel("多押特效")
                 Row(
@@ -906,6 +962,9 @@ private fun SettingsDialog(
                         options = listOf("" to "默认") + hitSounds.map { it to it },
                         selected = settings.hitSound,
                         onSelect = { onChange(settings.copy(hitSound = it)) },
+                        // Tapping an option must sound it right away (user request), even when
+                        // it is already the selected family.
+                        onPreview = { HitSoundPreview.play(context, it) },
                     )
                 }
                 if (hitSounds.isEmpty()) {
