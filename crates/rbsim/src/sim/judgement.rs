@@ -259,7 +259,8 @@ impl Sim {
         // inside +-9 frames of the point and is graded JUST/GREAT/GOOD with the B window at
         // the frame it registers; a release observed before the window opens saturates at the
         // window edge (approximation: the arcade's exact early-edge bookkeeping is unknown).
-        // An unperformed point records one MISS at due + 9 and the body continues into the
+        // An unperformed point records one MISS at due + 12 (measured on the arcade,
+        // K87) and the body continues into the
         // next segment (K51); the final point — kept or missed — completes the object.
         let points = note.switch_points.clone();
         let n_points = points.len() as i32;
@@ -298,7 +299,11 @@ impl Sim {
                         actor.alive = false;
                         return events;
                     }
-                } else if offset > SWITCH_POINT_WINDOW.max {
+                } else if offset > SWITCH_POINT_WINDOW.max + 2 {
+                    // Timeout bookkeeping fires at due + 12, not at the +9 window edge:
+                    // measured directly on the arcade (ledger K87): the phase-chain flip and
+                    // the MISS counter increment both land on the due+12 frame for every
+                    // unperformed point across five independent notes.
                     let (x, y) = (self.actors[actor_index].x, self.actors[actor_index].y);
                     events += self.record(
                         player,
