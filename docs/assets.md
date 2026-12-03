@@ -160,6 +160,12 @@ atlas.json   {"version":2, "atlas":{"w","h"},
 
 ### 3.2 Android player
 
+**几何契约（2026-12-03 起生效）**：自制 SVG 与原版导出贴图**共享同一套分数坐标布局**——
+曲卡的虚线框、封面框、宝珠框位置在两套皮肤里逐像素一致（SVG 几何已按原版实测对齐：
+title x 0.444-0.901 y 0.158-0.283、artist y 0.362-0.487、orb x 0.736-0.901 y 0.566-0.901）。
+因此客户端的 Compose 偏移只有一套，两边贴图都不会错位。改动 SVG 布局时必须保持这个契约，
+改完跑 `guix shell python python-pillow -- python3 player/scripts/rasterize-ui.py` 重新栅格化。
+
 覆盖链（每一级缺失落下一级）：
 
 ```
