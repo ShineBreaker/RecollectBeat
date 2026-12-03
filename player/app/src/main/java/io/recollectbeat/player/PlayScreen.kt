@@ -405,11 +405,24 @@ fun PlayScreen(
                     color = Color(0xB01A1410),
                     border = androidx.compose.foundation.BorderStroke(1.5.dp, GameTheme.Gold),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            "⏸",
-                            color = GameTheme.GoldBright,
-                            style = MaterialTheme.typography.titleSmall,
+                    // Two hand-drawn pause bars — never an emoji on UI chrome.
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier
+                                .width(3.dp)
+                                .height(13.dp)
+                                .background(GameTheme.GoldBright),
+                        )
+                        Box(Modifier.width(5.dp))
+                        Box(
+                            Modifier
+                                .width(3.dp)
+                                .height(13.dp)
+                                .background(GameTheme.GoldBright),
                         )
                     }
                 }
