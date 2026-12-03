@@ -440,16 +440,29 @@ impl Session {
                         }
                     }
                 }
-                EventKind::TickKeep | EventKind::PointKeep => {
+                EventKind::PointKeep => {
+                    // Switch points grade with the ordinary hit windows (B table): replay the
+                    // graded one-shot (the families ship no dedicated point sound). The keep
+                    // loop and caption continue; a point never ends them.
+                    if let Some(key) = hit_key {
+                        if self.sfx.hit_gain > 0.0 {
+                            self.audio.trigger_sfx(key, self.sfx.hit_gain);
+                        }
+                        if event.grade == Grade::Just && self.sfx.correct_gain > 0.0 {
+                            self.audio.trigger_sfx("hit_correct", self.sfx.correct_gain);
+                        }
+                    }
+                }
+                EventKind::TickKeep => {
                     // Extend nothing; the end frame already covers the body. The loop and the
                     // caption live as long as the entry stays in the table.
                     let _ = frame_now;
                 }
                 EventKind::TickMiss | EventKind::PointMiss => {
-                    if self.active_holds.remove(&event.note_index).is_some() {
-                        self.audio
-                            .release_sfx_loop(&format!("keep{}", event.note_index));
-                    }
+                    // Neither ends the body: tick misses only occur for a missed head (which
+                    // has no loop), and a missed switch point lets the body continue into its
+                    // next segment (K51). The final point's time-based expiry ends the loop.
+                    let _ = frame_now;
                 }
                 EventKind::TailKeep | EventKind::TailMiss => {
                     if self.active_holds.remove(&event.note_index).is_some() {
