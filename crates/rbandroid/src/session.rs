@@ -27,6 +27,16 @@ pub trait AudioSink {
     fn trigger_sfx(&self, key: &str, gain: f32) {
         let _ = (key, gain);
     }
+    /// Start a keyed looping effect (long-note keeps); re-keying an active loop is a no-op.
+    fn loop_sfx(&self, loop_id: &str, key: &str, gain: f32) {
+        let _ = (loop_id, key, gain);
+    }
+    /// Release one keyed loop (plays out the current iteration); unknown ids are ignored.
+    fn release_sfx_loop(&self, loop_id: &str) {
+        let _ = loop_id;
+    }
+    /// Drop every keyed loop at once (session end/restart).
+    fn release_all_sfx_loops(&self) {}
     fn sample_rate(&self) -> u32;
     /// Start (or restart) playback from the beginning; returns the first clock anchor.
     fn begin(&mut self, now_ns: MonotonicNs) -> Anchor;
@@ -122,6 +132,11 @@ pub struct Session {
     sfx: SfxConfig,
     /// Number of judgement events already scanned for sound triggers.
     sfx_cursor: usize,
+    /// Active hold keeps keyed by note index: (frame the keep started, frame the body ends).
+    /// Drives both the keep loop sfx and the persistent KEEP caption. Approximation: the
+    /// original's exact keep-caption window is not established; this uses the successful-hold
+    /// interval from the head hit to the body end plus a small slack.
+    active_holds: std::collections::HashMap<usize, (i32, i32)>,
     /// Chart identity kept for the debug dump (the playback owns the chart itself).
     title: String,
     artist: String,
@@ -197,6 +212,7 @@ impl Session {
             telemetry: TouchTelemetry::default(),
             sfx: SfxConfig::default(),
             sfx_cursor: 0,
+            active_holds: std::collections::HashMap::new(),
             title: loaded.summary.title,
             artist: loaded.summary.artist,
             difficulty: loaded.summary.difficulty,
@@ -263,6 +279,8 @@ impl Session {
                 self.tracker.reset();
                 self.clock.reset();
                 self.sfx_cursor = 0;
+                self.active_holds.clear();
+                self.audio.release_all_sfx_loops();
                 let anchor = self.audio.begin(now_ns);
                 self.clock.anchor(anchor);
                 self.phase = Phase::Playing;
@@ -274,6 +292,7 @@ impl Session {
     pub fn pause(&mut self) {
         if self.phase == Phase::Playing {
             self.audio.pause();
+            self.audio.release_all_sfx_loops();
             self.phase = Phase::Paused;
         }
     }
@@ -296,10 +315,12 @@ impl Session {
     /// Back to `Ready` at the first frame; the next `play` starts over.
     pub fn stop(&mut self) {
         self.audio.stop();
+        self.audio.release_all_sfx_loops();
         self.playback.restart();
         self.tracker.reset();
         self.clock.reset();
         self.sfx_cursor = 0;
+        self.active_holds.clear();
         self.chart_t = None;
         self.phase = Phase::Ready;
     }
@@ -360,35 +381,103 @@ impl Session {
         self.sfx = sfx;
     }
 
-    /// Scan new judgement events and trigger sounds for the local player's successful hits.
+    /// Scan new judgement events: trigger sounds for the local player and maintain the
+    /// active-hold table that drives keep loops and the KEEP caption.
     ///
-    /// The percussive tap sound is graded (hit_just/great/good); the 正解音 accent additionally
-    /// fires on JUST. Misses are silent — that absence is the feedback, matching how rhythm
-    /// games treat missed notes. The long-note keep loop is deliberately out of scope here:
-    /// looping keyed sfx need a voice-lifetime model the one-shot mixer does not have yet.
+    /// Sound policy (approximations marked, since the original's exact mixing is unknown):
+    /// - tap/slide/head hits: graded one-shot hit_just/great/good, plus hit_correct on JUST;
+    /// - long-note heads additionally open the `long_on` accent and the keyed `long_loop`
+    ///   voice when the family ships them (exported arcade families do);
+    /// - switch-point keeps replay the graded one-shot (the families ship no point sound);
+    /// - a TickMiss/PointMiss or the tail ends the keep and releases the loop.
+    ///
+    /// Misses themselves stay silent — the absence is the feedback.
     fn sound_new_judgements(&mut self) {
         use rbsim::{EventKind, Grade};
-        let events = self.playback.judgement_events();
+        let frame_now = self.playback.frame();
+        let note_meta = |index: usize| {
+            self.playback.runtime().notes().get(index).map(|note| {
+                (
+                    note.kind.is_long(),
+                    // body_frames covers both shapes: lol_frames for plain longs, the last
+                    // switch point for switch longs (their lol_frames can be empty).
+                    note.arrival() + note.body_frames() + 4,
+                    note.body_frames(),
+                )
+            })
+        };
+        let events = self.playback.judgement_events().to_vec();
         for event in events.iter().skip(self.sfx_cursor) {
-            if event.player != 0 || event.kind != EventKind::Hit {
+            if event.player != 0 {
                 continue;
             }
-            let key = match event.grade {
+            let hit_key = match event.grade {
                 Grade::Just => Some("hit_just"),
                 Grade::Great => Some("hit_great"),
                 Grade::Good => Some("hit_good"),
                 _ => None,
             };
-            if let Some(key) = key {
-                if self.sfx.hit_gain > 0.0 {
-                    self.audio.trigger_sfx(key, self.sfx.hit_gain);
+            match event.kind {
+                EventKind::Hit => {
+                    if let Some(key) = hit_key {
+                        if self.sfx.hit_gain > 0.0 {
+                            self.audio.trigger_sfx(key, self.sfx.hit_gain);
+                        }
+                        if event.grade == Grade::Just && self.sfx.correct_gain > 0.0 {
+                            self.audio.trigger_sfx("hit_correct", self.sfx.correct_gain);
+                        }
+                    }
+                    if let Some((is_long, end_frame, _)) = note_meta(event.note_index) {
+                        if is_long && hit_key.is_some() {
+                            let loop_id = format!("keep{}", event.note_index);
+                            if self.sfx.hit_gain > 0.0 {
+                                self.audio.trigger_sfx("long_on", self.sfx.hit_gain);
+                                self.audio
+                                    .loop_sfx(&loop_id, "long_loop", self.sfx.hit_gain * 0.8);
+                            }
+                            self.active_holds
+                                .insert(event.note_index, (event.frame, end_frame));
+                        }
+                    }
                 }
-                if event.grade == Grade::Just && self.sfx.correct_gain > 0.0 {
-                    self.audio.trigger_sfx("hit_correct", self.sfx.correct_gain);
+                EventKind::TickKeep | EventKind::PointKeep => {
+                    // Extend nothing; the end frame already covers the body. The loop and the
+                    // caption live as long as the entry stays in the table.
+                    let _ = frame_now;
+                }
+                EventKind::TickMiss | EventKind::PointMiss => {
+                    if self.active_holds.remove(&event.note_index).is_some() {
+                        self.audio
+                            .release_sfx_loop(&format!("keep{}", event.note_index));
+                    }
+                }
+                EventKind::TailKeep | EventKind::TailMiss => {
+                    if self.active_holds.remove(&event.note_index).is_some() {
+                        self.audio
+                            .release_sfx_loop(&format!("keep{}", event.note_index));
+                        if event.kind == EventKind::TailKeep && self.sfx.hit_gain > 0.0 {
+                            self.audio.trigger_sfx("long_end", self.sfx.hit_gain);
+                        }
+                    }
+                }
+                EventKind::HeadMiss | EventKind::AutoMiss => {
+                    self.active_holds.remove(&event.note_index);
                 }
             }
         }
         self.sfx_cursor = events.len();
+        // Time-based expiry: the tail event can be absent when the keep broke silently, so
+        // entries also die at their body end frame.
+        let expired: Vec<usize> = self
+            .active_holds
+            .iter()
+            .filter(|(_, (_, end))| frame_now > *end)
+            .map(|(index, _)| *index)
+            .collect();
+        for index in expired {
+            self.active_holds.remove(&index);
+            self.audio.release_sfx_loop(&format!("keep{index}"));
+        }
     }
 
     /// Feed new audio anchors, map `now_ns` (CLOCK_MONOTONIC) to chart time and step the simulation.
@@ -554,6 +643,23 @@ impl Session {
             );
             seen_points.insert(key)
         });
+        // Persistent KEEP captions for active holds (longs and switch longs): one per object,
+        // anchored at its judgement-ring slot like the grade flashes.
+        let keeps: Vec<serde_json::Value> = self
+            .active_holds
+            .keys()
+            .filter_map(|index| {
+                let note = self.playback.runtime().notes().get(*index)?;
+                let (target_x, target_y) = note.target_point();
+                Some(serde_json::json!({
+                    "note": index,
+                    "x": snap_to_judge_ring(target_x),
+                    "y": target_y,
+                    "line_y": note.geo.judge_line(note.route_side),
+                    "aux_y": note.geo.aux_line(note.route_side),
+                }))
+            })
+            .collect();
         serde_json::json!({
             "phase": self.phase,
             "playing": self.phase == Phase::Playing,
@@ -575,6 +681,7 @@ impl Session {
             "objects": judged,
             "total": local_objects,
             "judgements": judgements,
+            "keeps": keeps,
         })
         .to_string()
     }

@@ -74,6 +74,25 @@ impl AudioSink for Sink {
         }
     }
 
+    fn loop_sfx(&self, loop_id: &str, key: &str, gain: f32) {
+        let pcm = self
+            .sfx_bank
+            .read()
+            .ok()
+            .and_then(|bank| bank.get(key).cloned());
+        if let Some(pcm) = pcm {
+            self.mixer.trigger_loop(loop_id, pcm, gain);
+        }
+    }
+
+    fn release_sfx_loop(&self, loop_id: &str) {
+        self.mixer.release_loop(loop_id);
+    }
+
+    fn release_all_sfx_loops(&self) {
+        self.mixer.release_all_loops();
+    }
+
     fn sample_rate(&self) -> u32 {
         self.mixer.rate()
     }
