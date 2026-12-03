@@ -441,8 +441,61 @@ def export_sfx(source_dir: Path, out_dir: Path, ffmpeg: str, force: bool) -> dic
         for name, sounds in sorted(sets.items())
         if {"just", "great", "good"} <= sounds.keys()
     }
+
+    # Android contract (docs/assets.md): hit families live in sfx/hit/<family>/ with the
+    # grade variants as bare stems; the family directory name is what the picker shows.
+    hit_root = out_dir / "hit"
+    for name, sounds in sets.items():
+        family_dir = hit_root / name
+        family_dir.mkdir(parents=True, exist_ok=True)
+        for kind, file_name in sounds.items():
+            source = out_dir / file_name
+            target = family_dir / f"{kind}.ogg"
+            if source.is_file() and not target.exists():
+                try:
+                    os.link(source, target)
+                except OSError:
+                    shutil.copy2(source, target)
+
     print(f"sfx: {converted} OGG, {len(sets)} sets")
     return {"sets": sets, "special": special}
+
+
+# Logical UI key -> original sd9 stem (approximation by filename semantics; docs/assets.md).
+UI_SOUND_MAP = {
+    "select": "sys_common_cursor",
+    "confirm": "sys_common_ok",
+    "back": "sys_common_cancel",
+    "error": "sys_common_ng",
+    "open": "sys_window_open",
+    "close": "sys_window_close",
+    "decide": "sys_decide_music",
+    "countdown": "sys_stage_count",
+    "result_in": "sys_vox_resultclear1",
+}
+
+
+def export_ui_sfx(source_dir: Path, out_dir: Path, ffmpeg: str, force: bool) -> dict[str, object]:
+    """Convert the original UI/system sd9 sounds: the logical keys land in sfx/ui/,
+    everything else in sfx/ref/ so users can rewire overrides by hand (docs/assets.md)."""
+    ui_dir = out_dir / "ui"
+    ref_dir = out_dir / "ref"
+    ui_dir.mkdir(parents=True, exist_ok=True)
+    ref_dir.mkdir(parents=True, exist_ok=True)
+    mapped: dict[str, str] = {}
+    converted = 0
+    inverse = {stem: key for key, stem in UI_SOUND_MAP.items()}
+    for source in sorted(source_dir.glob("sys_*.sd9")):
+        if source.name.startswith("sys_shot_"):
+            continue  # hit sounds are handled by export_sfx
+        stem = source.stem
+        target = ui_dir / f"{inverse[stem]}.ogg" if stem in inverse else ref_dir / f"{stem}.ogg"
+        if convert_2dx_to_ogg(source, target, ffmpeg, force):
+            converted += 1
+            if stem in inverse:
+                mapped[inverse[stem]] = stem
+    print(f"ui sfx: {converted} OGG ({len(mapped)} logical keys, rest in ref/)")
+    return {"mapped": mapped, "converted": converted}
 
 
 def safe_folder(title: str, song_id: str, used: set[str]) -> str:
@@ -649,6 +702,9 @@ def main() -> int:
                 print("ffmpeg not found: skipping hit sounds", file=sys.stderr)
             else:
                 sfx = export_sfx(
+                    args.audio / "sys_sd_rb6", out / "sfx", args.ffmpeg, args.force
+                )
+                sfx["ui"] = export_ui_sfx(
                     args.audio / "sys_sd_rb6", out / "sfx", args.ffmpeg, args.force
                 )
 
