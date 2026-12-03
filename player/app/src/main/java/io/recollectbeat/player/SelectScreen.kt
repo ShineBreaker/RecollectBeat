@@ -1238,11 +1238,13 @@ private fun SongCard(
         // title x 45.5-92.1% y 15.5-27.0%, artist x same y 39.1-50.7%. The text centres
         // vertically in its box; before this it was drawn at arbitrary offsets and never sat
         // inside the frames. Serif face throughout — the arcade typesets everything in it.
+        // Geometry contract: the self-drawn SVGs were aligned to the original textures
+        // pixel-for-pixel (docs/assets.md), so these fractions fit either skin.
         Box(
             Modifier
-                .offset(x = w * 0.455f, y = h * 0.155f)
-                .width(w * 0.466f)
-                .height(h * 0.115f),
+                .offset(x = w * 0.444f, y = h * 0.158f)
+                .width(w * 0.457f)
+                .height(h * 0.125f),
             contentAlignment = Alignment.CenterStart,
         ) {
             Text(
@@ -1257,9 +1259,9 @@ private fun SongCard(
         }
         Box(
             Modifier
-                .offset(x = w * 0.455f, y = h * 0.391f)
-                .width(w * 0.466f)
-                .height(h * 0.116f),
+                .offset(x = w * 0.444f, y = h * 0.362f)
+                .width(w * 0.457f)
+                .height(h * 0.125f),
             contentAlignment = Alignment.CenterStart,
         ) {
             Text(
@@ -1276,8 +1278,8 @@ private fun SongCard(
         // inset a touch so the orb graphic does not overlap the dashes.
         Box(
             Modifier
-                .offset(x = w * 0.767f, y = h * 0.616f)
-                .width(w * 0.154f)
+                .offset(x = w * 0.748f, y = h * 0.59f)
+                .width(w * 0.15f)
                 .aspectRatio(1f),
             contentAlignment = Alignment.Center,
         ) {
