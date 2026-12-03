@@ -80,13 +80,25 @@ private const val TAG = "RecollectBeat"
 private object UiBitmaps {
     private val cache = HashMap<String, ImageBitmap?>()
 
+    /** Two-tier chrome lookup, same rule as the playfield atlas: the arcade export at
+     * `files/skin/ui/<name>.png` (device-local, never bundled) wins over the committed
+     * self-drawn `assets/ui/<name>.png`; a missing file falls through to the next tier. */
     fun load(context: Context, name: String): ImageBitmap? =
         cache.getOrPut(name) {
-            runCatching {
-                context.assets.open("ui/$name.png").use { BitmapFactory.decodeStream(it) }
-                    ?.asImageBitmap()
-            }.getOrNull()
+            val export = java.io.File(context.getExternalFilesDir(null), "skin/ui/$name.png")
+            if (export.isFile) {
+                runCatching { BitmapFactory.decodeFile(export.absolutePath)?.asImageBitmap() }.getOrNull()
+                    ?: loadBundled(context, name)
+            } else {
+                loadBundled(context, name)
+            }
         }
+
+    private fun loadBundled(context: Context, name: String): ImageBitmap? =
+        runCatching {
+            context.assets.open("ui/$name.png").use { BitmapFactory.decodeStream(it) }
+                ?.asImageBitmap()
+        }.getOrNull()
 }
 
 @Composable
