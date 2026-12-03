@@ -21,15 +21,13 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: set up android sdk
-        uses: android-actions/setup-android@v3
-
+      # ubuntu-latest ships the Android SDK cmdline-tools preinstalled; the third-party
+      # setup-android action pins a dead cmdline-tools version and fails on the removed
+      # 'tools' package, so we use the runner's own SDK directly.
       - name: install ndk and platform
         run: |
-          yes | sdkmanager --licenses > /dev/null
+          yes | sdkmanager --licenses > /dev/null || true
           sdkmanager "ndk;27.2.12479018" "platforms;android-37" "build-tools;36.0.0"
-        env:
-          ANDROID_HOME: /usr/local/lib/android/sdk
 
       - name: install rust android targets
         uses: dtolnay/rust-toolchain@stable
@@ -48,14 +46,11 @@ jobs:
       - name: build rust jni libraries
         run: bash player/scripts/build-rust.sh
         env:
-          ANDROID_HOME: /usr/local/lib/android/sdk
           ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/27.2.12479018
 
       - name: build apks
         working-directory: player
         run: ./gradlew :app:assembleDebug :app:assembleRelease --no-daemon
-        env:
-          ANDROID_HOME: /usr/local/lib/android/sdk
 
       - name: rename apks
         run: |
