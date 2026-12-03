@@ -389,7 +389,7 @@ fun SelectScreen(
             Text(
                 "RecollectBeat",
                 style = MaterialTheme.typography.titleLarge,
-                fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                fontFamily = GameSerif,
                 fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
                 color = GameTheme.GoldBright,
                 modifier = Modifier.weight(1f),
@@ -398,10 +398,10 @@ fun SelectScreen(
                 CircularProgressIndicator(Modifier.height(20.dp).width(20.dp), strokeWidth = 2.dp)
             }
             TextButton(onClick = { sfx?.play("open"); importer.launch(null) }, enabled = !importing) {
-                Text(if (importing) "Importing…" else "Import", color = GameTheme.Gold, fontFamily = androidx.compose.ui.text.font.FontFamily.Serif)
+                Text(if (importing) "Importing…" else "Import", color = GameTheme.Gold, fontFamily = GameSerif)
             }
             TextButton(onClick = { sfx?.play("open"); showSettings = true }) {
-                Text("设置", color = GameTheme.Gold, fontFamily = androidx.compose.ui.text.font.FontFamily.Serif)
+                Text("设置", color = GameTheme.Gold, fontFamily = GameSerif)
             }
         }
         Row(
@@ -935,7 +935,7 @@ private fun EmptyLibrary() {
         Text(
             "曲库为空",
             style = MaterialTheme.typography.titleLarge,
-            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+            fontFamily = GameSerif,
             color = GameTheme.GoldBright,
         )
         OrnamentDivider(Modifier.padding(horizontal = 60.dp))
@@ -1196,12 +1196,13 @@ private fun SongCard(
                 contentScale = ContentScale.FillBounds,
             )
         }
-        // Jacket: left 4.7%, top 9.2%, width 36.8%, square.
+        // Jacket inside the bitmap's red frame (measured x 5.1-43.5%, y 10.2-91.4%), inset
+        // by the frame stroke so the art does not cover the border.
         Box(
             Modifier
-                .offset(x = w * 0.047f, y = h * 0.092f)
-                .width(w * 0.368f)
-                .height(w * 0.368f),
+                .offset(x = w * 0.062f, y = h * 0.12f)
+                .width(w * 0.362f)
+                .aspectRatio(1f),
         ) {
             val cover = remember(song.coverFile) { song.coverFile?.let(::decodeCover) }
             when {
@@ -1221,32 +1222,51 @@ private fun SongCard(
                 }
             }
         }
-        // Text zone: left 46.5%, width 45.5%; title at top 16.4%, artist at top 36.8%.
-        Text(
-            song.title,
-            style = MaterialTheme.typography.bodyMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .offset(x = w * 0.465f, y = h * 0.164f)
-                .width(w * 0.455f),
-        )
-        Text(
-            song.artist,
-            style = MaterialTheme.typography.bodySmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .offset(x = w * 0.465f, y = h * 0.368f)
-                .width(w * 0.455f),
-        )
-        // Orb: right 9.3%, bottom 15%, width 13%, square; level digits inside.
+        // Text inside the bitmap's dashed boxes, measured on card_base (644x304):
+        // title x 45.5-92.1% y 15.5-27.0%, artist x same y 39.1-50.7%. The text centres
+        // vertically in its box; before this it was drawn at arbitrary offsets and never sat
+        // inside the frames. Serif face throughout — the arcade typesets everything in it.
         Box(
             Modifier
-                .align(Alignment.BottomEnd)
-                .offset(x = -w * 0.093f, y = -h * 0.15f)
-                .width(w * 0.13f)
-                .height(w * 0.13f),
+                .offset(x = w * 0.455f, y = h * 0.155f)
+                .width(w * 0.466f)
+                .height(h * 0.115f),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text(
+                song.title,
+                fontFamily = GameSerif,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+        Box(
+            Modifier
+                .offset(x = w * 0.455f, y = h * 0.391f)
+                .width(w * 0.466f)
+                .height(h * 0.116f),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text(
+                song.artist,
+                fontFamily = GameSerif,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+        // Orb: right 9.3%, bottom 15%, width 13%, square; level digits inside.
+        // Orb inside the bitmap's dashed square, measured at x 75.6-93.2%, y 59.2-90.8% —
+        // inset a touch so the orb graphic does not overlap the dashes.
+        Box(
+            Modifier
+                .offset(x = w * 0.767f, y = h * 0.616f)
+                .width(w * 0.154f)
+                .aspectRatio(1f),
             contentAlignment = Alignment.Center,
         ) {
             DifficultyOrb(

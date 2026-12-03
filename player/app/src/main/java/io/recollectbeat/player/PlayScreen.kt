@@ -972,7 +972,7 @@ private fun JudgementOverlay(
                     Text(
                         text = flash.grade,
                         color = judgementColor(flash.grade).copy(alpha = alpha),
-                        fontFamily = FontFamily.Serif,
+                        fontFamily = GameSerif,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                         fontSize = fontSize,
                         textAlign = TextAlign.Center,

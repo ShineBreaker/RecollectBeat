@@ -46,8 +46,15 @@ object GameTheme {
     val LineGold = Color(0x99D9B45C)
 }
 
-/** Serif display face for titles and numbers; italic where the arcade uses swashes. */
-val GameSerif: FontFamily = FontFamily.Serif
+/** Serif display face for the whole UI: a bundled subset of Sarasa Fixed Slab SC (Source Han
+ * Serif derivative, OFL — license in assets/fonts/OFL-sarasa.txt). The platform serif falls
+ * back to a sans design for CJK glyphs, which the arcade look cannot afford. */
+val GameSerif: FontFamily by lazy {
+    FontFamily(
+        androidx.compose.ui.text.font.Font(R.font.game_serif),
+        androidx.compose.ui.text.font.Font(R.font.game_serif_bold, weight = androidx.compose.ui.text.font.FontWeight.Bold),
+    )
+}
 
 /** Translucent dark panel with a thin gold frame — the HUD/result container language. */
 fun Modifier.goldFrame(corner: Dp = 10.dp): Modifier =
