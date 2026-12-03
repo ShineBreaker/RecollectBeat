@@ -44,6 +44,21 @@ fn draw_judge_line(
     }
 }
 
+/// Ring drawing parameters bundled to keep the builder signatures small: the note-size scale
+/// (rings match the note size) and the chart-side palette of the half the ring sits in.
+#[derive(Clone, Copy)]
+pub(super) struct RingStyle {
+    pub scale: f32,
+    pub red: bool,
+}
+
+/// Which chart-side palette each screen half shows: `(upper_red, lower_red)`. The judgement
+/// line and the neon bar inside the judgement rings follow the *chart side routed through the
+/// half*, not the half itself: solo blue-side play mirrors the chart into the lower half, so
+/// the lower line turns blue there (user-verified rule, docs/ui-design.md).
+pub type HalfRed = (bool, bool);
+
+#[allow(clippy::too_many_arguments)]
 pub(super) fn build_background(
     out: &mut Vec<Instance>,
     show_opponent: bool,
@@ -51,6 +66,8 @@ pub(super) fn build_background(
     surface_srgb: bool,
     skin: Option<&Skin>,
     ring_xs: &[f32],
+    ring_scale: f32,
+    half_red: HalfRed,
 ) {
     // Every gameplay line comes from the scene's HI-SPEED geometry: the in-field lines are the
     // fixed arcade constants at every factor, only the entry bands recede with the speed.
@@ -103,24 +120,21 @@ pub(super) fn build_background(
     }
 
     let opponent_line = line_opponent;
+    // Role names are historical: `local` sprites are the red/pink palette and `opponent` the
+    // blue one. The palette each half uses comes from `half_red`, not the local flag.
+    let roles = |red: bool| {
+        if red {
+            ("judge_bg_local", "judge_line_local")
+        } else {
+            ("judge_bg_opponent", "judge_line_opponent")
+        }
+    };
     if let Some(skin) = skin {
-        draw_judge_line(
-            out,
-            skin,
-            line_local,
-            "judge_bg_local",
-            "judge_line_local",
-            surface_srgb,
-        );
+        let (bg, line) = roles(half_red.1);
+        draw_judge_line(out, skin, line_local, bg, line, surface_srgb);
         if show_opponent {
-            draw_judge_line(
-                out,
-                skin,
-                opponent_line,
-                "judge_bg_opponent",
-                "judge_line_opponent",
-                surface_srgb,
-            );
+            let (bg, line) = roles(half_red.0);
+            draw_judge_line(out, skin, opponent_line, bg, line, surface_srgb);
         }
     } else {
         // Local judgement area and entry line.
@@ -134,6 +148,11 @@ pub(super) fn build_background(
             [0.98, 0.35, 0.56, 0.045],
             surface_srgb,
         );
+        let line_rgb = if half_red.1 {
+            [1.0, 0.35, 0.56]
+        } else {
+            [0.40, 0.70, 1.0]
+        };
         push_rect(
             out,
             PLAY_W / 2.0,
@@ -141,7 +160,7 @@ pub(super) fn build_background(
             PLAY_W - 2.0 * BORDER_X,
             3.0,
             0.0,
-            [1.0, 0.85, 0.35, 0.92],
+            [line_rgb[0], line_rgb[1], line_rgb[2], 0.92],
             surface_srgb,
         );
     }
@@ -168,6 +187,10 @@ pub(super) fn build_background(
             x,
             aux_local,
             false,
+            RingStyle {
+                scale: ring_scale,
+                red: half_red.1,
+            },
             [1.0, 1.0, 1.0, 0.9],
             surface_srgb,
         );
@@ -203,6 +226,10 @@ pub(super) fn build_background(
                 x,
                 aux_opponent,
                 true,
+                RingStyle {
+                    scale: ring_scale,
+                    red: half_red.0,
+                },
                 [1.0, 1.0, 1.0, 0.75],
                 surface_srgb,
             );
@@ -212,15 +239,18 @@ pub(super) fn build_background(
 
 /// The judgement-point ring on the auxiliary line: the `sub_ring` sprite when the skin packs
 /// it, otherwise the old small fallback square so the marker never disappears entirely.
+#[allow(clippy::too_many_arguments)]
 fn push_sub_ring(
     out: &mut Vec<Instance>,
     skin: Option<&Skin>,
     x: f32,
     y: f32,
     upper: bool,
+    style: RingStyle,
     tint: [f32; 4],
     surface_srgb: bool,
 ) {
+    let ring_scale = style.scale;
     // Directional marker measured on the original: the triangle inside the ring points at the
     // half's judgement line — up in the upper half, down in the lower one.
     let role = if upper {
@@ -231,12 +261,14 @@ fn push_sub_ring(
     if let Some((ring, sk)) =
         skin.and_then(|s| s.role(role).or_else(|| s.role("sub_ring")).map(|r| (r, s)))
     {
+        // Ring sprites scale with the object size setting, like notes do — the original's
+        // judgement-point rings are the same visual size as the notes themselves.
         push_sprite(
             out,
             x,
             y,
-            ring.w as f32,
-            ring.h as f32,
+            ring.w as f32 * ring_scale,
+            ring.h as f32 * ring_scale,
             ring,
             sk.atlas_w,
             sk.atlas_h,
@@ -244,7 +276,7 @@ fn push_sub_ring(
             surface_srgb,
         );
     } else {
-        push_primitive_ring(out, x, y, upper, tint[3], surface_srgb);
+        push_primitive_ring(out, x, y, upper, style, tint[3], surface_srgb);
     }
 }
 
@@ -260,22 +292,28 @@ fn push_primitive_ring(
     x: f32,
     y: f32,
     upper: bool,
+    style: RingStyle,
     alpha: f32,
     surface_srgb: bool,
 ) {
-    let neon = if upper {
-        [0.35, 0.78, 1.0]
-    } else {
+    let red = style.red;
+    let ring_scale = style.scale;
+    // Neon bar follows the chart-side palette of the half (pink for the red side, cyan for
+    // the blue), not the screen position.
+    let neon = if red {
         [1.0, 0.30, 0.55]
+    } else {
+        [0.35, 0.78, 1.0]
     };
+    let s = ring_scale;
     // Dark disc, then the white outline as a 2px annulus of two stacked circles.
     push_rect(
         out,
         x,
         y,
-        44.0,
-        44.0,
-        22.0,
+        64.0 * s,
+        64.0 * s,
+        32.0 * s,
         [0.01, 0.07, 0.03, alpha * 0.4],
         surface_srgb,
     );
@@ -283,30 +321,30 @@ fn push_primitive_ring(
         out,
         x,
         y,
-        44.0,
-        44.0,
-        22.0,
-        [0.88, 0.93, 0.90, alpha * 0.9],
+        64.0 * s,
+        64.0 * s,
+        32.0 * s,
+        [0.88, 0.93, 0.90, alpha * 0.95],
         surface_srgb,
     );
     push_rect(
         out,
         x,
         y,
-        40.5,
-        40.5,
-        20.25,
-        [0.01, 0.07, 0.03, alpha * 0.5],
+        58.0 * s,
+        58.0 * s,
+        29.0 * s,
+        [0.01, 0.07, 0.03, alpha * 0.55],
         surface_srgb,
     );
     // Inset triangle pointing at the judgement line: two sloped edges plus a base bar.
     let dir = if upper { -1.0 } else { 1.0 };
-    let tip_y = y + dir * 12.0;
-    let base_y = y - dir * 6.0;
+    let tip_y = y + dir * 17.0 * s;
+    let base_y = y - dir * 9.0 * s;
     for sign in [-1.0f32, 1.0] {
         let x0 = x;
         let y0 = tip_y;
-        let x1 = x + sign * 13.0;
+        let x1 = x + sign * 19.0 * s;
         let y1 = base_y;
         let cx = (x0 + x1) * 0.5;
         let cy = (y0 + y1) * 0.5;
@@ -316,7 +354,7 @@ fn push_primitive_ring(
             out,
             cx,
             cy,
-            3.2,
+            3.2 * s,
             len,
             1.6,
             [0.0, 0.05, 0.02, alpha],
@@ -328,8 +366,8 @@ fn push_primitive_ring(
         out,
         x,
         base_y,
-        26.0,
-        3.2,
+        38.0 * s,
+        3.2 * s,
         1.6,
         [0.0, 0.05, 0.02, alpha],
         surface_srgb,
@@ -339,8 +377,8 @@ fn push_primitive_ring(
         out,
         x,
         y,
-        42.0,
-        6.5,
+        60.0 * s,
+        9.0 * s,
         3.2,
         [neon[0], neon[1], neon[2], alpha * 0.6],
         surface_srgb,
@@ -349,8 +387,8 @@ fn push_primitive_ring(
         out,
         x,
         y,
-        42.0,
-        2.4,
+        60.0 * s,
+        3.4 * s,
         1.2,
         [
             neon[0].min(1.0) + 0.3,

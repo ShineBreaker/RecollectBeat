@@ -13,6 +13,8 @@ struct BackgroundKey {
     surface_srgb: bool,
     ring_xs: [f32; 3],
     ring_count: usize,
+    ring_scale: f32,
+    half_red: (bool, bool),
 }
 
 impl BackgroundKey {
@@ -22,6 +24,8 @@ impl BackgroundKey {
         skin: Option<&Skin>,
         surface_srgb: bool,
         ring_xs: &[f32],
+        ring_scale: f32,
+        half_red: (bool, bool),
     ) -> Self {
         let mut padded = [0.0f32; 3];
         let count = ring_xs.len().min(3);
@@ -40,6 +44,8 @@ impl BackgroundKey {
             surface_srgb,
             ring_xs: padded,
             ring_count: count,
+            ring_scale,
+            half_red,
         }
     }
 }
@@ -59,6 +65,7 @@ impl BackgroundCache {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn prepare(
         &mut self,
         show_opponent: bool,
@@ -66,8 +73,18 @@ impl BackgroundCache {
         surface_srgb: bool,
         skin: Option<&Skin>,
         ring_xs: &[f32],
+        ring_scale: f32,
+        half_red: (bool, bool),
     ) {
-        let key = BackgroundKey::new(show_opponent, geo, skin, surface_srgb, ring_xs);
+        let key = BackgroundKey::new(
+            show_opponent,
+            geo,
+            skin,
+            surface_srgb,
+            ring_xs,
+            ring_scale,
+            half_red,
+        );
         if self.key == Some(key) {
             return;
         }
@@ -79,6 +96,8 @@ impl BackgroundCache {
             surface_srgb,
             skin,
             ring_xs,
+            ring_scale,
+            half_red,
         );
         self.key = Some(key);
     }

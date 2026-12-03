@@ -108,6 +108,10 @@ pub(super) struct VisualStyle {
     pub object_scale: f32,
     pub multi_fx: MultiFx,
     pub lane_guide: bool,
+    /// Simultaneous-press connecting beam color, `None` hides the beam entirely. The arcade
+    /// draws no such beam — it is a project extension — so it is opt-in, defaulting to gold
+    /// (the user-facing default; pink matches the original chain-link palette).
+    pub beam_color: Option<[f32; 3]>,
 }
 
 /// Simultaneous-hit ring style (同時押しエフェクト): the arcade customize menu offers the flat
@@ -145,6 +149,10 @@ pub struct Renderer {
     /// the caller derives the count from the difficulty key, since community charts carry no
     /// reliable per-difficulty ring metadata.
     ring_xs: Vec<f32>,
+    /// Judgement-line palette per screen half `(upper_red, lower_red)`; see
+    /// `background::HalfRed`. Defaults to the versus layout (upper blue, lower red).
+    half_red: (bool, bool),
+    beam_color: Option<[f32; 3]>,
     diagnostics: DiagnosticsHandle,
 }
 
@@ -341,6 +349,8 @@ impl Renderer {
             lane_guide: true,
             fit: Fit::default(),
             ring_xs: vec![128.0, 384.0, 640.0],
+            half_red: (false, true),
+            beam_color: Some([1.0, 0.78, 0.20]),
             diagnostics,
         })
     }
@@ -381,6 +391,16 @@ impl Renderer {
 
     pub fn ring_xs(&self) -> &[f32] {
         &self.ring_xs
+    }
+
+    /// Judgement-line palette per screen half; see `background::HalfRed`.
+    pub fn set_half_red(&mut self, upper_red: bool, lower_red: bool) {
+        self.half_red = (upper_red, lower_red);
+    }
+
+    /// Simultaneous-beam color; `None` hides the beam. See `VisualStyle::beam_color`.
+    pub fn set_beam_color(&mut self, color: Option<[f32; 3]>) {
+        self.beam_color = color;
     }
 
     pub fn set_lane_guide(&mut self, enabled: bool) {
@@ -533,6 +553,8 @@ impl Renderer {
                 self.surface_srgb,
                 skin,
                 &self.ring_xs,
+                self.object_scale,
+                self.half_red,
             );
             instances.extend_from_slice(self.background_cache.instances());
             if let Some(scene) = scene {
@@ -545,6 +567,7 @@ impl Renderer {
                         object_scale: self.object_scale,
                         multi_fx: self.multi_fx,
                         lane_guide: self.lane_guide,
+                        beam_color: self.beam_color,
                     },
                 );
             }

@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use rbviewer_core::Scene;
 
 use super::notes::{note_position, push_chain_links, push_note};
+use super::primitives::{push_rect, push_rotated_rect};
 use super::{Instance, Skin, VisualStyle};
 
 pub(super) struct SceneInstanceBuilder {
@@ -55,10 +56,9 @@ impl SceneInstanceBuilder {
                 .entry((note.route_side, note.top, scene.frame + note.c0))
                 .or_insert(0) += 1;
         }
-        // Connecting beams of the simultaneous-press effect: the original draws a horizontal
-        // pink beam through every object that shares its arrival frame (docs/ui-design.md,
-        // measured on the カスタマイズ preview thumbnails). Beam segments link group members
-        // in x order at their current positions.
+        // Connecting beams of the simultaneous-press effect: a project extension the original
+        // does not have (user-verified), so it is opt-in with a configurable colour. Beam
+        // segments link group members in x order at their current positions.
         let mut groups: HashMap<(u8, bool, i32), Vec<(f32, f32)>> = HashMap::new();
         for note in &scene.notes {
             let key = (note.route_side, note.top, scene.frame + note.c0);
@@ -66,12 +66,15 @@ impl SceneInstanceBuilder {
                 groups.entry(key).or_default().push(note_position(note));
             }
         }
-        for positions in groups.values_mut() {
-            positions.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-            for pair in positions.windows(2) {
-                let (x0, y0) = pair[0];
-                let (x1, y1) = pair[1];
-                push_beam(out, x0, y0, x1, y1, surface_srgb);
+        if let Some(beam_rgb) = style.beam_color {
+            for positions in groups.values_mut() {
+                positions
+                    .sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+                for pair in positions.windows(2) {
+                    let (x0, y0) = pair[0];
+                    let (x1, y1) = pair[1];
+                    push_beam(out, x0, y0, x1, y1, beam_rgb, surface_srgb);
+                }
             }
         }
         for note in &scene.notes {
@@ -101,7 +104,6 @@ impl SceneInstanceBuilder {
 /// fill, bright core) — a hand-authored approximation, not a measured original fact. Objects
 /// already past their target point (`c0 <= 0`) no longer announce themselves.
 fn push_lane_guides(out: &mut Vec<Instance>, scene: &Scene, surface_srgb: bool) {
-    use super::primitives::push_rect;
     // Keyed by screen half, not by the local flag: in dual play every object is local and the
     // guides must still split by the half the object actually flies in (`route_side` matches
     // the inverted local flag exactly in single play, so the two keyings are identical there).
@@ -131,27 +133,71 @@ fn push_lane_guides(out: &mut Vec<Instance>, scene: &Scene, surface_srgb: bool) 
         if height < 4.0 {
             continue;
         }
-        let center_y = (line + aux) / 2.0;
         let x = ring_x as f32;
-        // Pink on the lower judgement line, a dimmer cyan on the upper one, mirroring the
-        // judgement line colours. In dual play both halves are touchable, but the guides still
-        // follow the line colour of their own half.
-        let rgb = if lower {
-            [1.0, 0.35, 0.6]
-        } else {
-            [0.45, 0.7, 1.0]
-        };
-        for (width, alpha) in [(14.0, 0.09), (8.0, 0.16), (3.0, 0.38)] {
+        // Original TOP-object-assist style (measured on a user capture): a wide translucent
+        // green pillar reaching the judgement-point ring, a solid green up/down chevron near
+        // the judgement line, and a second smaller chevron below it. The green is the arcade's
+        // own — guides do not follow the side palette.
+        let green_soft = [0.25, 0.85, 0.25, 0.30];
+        let green_solid = [0.30, 0.95, 0.20, 0.85];
+        let dir = if lower { -1.0f32 } else { 1.0 };
+        // Pillar: soft fill plus two bright edge lines.
+        let center_y = (line + aux) / 2.0;
+        push_rect(
+            out,
+            x,
+            center_y,
+            64.0,
+            height,
+            0.0,
+            green_soft,
+            surface_srgb,
+        );
+        for edge in [-32.0f32, 32.0] {
             push_rect(
                 out,
-                x,
+                x + edge,
                 center_y,
-                width,
+                2.0,
                 height,
-                width * 0.5,
-                [rgb[0], rgb[1], rgb[2], alpha],
+                0.0,
+                [0.45, 1.0, 0.45, 0.5],
                 surface_srgb,
             );
+        }
+        // Chevrons: two rotated bars forming a caret. The big one sits just outside the line,
+        // the small one a step further out, both pointing toward the ring (up on the lower
+        // half, down on the upper).
+        for (size, offset, alpha) in [(44.0f32, 30.0f32, 0.85), (30.0, 78.0, 0.6)] {
+            let cy = line + dir * offset;
+            let tip_y = cy - dir * size * 0.5;
+            let base_y = cy + dir * size * 0.28;
+            for sign in [-1.0f32, 1.0] {
+                let x0 = x;
+                let y0 = tip_y;
+                let x1 = x + sign * size * 0.62;
+                let y1 = base_y;
+                let cx = (x0 + x1) * 0.5;
+                let ccy = (y0 + y1) * 0.5;
+                let len = ((x1 - x0).powi(2) + (y1 - y0).powi(2)).sqrt();
+                let rot = (x1 - x0).atan2(y1 - y0);
+                push_rotated_rect(
+                    out,
+                    cx,
+                    ccy,
+                    size * 0.22,
+                    len,
+                    size * 0.11,
+                    [
+                        green_solid[0],
+                        green_solid[1],
+                        green_solid[2],
+                        green_solid[3] * alpha,
+                    ],
+                    surface_srgb,
+                    rot,
+                );
+            }
         }
     }
 }
@@ -159,8 +205,15 @@ fn push_lane_guides(out: &mut Vec<Instance>, scene: &Scene, surface_srgb: bool) 
 /// One segment of the simultaneous-press connecting beam: a hot pink core over a wider soft
 /// glow, both rotated rects between the two object centres. Colours are a self-drawn
 /// approximation of the arcade's pink beam (the exact glow curve is not sampled).
-fn push_beam(out: &mut Vec<Instance>, x0: f32, y0: f32, x1: f32, y1: f32, surface_srgb: bool) {
-    use super::primitives::push_rotated_rect;
+fn push_beam(
+    out: &mut Vec<Instance>,
+    x0: f32,
+    y0: f32,
+    x1: f32,
+    y1: f32,
+    rgb: [f32; 3],
+    surface_srgb: bool,
+) {
     let cx = (x0 + x1) * 0.5;
     let cy = (y0 + y1) * 0.5;
     let len = ((x1 - x0).powi(2) + (y1 - y0).powi(2)).sqrt();
@@ -175,7 +228,7 @@ fn push_beam(out: &mut Vec<Instance>, x0: f32, y0: f32, x1: f32, y1: f32, surfac
         7.0,
         len,
         3.5,
-        [1.0, 0.30, 0.62, 0.35],
+        [rgb[0], rgb[1], rgb[2], 0.35],
         surface_srgb,
         rot,
     );
@@ -186,7 +239,12 @@ fn push_beam(out: &mut Vec<Instance>, x0: f32, y0: f32, x1: f32, y1: f32, surfac
         2.6,
         len,
         1.3,
-        [1.0, 0.55, 0.80, 0.85],
+        [
+            (rgb[0] + 0.35).min(1.0),
+            (rgb[1] + 0.30).min(1.0),
+            (rgb[2] + 0.30).min(1.0),
+            0.85,
+        ],
         surface_srgb,
         rot,
     );
@@ -250,8 +308,9 @@ mod tests {
     }
 
     /// The lane guide belongs to the three top-object slots: an incoming top object announces
-    /// one beam (three stacked strips), bottom-line objects and objects past their target do
-    /// not. The judgement line itself never carries a guide.
+    /// one guide (pillar fill + two edge lines + two chevrons of two bars each), bottom-line
+    /// objects and objects past their target do not. The judgement line itself never carries
+    /// a guide.
     #[test]
     fn lane_guides_only_follow_incoming_top_objects() {
         let top_incoming = scene_note(true, 384, 40);
@@ -260,7 +319,11 @@ mod tests {
 
         let mut out = Vec::new();
         push_lane_guides(&mut out, &scene_with(vec![top_incoming]), false);
-        assert_eq!(out.len(), 3, "one incoming top object, three strips");
+        assert_eq!(
+            out.len(),
+            7,
+            "one incoming top object: pillar + edges + chevrons"
+        );
 
         let mut out = Vec::new();
         push_lane_guides(&mut out, &scene_with(vec![bottom_incoming]), false);
