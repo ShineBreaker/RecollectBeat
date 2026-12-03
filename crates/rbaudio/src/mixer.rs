@@ -69,6 +69,10 @@ struct SfxVoice {
     frames: usize,
     position: usize,
     gain: f32,
+    /// Keyed looping voices play until released (long-note keep sounds); one-shot voices
+    /// have `loop_key` empty and end at their last frame.
+    loop_key: String,
+    release_after_loop: bool,
 }
 
 impl Mixer {
@@ -159,7 +163,60 @@ impl Mixer {
                 frames,
                 position: 0,
                 gain: if gain.is_finite() { gain.max(0.0) } else { 0.0 },
+                loop_key: String::new(),
+                release_after_loop: false,
             });
+        }
+    }
+
+    /// Start a keyed looping effect. Re-keying an active loop is a no-op, so callers may
+    /// re-assert the loop every frame without stacking voices. No-op when the slot cap is hit.
+    pub fn trigger_loop(&self, key: &str, sfx: Arc<Pcm>, gain: f32) {
+        if sfx.rate == 0 || sfx.channels == 0 {
+            return;
+        }
+        let samples = convert_pcm(&sfx, self.rate, self.channels);
+        if samples.is_empty() {
+            return;
+        }
+        let frames = samples.len() / usize::from(self.channels);
+        if let Ok(mut voices) = self.sfx.lock() {
+            if voices
+                .iter()
+                .any(|voice| voice.loop_key == key && !voice.release_after_loop)
+            {
+                return;
+            }
+            if voices.len() >= MAX_SFX_VOICES {
+                return;
+            }
+            voices.push(SfxVoice {
+                samples,
+                frames,
+                position: 0,
+                gain: if gain.is_finite() { gain.max(0.0) } else { 0.0 },
+                loop_key: key.to_string(),
+                release_after_loop: false,
+            });
+        }
+    }
+
+    /// Mark a loop for release: it keeps playing to the end of the current iteration and then
+    /// retires, which avoids a hard mid-sample click. Unknown keys are ignored.
+    pub fn release_loop(&self, key: &str) {
+        if let Ok(mut voices) = self.sfx.lock() {
+            for voice in voices.iter_mut() {
+                if voice.loop_key == key {
+                    voice.release_after_loop = true;
+                }
+            }
+        }
+    }
+
+    /// Drop every keyed loop at once (session end/restart). One-shots keep ringing.
+    pub fn release_all_loops(&self) {
+        if let Ok(mut voices) = self.sfx.lock() {
+            voices.retain(|voice| voice.loop_key.is_empty());
         }
     }
 
@@ -234,9 +291,23 @@ impl Mixer {
                     voice.position += 1;
                 }
             }
+            for voice in voices.iter_mut() {
+                if voice.position >= voice.frames
+                    && !voice.loop_key.is_empty()
+                    && !voice.release_after_loop
+                {
+                    // Keyed loops wrap immediately so the next mixed frame reads position 0 —
+                    // the boundary frame never outputs silence. Released loops fall through
+                    // and retire in the retain below (their last iteration plays out fully).
+                    voice.position = 0;
+                }
+            }
         }
 
-        voices.retain(|voice| voice.position < voice.frames);
+        voices.retain(|voice| {
+            voice.position < voice.frames
+                || (!voice.loop_key.is_empty() && !voice.release_after_loop)
+        });
         out[frames * channels..].fill(0.0);
         self.position_frames
             .fetch_add(frames as u64, Ordering::AcqRel);
@@ -418,5 +489,59 @@ mod tests {
         assert!(out.iter().all(|sample| sample.abs() <= 1.0));
         assert!(out[..5].iter().all(|sample| *sample > 0.9));
         assert!(out[5..].iter().all(|sample| *sample == 0.0));
+    }
+    #[test]
+    fn loop_voice_wraps_and_releases_after_current_iteration() {
+        let mixer = Mixer::new(1000, 1);
+        mixer.set_song(pcm(1000, 1, vec![0.0; 500]), 0.0);
+        mixer.play();
+        // A 10-frame loop keyed "keep42": after 25 rendered frames it must have wrapped
+        // (still audible past its own length).
+        mixer.trigger_loop("keep42", pcm(1000, 1, vec![1.0; 10]), 1.0);
+
+        let mut out = vec![0.0f32; 25];
+        mixer.render(&mut out);
+        assert!(
+            out.iter().all(|sample| *sample > 0.0),
+            "a wrapping loop is audible in every frame: {out:?}"
+        );
+
+        // Re-triggering the same key must not stack a second voice: with two voices the
+        // mixed sample would double (gain 1.0 + 1.0 clipped at 1.0 either way, so assert on
+        // the release behaviour instead — a released loop must fall silent after at most one
+        // full iteration, while an active one never does).
+        mixer.trigger_loop("keep42", pcm(1000, 1, vec![1.0; 10]), 1.0);
+        mixer.release_loop("keep42");
+        // The release takes effect at the loop boundary: after 11 more frames the voice must
+        // be retired regardless of where inside the iteration the release landed.
+        let mut tail = vec![1.0f32; 11];
+        mixer.render(&mut tail);
+        assert!(
+            tail.contains(&0.0),
+            "released loop must end at its iteration boundary: {tail:?}"
+        );
+        let mut after = vec![9.0f32; 4];
+        mixer.render(&mut after);
+        assert!(
+            after.iter().all(|sample| *sample == 0.0),
+            "the loop must stay retired: {after:?}"
+        );
+    }
+
+    #[test]
+    fn release_all_loops_drops_every_keyed_voice() {
+        let mixer = Mixer::new(1000, 1);
+        mixer.set_song(pcm(1000, 1, vec![0.0; 500]), 0.0);
+        mixer.play();
+        mixer.trigger_loop("a", pcm(1000, 1, vec![1.0; 8]), 1.0);
+        mixer.trigger_loop("b", pcm(1000, 1, vec![1.0; 8]), 1.0);
+        mixer.release_all_loops();
+
+        let mut out = vec![1.0f32; 12];
+        mixer.render(&mut out);
+        assert!(
+            out.iter().all(|sample| *sample == 0.0),
+            "release_all must silence every loop immediately: {out:?}"
+        );
     }
 }
