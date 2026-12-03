@@ -21,13 +21,14 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      # ubuntu-latest ships the Android SDK cmdline-tools preinstalled; the third-party
-      # setup-android action pins a dead cmdline-tools version and fails on the removed
-      # 'tools' package, so we use the runner's own SDK directly.
+      # ubuntu-latest ships the Android SDK preinstalled at $ANDROID_HOME (sdkmanager lives
+      # under cmdline-tools/latest/bin and is not on PATH); the third-party setup-android
+      # action pins a dead cmdline-tools version, so we use the runner's own SDK directly.
       - name: install ndk and platform
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "ndk;27.2.12479018" "platforms;android-37" "build-tools;36.0.0"
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "ndk;27.2.12479018" "platforms;android-37" "build-tools;36.0.0"
 
       - name: install rust android targets
         uses: dtolnay/rust-toolchain@stable
