@@ -46,9 +46,9 @@ object GameTheme {
     val LineGold = Color(0x99D9B45C)
 }
 
-/** Serif display face for the whole UI: a bundled subset of Sarasa Fixed Slab SC (Source Han
- * Serif derivative, OFL — license in assets/fonts/OFL-sarasa.txt). The platform serif falls
- * back to a sans design for CJK glyphs, which the arcade look cannot afford. */
+/** Serif display face for the whole UI: a bundled subset of LXGW Neo ZhiSong (霞鹜新致宋,
+ * IPA Font License — license in assets/fonts/IPA-LXGWNeoZhiSong.txt). The platform serif
+ * falls back to a sans design for CJK glyphs, which the arcade look cannot afford. */
 val GameSerif: FontFamily by lazy {
     FontFamily(
         androidx.compose.ui.text.font.Font(R.font.game_serif),
