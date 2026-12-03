@@ -843,11 +843,12 @@ private fun JudgementOverlay(
                     progress < 0.66f -> 1f
                     else -> 1f - (progress - 0.66f) / 0.34f
                 }.coerceIn(0f, 1f)
-                val risePx = progress * 60 * scale
+                val risePx = progress * 30 * scale
                 val cx = ox + flash.x * scale
-                // The flash sits slightly above the judgement line the object targeted; dual
-                // play therefore flashes upper-half judgements on the upper line.
-                val cy = oy + flash.y * scale - 110 * scale - risePx
+                // The flash anchors BELOW the judgement-point ring regardless of half (user
+                // decision, matching the original: captions never appear above the three
+                // points, even in the upper half). flash.y already is the ring's logical y.
+                val cy = oy + flash.y * scale + 52 * scale - risePx
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
