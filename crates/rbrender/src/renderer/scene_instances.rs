@@ -96,48 +96,71 @@ impl SceneInstanceBuilder {
     }
 }
 
-/// Lane-guide beams (レーンガイド): a soft vertical pillar marking a judgement slot that has an
-/// incoming object. The guides belong to the three top-object slots (the judgement zones above
-/// the judgement line): sampled original gameplay shows them only under those slots, never at
-/// positions along the judgement line itself, so only top objects (`note.top`) announce beams.
-/// The fade curve is not established, so this uses a three-strip approximation (soft edge, mid
-/// fill, bright core) — a hand-authored approximation, not a measured original fact. Objects
-/// already past their target point (`c0 <= 0`) no longer announce themselves.
+/// Lane-guide beams (TOP オブジェクトアシスト): a soft green pillar announcing a judgement
+/// point one beat before its object arrives, fading out over the beat after it passes (the
+/// timing was measured on the original by the user). Only top objects announce guides; the
+/// bottom fade toward the judgement line is a hand-authored stripe approximation.
+///
+/// Screen-y sign pointing from the judgement line toward the judgement-point ring of a half:
+/// the lower half's ring is up (-1), the upper half's is down (+1).
+fn toward_sign(lower: bool) -> f32 {
+    if lower {
+        -1.0
+    } else {
+        1.0
+    }
+}
+
 fn push_lane_guides(out: &mut Vec<Instance>, scene: &Scene, surface_srgb: bool) {
     // Keyed by screen half, not by the local flag: in dual play every object is local and the
     // guides must still split by the half the object actually flies in (`route_side` matches
     // the inverted local flag exactly in single play, so the two keyings are identical there).
-    let mut lanes: HashMap<(u8, i32), f32> = HashMap::new();
-    // Per-half approach list for the density rule below: every flying top object, regardless
-    // of which judgement point it targets.
-    let mut half_approaches: HashMap<u8, Vec<i32>> = HashMap::new();
+    //
+    // Timeline anchored at the arrival frame (c0 = 0), measured on the original by the user:
+    // the pillar pops in exactly one beat before arrival at full alpha and fades out linearly
+    // over the beat after the object passes — it never rides the whole flight. Objects that
+    // are still mid-approach more than a beat out contribute nothing; already-passed objects
+    // keep driving the fade-out tail. Because scene actors linger briefly after the line, the
+    // passed note remains in `scene.notes` for most of its fade-out window; once it drops out
+    // the alpha would be zero anyway at -beat.
+    let beat_frames = (3600.0 / scene.bpm.max(1.0)).ceil() as i32;
+    let mut lanes: HashMap<(u8, i32), Vec<i32>> = HashMap::new();
     for note in &scene.notes {
-        if !note.top || note.c0 <= 0 || note.head_done || note.target_x < 0 {
+        if !note.top || note.target_x < 0 {
             continue;
         }
-        half_approaches
-            .entry(note.route_side)
+        lanes
+            .entry((note.route_side, note.target_x))
             .or_default()
             .push(note.c0);
-        let key = (note.route_side, note.target_x);
-        let entry = lanes.entry(key).or_insert(note.c0 as f32);
-        *entry = entry.min(note.c0 as f32);
     }
-    // One-beat suppression (user decision): the assist exists to warn about lane targets in
-    // sparse sections — when another object of the same half follows or precedes within one
-    // beat, the approaching notes themselves are reminder enough and the pillar stays hidden.
-    // The c0 deltas between notes are time-invariant, so a guide cannot flicker on and off.
-    let beat_frames = (3600.0 / scene.bpm.max(1.0)).ceil() as i32;
-    for (&(half, ring_x), &c0_min) in &lanes {
-        let dense = half_approaches.get(&half).is_some_and(|approaches| {
-            approaches
-                .iter()
-                .any(|&c| c != c0_min as i32 && (c - c0_min as i32).abs() <= beat_frames)
-        });
-        if dense {
+    for ((half, ring_x), c0s) in &lanes {
+        // Envelope from the nearest relevant c0: the closest upcoming (or just passed) object.
+        // c0 positive = still approaching; negative = passed. Inside one beat before arrival
+        // the alpha is full; after the line it falls linearly to zero at -beat.
+        let Some(&c0) = c0s.iter().min_by_key(|&&c| {
+            if c >= 0 {
+                c // upcoming: nearest first
+            } else {
+                -c + beat_frames * 2 // passed objects sort after all upcoming ones
+            }
+        }) else {
+            continue;
+        };
+        let alpha_env = if c0 > beat_frames {
+            continue; // more than a beat out: nothing to announce yet
+        } else if c0 >= 0 {
+            // Fade in over the first third of the pre-beat window instead of popping in.
+            let since_appearance = (beat_frames - c0) as f32;
+            let ramp = (beat_frames as f32 / 3.0).max(4.0);
+            (since_appearance / ramp).min(1.0)
+        } else {
+            (1.0 + c0 as f32 / beat_frames as f32).max(0.0)
+        };
+        if alpha_env <= 0.01 {
             continue;
         }
-        let lower = half == 1;
+        let lower = *half == 1;
         let line = if lower {
             scene.geo.line_local as f32
         } else {
@@ -153,34 +176,43 @@ fn push_lane_guides(out: &mut Vec<Instance>, scene: &Scene, surface_srgb: bool) 
         if height < 4.0 {
             continue;
         }
-        let x = ring_x as f32;
+        let x = *ring_x as f32;
         // Original TOP-object-assist style (measured on a user capture): a wide translucent
         // green pillar reaching the judgement-point ring, a solid green up/down chevron near
         // the judgement line, and a second smaller chevron below it. The green is the arcade's
         // own — guides do not follow the side palette.
-        let green_soft = [0.25, 0.85, 0.25, 0.30];
+        let green_soft = [0.25, 0.85, 0.25, 0.22 * alpha_env];
         let green_solid = [0.30, 0.95, 0.20, 0.85];
-        // Pillar: soft fill plus two bright edge lines.
-        let center_y = (line + aux) / 2.0;
-        push_rect(
-            out,
-            x,
-            center_y,
-            64.0,
-            height,
-            0.0,
-            green_soft,
-            surface_srgb,
-        );
+        // Pillar: soft fill that fades out toward the judgement line (the tail the object
+        // flies away from), approximated with six slices of decreasing alpha since the
+        // pipeline only draws flat quads; bright edge lines full-height.
+        const SLICES: usize = 6;
+        let slice_h = height / SLICES as f32;
+        for i in 0..SLICES {
+            // Slice 0 sits at the judgement-line end (transparent), the last at the ring end.
+            let frac = i as f32 / (SLICES - 1) as f32;
+            let slice_alpha = green_soft[3] * (0.15 + 0.85 * frac * frac);
+            let center = line + toward_sign(lower) * slice_h * (i as f32 + 0.5);
+            push_rect(
+                out,
+                x,
+                center,
+                64.0,
+                slice_h + 1.0,
+                0.0,
+                [green_soft[0], green_soft[1], green_soft[2], slice_alpha],
+                surface_srgb,
+            );
+        }
         for edge in [-32.0f32, 32.0] {
             push_rect(
                 out,
                 x + edge,
-                center_y,
+                (line + aux) / 2.0,
                 2.0,
                 height,
                 0.0,
-                [0.45, 1.0, 0.45, 0.5],
+                [0.45, 1.0, 0.45, 0.35 * alpha_env],
                 surface_srgb,
             );
         }
@@ -216,7 +248,7 @@ fn push_lane_guides(out: &mut Vec<Instance>, scene: &Scene, surface_srgb: bool) 
                         green_solid[0],
                         green_solid[1],
                         green_solid[2],
-                        green_solid[3] * alpha,
+                        green_solid[3] * alpha * alpha_env,
                     ],
                     surface_srgb,
                     rot,
@@ -331,63 +363,70 @@ mod tests {
         }
     }
 
-    /// The lane guide belongs to the three top-object slots: an incoming top object announces
-    /// one guide (pillar fill + two edge lines + two chevrons of two bars each), bottom-line
-    /// objects and objects past their target do not. The judgement line itself never carries
-    /// a guide.
+    /// The lane guide belongs to the three top-object slots and runs on a one-beat timeline
+    /// anchored at arrival: invisible more than a beat out, full alpha within the final beat,
+    /// linear fade-out for one beat after passing. A guide is 6 pillar slices + 2 edge lines
+    /// + 4 chevron bars = 12 instances.
     #[test]
-    fn lane_guides_only_follow_incoming_top_objects() {
-        let top_incoming = scene_note(true, 384, 40);
-        let bottom_incoming = scene_note(false, 384, 40);
-        let top_past = scene_note(true, 384, -5);
+    fn lane_guides_follow_the_arrival_beat() {
+        // bpm 120 → one beat = 30 frames.
+        let far = scene_note(true, 384, 40); // more than a beat out: nothing yet
+        let near = scene_note(true, 384, 10); // inside the beat: pillar drawn (alpha ramps)
+        let passed_half = scene_note(true, 384, -15); // half a beat past: fading, still drawn
+        let passed_gone = scene_note(true, 384, -31); // past the fade-out: gone
 
         let mut out = Vec::new();
-        push_lane_guides(&mut out, &scene_with(vec![top_incoming]), false);
-        assert_eq!(
-            out.len(),
-            7,
-            "one incoming top object: pillar + edges + chevrons"
-        );
-
-        let mut out = Vec::new();
-        push_lane_guides(&mut out, &scene_with(vec![bottom_incoming]), false);
-        assert!(out.is_empty(), "bottom objects never announce a guide");
-
-        let mut out = Vec::new();
-        push_lane_guides(&mut out, &scene_with(vec![top_past]), false);
-        assert!(out.is_empty(), "objects past their target never announce");
-    }
-
-    /// One-beat suppression: when another object of the same half approaches within a beat,
-    /// the pillar stays hidden — the notes themselves are reminder enough (user decision).
-    #[test]
-    fn lane_guide_hidden_in_dense_sections() {
-        let sparse = scene_note(true, 384, 40);
-        let dense_a = scene_note(true, 128, 40);
-        // bpm 120 → one beat = 30 frames; c0 delta 20 sits inside the window.
-        let dense_b = scene_note(true, 640, 60);
-        // Far enough to be sparse again.
-        let far_b = scene_note(true, 640, 140);
-
-        let mut out = Vec::new();
-        push_lane_guides(&mut out, &scene_with(vec![dense_a, dense_b]), false);
-        assert!(out.is_empty(), "two objects within a beat announce nothing");
+        push_lane_guides(&mut out, &scene_with(vec![far]), false);
+        assert!(out.is_empty(), "more than a beat out announces nothing");
 
         out.clear();
-        push_lane_guides(&mut out, &scene_with(vec![sparse, far_b]), false);
-        assert_eq!(out.len(), 14, "both sparse objects keep their guides");
+        push_lane_guides(&mut out, &scene_with(vec![near]), false);
+        assert_eq!(out.len(), 12, "one beat out: full pillar with chevrons");
+
+        out.clear();
+        push_lane_guides(&mut out, &scene_with(vec![passed_half]), false);
+        assert_eq!(out.len(), 12, "fading tail still draws the full pillar");
+
+        out.clear();
+        push_lane_guides(&mut out, &scene_with(vec![passed_gone]), false);
+        assert!(out.is_empty(), "the fade-out ends one beat after passing");
+
+        // Bottom objects never announce anything, no matter the timing.
+        let bottom = scene_note(false, 384, 10);
+        out.clear();
+        push_lane_guides(&mut out, &scene_with(vec![bottom]), false);
+        assert!(out.is_empty(), "bottom objects never announce a guide");
     }
 
-    /// Same-half density only: an object of the other half does not suppress the guide.
+    /// Dense sections keep their guides — the assist repeats deliberately: a stream of close
+    /// notes fades each guide out into the next one's window, so the pillar effectively stays
+    /// lit as long as notes keep coming to that lane.
     #[test]
-    fn lane_guide_density_is_per_half() {
-        let mut lower = scene_note(true, 384, 40);
+    fn lane_guides_overlap_in_dense_sections() {
+        let first = scene_note(true, 128, 10);
+        let second = scene_note(true, 128, 25);
+        let other_lane = scene_note(true, 640, 20);
+
+        let mut out = Vec::new();
+        push_lane_guides(
+            &mut out,
+            &scene_with(vec![first, second, other_lane]),
+            false,
+        );
+        // Same-lane pair merges into one guide (12), the other lane adds its own (12).
+        assert_eq!(out.len(), 24, "merged same-lane guide plus the other lane");
+    }
+
+    /// Both halves drive their own guides independently.
+    #[test]
+    fn lane_guides_split_by_half() {
+        let mut lower = scene_note(true, 384, 10);
         lower.route_side = 1;
-        let mut upper = scene_note(true, 384, 50);
+        let mut upper = scene_note(true, 384, 12);
         upper.route_side = 0;
 
         let mut out = Vec::new();
         push_lane_guides(&mut out, &scene_with(vec![lower, upper]), false);
-        assert_eq!(out.len(), 14, "different halves do not suppress each other");
+        assert_eq!(out.len(), 24, "each half gets its own guide");
     }
 }
