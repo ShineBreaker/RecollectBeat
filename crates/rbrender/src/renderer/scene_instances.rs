@@ -108,15 +108,35 @@ fn push_lane_guides(out: &mut Vec<Instance>, scene: &Scene, surface_srgb: bool) 
     // guides must still split by the half the object actually flies in (`route_side` matches
     // the inverted local flag exactly in single play, so the two keyings are identical there).
     let mut lanes: HashMap<(u8, i32), f32> = HashMap::new();
+    // Per-half approach list for the density rule below: every flying top object, regardless
+    // of which judgement point it targets.
+    let mut half_approaches: HashMap<u8, Vec<i32>> = HashMap::new();
     for note in &scene.notes {
         if !note.top || note.c0 <= 0 || note.head_done || note.target_x < 0 {
             continue;
         }
+        half_approaches
+            .entry(note.route_side)
+            .or_default()
+            .push(note.c0);
         let key = (note.route_side, note.target_x);
         let entry = lanes.entry(key).or_insert(note.c0 as f32);
         *entry = entry.min(note.c0 as f32);
     }
-    for &(half, ring_x) in lanes.keys() {
+    // One-beat suppression (user decision): the assist exists to warn about lane targets in
+    // sparse sections — when another object of the same half follows or precedes within one
+    // beat, the approaching notes themselves are reminder enough and the pillar stays hidden.
+    // The c0 deltas between notes are time-invariant, so a guide cannot flicker on and off.
+    let beat_frames = (3600.0 / scene.bpm.max(1.0)).ceil() as i32;
+    for (&(half, ring_x), &c0_min) in &lanes {
+        let dense = half_approaches.get(&half).is_some_and(|approaches| {
+            approaches
+                .iter()
+                .any(|&c| c != c0_min as i32 && (c - c0_min as i32).abs() <= beat_frames)
+        });
+        if dense {
+            continue;
+        }
         let lower = half == 1;
         let line = if lower {
             scene.geo.line_local as f32
@@ -169,14 +189,17 @@ fn push_lane_guides(out: &mut Vec<Instance>, scene: &Scene, surface_srgb: bool) 
         // to the arm ends; the caret is mirror-symmetric, so the rotation sign convention does
         // not affect its shape. `toward_ring` is the screen-y sign of the ring direction.
         let toward_ring = if lower { -1.0f32 } else { 1.0 };
-        for (size, offset, alpha) in [(56.0f32, 30.0f32, 0.9), (38.0, 92.0, 0.65)] {
-            let cy = line + toward_ring * offset;
-            let tip_y = cy + toward_ring * size * 0.32;
-            let base_y = cy - toward_ring * size * 0.30;
+        // Chevrons climb the pillar toward the judgement-point ring instead of hugging the
+        // line: the big one a quarter of the way up, the small one past the middle. The arms
+        // spread wider than they drop so the tip reads sharp.
+        for (size, frac, alpha) in [(56.0f32, 0.26f32, 0.9), (38.0, 0.56, 0.65)] {
+            let cy = line + toward_ring * height * frac;
+            let tip_y = cy + toward_ring * size * 0.36;
+            let base_y = cy - toward_ring * size * 0.24;
             for sign in [-1.0f32, 1.0] {
                 let x0 = x;
                 let y0 = tip_y;
-                let x1 = x + sign * size * 0.52;
+                let x1 = x + sign * size * 0.62;
                 let y1 = base_y;
                 let cx = (x0 + x1) * 0.5;
                 let ccy = (y0 + y1) * 0.5;
@@ -333,5 +356,38 @@ mod tests {
         let mut out = Vec::new();
         push_lane_guides(&mut out, &scene_with(vec![top_past]), false);
         assert!(out.is_empty(), "objects past their target never announce");
+    }
+
+    /// One-beat suppression: when another object of the same half approaches within a beat,
+    /// the pillar stays hidden — the notes themselves are reminder enough (user decision).
+    #[test]
+    fn lane_guide_hidden_in_dense_sections() {
+        let sparse = scene_note(true, 384, 40);
+        let dense_a = scene_note(true, 128, 40);
+        // bpm 120 → one beat = 30 frames; c0 delta 20 sits inside the window.
+        let dense_b = scene_note(true, 640, 60);
+        // Far enough to be sparse again.
+        let far_b = scene_note(true, 640, 140);
+
+        let mut out = Vec::new();
+        push_lane_guides(&mut out, &scene_with(vec![dense_a, dense_b]), false);
+        assert!(out.is_empty(), "two objects within a beat announce nothing");
+
+        out.clear();
+        push_lane_guides(&mut out, &scene_with(vec![sparse, far_b]), false);
+        assert_eq!(out.len(), 14, "both sparse objects keep their guides");
+    }
+
+    /// Same-half density only: an object of the other half does not suppress the guide.
+    #[test]
+    fn lane_guide_density_is_per_half() {
+        let mut lower = scene_note(true, 384, 40);
+        lower.route_side = 1;
+        let mut upper = scene_note(true, 384, 50);
+        upper.route_side = 0;
+
+        let mut out = Vec::new();
+        push_lane_guides(&mut out, &scene_with(vec![lower, upper]), false);
+        assert_eq!(out.len(), 14, "different halves do not suppress each other");
     }
 }
