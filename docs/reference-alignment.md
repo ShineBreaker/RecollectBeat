@@ -13,7 +13,7 @@
 | 尾巴滞后跟随 | 尾端 = 头在 `duration` 前的位置（沿头自己的轨迹），飞行时身体生长、hold 时尾巴追头、身体回缩到 0 | viewer-core 按逻辑步记录头的像素轨迹，尾端取 `frame − lag` 的轨迹位置（`lag = min(lol, 一拍)`），宽度 = 头尾弦长（封顶 312px 贴图高） | 参考实现行为 + 钉住事实的逻辑推论：头钉住而身体不回缩的话尾巴会飞过判定线 |
 | 身体从入场点长出 | 反射对象的长条从源目标点生成，尾巴先不伸出、随轨迹逐渐生长；非反射对象同理从入场点长出 | 轨迹起始前的尾端钳制在头的首个记录位置（即入场点），身体宽度自然从 0 生长 | 与上同 |
 | 尾端 cap 位置 | 尾端 sprite 贴在身体实际的尾端 | viewer 渲染的尾端 sprite 与背景贴在 `tail_pos`，旋转用头尾弦方向 | 参考实现行为 |
-| switch 长条段状态 | 参考实现没有 switch 语义 | type 4 的 SO 点按到达时间切分身体。头部按下是相位链第 0 次转换，谱面点偶数 = 松开、奇数 = 新按下，±9 帧窗内执行并按 B 组窗口分级 JUST/GREAT/GOOD；漏点记 MISS 但链继续。所有实装谱面 lolength = 0：最后一个点即身体终点，无独立尾判；段内帧 15/25/35… 发 KEEP tick | 反编译 + objdump 逐指令裁决（`FUN_10159610`/`FUN_1016af00`/`FUN_10159e10`）+ K51，详见 workfile `research/switchlong-judgement-model.md` |
+| switch 长条段状态 | 参考实现没有 switch 语义 | type 4 的 SO 点按到达时间切分身体。头部按下是相位链第 0 次转换，谱面点偶数 = 松开、奇数 = 新按下，±9 帧窗内执行并按 B 组窗口分级 JUST/GREAT/GOOD；漏点在 due+12 帧记 MISS（lucy 实测，K87）但链继续。所有实装谱面 lolength = 0：最后一个点即身体终点，无独立尾判；段内帧 15/25/35… 发 KEEP tick | 反编译 + objdump 逐指令裁决（`FUN_10159610`/`FUN_1016af00`/`FUN_10159e10`）+ K51，详见 workfile `research/switchlong-judgement-model.md` |
 | 宽 note | 参考实现没有宽 note 语义 | `isset=1/2` 映射为原版 `obj_bigbang_small` 240px / `obj_bigbang_big` 360px 头部贴图，判定横向半宽同步为 120/180；其余对象沿用普通宽度 | 原版 `gmobject.ifs` 资源尺寸 + 全量 `.ply` 字段统计 |
 
 实现细节差异（不改变可观察行为）：参考实现用连续时间线性插值直接求 `pos(t − duration)`；
