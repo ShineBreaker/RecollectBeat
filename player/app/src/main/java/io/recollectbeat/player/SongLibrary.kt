@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import org.json.JSONObject
 import java.io.File
+import java.util.zip.ZipInputStream
 
 /**
  * Song library model and scanning. The package layout is `docs/chart-format.md` §2.6: one
@@ -55,8 +56,18 @@ data class SongEntry(
         if (requested != null && charts.containsKey(requested)) requested else preferredDiff()
 }
 
-/** Root of the imported library; songs live in per-song subdirectories. */
-fun songsDir(context: Context): File = File(context.getExternalFilesDir(null), "songs")
+/**
+ * Root of the imported library; songs live in per-song subdirectories.
+ *
+ * Private storage on purpose: HyperOS 3 (Android 16) rejects an app writing its own
+ * app-specific external dir (`Android/data/<pkg>`) with EACCES, so `getExternalFilesDir()`
+ * is unusable there. The private dir works on every device; SAF import below is the only
+ * sanctioned way in, which also matches how the arcade data is distributed.
+ */
+fun songsDir(context: Context): File = File(context.filesDir, "songs")
+
+/** Skin root: `atlas.json`/`atlas.png` plus `ui/<name>.png`, imported through SAF. */
+fun skinDir(context: Context): File = File(context.filesDir, "skin")
 
 private fun JSONObject.stringMap(key: String): Map<String, String> {
     val obj = optJSONObject(key) ?: return emptyMap()
@@ -164,6 +175,137 @@ fun importTree(context: Context, tree: Uri, dest: File): ImportResult {
         }
     }
     return ImportResult(packages.size, files, 0, errors)
+}
+
+/**
+ * Imports a zip archive. Every entry ending in `song.json` marks a package root; the flat files
+ * beside it (the format forbids nested files inside a package) are extracted into [dest] under a
+ * directory named after the package root. Works for a single package, a whole library, and an
+ * archive that wraps everything in extra directories, which is how release packs are shipped.
+ */
+fun importZip(context: Context, uri: Uri, dest: File): ImportResult {
+    // Pass 1: collect entry names so we can locate the package roots before writing anything.
+    val names = ArrayList<String>(512)
+    val scanError = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            ZipInputStream(input).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    names += entry.name
+                    zip.closeEntry()
+                }
+            }
+        } ?: return ImportResult(0, 0, 0, listOf("cannot open archive"))
+    }.exceptionOrNull()
+    if (scanError != null) return ImportResult(0, 0, 0, listOf("cannot read archive: ${scanError.message}"))
+
+    val roots = LinkedHashSet<String>()
+    for (name in names) {
+        if (name == "song.json") roots += "" else if (name.endsWith("/song.json")) {
+            roots += name.removeSuffix("song.json").trimEnd('/')
+        }
+    }
+    if (roots.isEmpty()) return ImportResult(0, 0, 0, listOf("no song.json in the archive"))
+
+    // Root directory -> destination name; later duplicates get a numeric suffix.
+    val targetOf = HashMap<String, String>(roots.size)
+    val used = HashSet<String>(roots.size)
+    for (root in roots) {
+        val base = if (root.isEmpty()) "imported" else sanitizeName(root.substringAfterLast('/'))
+        var name = base
+        var n = 2
+        while (!used.add(name)) name = "${base}_$n".also { n += 1 }
+        targetOf[root] = name
+    }
+
+    fun isUnsafe(name: String): Boolean =
+        name.startsWith('/') || name.contains("\\") || name.split('/').any { it == ".." }
+
+    // Pass 2: extract only the flat files that sit directly inside a package root.
+    var files = 0
+    val errors = mutableListOf<String>()
+    val copyError = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            ZipInputStream(input).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    if (entry.isDirectory) {
+                        zip.closeEntry()
+                        continue
+                    }
+                    val name = entry.name
+                    val fileName = name.substringAfterLast('/')
+                    val root = if (name.contains('/')) name.substringBeforeLast('/') else ""
+                    val target = targetOf[root]
+                    if (target == null || isUnsafe(name) || fileName != name.removePrefix("$root/") ||
+                        fileName.contains('/')
+                    ) {
+                        zip.closeEntry()
+                        continue
+                    }
+                    val out = File(File(dest, target), fileName)
+                    val failure = runCatching {
+                        out.parentFile?.mkdirs()
+                        out.outputStream().use { output -> zip.copyTo(output) }
+                    }.exceptionOrNull()
+                    if (failure == null) files += 1 else errors += "$name: ${failure.message}"
+                    zip.closeEntry()
+                }
+            }
+        }
+    }.exceptionOrNull()
+    if (copyError != null) errors += "read error: ${copyError.message}"
+    return ImportResult(roots.size, files, 0, errors)
+}
+
+/**
+ * Maps an archive/lookup name to a path under the skin root, or null when the entry is not part
+ * of a skin (the release pack has an extra wrapper directory, so only the tail decides).
+ * Accepted: `atlas.png`, `atlas.json`, `assets-manifest.json`, `ui/<name>.png`.
+ */
+private fun skinRelativePath(name: String): String? {
+    if (name.contains('\\') || name.startsWith('/')) return null
+    val parts = name.split('/').filter { it.isNotEmpty() }
+    if (parts.isEmpty() || parts.any { it == ".." || it == "." }) return null
+    val file = parts.last()
+    val parent = parts.getOrNull(parts.size - 2)
+    return when {
+        file == "atlas.png" || file == "atlas.json" || file == "assets-manifest.json" -> file
+        parent == "ui" && file.endsWith(".png") -> "ui/$file"
+        else -> null
+    }
+}
+
+/** Result of a skin import: how many files landed, plus per-entry problems. */
+data class SkinImport(val files: Int, val errors: List<String>)
+
+/** Imports a skin zip into [dest]; unknown entries are ignored so a stray file cannot break it. */
+fun importSkinZip(context: Context, uri: Uri, dest: File): SkinImport {
+    var files = 0
+    val errors = mutableListOf<String>()
+    val copyError = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            ZipInputStream(input).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    val relative = if (entry.isDirectory) null else skinRelativePath(entry.name)
+                    if (relative == null) {
+                        zip.closeEntry()
+                        continue
+                    }
+                    val out = File(dest, relative)
+                    val failure = runCatching {
+                        out.parentFile?.mkdirs()
+                        out.outputStream().use { output -> zip.copyTo(output) }
+                    }.exceptionOrNull()
+                    if (failure == null) files += 1 else errors += "${entry.name}: ${failure.message}"
+                    zip.closeEntry()
+                }
+            }
+        } ?: return SkinImport(0, listOf("cannot open archive"))
+    }.exceptionOrNull()
+    if (copyError != null) errors += "read error: ${copyError.message}"
+    return SkinImport(files, errors)
 }
 
 private fun sanitizeName(name: String): String =

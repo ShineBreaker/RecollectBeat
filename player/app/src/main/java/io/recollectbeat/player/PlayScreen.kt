@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
@@ -372,7 +370,6 @@ fun PlayScreen(
             Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
-                .windowInsetsPadding(WindowInsets.statusBars)
                 .padding(horizontal = 12.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
@@ -536,7 +533,6 @@ private fun Hud(state: HudState, modifier: Modifier = Modifier) {
         modifier
             .fillMaxWidth()
             .background(Color(0xB01A1410))
-            .windowInsetsPadding(WindowInsets.navigationBars)
             .padding(horizontal = 12.dp, vertical = 4.dp),
     ) {
         val fraction = (state.gauge.toFloat() / state.gaugeMax.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -1031,10 +1027,9 @@ private fun DebugOverlay(state: HudState, modifier: Modifier = Modifier) {
                         val result = withContext(Dispatchers.IO) {
                             runCatching {
                                 val json = RbPlayer.nativeDebugJson()
-                                // External files dir: readable over adb (the shell user is in
-                                // ext_data_rw) and from MTP; the private files dir is not.
-                                val base = context.getExternalFilesDir(null) ?: context.filesDir
-                                val dir = java.io.File(base, "debug-dumps").apply { mkdirs() }
+                                // Private dir: the app-specific external dir is unwritable on
+                                // HyperOS 3. Pull the file with `adb shell run-as` (debug builds).
+                                val dir = java.io.File(context.filesDir, "debug-dumps").apply { mkdirs() }
                                 val file = java.io.File(dir, "dump-${System.currentTimeMillis()}.json")
                                 file.writeText(json)
                                 file.name

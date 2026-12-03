@@ -80,12 +80,15 @@ private const val TAG = "RecollectBeat"
 private object UiBitmaps {
     private val cache = HashMap<String, ImageBitmap?>()
 
+    /** Drops every cached chrome bitmap so a freshly imported skin is picked up. */
+    fun clear() = cache.clear()
+
     /** Two-tier chrome lookup, same rule as the playfield atlas: the arcade export at
      * `files/skin/ui/<name>.png` (device-local, never bundled) wins over the committed
      * self-drawn `assets/ui/<name>.png`; a missing file falls through to the next tier. */
     fun load(context: Context, name: String): ImageBitmap? =
         cache.getOrPut(name) {
-            val export = java.io.File(context.getExternalFilesDir(null), "skin/ui/$name.png")
+            val export = java.io.File(skinDir(context), "ui/$name.png")
             if (export.isFile) {
                 runCatching { BitmapFactory.decodeFile(export.absolutePath)?.asImageBitmap() }.getOrNull()
                     ?: loadBundled(context, name)
@@ -330,22 +333,51 @@ fun SelectScreen(
         }
     }
 
+    // Both importers feed the same progress + log path.
+    fun runImport(work: () -> ImportResult) {
+        importing = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { work() }
+            importing = false
+            importLog = buildString {
+                append("${result.songs} songs, ${result.files} files")
+                if (result.errors.isNotEmpty()) {
+                    append(" — errors: ${result.errors.take(3).joinToString()}")
+                }
+            }
+            Log.i(TAG, "import: $importLog")
+            rescan()
+        }
+    }
+
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) runImport { importTree(context, uri, songsDir(context)) }
+    }
+    // Release packs ship as zip; the picker accepts any file so vendors that report
+    // application/octet-stream still show up.
+    val zipImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) runImport { importZip(context, uri, songsDir(context)) }
+    }
+    var importMenu by remember { mutableStateOf(false) }
+    val skinImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             importing = true
             scope.launch {
                 val result = withContext(Dispatchers.IO) {
-                    importTree(context, uri, songsDir(context))
+                    importSkinZip(context, uri, skinDir(context))
                 }
+                // Atlases live in native memory; reload so the new skin applies without a restart.
+                val skinLog = withContext(Dispatchers.IO) { installSkin(context) }
                 importing = false
                 importLog = buildString {
-                    append("${result.songs} songs, ${result.files} files")
+                    append("skin: ${result.files} files, $skinLog")
                     if (result.errors.isNotEmpty()) {
                         append(" — errors: ${result.errors.take(3).joinToString()}")
                     }
                 }
-                Log.i(TAG, "import: $importLog")
-                rescan()
+                Log.i(TAG, "skin import: $importLog")
+                // Chrome bitmaps are cached per name; drop them so the next frame reloads.
+                UiBitmaps.clear()
             }
         }
     }
@@ -409,8 +441,33 @@ fun SelectScreen(
             if (importing) {
                 CircularProgressIndicator(Modifier.height(20.dp).width(20.dp), strokeWidth = 2.dp)
             }
-            TextButton(onClick = { sfx?.play("open"); importer.launch(null) }, enabled = !importing) {
-                Text(if (importing) "Importing…" else "Import", color = GameTheme.Gold, fontFamily = GameSerif)
+            Box {
+                TextButton(
+                    onClick = { sfx?.play("open"); importMenu = true },
+                    enabled = !importing,
+                ) {
+                    Text(if (importing) "Importing…" else "Import", color = GameTheme.Gold, fontFamily = GameSerif)
+                }
+                DropdownMenu(expanded = importMenu, onDismissRequest = { importMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("从目录导入", fontFamily = GameSerif) },
+                        onClick = { importMenu = false; importer.launch(null) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("从压缩包导入", fontFamily = GameSerif) },
+                        onClick = {
+                            importMenu = false
+                            zipImporter.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("导入皮肤压缩包", fontFamily = GameSerif) },
+                        onClick = {
+                            importMenu = false
+                            skinImporter.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+                        },
+                    )
+                }
             }
             TextButton(onClick = { sfx?.play("open"); showSettings = true }) {
                 Text("设置", color = GameTheme.Gold, fontFamily = GameSerif)
@@ -952,7 +1009,7 @@ private fun EmptyLibrary() {
         )
         OrnamentDivider(Modifier.padding(horizontal = 60.dp))
         Text(
-            "点右上角 Import 选一个包含曲包的目录（每首歌一个子目录，含 song.json）。",
+            "点右上角 Import 导入曲包：可选一个含 song.json 的目录，或一个 zip 压缩包。",
             style = MaterialTheme.typography.bodyMedium,
             color = GameTheme.InkMuted,
         )
