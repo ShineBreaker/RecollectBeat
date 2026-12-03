@@ -308,5 +308,53 @@ fun importSkinZip(context: Context, uri: Uri, dest: File): SkinImport {
     return SkinImport(files, errors)
 }
 
+/**
+ * Sound pack import: extracts the `hit/` and `ui/` trees into `files/sfx/` (docs/assets.md).
+ * Archive layout tolerance mirrors the skin importer: entries may sit at the zip root or
+ * under one wrapping directory, so both `hit/<family>/just.ogg` and `<pack>/hit/...` work.
+ */
+fun importSfxZip(context: Context, uri: Uri, dest: File): SkinImport {
+    var files = 0
+    val errors = mutableListOf<String>()
+    val copyError = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            ZipInputStream(input).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    if (entry.isDirectory) {
+                        zip.closeEntry()
+                        continue
+                    }
+                    val normalized = entry.name.replace('\\', '/').trimStart('/')
+                    val tail = when {
+                        normalized.startsWith("hit/") || normalized.startsWith("ui/") -> normalized
+                        normalized.contains("/hit/") -> normalized.substringAfter("/hit/").let { "hit/$it" }
+                        normalized.contains("/ui/") -> normalized.substringAfter("/ui/").let { "ui/$it" }
+                        else -> null
+                    }
+                    if (tail == null || tail.endsWith('/')) {
+                        zip.closeEntry()
+                        continue
+                    }
+                    // Guard against path escape; the sfx tree has no business outside dest.
+                    if (tail.contains("..")) {
+                        zip.closeEntry()
+                        continue
+                    }
+                    val out = File(dest, tail)
+                    val failure = runCatching {
+                        out.parentFile?.mkdirs()
+                        out.outputStream().use { output -> zip.copyTo(output) }
+                    }.exceptionOrNull()
+                    if (failure == null) files += 1 else errors += "${entry.name}: ${failure.message}"
+                    zip.closeEntry()
+                }
+            }
+        } ?: return SkinImport(0, listOf("cannot open archive"))
+    }.exceptionOrNull()
+    if (copyError != null) errors += "read error: ${copyError.message}"
+    return SkinImport(files, errors)
+}
+
 private fun sanitizeName(name: String): String =
     name.replace(Regex("[/\\\\\\x00-\\x1f]"), "_").trim().ifBlank { "imported" }

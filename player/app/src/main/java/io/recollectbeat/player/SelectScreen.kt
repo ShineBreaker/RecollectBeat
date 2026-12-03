@@ -359,6 +359,24 @@ fun SelectScreen(
         if (uri != null) runImport { importZip(context, uri, songsDir(context)) }
     }
     var importMenu by remember { mutableStateOf(false) }
+    val sfxImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            importing = true
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    importSfxZip(context, uri, sfxDir(context))
+                }
+                importing = false
+                importLog = buildString {
+                    append("sfx: ${result.files} files")
+                    if (result.errors.isNotEmpty()) {
+                        append(" — errors: ${result.errors.take(3).joinToString()}")
+                    }
+                }
+                Log.i(TAG, "sfx import: $importLog")
+            }
+        }
+    }
     val skinImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             importing = true
@@ -466,6 +484,13 @@ fun SelectScreen(
                         onClick = {
                             importMenu = false
                             skinImporter.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("导入音效压缩包", fontFamily = GameSerif) },
+                        onClick = {
+                            importMenu = false
+                            sfxImporter.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
                         },
                     )
                 }
@@ -676,6 +701,7 @@ private fun SettingsDialog(
             // audio, page 3 calibration/debug. The arcade's page 3 is online-only content that
             // does not exist here, so the pages collapse to three.
             var page by remember { mutableStateOf(1) }
+            val context = LocalContext.current
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -868,6 +894,23 @@ private fun SettingsDialog(
                         PlayerSettings.SFX_VOLUME_MIN.toFloat()..PlayerSettings.SFX_VOLUME_MAX.toFloat(),
                     enabled = settings.hitSfxEnabled,
                 )
+
+                // Hit sound family picker: everything dropped under files/sfx/hit/ shows
+                // by bare name (docs/assets.md); empty dir collapses to the synth default.
+                val hitSounds = remember { scanHitSounds(context) }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    SettingsLabel("打击音效", Modifier.weight(1f))
+                    SelectMenuButton(
+                        label = "",
+                        value = settings.hitSound.ifEmpty { "默认" },
+                        options = listOf("" to "默认") + hitSounds.map { it to it },
+                        selected = settings.hitSound,
+                        onSelect = { onChange(settings.copy(hitSound = it)) },
+                    )
+                }
+                if (hitSounds.isEmpty()) {
+                    SettingsHint("把音效放进应用目录 sfx/hit/ 即可在此选择（目录为家族，单文件三档同音）")
+                }
 
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     SettingsLabel("正解音（判定音）", Modifier.weight(1f))

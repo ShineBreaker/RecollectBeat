@@ -253,3 +253,25 @@ cat ~/.local/share/recollectbeat/arcade-export/manifest.json
 - 复用边界与渲染说明：`viewer/docs/reuse.md`、`viewer/docs/hold-rendering.md`
 - 对拍方法与统计：`viewer/docs/verification.md`
 - 导出器：`viewer/scripts/export_assets.py`（统一入口）、`export_library.py`（曲包）
+
+## 音效目录契约（sfx）
+
+应用数据目录下的 `sfx/` 分两类，全部是用户可替换的外部音效（不进库）：
+
+```
+files/sfx/hit/<名字>/just.ogg|wav|mp3|flac   打击音效族：目录名即选择器显示名
+files/sfx/hit/<名字>/great.ogg …             （可选 good/long_on/long_loop/long_end/rival）
+files/sfx/hit/<名字>.ogg                     单文件快捷形态：三档判定共用同一文件
+files/sfx/ui/select.ogg                      UI 覆盖：文件名（去后缀）= 逻辑键
+```
+
+- **打击音效**：扫描 `sfx/hit/`。子目录按原版家族规则读取（`just/great/good` 三档，
+  缺失的档位回退 `just`）；单文件视为三档同音。原版 14 族对应
+  `clap/default1/electro2/hockey/japan/jinglebell/legacy1-5/pawapuro/tabletennis/tennis`。
+  `hit_correct`（JUST 正解音）与 `hit_damage` 不是原版家族的一部分，沿用合成音。
+- **UI 音效**：逻辑键 `select cycle confirm back error open close decide countdown result_in`。
+  `sfx/ui/<key>.<ext>` 存在即覆盖内置 Kenney CC0 音；原版参照映射（近似，凭文件名语义）：
+  select=sys_common_cursor / confirm=sys_common_ok / back=sys_common_cancel /
+  error=sys_common_ng / open=sys_window_open / close=sys_window_close /
+  decide=sys_decide_music / countdown=sys_stage_count / result_in=sys_vox_resultclear1。
+- 解码走 symphonia，容器格式不限（ogg/wav/mp3/flac 均可）；导出管线统一转 OGG。

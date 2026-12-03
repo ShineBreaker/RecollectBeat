@@ -38,6 +38,9 @@ data class PlayerSettings(
     val simBeamColor: Int = 0xFFC833,
     /** Skip the per-song READY panel and start playback immediately on entry. */
     val skipReadyPanel: Boolean = false,
+    /** Hit sound selection: empty = synthesized defaults; otherwise a name inside
+     *  `files/sfx/hit/` (family directory or single file, docs/assets.md). */
+    val hitSound: String = "",
 ) {
     /** Renderer scale for [noteSizeSteps]; viewer rule: scale = 1 + steps * 0.1. */
     val noteScale: Float
@@ -76,6 +79,7 @@ data class PlayerSettings(
                 simBeam = prefs.getBoolean("sim_beam", true),
                 simBeamColor = prefs.getInt("sim_beam_color", 0xFFC833),
                 skipReadyPanel = prefs.getBoolean("skip_ready_panel", false),
+                hitSound = prefs.getString("hit_sound", "") ?: "",
             )
         }
 
@@ -102,32 +106,107 @@ data class PlayerSettings(
             .putBoolean("sim_beam", simBeam)
             .putInt("sim_beam_color", simBeamColor)
             .putBoolean("skip_ready_panel", skipReadyPanel)
+            .putString("hit_sound", hitSound)
             .apply()
     }
 }
 
 private val HIT_SFX_KEYS = listOf("hit_just", "hit_great", "hit_good", "hit_correct")
+private val AUDIO_EXTS = setOf("ogg", "wav", "mp3", "flac", "m4a", "aac")
+
+/** Directory contract root for user sounds (docs/assets.md). */
+fun sfxDir(context: Context): File = File(context.filesDir, "sfx")
 
 /**
- * Unpacks the synthesized judgement WAVs into `filesDir/hit_sfx/` (skipping files whose size
- * already matches) and installs them in the native mixer. Native decoding happens on the calling
- * thread, so call this from an IO dispatcher.
+ * Hit sound choices in `files/sfx/hit/`: every entry — family directory or single audio
+ * file — shows by name without extension (docs/assets.md). Sorted, case-insensitive.
  */
-fun installHitSfx(context: Context): String {
-    val dir = File(context.filesDir, "hit_sfx").apply { mkdirs() }
-    val keys = ArrayList<String>(HIT_SFX_KEYS.size)
-    val paths = ArrayList<String>(HIT_SFX_KEYS.size)
-    for (key in HIT_SFX_KEYS) {
-        val asset = "sfx/game/$key.wav"
-        val out = File(dir, "$key.wav")
-        runCatching {
-            val bytes = context.assets.open(asset).use { it.readBytes() }
-            if (!out.isFile || out.length() != bytes.size.toLong()) {
-                out.outputStream().use { it.write(bytes) }
+fun scanHitSounds(context: Context): List<String> {
+    val root = File(sfxDir(context), "hit")
+    if (!root.isDirectory) return emptyList()
+    return root.listFiles()
+        ?.filter { entry ->
+            when {
+                entry.isDirectory -> entry.listFiles()?.any {
+                    it.extension.lowercase() in AUDIO_EXTS
+                } == true
+                else -> entry.extension.lowercase() in AUDIO_EXTS
             }
-            keys += key
-            paths += out.absolutePath
-        }.onFailure { Log.w(TAG, "hit sfx missing: $asset", it) }
+        }
+        ?.map { it.nameWithoutExtension }
+        ?.distinct()
+        ?.sortedWith(String.CASE_INSENSITIVE_ORDER)
+        ?: emptyList()
+}
+
+/** Resolves the grade variant inside a family entry: exact stem first, `just` fallback,
+ *  the family's single file last. A lone file entry answers every grade itself. */
+private fun hitVariant(root: File, name: String, grade: String): File? {
+    val dir = File(root, name)
+    if (dir.isDirectory) {
+        for (stem in listOf(grade, "just")) {
+            for (ext in AUDIO_EXTS) {
+                val candidate = File(dir, "$stem.$ext")
+                if (candidate.isFile) return candidate
+            }
+        }
+        return dir.listFiles()?.firstOrNull { it.extension.lowercase() in AUDIO_EXTS }
+    }
+    for (ext in AUDIO_EXTS) {
+        val candidate = File(root, "$name.$ext")
+        if (candidate.isFile) return candidate
+    }
+    return null
+}
+
+/**
+ * Installs judgement sounds in the native mixer: the selected family from `files/sfx/hit/`
+ * when set and present, otherwise the bundled synthesized WAVs. `hit_correct` always comes
+ * from the synth bank (the arcade families have no such layer, docs/assets.md). Native
+ * decoding happens on the calling thread, so call this from an IO dispatcher.
+ */
+fun installHitSfx(context: Context, hitSound: String = ""): String {
+    val keys = ArrayList<String>()
+    val paths = ArrayList<String>()
+    val hitRoot = File(sfxDir(context), "hit")
+    val family = hitSound.takeIf { it.isNotEmpty() }?.takeIf { hitVariant(hitRoot, it, "just") != null }
+    if (family != null) {
+        for ((key, grade) in listOf("hit_just" to "just", "hit_great" to "great", "hit_good" to "good")) {
+            hitVariant(hitRoot, family, grade)?.let {
+                keys += key
+                paths += it.absolutePath
+            }
+        }
+        // correct accent: the family's `long_on` is closer to the arcade feel than silence is
+        // not — but the original never layers it on JUST, so the synth correct stays below.
+    }
+    if (keys.size < 3) {
+        keys.clear()
+        paths.clear()
+        val dir = File(context.filesDir, "hit_sfx").apply { mkdirs() }
+        for (key in listOf("hit_just", "hit_great", "hit_good")) {
+            val asset = "sfx/game/$key.wav"
+            val out = File(dir, "$key.wav")
+            runCatching {
+                val bytes = context.assets.open(asset).use { it.readBytes() }
+                if (!out.isFile || out.length() != bytes.size.toLong()) {
+                    out.outputStream().use { it.write(bytes) }
+                }
+                keys += key
+                paths += out.absolutePath
+            }.onFailure { Log.w(TAG, "hit sfx missing: $asset", it) }
+        }
+    }
+    // hit_correct is always the synthesized accent.
+    runCatching {
+        val dir = File(context.filesDir, "hit_sfx").apply { mkdirs() }
+        val out = File(dir, "hit_correct.wav")
+        val bytes = context.assets.open("sfx/game/hit_correct.wav").use { it.readBytes() }
+        if (!out.isFile || out.length() != bytes.size.toLong()) {
+            out.outputStream().use { it.write(bytes) }
+        }
+        keys += "hit_correct"
+        paths += out.absolutePath
     }
     if (keys.isEmpty()) return """{"ok":false,"error":"no hit sfx assets"}"""
     return RbPlayer.nativeInstallHitSfx(keys.toTypedArray(), paths.toTypedArray())
@@ -191,15 +270,27 @@ class SfxPlayer(context: Context, private val enabled: () -> Boolean) {
         // aapt compresses .ogg assets, so openFd cannot hand out a raw descriptor; unpack each
         // sound to the cache once (content-hash not needed: assets only change with the APK).
         val unpackDir = java.io.File(context.cacheDir, "sfx").apply { mkdirs() }
+        // User overrides in files/sfx/ui/<key>.<ext> win over the bundled sound
+        // (docs/assets.md); any symphonia-free container SoundPool can decode works.
+        val overrideDir = java.io.File(context.filesDir, "sfx/ui")
+        val overrideExts = listOf("ogg", "wav", "mp3", "m4a", "aac", "flac")
         for ((key, file) in SFX_FILES) {
             runCatching {
-                val out = java.io.File(unpackDir, file.substringAfterLast('/'))
-                if (!out.isFile || out.length() == 0L) {
-                    context.assets.open(file).use { input ->
-                        out.outputStream().use { output -> input.copyTo(output) }
+                val override = overrideExts
+                    .map { java.io.File(overrideDir, "$key.$it") }
+                    .firstOrNull { it.isFile && it.length() > 0 }
+                val path = if (override != null) {
+                    override.absolutePath
+                } else {
+                    val out = java.io.File(unpackDir, file.substringAfterLast('/'))
+                    if (!out.isFile || out.length() == 0L) {
+                        context.assets.open(file).use { input ->
+                            out.outputStream().use { output -> input.copyTo(output) }
+                        }
                     }
+                    out.absolutePath
                 }
-                ids[key] = pool.load(out.absolutePath, 1)
+                ids[key] = pool.load(path, 1)
                 ids[key]?.let { ready[it] = key }
             }.onFailure { Log.w(TAG, "sfx missing: $file") }
         }

@@ -234,9 +234,9 @@ fun PlayScreen(
     LaunchedEffect(songDir, difficulty) { loadSong() }
 
     // Native hit-sound decoding is not free; unpack/install on IO before the chart can start.
-    LaunchedEffect(Unit) {
+    LaunchedEffect(settings.hitSound) {
         val reply = withContext(Dispatchers.IO) {
-            runCatching { installHitSfx(context) }
+            runCatching { installHitSfx(context, settings.hitSound) }
                 .getOrElse { "{\"ok\":false,\"error\":\"${it.message}\"}" }
         }
         Log.i(TAG, "installHitSfx: $reply")
