@@ -195,10 +195,15 @@ impl Renderer {
         let adapter = pollster::block_on(request_adapter(instance, &surface)).map_err(|e| {
             RenderInitError::NoAdapter(format!("no Vulkan/GLES adapter for this surface ({e})"))
         })?;
+        // The adapter's own limits: `downlevel_defaults` pins textures to 2048px, which is
+        // smaller than flagship phone screens (2712px) and the arcade atlas height (8192px) —
+        // surface configure then fails validation and the renderer aborts. GLES3 hardware
+        // universally exposes at least 4096-16384, so the device limits stay compatible with
+        // the single pipeline description either way.
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("rbrender"),
             required_features: wgpu::Features::empty(),
-            required_limits: wgpu::Limits::downlevel_defaults(),
+            required_limits: adapter.limits(),
             ..Default::default()
         }))
         .map_err(|e| RenderInitError::Device(format!("device request: {e}")))?;
