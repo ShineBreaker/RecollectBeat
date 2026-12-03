@@ -53,6 +53,10 @@ pub enum Command {
     SetMultiFxClassic(bool),
     /// Lane-guide beams announcing incoming objects per judgement slot.
     SetLaneGuide(bool),
+    SetBeam {
+        enabled: bool,
+        color: [f32; 3],
+    },
     /// Decoded note/judgement skin; applies immediately and to every future presenter.
     SetSkin(Box<crate::skin::DecodedSkin>),
     /// Build the full debug snapshot on the render thread (it owns the session and the
@@ -108,28 +112,38 @@ pub fn sfx_config() -> session::SfxConfig {
 /// Renderer-side visual options (note scale, multi-fx ring style, lane guides). Kept in a static
 /// for the same reason as the skin: surface rotation/recreation rebuilds the renderer, and the
 /// replacement presenter must not silently lose the user's settings.
+impl Default for VisualConfig {
+    fn default() -> Self {
+        Self {
+            object_scale: 1.0,
+            multi_fx_classic: false,
+            lane_guide: true,
+            beam_enabled: true,
+            beam_color: [1.0, 0.78, 0.20],
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct VisualConfig {
     pub object_scale: f32,
     pub multi_fx_classic: bool,
     pub lane_guide: bool,
+    pub beam_enabled: bool,
+    pub beam_color: [f32; 3],
 }
 
 static VISUAL_CONFIG: Mutex<VisualConfig> = Mutex::new(VisualConfig {
     object_scale: 1.0,
     multi_fx_classic: false,
     lane_guide: true,
+    beam_enabled: true,
+    beam_color: [1.0, 0.78, 0.20],
 });
+// Note: field order above matches the struct declaration; both mirror `VisualConfig::default()`.
 
 fn install_visual_config(presenter: &mut Presenter) {
-    let config = VISUAL_CONFIG
-        .lock()
-        .map(|guard| *guard)
-        .unwrap_or(VisualConfig {
-            object_scale: 1.0,
-            multi_fx_classic: false,
-            lane_guide: true,
-        });
+    let config = VISUAL_CONFIG.lock().map(|guard| *guard).unwrap_or_default();
     presenter.renderer.set_object_scale(config.object_scale);
     presenter
         .renderer
@@ -401,6 +415,10 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                     } else {
                         vec![128.0, 384.0, 640.0]
                     };
+                    // Judgement-line palette follows the chart side the player is on: blue-side
+                    // solo play turns the lower (local) line blue, red-side keeps it pink. Dual
+                    // always runs the versus layout (upper blue / lower pink).
+                    let lower_red = player_side != 0;
                     match Session::new(loaded, player_side, hi_speed, audio) {
                         Ok(mut fresh) => {
                             fresh.set_sfx_config(sfx_config());
@@ -408,6 +426,7 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                                 let (width, height) = current.size();
                                 fresh.set_surface(width, height);
                                 current.renderer.set_ring_xs(ring_xs);
+                                current.renderer.set_half_red(false, lower_red);
                             }
                             info!("song loaded: {}", summary);
                             session = Some(fresh);
@@ -469,6 +488,17 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                         current.renderer.set_lane_guide(enabled);
                     }
                 }
+                Ok(Command::SetBeam { enabled, color }) => {
+                    if let Ok(mut guard) = VISUAL_CONFIG.lock() {
+                        guard.beam_enabled = enabled;
+                        guard.beam_color = color;
+                    }
+                    if let Some(current) = presenter.as_mut() {
+                        current
+                            .renderer
+                            .set_beam_color(if enabled { Some(color) } else { None });
+                    }
+                }
                 Ok(Command::SetSfxConfig(config)) => {
                     if let Ok(mut guard) = SFX_CONFIG.lock() {
                         *guard = config;
@@ -516,14 +546,7 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                             .to_string()
                         },
                     );
-                    let visual = VISUAL_CONFIG
-                        .lock()
-                        .map(|guard| *guard)
-                        .unwrap_or(VisualConfig {
-                            object_scale: 1.0,
-                            multi_fx_classic: false,
-                            lane_guide: true,
-                        });
+                    let visual = VISUAL_CONFIG.lock().map(|guard| *guard).unwrap_or_default();
                     let skin_loaded = SKIN.lock().ok().is_some_and(|guard| guard.is_some());
                     let session_value: serde_json::Value =
                         serde_json::from_str(&session_json).unwrap_or(serde_json::Value::Null);

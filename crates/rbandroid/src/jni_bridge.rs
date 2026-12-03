@@ -274,6 +274,24 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetLaneGuide<'loc
     shell::send(Command::SetLaneGuide(enabled));
 }
 
+/// Simultaneous-beam visibility and colour (RGB in 0-255). Hidden when `enabled` is false.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetBeam<'local>(
+    _env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    enabled: jboolean,
+    r: jint,
+    g: jint,
+    b: jint,
+) {
+    let color = [
+        (r.clamp(0, 255) as f32) / 255.0,
+        (g.clamp(0, 255) as f32) / 255.0,
+        (b.clamp(0, 255) as f32) / 255.0,
+    ];
+    shell::send(Command::SetBeam { enabled, color });
+}
+
 /// Simultaneous-press ring style: flat gold ring or the classic radiance variant.
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetMultiFxClassic<'local>(
