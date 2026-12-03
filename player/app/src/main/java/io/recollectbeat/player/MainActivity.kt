@@ -2,7 +2,6 @@ package io.recollectbeat.player
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
@@ -57,11 +56,8 @@ fun RecollectBeatApp() {
         )
 
         is Screen.Play -> {
-            // Hardware back stops playback and returns to select.
-            BackHandler {
-                RbPlayer.nativeStop()
-                screen = Screen.Select
-            }
+            // Back handling lives inside PlayScreen: mid-song it opens the pause menu,
+            // elsewhere it exits to select.
             PlayScreen(
                 settings = settings,
                 onSettings = { next ->

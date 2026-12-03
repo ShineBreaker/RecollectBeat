@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.WindowInsets
@@ -24,6 +25,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -202,6 +204,9 @@ fun PlayScreen(
     val consumedFlashes = remember { mutableSetOf<String>() }
     var flashes by remember { mutableStateOf<List<JudgementFlash>>(emptyList()) }
     var pausedByLifecycle by remember { mutableStateOf(false) }
+    // Retrying from the pause menu reloads the chart and starts it straight away, skipping
+    // the READY panel regardless of the "don't remind" setting.
+    var retryAutoPlay by remember { mutableStateOf(false) }
 
     fun loadSong() {
         load = LoadState.Loading
@@ -252,8 +257,9 @@ fun PlayScreen(
     // Renderer/session commands only land once the song is loaded; re-run when values change.
     val songReady = load is LoadState.Ready
     // "下次不再提醒" for the READY panel: once the chart is loaded, start playback immediately.
-    LaunchedEffect(songReady, settings.skipReadyPanel, hud?.phase) {
-        if (songReady && settings.skipReadyPanel && hud?.phase == Phase.READY) {
+    LaunchedEffect(songReady, settings.skipReadyPanel, hud?.phase, retryAutoPlay) {
+        if (songReady && (settings.skipReadyPanel || retryAutoPlay) && hud?.phase == Phase.READY) {
+            retryAutoPlay = false
             sfx?.play("countdown")
             RbPlayer.nativePlay()
         }
@@ -323,15 +329,28 @@ fun PlayScreen(
                     RbPlayer.nativePause()
                     pausedByLifecycle = true
                 }
-                Lifecycle.Event.ON_RESUME -> if (pausedByLifecycle) {
-                    pausedByLifecycle = false
-                    RbPlayer.nativeResume()
-                }
+                // Coming back from the background does NOT resume playback: the pause menu
+                // is up (the game stayed paused) and the player taps 继续 explicitly.
+                Lifecycle.Event.ON_RESUME -> pausedByLifecycle = false
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // The pause menu is the same in debug and normal mode: the back key pauses mid-song (or
+    // resumes when the menu is already up) instead of dropping the run.
+    val phase = hud?.phase
+    androidx.activity.compose.BackHandler(enabled = phase == Phase.PLAYING) {
+        RbPlayer.nativePause()
+    }
+    androidx.activity.compose.BackHandler(enabled = phase == Phase.PAUSED) {
+        RbPlayer.nativeResume()
+    }
+    androidx.activity.compose.BackHandler(enabled = phase != Phase.PLAYING && phase != Phase.PAUSED) {
+        RbPlayer.nativeStop()
+        onExit()
     }
 
     val song = (load as? LoadState.Ready)?.song
@@ -375,6 +394,26 @@ fun PlayScreen(
                     modifier = Modifier.padding(start = 8.dp),
                 )
             }
+            if (hud?.phase == Phase.PLAYING) {
+                // Circled pause button — a bare glyph in the marquee was too easy to miss.
+                Surface(
+                    modifier = Modifier
+                        .padding(start = 10.dp)
+                        .size(34.dp)
+                        .clickable { RbPlayer.nativePause() },
+                    shape = androidx.compose.foundation.shape.CircleShape,
+                    color = Color(0xB01A1410),
+                    border = androidx.compose.foundation.BorderStroke(1.5.dp, GameTheme.Gold),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            "⏸",
+                            color = GameTheme.GoldBright,
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                    }
+                }
+            }
         }
         if (hud?.phase == Phase.PLAYING || hud?.phase == Phase.PAUSED) {
             JudgementOverlay(
@@ -409,6 +448,56 @@ fun PlayScreen(
                     ResultCard(it, Modifier.align(Alignment.Center).padding(24.dp), songId, difficulty, sfx, onExit)
                 }
                 Phase.PLAYING, Phase.PAUSED -> Unit
+            }
+        }
+        if (hud?.phase == Phase.PAUSED) {
+            PauseMenu(
+                onResume = { RbPlayer.nativeResume() },
+                onRetry = {
+                    retryAutoPlay = true
+                    loadSong()
+                },
+                onExit = {
+                    sfx?.play("back")
+                    RbPlayer.nativeStop()
+                    onExit()
+                },
+            )
+        }
+    }
+}
+
+/** Pause menu shared by normal and debug mode: the field dims and a centred card offers
+ * continue / retry / exit. The game itself is already paused natively when this shows. */
+@Composable
+private fun PauseMenu(onResume: () -> Unit, onRetry: () -> Unit, onExit: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color(0xA0000000)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Card {
+            Column(
+                Modifier.padding(horizontal = 36.dp, vertical = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text(
+                    "PAUSED",
+                    fontFamily = GameSerif,
+                    color = GameTheme.GoldBright,
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+                Button(onClick = onResume, modifier = Modifier.fillMaxWidth()) {
+                    Text("继续")
+                }
+                OutlinedButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
+                    Text("重试")
+                }
+                OutlinedButton(onClick = onExit, modifier = Modifier.fillMaxWidth()) {
+                    Text("返回")
+                }
             }
         }
     }
