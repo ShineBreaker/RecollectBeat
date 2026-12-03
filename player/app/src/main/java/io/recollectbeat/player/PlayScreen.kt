@@ -820,7 +820,9 @@ private fun JudgementOverlay(
         val ox = 0f
         val oy = h - PLAY_H * scale
         val density = androidx.compose.ui.platform.LocalDensity.current
-        val fontSize = with(density) { (30 * scale).sp }
+        // Judgement captions measure small on the original (roughly a third of a lane width);
+        // the text must never wrap — a two-line MISS is strictly worse than a small one.
+        val fontSize = with(density) { (20 * scale).sp }
         flashes.forEach { flash ->
             key(flash.key) {
                 val anim = remember { androidx.compose.animation.core.Animatable(0f) }
@@ -858,13 +860,15 @@ private fun JudgementOverlay(
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                         fontSize = fontSize,
                         textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .graphicsLayer {
-                                translationX = cx - with(density) { 120.dp.toPx() } / 2f
+                                translationX = cx - with(density) { 160.dp.toPx() } / 2f
                                 translationY = cy
                             }
-                            .width(120.dp),
+                            .width(160.dp),
                     )
                 }
             }
