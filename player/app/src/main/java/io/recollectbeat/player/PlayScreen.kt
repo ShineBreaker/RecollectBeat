@@ -528,7 +528,7 @@ private fun FailureCard(message: String, modifier: Modifier = Modifier, onRetry:
 private fun Hud(state: HudState, modifier: Modifier = Modifier) {
     // Bottom strip mirroring the original's HUD band (docs/ui-design.md section C): the CLEAR
     // GAUGE bar with its percentage and the five judgement counters, compact and translucent.
-    val mono = FontFamily.Monospace
+    val mono = GameSerif
     Column(
         modifier
             .fillMaxWidth()
@@ -669,7 +669,7 @@ private fun ReadyPanel(
                 ) { Text("−") }
                 Text(
                     " ×%.1f ".format(settings.hiSpeed),
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GameSerif,
                     color = GameTheme.GoldBright,
                     style = MaterialTheme.typography.titleMedium,
                 )
@@ -882,7 +882,7 @@ private fun ResultRow(label: String, value: String, valueColor: Color = GameThem
                 modifier = Modifier.weight(1f),
                 textAlign = TextAlign.End,
                 style = MaterialTheme.typography.bodyMedium,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GameSerif,
                 color = valueColor,
             )
         }

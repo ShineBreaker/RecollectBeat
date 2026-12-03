@@ -166,6 +166,10 @@ title x 0.444-0.901 y 0.158-0.283、artist y 0.362-0.487、orb x 0.736-0.901 y 0
 因此客户端的 Compose 偏移只有一套，两边贴图都不会错位。改动 SVG 布局时必须保持这个契约，
 改完跑 `guix shell python python-pillow -- python3 player/scripts/rasterize-ui.py` 重新栅格化。
 
+详情面板 `main_base` 同理（752×270 下测得）：框列 x 0.352-0.658，BPM y 0.093-0.170、
+MUSIC y 0.241-0.348、ARTIST y 0.419-0.526、DIFFICULTY y 0.596-0.904（内分隔线 y 0.681）。
+文本竖直居中、靠左显示，超长走 marquee 滚动——不裁省略号。
+
 覆盖链（每一级缺失落下一级）：
 
 ```

@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -419,10 +420,11 @@ fun SelectScreen(
             bpmLoading = false
         }
     }
+    // The main_base bitmap prints its own "BPM" label, so the slot carries the value only.
     val bpmText = when {
-        bpmLoading -> "BPM …"
-        detailBpm != null -> "BPM $detailBpm"
-        else -> "BPM —"
+        bpmLoading -> "…"
+        detailBpm != null -> "$detailBpm"
+        else -> "—"
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -1031,6 +1033,12 @@ private fun DetailPanel(
     BoxWithConstraints(modifier.clipToBounds()) {
         val w = maxWidth
         val h = maxHeight
+        // Text is sized from the box, not from a fixed sp: the card keeps the bitmap aspect, so
+        // a fixed size overflows the dashed frames on high-density phones (and looked tiny on
+        // the 3K tablet). 9.8% of the card height is the frame height's comfortable fill.
+        val titleSize = with(androidx.compose.ui.platform.LocalDensity.current) { (h * 0.062f).toSp() }
+        val artistSize = with(androidx.compose.ui.platform.LocalDensity.current) { (h * 0.056f).toSp() }
+        val bpmSize = with(androidx.compose.ui.platform.LocalDensity.current) { (h * 0.048f).toSp() }
         if (base != null) {
             Image(
                 bitmap = base,
@@ -1072,41 +1080,75 @@ private fun DetailPanel(
                 }
             }
         }
-        // BPM slot: left 42.5%, top 9.3%, width 21%.
-        Text(
-            bpmText,
-            style = MaterialTheme.typography.bodySmall,
-            fontFamily = FontFamily.Monospace,
-            color = GameTheme.InkLight,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.offset(x = w * 0.425f, y = h * 0.093f).width(w * 0.21f),
-        )
-        // Title slot: left 37%, top 24.1%, width 27%.
-        Text(
-            song?.title ?: "",
-            style = MaterialTheme.typography.titleSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.offset(x = w * 0.37f, y = h * 0.241f).width(w * 0.27f),
-        )
-        // Artist slot: left 37%, top 41.9%.
-        Text(
-            song?.artist ?: "",
-            style = MaterialTheme.typography.bodySmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.offset(x = w * 0.37f, y = h * 0.419f).width(w * 0.27f),
-        )
-        // Orb band: left 35.2%, top 68.1%, width 29.5%, height 22.3% — three slots, H/WH interleave.
+        // Slots measured on the original main_base (752x270): frame column x 0.352-0.658;
+        // BPM y 0.093-0.170, MUSIC y 0.241-0.348, ARTIST y 0.419-0.526, DIFFICULTY y 0.596-0.904.
+        // Both skins share this geometry (docs/assets.md).
         Box(
             Modifier
-                .offset(x = w * 0.352f, y = h * 0.681f)
-                .width(w * 0.295f)
-                .height(h * 0.223f)
+                .offset(x = w * 0.352f, y = h * 0.093f)
+                .width(w * 0.306f)
+                .height(h * 0.077f),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text(
+                bpmText,
+                fontSize = bpmSize,
+                color = GameTheme.ArcadeInk,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                // The bitmap prints "BPM |" at the frame's left; the value starts after it.
+                modifier = Modifier.padding(start = 52.dp),
+            )
+        }
+        Box(
+            Modifier
+                .offset(x = w * 0.352f, y = h * 0.241f)
+                .width(w * 0.306f)
+                .height(h * 0.107f),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text(
+                song?.title ?: "",
+                fontSize = titleSize,
+                color = GameTheme.ArcadeInk,
+                maxLines = 1,
+                overflow = TextOverflow.Clip,
+                modifier = Modifier
+                    .padding(start = 10.dp)
+                    .basicMarquee(),
+            )
+        }
+        Box(
+            Modifier
+                .offset(x = w * 0.352f, y = h * 0.419f)
+                .width(w * 0.306f)
+                .height(h * 0.107f),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text(
+                song?.artist ?: "",
+                fontSize = artistSize,
+                color = GameTheme.ArcadeInk,
+                maxLines = 1,
+                overflow = TextOverflow.Clip,
+                modifier = Modifier
+                    .padding(start = 10.dp)
+                    .basicMarquee(),
+            )
+        }
+        // Difficulty frame y 0.596-0.904: three orb slots, H/WH interleave.
+        Box(
+            Modifier
+                .offset(x = w * 0.352f, y = h * 0.596f)
+                .width(w * 0.306f)
+                .height(h * 0.308f)
                 .clickable(onClick = onCycle),
         ) {
-            DifficultySlots(song, diff, Modifier.fillMaxSize())
+            DifficultySlots(
+                song,
+                diff,
+                Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 4.dp),
+            )
         }
         // DECIDE: right 2%, bottom 5%, width 28.5%, height 29.6%.
         Box(
@@ -1257,6 +1299,12 @@ private fun SongCard(
     ) {
         val w = maxWidth
         val h = maxHeight
+        // Text is sized from the box, not from a fixed sp: the card keeps the bitmap aspect, so
+        // a fixed size overflows the dashed frames on high-density phones (and looked tiny on
+        // the 3K tablet). 9.8% of the card height is the frame height's comfortable fill.
+        val titleSize = with(androidx.compose.ui.platform.LocalDensity.current) { (h * 0.062f).toSp() }
+        val artistSize = with(androidx.compose.ui.platform.LocalDensity.current) { (h * 0.056f).toSp() }
+        val bpmSize = with(androidx.compose.ui.platform.LocalDensity.current) { (h * 0.048f).toSp() }
         if (base != null) {
             Image(
                 bitmap = base,
@@ -1308,10 +1356,13 @@ private fun SongCard(
                 song.title,
                 fontFamily = GameSerif,
                 fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                style = MaterialTheme.typography.bodyMedium,
+                fontSize = titleSize,
+                lineHeight = titleSize * 1.1f,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 4.dp),
+                overflow = TextOverflow.Clip,
+                modifier = Modifier
+                    .padding(horizontal = 4.dp)
+                    .basicMarquee(),
             )
         }
         Box(
@@ -1324,10 +1375,13 @@ private fun SongCard(
             Text(
                 song.artist,
                 fontFamily = GameSerif,
-                style = MaterialTheme.typography.bodySmall,
+                fontSize = artistSize,
+                lineHeight = artistSize * 1.1f,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 4.dp),
+                overflow = TextOverflow.Clip,
+                modifier = Modifier
+                    .padding(horizontal = 4.dp)
+                    .basicMarquee(),
             )
         }
         // Orb: right 9.3%, bottom 15%, width 13%, square; level digits inside.

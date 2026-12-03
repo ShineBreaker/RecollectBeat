@@ -98,8 +98,8 @@
       "output": "player/app/src/main/assets/ui/main_base.png",
       "raster_width": 1504,
       "raster_height": 540,
-      "sha256": "d16185754b8a507a8068c7c4c213b4704e4307f444ec8169fda642837cc93b5e",
-      "bytes": 50092
+      "sha256": "ac7732e0d43a15b77bd38eff89a68b5fc0ea815de0ebc7c756e3b80e02061235",
+      "bytes": 50355
     },
     {
       "source_svg": "viewer/www/ui/main_decide_bt_base.svg",
