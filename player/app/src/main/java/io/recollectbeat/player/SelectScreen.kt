@@ -1086,16 +1086,16 @@ private fun DetailPanel(
         Box(
             Modifier
                 .offset(x = w * 0.352f, y = h * 0.093f)
-                .width(w * 0.306f)
+                .width(w * 0.292f)
                 .height(h * 0.077f),
             contentAlignment = Alignment.CenterStart,
         ) {
             Text(
                 bpmText,
-                fontSize = bpmSize,
+                style = frameText(bpmSize),
                 color = GameTheme.ArcadeInk,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                overflow = TextOverflow.Clip,
                 // The bitmap prints "BPM |" at the frame's left; the value starts after it.
                 modifier = Modifier.padding(start = 52.dp),
             )
@@ -1103,36 +1103,36 @@ private fun DetailPanel(
         Box(
             Modifier
                 .offset(x = w * 0.352f, y = h * 0.241f)
-                .width(w * 0.306f)
+                .width(w * 0.292f)
                 .height(h * 0.107f),
             contentAlignment = Alignment.CenterStart,
         ) {
             Text(
                 song?.title ?: "",
-                fontSize = titleSize,
+                style = frameText(titleSize),
                 color = GameTheme.ArcadeInk,
                 maxLines = 1,
                 overflow = TextOverflow.Clip,
                 modifier = Modifier
-                    .padding(start = 10.dp)
+                    .padding(start = 6.dp)
                     .basicMarquee(),
             )
         }
         Box(
             Modifier
                 .offset(x = w * 0.352f, y = h * 0.419f)
-                .width(w * 0.306f)
+                .width(w * 0.292f)
                 .height(h * 0.107f),
             contentAlignment = Alignment.CenterStart,
         ) {
             Text(
                 song?.artist ?: "",
-                fontSize = artistSize,
+                style = frameText(artistSize),
                 color = GameTheme.ArcadeInk,
                 maxLines = 1,
                 overflow = TextOverflow.Clip,
                 modifier = Modifier
-                    .padding(start = 10.dp)
+                    .padding(start = 6.dp)
                     .basicMarquee(),
             )
         }
@@ -1140,7 +1140,7 @@ private fun DetailPanel(
         Box(
             Modifier
                 .offset(x = w * 0.352f, y = h * 0.596f)
-                .width(w * 0.306f)
+                .width(w * 0.292f)
                 .height(h * 0.308f)
                 .clickable(onClick = onCycle),
         ) {
@@ -1276,6 +1276,26 @@ private fun DifficultySlot(song: SongEntry, occupied: String, active: Boolean, m
     }
 }
 
+
+/** Line style for text inside the bitmap frames: CJK fonts carry ascent/descent padding far
+ * taller than the glyphs, so a frame-height box centers the padded line and the visible ink
+ * slides to the bottom edge. Removing font padding and pinning the line height makes
+ * CenterStart true vertical centering with equal margins above and below. */
+private val frameLineStyle = androidx.compose.ui.text.style.LineHeightStyle(
+    alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+    trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both,
+)
+
+private fun frameText(size: androidx.compose.ui.unit.TextUnit, weight: androidx.compose.ui.text.font.FontWeight? = null) =
+    androidx.compose.ui.text.TextStyle(
+        fontFamily = GameSerif,
+        fontSize = size,
+        lineHeight = size,
+        fontWeight = weight,
+        lineHeightStyle = frameLineStyle,
+        platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+    )
+
 /** Song card 322:152 with arcade slot percentages (analysis §6): cover/text/orb positions. */
 @Composable
 private fun SongCard(
@@ -1354,14 +1374,11 @@ private fun SongCard(
         ) {
             Text(
                 song.title,
-                fontFamily = GameSerif,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                fontSize = titleSize,
-                lineHeight = titleSize * 1.1f,
+                style = frameText(titleSize, androidx.compose.ui.text.font.FontWeight.Bold),
                 maxLines = 1,
                 overflow = TextOverflow.Clip,
                 modifier = Modifier
-                    .padding(horizontal = 4.dp)
+                    .padding(horizontal = 6.dp)
                     .basicMarquee(),
             )
         }
@@ -1374,13 +1391,11 @@ private fun SongCard(
         ) {
             Text(
                 song.artist,
-                fontFamily = GameSerif,
-                fontSize = artistSize,
-                lineHeight = artistSize * 1.1f,
+                style = frameText(artistSize),
                 maxLines = 1,
                 overflow = TextOverflow.Clip,
                 modifier = Modifier
-                    .padding(horizontal = 4.dp)
+                    .padding(horizontal = 6.dp)
                     .basicMarquee(),
             )
         }
