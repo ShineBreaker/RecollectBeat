@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="218" height="218" viewBox="0 0 218 218">
+  <!-- hand-drawn approximation of the arcade main_mj_base_h plate:
+       difficulty-colored jacket frame for the select detail panel.
+       218x218, vertical gradient measured on the original textures
+       (rim ~4px solid, inner light->deep->soft gradient); docs/assets.md. -->
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fb6b5f"/>
+      <stop offset="0.14" stop-color="#eb5d4f"/>
+      <stop offset="0.38" stop-color="#ba371f"/>
+      <stop offset="0.5" stop-color="#9f1f06"/>
+      <stop offset="0.72" stop-color="#d84540"/>
+      <stop offset="1" stop-color="#e34c4b"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="218" height="218" fill="url(#g)"/>
+  <rect x="0" y="0" width="218" height="218" fill="none" stroke="#b52219" stroke-width="8"/>
+</svg>

@@ -136,7 +136,6 @@ private fun difficultyColor(diff: String): Color = when (diff) {
     else -> Color(0xFFE05244)
 }
 
-private val CoverSelectGreen = Color(0xFF66D98C)
 
 /** Digit tint for the purple WH glyph variant: white on blue, dark on silver. */
 private fun digitTint(diff: String): ColorFilter? = when (diff) {
@@ -1047,34 +1046,47 @@ private fun DetailPanel(
                 contentScale = ContentScale.FillBounds,
             )
         }
-        // Cover: left 2.4%, top 9.3%, width 32.8%, height 81.5%.
+        // Cover parchment measured on the original main_base (752x270): x 0.020-0.352,
+        // y 0.044-0.963. The difficulty-colored jacket plate (main_mj_base, 218x218) centers
+        // inside it (approximation: exact arcade inset unmeasured); the jacket leaves the
+        // plate's dark rim visible, ~1.8% of the plate per side.
+        val plateKey = when (diff) {
+            "b" -> "main_mj_base_b"
+            "m" -> "main_mj_base_m"
+            "w" -> "main_mj_base_wh"
+            else -> "main_mj_base_h" // h and the unmapped s both fall back to the red plate
+        }
         Box(
             Modifier
-                .offset(x = w * 0.024f, y = h * 0.093f)
-                .width(w * 0.328f)
-                .height(h * 0.815f)
-                .then(
-                    if (song != null) {
-                        Modifier.border(2.dp, CoverSelectGreen, RoundedCornerShape(2.dp))
-                    } else {
-                        Modifier
-                    },
-                ),
+                .offset(x = w * 0.0413f, y = h * 0.0996f)
+                .width(w * 0.2899f)
+                .height(h * 0.8074f),
             contentAlignment = Alignment.Center,
         ) {
+            uiBitmap(plateKey)?.let {
+                Image(
+                    bitmap = it,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.FillBounds,
+                )
+            }
             val cover = remember(song?.coverFile) { song?.coverFile?.let(::decodeCover) }
+            val jacketModifier = Modifier
+                .fillMaxWidth(0.963f)
+                .fillMaxHeight(0.963f)
             when {
                 cover != null -> Image(
                     bitmap = cover,
                     contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = jacketModifier,
                     contentScale = ContentScale.Crop,
                 )
                 else -> uiBitmap("mj_none")?.let {
                     Image(
                         bitmap = it,
                         contentDescription = null,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = jacketModifier,
                         contentScale = ContentScale.Fit,
                     )
                 }
@@ -1322,8 +1334,8 @@ private fun SongCard(
         // Text is sized from the box, not from a fixed sp: the card keeps the bitmap aspect, so
         // a fixed size overflows the dashed frames on high-density phones (and looked tiny on
         // the 3K tablet). 9.8% of the card height is the frame height's comfortable fill.
-        val titleSize = with(androidx.compose.ui.platform.LocalDensity.current) { (h * 0.062f).toSp() }
-        val artistSize = with(androidx.compose.ui.platform.LocalDensity.current) { (h * 0.056f).toSp() }
+        val titleSize = with(androidx.compose.ui.platform.LocalDensity.current) { (h * 0.118f).toSp() }
+        val artistSize = with(androidx.compose.ui.platform.LocalDensity.current) { (h * 0.104f).toSp() }
         val bpmSize = with(androidx.compose.ui.platform.LocalDensity.current) { (h * 0.048f).toSp() }
         if (base != null) {
             Image(
