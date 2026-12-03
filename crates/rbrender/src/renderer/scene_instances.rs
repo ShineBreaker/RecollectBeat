@@ -140,7 +140,6 @@ fn push_lane_guides(out: &mut Vec<Instance>, scene: &Scene, surface_srgb: bool) 
         // own — guides do not follow the side palette.
         let green_soft = [0.25, 0.85, 0.25, 0.30];
         let green_solid = [0.30, 0.95, 0.20, 0.85];
-        let dir = if lower { -1.0f32 } else { 1.0 };
         // Pillar: soft fill plus two bright edge lines.
         let center_y = (line + aux) / 2.0;
         push_rect(
@@ -165,17 +164,19 @@ fn push_lane_guides(out: &mut Vec<Instance>, scene: &Scene, surface_srgb: bool) 
                 surface_srgb,
             );
         }
-        // Chevrons: two rotated bars forming a caret. The big one sits just outside the line,
-        // the small one a step further out, both pointing toward the ring (up on the lower
-        // half, down on the upper).
-        for (size, offset, alpha) in [(44.0f32, 30.0f32, 0.85), (30.0, 78.0, 0.6)] {
-            let cy = line + dir * offset;
-            let tip_y = cy - dir * size * 0.5;
-            let base_y = cy + dir * size * 0.28;
+        // Chevrons pointing toward the ring — the direction the note flies (up on the lower
+        // half, down on the upper half). Each caret is two rotated bars from the tip down-out
+        // to the arm ends; the caret is mirror-symmetric, so the rotation sign convention does
+        // not affect its shape. `toward_ring` is the screen-y sign of the ring direction.
+        let toward_ring = if lower { -1.0f32 } else { 1.0 };
+        for (size, offset, alpha) in [(56.0f32, 30.0f32, 0.9), (38.0, 92.0, 0.65)] {
+            let cy = line + toward_ring * offset;
+            let tip_y = cy + toward_ring * size * 0.32;
+            let base_y = cy - toward_ring * size * 0.30;
             for sign in [-1.0f32, 1.0] {
                 let x0 = x;
                 let y0 = tip_y;
-                let x1 = x + sign * size * 0.62;
+                let x1 = x + sign * size * 0.52;
                 let y1 = base_y;
                 let cx = (x0 + x1) * 0.5;
                 let ccy = (y0 + y1) * 0.5;
@@ -185,9 +186,9 @@ fn push_lane_guides(out: &mut Vec<Instance>, scene: &Scene, surface_srgb: bool) 
                     out,
                     cx,
                     ccy,
-                    size * 0.22,
+                    size * 0.20,
                     len,
-                    size * 0.11,
+                    size * 0.10,
                     [
                         green_solid[0],
                         green_solid[1],
