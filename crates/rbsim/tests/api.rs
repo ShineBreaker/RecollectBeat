@@ -200,10 +200,12 @@ fn switch_sim() -> (Sim, i32, [i32; 2]) {
 }
 
 fn actor_touch(sim: &Sim, is_new: bool) -> Touch {
+    // The note pins at the target point after arrival, so the input rectangle never moves;
+    // using a dead actor's last position keeps generating valid touches.
     let actor = sim
         .actors()
         .iter()
-        .find(|actor| actor.note_index == 0 && actor.alive)
+        .find(|actor| actor.note_index == 0)
         .expect("switch actor");
     if is_new {
         Touch::new_press(actor.x, actor.y)
@@ -394,7 +396,8 @@ fn external_opponent_outcomes_are_used() {
 
 #[test]
 fn untouched_long_note_records_head_ticks_and_tail() {
-    // One local long note of 1000 ms (60 steps) with nobody touching it.
+    // One local long note of 1000 ms (60 steps) with nobody touching it (K49/K60: a missed
+    // head turns every body tick and the tail into a MISS).
     let c = chart(vec![note(0, 0, 1000, 1000, 1, 0, 0x10, 1000)]);
     let runtime = Runtime::build(&c, 6, 0);
     assert_eq!(runtime.note(0).judgement_units(), 5);
@@ -417,6 +420,53 @@ fn untouched_long_note_records_head_ticks_and_tail() {
         );
     assert_eq!(counts.get("head-miss"), Some(&1));
     assert_eq!(counts.get("tick-miss"), Some(&4));
+    assert_eq!(counts.get("tail-miss"), Some(&1));
+}
+
+#[test]
+fn hit_but_released_long_note_silently_drops_ticks_and_misses_the_tail() {
+    // K49 two-source verified: with the head hit but the body not held, tick events are
+    // discarded — no MISS, no score — and only the tail records the single body MISS.
+    let c = chart(vec![note(0, 0, 1000, 1000, 1, 0, 0x10, 1000)]);
+    let runtime = Runtime::build(&c, 6, 0);
+    let arrival = runtime.note(0).arrival();
+    let mut sim = Sim::new(runtime, -10, Box::new(OnTimeOpponent));
+    while sim.frame() < arrival - 1 {
+        sim.step(&[]);
+    }
+    let (x, y) = sim
+        .actors()
+        .iter()
+        .find(|a| a.note_index == 0)
+        .map(|a| (a.x, a.y))
+        .expect("long actor");
+    sim.step(&[Touch::new_press(x, y)]);
+    // Hold for 30 frames (the ticks at body frame 15/25 both pass), then release.
+    for _ in 0..30 {
+        sim.step(&[Touch::hold(x, y)]);
+    }
+    for _ in 0..80 {
+        sim.step(&[]);
+    }
+    let counts: std::collections::HashMap<&str, usize> =
+        sim.log().events().iter().filter(|e| e.player == 0).fold(
+            std::collections::HashMap::new(),
+            |mut m, e| {
+                *m.entry(e.kind.as_str()).or_default() += 1;
+                m
+            },
+        );
+    assert_eq!(counts.get("hit"), Some(&1));
+    assert_eq!(
+        counts.get("tick-keep"),
+        Some(&2),
+        "the two ticks before the release"
+    );
+    assert!(
+        !counts.contains_key("tick-miss"),
+        "unheld ticks are discarded: {counts:?}"
+    );
+    assert!(!counts.contains_key("tail-keep"));
     assert_eq!(counts.get("tail-miss"), Some(&1));
 }
 
@@ -586,11 +636,15 @@ fn autoplay_judges_everything_perfectly() {
     let opponent = &sim.players()[1];
     assert_eq!(local.counters[4], 0, "autoplay never misses");
     assert_eq!(opponent.counters[4], 0, "the opponent never misses");
-    assert_eq!(local.counters[0], 3, "three local heads, all JUST");
     assert_eq!(opponent.counters[0], 1, "the opponent tap is JUST");
-    // 4 long ticks + long tail + 7 switch ticks + 2 switch points + switch tail.
-    assert_eq!(local.counters[3], 15, "every hold body event is kept");
-    assert_eq!(local.score, 3 * 6 + 15, "JUST = 6, KEEP = 1");
+    // Local JUSTs: tap + long head + switch head + 2 graded switch points = 5. KEEPs: 4 long
+    // ticks + long tail + 7 segment-relative switch ticks (2 + 5 across the two segments).
+    assert_eq!(
+        local.counters[0], 5,
+        "three local heads and two points, all JUST"
+    );
+    assert_eq!(local.counters[3], 12, "every hold body event is kept");
+    assert_eq!(local.score, 5 * 6 + 12, "JUST = 6, KEEP = 1");
     assert!(sim
         .log()
         .events()
@@ -604,69 +658,126 @@ fn autoplay_judges_everything_perfectly() {
     assert_eq!(kinds.get("hit"), Some(&4));
     assert_eq!(kinds.get("tick-keep"), Some(&11));
     assert_eq!(kinds.get("point-keep"), Some(&2));
-    assert_eq!(kinds.get("tail-keep"), Some(&2));
+    assert_eq!(
+        kinds.get("tail-keep"),
+        Some(&1),
+        "only the ordinary long has a tail"
+    );
     assert!(!kinds.contains_key("tail-miss"));
 }
 
 #[test]
-fn switch_continuous_contact_misses_the_off_segment() {
+fn switch_continuous_contact_misses_the_first_release_point() {
+    // Holding through the first switch point never produces the required release: the point is
+    // unperformed and ends the body with one terminal miss at due + 9
+    // (research/switchlong-judgement-model.md).
     let (mut sim, arrival, points) = switch_sim();
     hit_switch_head(&mut sim, arrival);
 
-    let first_point = arrival + points[0] + 1;
-    while sim.frame() < first_point + 10 {
+    let miss_frame = arrival + points[1] + 10;
+    while sim.frame() < miss_frame + 5 {
         step_switch(&mut sim, Some(false));
     }
 
-    assert!(sim
+    let point_misses = sim
         .log()
         .events()
         .iter()
-        .any(|event| { event.note_index == 0 && event.kind == EventKind::PointMiss }));
-    assert!(sim
+        .filter(|event| event.note_index == 0 && event.kind == EventKind::PointMiss)
+        .count();
+    // K51: a missed point does not end the body — holding through everything misses both
+    // points (no release, no new press), and the final point completes the object.
+    assert_eq!(point_misses, 2, "every unperformed point is a miss");
+    assert!(!sim
         .log()
         .events()
         .iter()
-        .any(|event| { event.note_index == 0 && event.kind == EventKind::TickMiss }));
+        .any(|event| event.note_index == 0 && event.kind == EventKind::PointKeep));
+    assert!(!sim
+        .log()
+        .events()
+        .iter()
+        .any(|event| event.note_index == 0 && event.kind == EventKind::TickMiss));
 }
 
 #[test]
-fn switch_release_and_new_press_keep_alternating_segments() {
+fn switch_release_then_press_performs_both_points_and_ends_the_note() {
+    // Chart fixture: note arrives at `arrival`, points 30/60 frames later. The head press is
+    // transition 0, so point 0 is a release and point 1 a new press. Both performed on time are
+    // JUST, and the second (final) point completes the whole object — lolength is 0 for every
+    // shipped switch long, so no tail event exists.
     let (mut sim, arrival, points) = switch_sim();
     hit_switch_head(&mut sim, arrival);
 
-    let first_point = arrival + points[0] + 1;
+    let first_point = arrival + points[0];
+    // Hold through the head, release exactly on the first point's frame.
     while sim.frame() < first_point - 1 {
         step_switch(&mut sim, Some(false));
     }
     step_switch(&mut sim, None);
 
-    let second_point = arrival + points[1] + 1;
+    let second_point = arrival + points[1];
     while sim.frame() < second_point - 1 {
         step_switch(&mut sim, None);
     }
     step_switch(&mut sim, Some(true));
-    while sim.frame() < arrival + points[1] + 7 {
-        step_switch(&mut sim, Some(false));
-    }
 
-    let point_keeps = sim
+    let point_keeps: Vec<_> = sim
         .log()
         .events()
         .iter()
         .filter(|event| event.note_index == 0 && event.kind == EventKind::PointKeep)
-        .count();
-    assert_eq!(point_keeps, 2);
+        .collect();
+    assert_eq!(point_keeps.len(), 2);
+    assert!(
+        point_keeps.iter().all(|event| event.grade == Grade::Just),
+        "on-time transitions are JUST: {point_keeps:?}"
+    );
     assert!(!sim
         .log()
         .events()
         .iter()
         .any(|event| event.note_index == 0 && event.kind == EventKind::PointMiss));
-    assert!(sim
-        .log()
-        .events()
+    assert!(!sim.log().events().iter().any(|event| event.note_index == 0
+        && matches!(event.kind, EventKind::TailKeep | EventKind::TailMiss)));
+    assert!(
+        !sim.actors().iter().any(|a| a.note_index == 0 && a.alive),
+        "the final point ends the object"
+    );
+}
+
+#[test]
+fn switch_final_press_completes_the_object_without_a_tail_hold() {
+    // The user's reported case: the body ends at the final switch point itself. A correct
+    // final press must finish the object immediately — there is no extra hold to perform and
+    // no way to miss a tail that does not exist.
+    let (mut sim, arrival, points) = switch_sim();
+    hit_switch_head(&mut sim, arrival);
+
+    let first_point = arrival + points[0];
+    while sim.frame() < first_point - 1 {
+        step_switch(&mut sim, Some(false));
+    }
+    step_switch(&mut sim, None);
+    let second_point = arrival + points[1];
+    while sim.frame() < second_point - 1 {
+        step_switch(&mut sim, None);
+    }
+    step_switch(&mut sim, Some(true));
+
+    let before = sim.log().events().len();
+    // Keep holding for a while: nothing further may be recorded for this note.
+    for _ in 0..30 {
+        step_switch(&mut sim, Some(false));
+    }
+    let after: Vec<_> = sim.log().events()[before..]
         .iter()
-        .any(|event| event.note_index == 0 && event.kind == EventKind::TailKeep));
+        .filter(|e| e.note_index == 0)
+        .collect();
+    assert!(
+        after.is_empty(),
+        "no events after the final point: {after:?}"
+    );
 }
 
 fn mixed_chart() -> Chart {

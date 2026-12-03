@@ -186,7 +186,13 @@ impl Sim {
         let mut events = 0;
         let c0 = self.actors[actor_index].c0;
 
+        let frame = self.frame;
+
         if !note.is_switch_long() {
+            // Ordinary long note (K49/K60, two-source verified): ticks fire KEEP while the
+            // body is held; a head hit without the hold discards its tick events silently;
+            // a missed head turns every tick into a MISS. The tail is KEEP when held at the
+            // body end, otherwise MISS five frames later.
             let body_frames = note.body_frames();
             let ticks = hold_tick_count(body_frames);
             while self.actors[actor_index].long.ticks_done < ticks {
@@ -245,124 +251,155 @@ impl Sim {
             return events;
         }
 
-        // Switch long note: on segments require contact, off segments require release. The
-        // boundaries use the B window, and periodic body ticks use their segment state.
-        let points = &note.switch_points;
-        let body_ticks = hold_tick_count(note.body_frames());
-        while self.actors[actor_index].long.body_ticks_done < body_ticks {
-            let tick = self.actors[actor_index].long.body_ticks_done;
-            let due = hold_tick_c0(tick);
-            if c0 > due {
-                break;
-            }
-            let required_on = match policy {
-                BodyPolicy::Local { .. } => note.switch_segment_on((-c0).max(0)),
-                BodyPolicy::Auto | BodyPolicy::Opponent { .. } => {
-                    note.switch_segment_on((-due).max(0))
-                }
-            };
-            let kept = match policy {
-                BodyPolicy::Local { .. } => held == required_on,
-                BodyPolicy::Auto => true,
-                BodyPolicy::Opponent { holds } => !required_on || holds,
-            };
-            let (x, y) = (self.actors[actor_index].x, self.actors[actor_index].y);
-            let (event_kind, grade) = if kept {
-                (EventKind::TickKeep, Grade::Keep)
-            } else {
-                (EventKind::TickMiss, Grade::Miss)
-            };
-            events += self.record(player, note.index, event_kind, grade, c0, x, y);
-            if grade == Grade::Miss {
-                self.actors[actor_index].long.body_missed = true;
-            }
-            self.actors[actor_index].long.body_ticks_done += 1;
+        // Switch long note (research/switchlong-judgement-model.md, FUN_10159610/FUN_1016af00
+        // disassembly plus ledger K51). All 13,642 shipped type-4 objects have lolength == 0:
+        // the body ends exactly at the final switch point — there is no independent tail
+        // event. The head press seeds the phase chain, so chart point i (0-based) is a
+        // release for even i and a new press for odd i. The state change must be observed
+        // inside +-9 frames of the point and is graded JUST/GREAT/GOOD with the B window at
+        // the frame it registers; a release observed before the window opens saturates at the
+        // window edge (approximation: the arcade's exact early-edge bookkeeping is unknown).
+        // An unperformed point records one MISS at due + 9 and the body continues into the
+        // next segment (K51); the final point — kept or missed — completes the object.
+        let points = note.switch_points.clone();
+        let n_points = points.len() as i32;
+
+        // Initialize the segment clock at the head frame once the body becomes judgable.
+        if self.actors[actor_index].long.seg_start_frame == 0 {
+            self.actors[actor_index].long.seg_start_frame = note.arrival();
         }
-        while self.actors[actor_index].long.ticks_done < points.len() as i32 {
-            let index = self.actors[actor_index].long.ticks_done as usize;
-            let due = -points[index];
-            if matches!(policy, BodyPolicy::Auto) {
-                if c0 > due {
-                    break;
-                }
-                let (x, y) = (self.actors[actor_index].x, self.actors[actor_index].y);
-                events += self.record(
-                    player,
-                    note.index,
-                    EventKind::PointKeep,
-                    Grade::Keep,
-                    c0,
-                    x,
-                    y,
-                );
-                self.actors[actor_index].long.ticks_done += 1;
-                continue;
-            }
-            // Every switch-long point uses the B window (ledger K51).
-            let point_c0 = c0 - due;
-            if point_c0 > WINDOWS_B.great.max {
-                break;
-            }
-            let required_on = note.switch_segment_on(points[index]);
-            let kept = match policy {
-                BodyPolicy::Local { .. } => {
-                    if required_on {
-                        new_press
-                    } else {
-                        !held
+
+        if is_local {
+            let index = self.actors[actor_index].long.body_ticks_done;
+            if index < n_points {
+                let due_frame = note.arrival() + points[index as usize];
+                let offset = frame - due_frame;
+                let press_point = index % 2 == 1;
+                let performed = if press_point { new_press } else { !held };
+                if performed && offset >= SWITCH_POINT_WINDOW.min {
+                    let saturated = offset.clamp(SWITCH_POINT_WINDOW.min, SWITCH_POINT_WINDOW.max);
+                    let grade = grade_for_hit(WINDOWS_B, saturated);
+                    let (x, y) = (self.actors[actor_index].x, self.actors[actor_index].y);
+                    events += self.record(
+                        player,
+                        note.index,
+                        EventKind::PointKeep,
+                        grade,
+                        saturated,
+                        x,
+                        y,
+                    );
+                    let actor = &mut self.actors[actor_index];
+                    actor.long.body_ticks_done += 1;
+                    actor.long.seg_start_frame = due_frame;
+                    actor.long.ticks_done = 0;
+                    if actor.long.body_ticks_done >= n_points {
+                        actor.long.ended = true;
+                        actor.alive = false;
+                        return events;
+                    }
+                } else if offset > SWITCH_POINT_WINDOW.max {
+                    let (x, y) = (self.actors[actor_index].x, self.actors[actor_index].y);
+                    events += self.record(
+                        player,
+                        note.index,
+                        EventKind::PointMiss,
+                        Grade::Miss,
+                        SWITCH_POINT_WINDOW.max,
+                        x,
+                        y,
+                    );
+                    let actor = &mut self.actors[actor_index];
+                    actor.long.body_missed = true;
+                    actor.long.body_ticks_done += 1;
+                    actor.long.seg_start_frame = due_frame;
+                    actor.long.ticks_done = 0;
+                    if actor.long.body_ticks_done >= n_points {
+                        actor.long.ended = true;
+                        actor.alive = false;
+                        return events;
                     }
                 }
-                BodyPolicy::Opponent { holds } => !required_on || holds,
-                BodyPolicy::Auto => unreachable!("AutoPlay points are handled above"),
-            };
-            let (x, y) = (self.actors[actor_index].x, self.actors[actor_index].y);
-            if SWITCH_POINT_WINDOW.contains(point_c0) && kept {
-                events += self.record(
-                    player,
-                    note.index,
-                    EventKind::PointKeep,
-                    Grade::Keep,
-                    point_c0,
-                    x,
-                    y,
-                );
-                self.actors[actor_index].long.ticks_done += 1;
-            } else if point_c0 < SWITCH_POINT_WINDOW.min {
-                events += self.record(
-                    player,
-                    note.index,
-                    EventKind::PointMiss,
-                    Grade::Miss,
-                    point_c0,
-                    x,
-                    y,
-                );
-                self.actors[actor_index].long.body_missed = true;
-                self.actors[actor_index].long.ticks_done += 1;
-            } else {
-                break;
+            }
+        } else {
+            // AutoPlay / opponent: every point is performed exactly on time. AutoPlay grades it
+            // JUST (the arcade auto path emits grade 0); the opponent reports KEEP-style body
+            // units.
+            while self.actors[actor_index].long.body_ticks_done < n_points {
+                let index = self.actors[actor_index].long.body_ticks_done;
+                let due_frame = note.arrival() + points[index as usize];
+                if frame < due_frame {
+                    break;
+                }
+                let grade = if matches!(policy, BodyPolicy::Auto) {
+                    Grade::Just
+                } else {
+                    Grade::Keep
+                };
+                let (x, y) = (self.actors[actor_index].x, self.actors[actor_index].y);
+                events += self.record(player, note.index, EventKind::PointKeep, grade, 0, x, y);
+                let actor = &mut self.actors[actor_index];
+                actor.long.body_ticks_done += 1;
+                actor.long.seg_start_frame = due_frame;
+                actor.long.ticks_done = 0;
+                if actor.long.body_ticks_done >= n_points {
+                    actor.long.ended = true;
+                    actor.alive = false;
+                    return events;
+                }
             }
         }
-        let last = points.last().copied().unwrap_or(0);
-        if !self.actors[actor_index].long.ended && c0 <= tail_miss_c0(note.body_frames()) {
-            let required_on = note.switch_segment_on(last);
-            let kept = match policy {
-                BodyPolicy::Local { .. } => held == required_on,
-                BodyPolicy::Auto => true,
-                BodyPolicy::Opponent { holds } => !required_on || holds,
-            };
-            let (x, y) = (self.actors[actor_index].x, self.actors[actor_index].y);
-            let (event_kind, grade) = if kept {
-                (EventKind::TailKeep, Grade::Keep)
+
+        // Segment-relative KEEP ticks at segment frame 15, 25, 35, ... (the arcade type-4
+        // branch of FUN_10158640: `(elapsed - 15) % 10 == 0` once the segment passed 14
+        // frames). Ticks never fire past the current segment's scheduled end. The per-tick
+        // verdict follows the ordinary-long pattern generalized to the segment state
+        // (approximation): correct input state keeps the tick, a wrong one discards it
+        // silently, and after a missed head every tick is a MISS.
+        if !self.actors[actor_index].long.ended {
+            let seg_start = self.actors[actor_index].long.seg_start_frame;
+            let seg_elapsed = frame - seg_start;
+            let index = self.actors[actor_index].long.body_ticks_done;
+            let seg_end = if index < n_points {
+                note.arrival() + points[index as usize]
             } else {
-                (EventKind::TailMiss, Grade::Miss)
+                i32::MAX
             };
-            events += self.record(player, note.index, event_kind, grade, c0, x, y);
-            if grade == Grade::Miss {
-                self.actors[actor_index].long.body_missed = true;
+            let tick_due = 15 + 10 * self.actors[actor_index].long.ticks_done;
+            if seg_elapsed == tick_due && frame < seg_end {
+                let correct = if is_local {
+                    let required_on = index % 2 == 0;
+                    held == required_on
+                } else {
+                    true
+                };
+                let head_missed = self.actors[actor_index].long.head_missed;
+                if correct || head_missed {
+                    let (x, y) = (self.actors[actor_index].x, self.actors[actor_index].y);
+                    let (event_kind, grade) = if head_missed {
+                        (EventKind::TickMiss, Grade::Miss)
+                    } else {
+                        (EventKind::TickKeep, Grade::Keep)
+                    };
+                    events += self.record(player, note.index, event_kind, grade, c0, x, y);
+                    if grade == Grade::Miss {
+                        self.actors[actor_index].long.body_missed = true;
+                    }
+                }
+                self.actors[actor_index].long.ticks_done += 1;
             }
-            self.actors[actor_index].long.ended = true;
-            self.actors[actor_index].alive = false;
+        }
+
+        // A body whose head was missed still produces its tick misses; the actor is reaped
+        // once every point is spent (handled above) or, for a note without resolvable input,
+        // just past the body end.
+        if self.actors[actor_index].long.head_missed
+            && !self.actors[actor_index].long.ended
+            && c0 <= -note.body_frames() - 11
+        {
+            let actor = &mut self.actors[actor_index];
+            actor.long.ended = true;
+            actor.alive = false;
         }
         events
     }

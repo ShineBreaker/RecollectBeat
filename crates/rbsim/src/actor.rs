@@ -36,8 +36,11 @@ pub struct LongState {
     pub last_body: Option<u8>,
     /// A hold tick, switch point, or tail was missed after the head.
     pub body_missed: bool,
-    /// Number of switch-long body ticks already processed.
+    /// Number of switch-long transitions already consumed.
     pub body_ticks_done: i32,
+    /// Chart frame at which the current switch segment began (head frame or the point's due
+    /// frame). Segment-relative tick cadence is derived from it.
+    pub seg_start_frame: i32,
 }
 
 /// One object in flight.
