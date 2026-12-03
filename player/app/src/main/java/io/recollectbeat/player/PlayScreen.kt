@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -100,6 +101,17 @@ data class JudgementFlash(
     val key: String get() = "$frame:$note"
 }
 
+/** One active hold keep (long or switch-long), re-emitted by the native side on every poll
+ *  while the body is held successfully. The caption persists for the keep's whole lifetime
+ *  instead of flashing once (user requirement). */
+data class KeepCaption(
+    val note: Int,
+    val x: Int,
+    val y: Int,
+    val lineY: Int,
+    val auxY: Int,
+)
+
 /** Latest `nativeState` snapshot; fields default when the native side omits them. */
 data class HudState(
     val phase: Phase,
@@ -118,6 +130,7 @@ data class HudState(
     val objects: Int,
     val total: Int,
     val judgements: List<JudgementFlash> = emptyList(),
+    val keeps: List<KeepCaption> = emptyList(),
 ) {
     companion object {
         fun parse(json: String): HudState? = runCatching {
@@ -147,6 +160,19 @@ data class HudState(
                             frame = entry.getInt("frame"),
                             note = entry.getInt("note"),
                             grade = entry.getString("grade"),
+                            x = entry.getInt("x"),
+                            y = entry.optInt("y", 1098),
+                            lineY = entry.optInt("line_y", entry.optInt("y", 1098)),
+                            auxY = entry.optInt("aux_y", entry.optInt("y", 1098)),
+                        )
+                    }
+                }.getOrDefault(emptyList()),
+                keeps = runCatching {
+                    val array = o.optJSONArray("keeps")
+                    if (array == null) emptyList() else (0 until array.length()).map { index ->
+                        val entry = array.getJSONObject(index)
+                        KeepCaption(
+                            note = entry.getInt("note"),
                             x = entry.getInt("x"),
                             y = entry.optInt("y", 1098),
                             lineY = entry.optInt("line_y", entry.optInt("y", 1098)),
@@ -428,6 +454,9 @@ fun PlayScreen(
         if (hud?.phase == Phase.PLAYING || hud?.phase == Phase.PAUSED) {
             JudgementOverlay(
                 flashes = flashes,
+                keeps = hud?.keeps.orEmpty(),
+                sizePercent = settings.judgeTextSize,
+                posPercent = settings.judgeTextPos,
                 onDone = { done -> flashes = flashes.filterNot { it.key == done.key } },
             )
         }
@@ -659,29 +688,43 @@ private fun ReadyPanel(
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.weight(1f),
                 )
-                OutlinedButton(
-                    onClick = {
-                        val next = (settings.hiSpeed - PlayerSettings.HI_SPEED_STEP)
-                            .coerceAtLeast(PlayerSettings.HI_SPEED_MIN)
-                        onSettings(settings.copy(hiSpeed = next))
+                // The arcade adjusts in ±0.1 steps (user requirement); 0.5 stays available
+                // as a long-press coarse step. Rounding kills float drift after ±0.1 chains.
+                HiSpeedButton(
+                    label = "−",
+                    onStep = { coarse ->
+                        val step = if (coarse) PlayerSettings.HI_SPEED_STEP else PlayerSettings.HI_SPEED_FINE
+                        // Round to one decimal first, clamp second — chaining .coerceAtLeast
+                        // off the `10f` literal instead of the quotient compiles fine and is
+                        // wrong, so keep the two steps in separate statements.
+                        val stepped = ((settings.hiSpeed - step) * 10).toInt() / 10f
+                        onSettings(settings.copy(hiSpeed = stepped.coerceAtLeast(PlayerSettings.HI_SPEED_MIN)))
                         onReload()
                     },
-                ) { Text("−") }
+                )
                 Text(
                     " ×%.1f ".format(settings.hiSpeed),
                     fontFamily = GameSerif,
                     color = GameTheme.GoldBright,
                     style = MaterialTheme.typography.titleMedium,
                 )
-                OutlinedButton(
-                    onClick = {
-                        val next = (settings.hiSpeed + PlayerSettings.HI_SPEED_STEP)
-                            .coerceAtMost(PlayerSettings.HI_SPEED_MAX)
-                        onSettings(settings.copy(hiSpeed = next))
+                HiSpeedButton(
+                    label = "＋",
+                    onStep = { coarse ->
+                        val step = if (coarse) PlayerSettings.HI_SPEED_STEP else PlayerSettings.HI_SPEED_FINE
+                        val stepped = ((settings.hiSpeed + step) * 10).toInt() / 10f
+                        onSettings(settings.copy(hiSpeed = stepped.coerceAtMost(PlayerSettings.HI_SPEED_MAX)))
                         onReload()
                     },
-                ) { Text("＋") }
+                )
             }
+            Text(
+                "点按 ±0.1，长按 ±0.5",
+                fontFamily = GameSerif,
+                color = GameTheme.InkMuted,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.align(Alignment.End),
+            )
             // カラーセレクト: pink / RANDOM / blue orb buttons.
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -724,6 +767,29 @@ private fun ReadyPanel(
                 color = GameTheme.InkMuted,
             )
         }
+    }
+}
+
+/** HI-SPEED stepper button: tap steps ±0.1 (the arcade's granularity), long-press ±0.5. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun HiSpeedButton(label: String, onStep: (coarse: Boolean) -> Unit) {
+    Box(
+        modifier = Modifier
+            .goldFrame(8.dp)
+            .combinedClickable(
+                onClick = { onStep(false) },
+                onLongClick = { onStep(true) },
+            )
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            fontFamily = GameSerif,
+            color = GameTheme.GoldBright,
+            style = MaterialTheme.typography.titleMedium,
+        )
     }
 }
 
@@ -903,13 +969,20 @@ private const val LINE_LOCAL_Y = 1098f
 private const val FLASH_MS = 460
 
 /**
- * Flashes the judgement grade text at the three slots of the local judgement line, like the
- * arcade original. Colours/size/animation are hand-authored approximations in the parchment-gold
- * visual language — the original's exact text sprites are not reproduced.
+ * Flashes the judgement grade text at the three slots of the local judgement line, plus the
+ * persistent KEEP captions of active holds. Colours/animation are hand-authored approximations
+ * in the parchment-gold visual language — the original's exact text sprites are not reproduced.
+ *
+ * User-tuned geometry: captions sit inside the zone between the judgement line and the
+ * judgement-point rings, centred at `posPercent` of the way from the line toward the ring line
+ * (50 = equal margins, the default) and scaled by `sizePercent` of the hand-authored base size.
  */
 @Composable
 private fun JudgementOverlay(
     flashes: List<JudgementFlash>,
+    keeps: List<KeepCaption>,
+    sizePercent: Int,
+    posPercent: Int,
     onDone: (JudgementFlash) -> Unit,
 ) {
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -922,65 +995,114 @@ private fun JudgementOverlay(
         val ox = 0f
         val oy = h - PLAY_H * scale
         val density = androidx.compose.ui.platform.LocalDensity.current
-        // Judgement captions measure small on the original (roughly a third of a lane width);
-        // the text must never wrap — a two-line MISS is strictly worse than a small one.
-        val fontSize = with(density) { (20 * scale).sp }
-        flashes.forEach { flash ->
-            key(flash.key) {
-                val anim = remember { androidx.compose.animation.core.Animatable(0f) }
-                LaunchedEffect(Unit) {
-                    anim.animateTo(
-                        targetValue = 1f,
-                        animationSpec = androidx.compose.animation.core.tween(
-                            durationMillis = FLASH_MS,
-                            easing = androidx.compose.animation.core.LinearOutSlowInEasing,
-                        ),
+        // Base 26 logical px: measured on device, 14 logical renders as ~15px of ink height
+        // and reads tiny against the ~370px-tall caption zone (user feedback). The original's
+        // captions are far chunkier. `logicalPx * scale` is already in PHYSICAL pixels —
+        // feeding it to `.sp` would multiply by the display density a second time, which is
+        // exactly why the earlier version ballooned on high-density phones. Convert physical
+        // px → dp → sp instead.
+        val captionPx = 26f * scale * sizePercent / 100f
+        val captionSp = with(density) { captionPx.toDp().toSp() }
+        val captionStyle = androidx.compose.ui.text.TextStyle(
+            fontFamily = GameSerif,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+            fontSize = captionSp,
+            // CJK fonts pad ascent/descent far beyond the ink; without trimming, centring the
+            // line box leaves the visible glyphs pressed against the zone bottom (same lesson
+            // as the select-screen frame text, f25807f).
+            lineHeight = captionSp,
+            lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+                trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both,
+            ),
+            platformStyle = androidx.compose.ui.text.PlatformTextStyle(
+                includeFontPadding = false,
+            ),
+            textAlign = TextAlign.Center,
+        )
+        val posFrac = posPercent / 100f
+
+        @Composable
+        fun caption(
+            text: String,
+            color: Color,
+            alpha: Float,
+            xLogical: Int,
+            lineY: Int,
+            auxY: Int,
+        ) {
+            val cx = ox + xLogical * scale
+            // Centre of the zone slot; the box below is re-centred on it, so top and bottom
+            // margins inside the zone are equal at posFrac 0.5 by construction.
+            val zoneMid = lineY + (auxY - lineY) * posFrac
+            val cy = oy + zoneMid * scale
+            // Box height in physical px: 1.6× the caption size gives the trim enough slack
+            // while staying inside the zone at posFrac 0.5 for any reasonable size setting.
+            val boxHeight = captionPx * 1.6f
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .graphicsLayer {
+                        translationX = cx - with(density) { 160.dp.toPx() } / 2f
+                        translationY = cy - boxHeight / 2f
+                    }
+                    .width(160.dp)
+                    .height(with(density) { boxHeight.toDp() }),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = text,
+                    style = captionStyle,
+                    color = color.copy(alpha = alpha),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+
+        Box(Modifier.fillMaxSize()) {
+            // KEEP captions persist for the whole successful-hold interval (user requirement);
+            // duplicated slots collapse visually because the native side emits one per object.
+            keeps.forEach { keep ->
+                key("keep${keep.note}") {
+                    caption(
+                        text = "KEEP",
+                        color = judgementColor("KEEP"),
+                        alpha = 0.92f,
+                        xLogical = keep.x,
+                        lineY = keep.lineY,
+                        auxY = keep.auxY,
                     )
-                    onDone(flash)
                 }
-                val progress = anim.value
-                // Pop alpha in fast, hold, fade out in the last third; drift upward over time.
-                val alpha = when {
-                    progress < 0.15f -> progress / 0.15f
-                    progress < 0.66f -> 1f
-                    else -> 1f - (progress - 0.66f) / 0.34f
-                }.coerceIn(0f, 1f)
-                val risePx = progress * 30 * scale
-                val cx = ox + flash.x * scale
-                // The caption belongs to the zone BETWEEN the judgement-point rings and the
-                // judgement line (user decision, measured on the original): never above the
-                // rings, never past the line. flash.y is the note's target point — the aux
-                // (ring) line for top objects, the judgement line itself for bottom ones —
-                // so we step from it toward the zone's middle: up in the lower half where the
-                // rings are up, down in the upper half where the rings are down.
-                // The caption sits inside the zone bounded by the judgement line and the
-                // judgement-point rings — never beyond either edge (user decision, measured
-                // on the original). Anchor 42% of the way from the line toward the ring line,
-                // independent of the object's own target (bottom objects target the line
-                // itself, which is why the aux line — not flash.y — bounds the zone).
-                val zoneMid = flash.lineY + (flash.auxY - flash.lineY) * 0.42f
-                val cy = oy + zoneMid * scale - risePx
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(0.dp),
-                ) {
-                    Text(
+            }
+            flashes.forEach { flash ->
+                key(flash.key) {
+                    val anim = remember { androidx.compose.animation.core.Animatable(0f) }
+                    LaunchedEffect(Unit) {
+                        anim.animateTo(
+                            targetValue = 1f,
+                            animationSpec = androidx.compose.animation.core.tween(
+                                durationMillis = FLASH_MS,
+                                easing = androidx.compose.animation.core.LinearOutSlowInEasing,
+                            ),
+                        )
+                        onDone(flash)
+                    }
+                    val progress = anim.value
+                    // Pop alpha in fast, hold, fade out in the last third. No upward drift:
+                    // a moving caption cannot keep equal margins inside the zone.
+                    val alpha = when {
+                        progress < 0.15f -> progress / 0.15f
+                        progress < 0.66f -> 1f
+                        else -> 1f - (progress - 0.66f) / 0.34f
+                    }.coerceIn(0f, 1f)
+                    caption(
                         text = flash.grade,
-                        color = judgementColor(flash.grade).copy(alpha = alpha),
-                        fontFamily = GameSerif,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                        fontSize = fontSize,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .graphicsLayer {
-                                translationX = cx - with(density) { 160.dp.toPx() } / 2f
-                                translationY = cy
-                            }
-                            .width(160.dp),
+                        color = judgementColor(flash.grade),
+                        alpha = alpha,
+                        xLogical = flash.x,
+                        lineY = flash.lineY,
+                        auxY = flash.auxY,
                     )
                 }
             }
@@ -992,6 +1114,9 @@ private fun judgementColor(grade: String): Color = when (grade) {
     "JUST" -> GameTheme.GoldBright
     "GREAT" -> Color(0xFF7FE3C8)
     "GOOD" -> Color(0xFF8FA8D8)
+    // Approximation: the arcade's KEEP reads yellow-green on video captures; tuned into the
+    // parchment palette here.
+    "KEEP" -> Color(0xFFB8E36B)
     else -> Color(0xFFE35B5B)
 }
 
