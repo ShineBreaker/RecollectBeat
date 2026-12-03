@@ -506,8 +506,8 @@ impl Session {
                     .runtime()
                     .notes()
                     .get(event.note_index)
-                    .map(|note| note.target_point());
-                let (target_x, target_y) = target.unwrap_or((-1, -1));
+                    .map(|note| (note.target_point(), note.route_side));
+                let ((target_x, target_y), route_side) = target.unwrap_or(((-1, -1), 1));
                 if target_x < 0 {
                     return None;
                 }
@@ -515,12 +515,30 @@ impl Session {
                 // objects report at the nearest ring (the arcade's three circles sit at x =
                 // 128/384/640 mirrored per half). Lane-guide beams keep the object's true target.
                 let target_x = snap_to_judge_ring(target_x);
+                // The caption zone sits between the judgement line and the judgement-point
+                // rings. The client anchors inside it given both edges: the line and the aux
+                // (ring) line of the note's half — the target y alone is ambiguous because it
+                // equals the ring for top objects but the line itself for bottom ones.
+                let (line_y, aux_y) = self
+                    .playback
+                    .runtime()
+                    .notes()
+                    .get(event.note_index)
+                    .map(|note| {
+                        (
+                            note.geo.judge_line(route_side),
+                            note.geo.aux_line(route_side),
+                        )
+                    })
+                    .unwrap_or((target_y, target_y));
                 Some(serde_json::json!({
                     "frame": event.frame,
                     "note": event.note_index,
                     "grade": grade,
                     "x": target_x,
                     "y": target_y,
+                    "line_y": line_y,
+                    "aux_y": aux_y,
                 }))
             })
             .collect();

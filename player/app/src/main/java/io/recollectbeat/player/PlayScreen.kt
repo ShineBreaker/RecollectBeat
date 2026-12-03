@@ -93,6 +93,8 @@ data class JudgementFlash(
     val grade: String,
     val x: Int,
     val y: Int,
+    val lineY: Int,
+    val auxY: Int,
 ) {
     /** Stable key for deduplication across HUD polls. */
     val key: String get() = "$frame:$note"
@@ -147,6 +149,8 @@ data class HudState(
                             grade = entry.getString("grade"),
                             x = entry.getInt("x"),
                             y = entry.optInt("y", 1098),
+                            lineY = entry.optInt("line_y", entry.optInt("y", 1098)),
+                            auxY = entry.optInt("aux_y", entry.optInt("y", 1098)),
                         )
                     }
                 }.getOrDefault(emptyList()),
@@ -845,10 +849,19 @@ private fun JudgementOverlay(
                 }.coerceIn(0f, 1f)
                 val risePx = progress * 30 * scale
                 val cx = ox + flash.x * scale
-                // The flash anchors BELOW the judgement-point ring regardless of half (user
-                // decision, matching the original: captions never appear above the three
-                // points, even in the upper half). flash.y already is the ring's logical y.
-                val cy = oy + flash.y * scale + 52 * scale - risePx
+                // The caption belongs to the zone BETWEEN the judgement-point rings and the
+                // judgement line (user decision, measured on the original): never above the
+                // rings, never past the line. flash.y is the note's target point — the aux
+                // (ring) line for top objects, the judgement line itself for bottom ones —
+                // so we step from it toward the zone's middle: up in the lower half where the
+                // rings are up, down in the upper half where the rings are down.
+                // The caption sits inside the zone bounded by the judgement line and the
+                // judgement-point rings — never beyond either edge (user decision, measured
+                // on the original). Anchor 42% of the way from the line toward the ring line,
+                // independent of the object's own target (bottom objects target the line
+                // itself, which is why the aux line — not flash.y — bounds the zone).
+                val zoneMid = flash.lineY + (flash.auxY - flash.lineY) * 0.42f
+                val cy = oy + zoneMid * scale - risePx
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
