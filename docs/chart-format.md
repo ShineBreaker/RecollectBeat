@@ -151,6 +151,7 @@ fumens/
 | `version` | u32 | 世代数字（1–6）；0 表示未知 |
 | `version_name` | string | 世代名称（如 `悠久のリフレシア`） |
 | `levels` | object | 难度 → 等级；键为 `b/m/h/s/w`，值可为 `null` |
+| `skill_coefficients` | object，可选 | 各难度的技能点系数，正整数 1–65535，如 `{"b":30,"h":60}`。该难度缺少有效系数时，结算单曲技能点显示为横杠。旧包仍可导入。 |
 | `type4` | object | 难度 → 是否含 type 4（开关长条） |
 | `charts` | object | 难度 → `notes_*.json` 文件名；没有该难度时不写 |
 | `cover` | string/null | 曲绘文件名，如 `cover.png` |

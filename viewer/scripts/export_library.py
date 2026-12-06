@@ -171,6 +171,8 @@ def records_from_dll(path: Path) -> list[dict[str, object]]:
                     pe.cstr(va + 0x140 + 0x20 * k, 0x20).decode("latin1") for k in range(4)
                 ],
                 "levels": list(pe.read(va + 0x1CC, 4)),
+                "skill_coefficients": dict(zip(("b", "m", "h", "w"),
+                    struct.unpack("<4i", pe.read(0x102427C0 + index * 16, 16)))),
                 "chart_stem": pe.cstr(va + 0x1E5, 0x20).decode("latin1"),
                 "audio_stem": pe.cstr(va + 0x205, 0x20).decode("latin1"),
             }
@@ -279,6 +281,7 @@ def build_songs(
                 "path": charts[suffix],
                 "level": levels[DIFFICULTIES.index(suffix)],
                 "type4": charts[suffix] in type4,
+                "skill_coefficient": (record or {}).get("skill_coefficients", {}).get(suffix),
             }
             for suffix in DIFFICULTIES
             if suffix in charts
@@ -589,6 +592,8 @@ def write_song_manifest(
         "version_name": song["version_name"],
         "levels": {suffix: song["charts"][suffix]["level"] for suffix in chart_files},
         "type4": {suffix: song["charts"][suffix]["type4"] for suffix in chart_files},
+        "skill_coefficients": {key: chart["skill_coefficient"] for key, chart in song["charts"].items()
+                              if key in chart_files and (chart.get("skill_coefficient") or 0) > 0},
         "charts": chart_files,
         "cover": cover_name,
         "audio": audio_name,

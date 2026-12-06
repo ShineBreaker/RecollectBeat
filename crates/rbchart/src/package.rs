@@ -99,6 +99,9 @@ pub struct SongManifest {
     pub version_name: String,
     #[serde(default)]
     pub levels: BTreeMap<Difficulty, Option<u8>>,
+    /// Optional per-chart skill coefficient (K187).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub skill_coefficients: BTreeMap<Difficulty, u16>,
     #[serde(default)]
     pub type4: BTreeMap<Difficulty, bool>,
     /// Difficulty -> chart filename. At least one entry is required.
