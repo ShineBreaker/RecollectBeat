@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="102" height="102" viewBox="0 0 102 102">
+<defs><linearGradient id="rim_red" x2="0" y2="100%"><stop stop-color="#fff"/><stop offset=".19" stop-color="#d6e0e0"/><stop offset=".52" stop-color="#828686"/><stop offset=".76" stop-color="#b2b5b5"/><stop offset="1" stop-color="#666a6e"/></linearGradient>
+ <linearGradient id="slope_red" x1="25%" x2="75%" y1="0" y2="100%"><stop stop-color="#03aa02"/><stop offset=".52" stop-color="#148503"/><stop offset=".72" stop-color="#536500"/><stop offset="1" stop-color="#363d04"/></linearGradient>
+ <linearGradient id="side_red" x2="0" y2="100%"><stop stop-color="#e62aad"/><stop offset=".52" stop-color="#e62aad"/><stop offset="1" stop-color="#e62aad" stop-opacity=".78"/></linearGradient></defs>
+ <circle cx="51" cy="51" r="45" fill="none" stroke="url(#rim_red)" stroke-width="11"/>
+ <circle cx="51" cy="51" r="45" fill="none" stroke="url(#slope_red)" stroke-width="6.8"/>
+ <circle cx="51" cy="51" r="42.4" fill="none" stroke="url(#side_red)" stroke-width="3.7"/>
+ <circle cx="51" cy="51" r="39.9" fill="none" stroke="#d7ddde" stroke-width=".95"/>
+</svg>

@@ -1,15 +1,38 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 72 72">
   <defs>
-    <radialGradient id="body" cx="34%" cy="24%" r="80%">
-      <stop offset="0" stop-color="#c9f3ff"/>
-      <stop offset=".52" stop-color="#45c8ff"/>
-      <stop offset="1" stop-color="#156a92"/>
-    </radialGradient>
+  <linearGradient id="metal" x2="0" y2="100%">
+    <stop offset="0" stop-color="#fcffff"/>
+    <stop offset=".10" stop-color="#d8e1e9"/>
+    <stop offset=".29" stop-color="#79808a"/>
+    <stop offset=".48" stop-color="#292938"/>
+    <stop offset=".57" stop-color="#57616d"/>
+    <stop offset=".83" stop-color="#e3edf4"/>
+    <stop offset="1" stop-color="#697079"/>
+  </linearGradient>
+  <linearGradient id="enamel" x2="0" y2="100%">
+    <stop offset="0" stop-color="#f0ffff"/>
+    <stop offset=".17" stop-color="#85deff"/>
+    <stop offset=".38" stop-color="#20addf"/>
+    <stop offset=".57" stop-color="#065692"/>
+    <stop offset=".75" stop-color="#20addf"/>
+    <stop offset=".92" stop-color="#85deff"/>
+    <stop offset="1" stop-color="#f0ffff"/>
+  </linearGradient>
+  <linearGradient id="glass" x2="0" y2="100%">
+    <stop offset="0" stop-color="#f0ffff"/>
+    <stop offset=".17" stop-color="#85deff"/>
+    <stop offset=".38" stop-color="#20addf"/>
+    <stop offset=".57" stop-color="#065692"/>
+    <stop offset=".75" stop-color="#20addf"/>
+    <stop offset=".92" stop-color="#85deff"/>
+    <stop offset="1" stop-color="#f0ffff"/>
+  </linearGradient>
   </defs>
-  <path d="M14 42 C 18 64 54 64 58 42" fill="none" stroke="#45c8ff" stroke-width="10" stroke-linecap="round" opacity=".55"/>
-  <path d="M19 43 C 23 58 49 58 53 43" fill="none" stroke="#c9f3ff" stroke-width="3" stroke-linecap="round" opacity=".65"/>
-  <circle cx="36" cy="29" r="26" fill="url(#body)" stroke="#c9f3ff" stroke-opacity=".85" stroke-width="2"/>
-  <circle cx="36" cy="29" r="17" fill="none" stroke="#fff" stroke-opacity=".25" stroke-width="2"/>
-  <circle cx="36" cy="29" r="8" fill="#fff" fill-opacity=".95"/>
-  <ellipse cx="28" cy="18" rx="10" ry="5" fill="#fff" fill-opacity=".18" transform="rotate(-28 28 18)"/>
+  <path d="M0 36a36 36 0 0 0 72 0h-8a28 28 0 0 1 -56 0Z" fill="url(#metal)"/>
+  <path d="M3.700000000000003 36a32.3 32.3 0 0 0 64.6 0h-2.9999999999999964a29.3 29.3 0 0 1 -58.6 0Z" fill="url(#enamel)"/>
+  <circle cx="36" cy="36" r="24" fill="url(#metal)"/>
+  <circle cx="36" cy="36" r="22" fill="url(#glass)"/>
+  <path d="M17 34q4-14 17-16 9-1 14 4-16-3-31 12Z" fill="#f0ffff" opacity=".68"/>
+  <path d="M24 46q7 6 13 5 7-1 12-6-4 9-13 9-8 0-12-8Z" fill="#85deff"/>
+  <path d="M26 40q3-10 12-12l-3 6 10-1q-5 8-12 10l3-7Z" fill="#f0ffff" opacity=".86"/>
 </svg>

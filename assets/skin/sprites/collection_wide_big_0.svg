@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="280" height="70" viewBox="0 0 280 70">
+<defs><radialGradient id="collection_wide_big_0_amber"><stop stop-color="#fff5c9" stop-opacity=".96"/><stop offset=".28" stop-color="#ffce78" stop-opacity=".88"/><stop offset=".62" stop-color="#c78034" stop-opacity=".68"/><stop offset="1" stop-color="#995319" stop-opacity="0"/></radialGradient>
+ <radialGradient id="collection_wide_big_0_pink"><stop stop-color="#fff1fa"/><stop offset=".25" stop-color="#ffb5f2" stop-opacity=".95"/><stop offset=".53" stop-color="#f861d5" stop-opacity=".78"/><stop offset="1" stop-color="#b925aa" stop-opacity="0"/></radialGradient></defs>
+<defs><clipPath id="collection_wide_big_0_clip"><rect x="11" y="6" width="378" height="88" rx="44"/></clipPath></defs>
+<g transform="scale(.7)">
+<g clip-path="url(#collection_wide_big_0_clip)">
+ <ellipse cx="360" cy="3" rx="61" ry="43" fill="url(#collection_wide_big_0_amber)"/>
+ <ellipse cx="43" cy="98" rx="62" ry="44" fill="url(#collection_wide_big_0_pink)"/>
+ <rect x="11.75" y="6.75" width="376.5" height="86.5" rx="43" fill="none" stroke="#af268a" stroke-width="1.5"/>
+ <rect x="12.6" y="7.6" width="374.8" height="84.8" rx="42.4" fill="none" stroke="#ff49de" stroke-width="2.8" stroke-dasharray="13 14" stroke-dashoffset="18"/>
+ <rect x="12.6" y="7.6" width="374.8" height="84.8" rx="42.4" fill="none" stroke="#ffeaff" stroke-width="1.5" stroke-dasharray="4.3 49.7" stroke-dashoffset="18"/></g>
+</g>
+</svg>

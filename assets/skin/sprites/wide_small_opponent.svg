@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="72" viewBox="0 0 240 72">
+<defs><linearGradient id="wide_small_opponent_metal" x2="0" y2="100%"><stop offset="0" stop-color="#eef4f7"/><stop offset="0.044" stop-color="#3a3f45"/><stop offset="0.09" stop-color="#f8f6f1"/><stop offset="0.35" stop-color="#9b9d9b"/><stop offset="0.72" stop-color="#b3b1a6"/><stop offset="0.91" stop-color="#5a626b"/><stop offset="0.975" stop-color="#e1e6e9"/><stop offset="1" stop-color="#898f96"/></linearGradient><linearGradient id="wide_small_opponent_gold" x2="0" y2="100%"><stop offset="0" stop-color="#fffdf9"/><stop offset="0.08" stop-color="#ebd7b8"/><stop offset="0.16" stop-color="#a89b85"/><stop offset="0.42" stop-color="#e4d7ba"/><stop offset="0.68" stop-color="#fff5dc"/><stop offset="0.85" stop-color="#d7cdb5"/><stop offset="1" stop-color="#a39782"/></linearGradient><linearGradient id="wide_small_opponent_glass" x2="0" y2="100%"><stop offset="0" stop-color="#e2f5ff"/><stop offset="0.075" stop-color="#fcffff"/><stop offset="0.24" stop-color="#96c9fa"/><stop offset="0.41" stop-color="#5794df"/><stop offset="0.57" stop-color="#124999"/><stop offset="0.71" stop-color="#062b6d"/><stop offset="0.83" stop-color="#14477a"/><stop offset="0.94" stop-color="#329bbd"/><stop offset="1" stop-color="#70ffff"/></linearGradient><linearGradient id="wide_small_opponent_jewel" x2="0" y2="100%"><stop offset="0" stop-color="#e2f5ff"/><stop offset="0.25" stop-color="#7cbaea"/><stop offset="0.48" stop-color="#2470bc"/><stop offset="0.58" stop-color="#082866"/><stop offset="0.93" stop-color="#7cbaea"/><stop offset="1" stop-color="#e2f5ff"/></linearGradient></defs>
+<rect x="0" y="0" width="240" height="72" rx="36" fill="url(#wide_small_opponent_metal)"/>
+<rect x="4.8" y="5.3" width="230.4" height="61.4" rx="30.7" fill="url(#wide_small_opponent_gold)"/>
+<rect x="10.6" y="11.1" width="218.8" height="46" rx="23" fill="#112d59" stroke="#6a655b"/>
+<rect x="12.1" y="13.1" width="215.8" height="43.6" rx="21.8" fill="#eee8df"/>
+<rect x="14.1" y="15.2" width="211.8" height="40" rx="20" fill="url(#wide_small_opponent_glass)"/>
+<g transform="translate(30 36)">
+<path transform="rotate(0)" d="M5 -9 Q7 -17 13 -15 Q19 -11 11 -7" fill="none" stroke="url(#wide_small_opponent_gold)" stroke-width="1.8"/>
+<path transform="rotate(45)" d="M5 -9 Q7 -17 13 -15 Q19 -11 11 -7" fill="none" stroke="url(#wide_small_opponent_gold)" stroke-width="1.8"/>
+<path transform="rotate(90)" d="M5 -9 Q7 -17 13 -15 Q19 -11 11 -7" fill="none" stroke="url(#wide_small_opponent_gold)" stroke-width="1.8"/>
+<path transform="rotate(135)" d="M5 -9 Q7 -17 13 -15 Q19 -11 11 -7" fill="none" stroke="url(#wide_small_opponent_gold)" stroke-width="1.8"/>
+<path transform="rotate(180)" d="M5 -9 Q7 -17 13 -15 Q19 -11 11 -7" fill="none" stroke="url(#wide_small_opponent_gold)" stroke-width="1.8"/>
+<path transform="rotate(225)" d="M5 -9 Q7 -17 13 -15 Q19 -11 11 -7" fill="none" stroke="url(#wide_small_opponent_gold)" stroke-width="1.8"/>
+<path transform="rotate(270)" d="M5 -9 Q7 -17 13 -15 Q19 -11 11 -7" fill="none" stroke="url(#wide_small_opponent_gold)" stroke-width="1.8"/>
+<path transform="rotate(315)" d="M5 -9 Q7 -17 13 -15 Q19 -11 11 -7" fill="none" stroke="url(#wide_small_opponent_gold)" stroke-width="1.8"/>
+<circle r="11.5" fill="url(#wide_small_opponent_gold)" stroke="#66523e"/><circle r="8" fill="url(#wide_small_opponent_jewel)" stroke="#112d59"/><ellipse cx="-2" cy="-3.6" rx="4" ry="1.7" fill="#e2f5ff" opacity=".88"/></g>
+<g transform="translate(210 36)">
+<path transform="rotate(0)" d="M5 -9 Q7 -17 13 -15 Q19 -11 11 -7" fill="none" stroke="url(#wide_small_opponent_gold)" stroke-width="1.8"/>
+<path transform="rotate(45)" d="M5 -9 Q7 -17 13 -15 Q19 -11 11 -7" fill="none" stroke="url(#wide_small_opponent_gold)" stroke-width="1.8"/>
+<path transform="rotate(90)" d="M5 -9 Q7 -17 13 -15 Q19 -11 11 -7" fill="none" stroke="url(#wide_small_opponent_gold)" stroke-width="1.8"/>
+<path transform="rotate(135)" d="M5 -9 Q7 -17 13 -15 Q19 -11 11 -7" fill="none" stroke="url(#wide_small_opponent_gold)" stroke-width="1.8"/>
+<path transform="rotate(180)" d="M5 -9 Q7 -17 13 -15 Q19 -11 11 -7" fill="none" stroke="url(#wide_small_opponent_gold)" stroke-width="1.8"/>
+<path transform="rotate(225)" d="M5 -9 Q7 -17 13 -15 Q19 -11 11 -7" fill="none" stroke="url(#wide_small_opponent_gold)" stroke-width="1.8"/>
+<path transform="rotate(270)" d="M5 -9 Q7 -17 13 -15 Q19 -11 11 -7" fill="none" stroke="url(#wide_small_opponent_gold)" stroke-width="1.8"/>
+<path transform="rotate(315)" d="M5 -9 Q7 -17 13 -15 Q19 -11 11 -7" fill="none" stroke="url(#wide_small_opponent_gold)" stroke-width="1.8"/>
+<circle r="11.5" fill="url(#wide_small_opponent_gold)" stroke="#66523e"/><circle r="8" fill="url(#wide_small_opponent_jewel)" stroke="#112d59"/><ellipse cx="-2" cy="-3.6" rx="4" ry="1.7" fill="#e2f5ff" opacity=".88"/></g>
+<text x="120.0" y="42.93" text-anchor="middle" font-family="serif" font-size="21" font-style="italic" fill="#e2f5ff" opacity=".54">Recollect Beat</text>
+</svg>

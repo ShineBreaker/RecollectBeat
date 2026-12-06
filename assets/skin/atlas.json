@@ -2,226 +2,509 @@
   "version": 1,
   "atlas": {
     "width": 1024,
-    "height": 1024
+    "height": 4096
   },
   "sprites": {
     "chain_local": {
-      "x": 318,
-      "y": 533,
+      "x": 484,
+      "y": 2737,
       "w": 24,
       "h": 46
     },
     "chain_opponent": {
-      "x": 343,
-      "y": 533,
+      "x": 509,
+      "y": 2737,
       "w": 24,
       "h": 46
     },
+    "collection_ring": {
+      "x": 1,
+      "y": 2141,
+      "w": 88,
+      "h": 88
+    },
+    "collection_wide_big_0": {
+      "x": 1,
+      "y": 2595,
+      "w": 280,
+      "h": 70
+    },
+    "collection_wide_big_1": {
+      "x": 282,
+      "y": 2595,
+      "w": 280,
+      "h": 70
+    },
+    "collection_wide_big_2": {
+      "x": 563,
+      "y": 2595,
+      "w": 280,
+      "h": 70
+    },
+    "collection_wide_small_0": {
+      "x": 1,
+      "y": 2666,
+      "w": 196,
+      "h": 70
+    },
+    "collection_wide_small_1": {
+      "x": 198,
+      "y": 2666,
+      "w": 196,
+      "h": 70
+    },
+    "collection_wide_small_2": {
+      "x": 395,
+      "y": 2666,
+      "w": 196,
+      "h": 70
+    },
+    "douji_ring_diagonal_blue": {
+      "x": 654,
+      "y": 2012,
+      "w": 102,
+      "h": 102
+    },
+    "douji_ring_diagonal_red": {
+      "x": 757,
+      "y": 2012,
+      "w": 102,
+      "h": 102
+    },
+    "eff_douji_classic": {
+      "x": 1,
+      "y": 1875,
+      "w": 136,
+      "h": 136
+    },
     "eff_douji_normal": {
-      "x": 466,
-      "y": 1,
+      "x": 860,
+      "y": 2012,
       "w": 102,
       "h": 102
     },
     "gold_local": {
-      "x": 800,
-      "y": 387,
+      "x": 242,
+      "y": 2449,
       "w": 72,
       "h": 72
     },
     "gold_opponent": {
-      "x": 873,
-      "y": 387,
+      "x": 315,
+      "y": 2449,
       "w": 72,
       "h": 72
     },
+    "hit_column": {
+      "x": 524,
+      "y": 2012,
+      "w": 64,
+      "h": 106
+    },
+    "hit_sparks": {
+      "x": 1,
+      "y": 1240,
+      "w": 720,
+      "h": 228
+    },
+    "hold_loop_glow": {
+      "x": 403,
+      "y": 2012,
+      "w": 120,
+      "h": 120
+    },
+    "hold_loop_ring": {
+      "x": 1,
+      "y": 1694,
+      "w": 180,
+      "h": 180
+    },
+    "hold_loop_sparks": {
+      "x": 1,
+      "y": 1,
+      "w": 600,
+      "h": 500
+    },
+    "hold_tail_light_blue": {
+      "x": 138,
+      "y": 1875,
+      "w": 130,
+      "h": 130
+    },
+    "hold_tail_light_red": {
+      "x": 269,
+      "y": 1875,
+      "w": 130,
+      "h": 130
+    },
+    "hud_digits": {
+      "x": 1,
+      "y": 502,
+      "w": 840,
+      "h": 424
+    },
+    "hud_labels": {
+      "x": 1,
+      "y": 2737,
+      "w": 384,
+      "h": 48
+    },
     "line_blue": {
       "x": 1,
-      "y": 606,
+      "y": 2786,
       "w": 798,
       "h": 12
     },
     "line_blue_bg": {
       "x": 1,
-      "y": 314,
+      "y": 2230,
       "w": 798,
       "h": 72
     },
     "line_red": {
       "x": 1,
-      "y": 619,
+      "y": 2799,
       "w": 798,
       "h": 12
     },
     "line_red_bg": {
       "x": 1,
-      "y": 387,
+      "y": 2303,
       "w": 798,
       "h": 72
     },
+    "line_top_blue": {
+      "x": 800,
+      "y": 2799,
+      "w": 74,
+      "h": 12
+    },
+    "line_top_blue_mark_rival": {
+      "x": 90,
+      "y": 2141,
+      "w": 74,
+      "h": 74
+    },
+    "line_top_blue_mark_you": {
+      "x": 165,
+      "y": 2141,
+      "w": 74,
+      "h": 74
+    },
+    "line_top_eff": {
+      "x": 240,
+      "y": 2141,
+      "w": 74,
+      "h": 74
+    },
+    "line_top_parts": {
+      "x": 315,
+      "y": 2141,
+      "w": 74,
+      "h": 74
+    },
+    "line_top_red": {
+      "x": 875,
+      "y": 2799,
+      "w": 74,
+      "h": 12
+    },
+    "line_top_red_mark_rival": {
+      "x": 390,
+      "y": 2141,
+      "w": 74,
+      "h": 74
+    },
+    "line_top_red_mark_you": {
+      "x": 465,
+      "y": 2141,
+      "w": 74,
+      "h": 74
+    },
     "long_body_local": {
-      "x": 1,
-      "y": 1,
+      "x": 842,
+      "y": 502,
       "w": 92,
       "h": 312
     },
     "long_body_opponent": {
-      "x": 94,
-      "y": 1,
+      "x": 1,
+      "y": 927,
       "w": 92,
       "h": 312
     },
     "long_body_top": {
-      "x": 187,
-      "y": 1,
+      "x": 94,
+      "y": 927,
       "w": 92,
       "h": 312
     },
     "long_head_local": {
-      "x": 946,
-      "y": 387,
+      "x": 388,
+      "y": 2449,
       "w": 72,
       "h": 72
     },
     "long_head_opponent": {
-      "x": 1,
-      "y": 460,
+      "x": 461,
+      "y": 2449,
       "w": 72,
       "h": 72
     },
     "long_head_top_local": {
-      "x": 74,
-      "y": 460,
+      "x": 534,
+      "y": 2449,
       "w": 72,
       "h": 72
     },
     "long_head_top_opponent": {
-      "x": 147,
-      "y": 460,
+      "x": 607,
+      "y": 2449,
       "w": 72,
       "h": 72
     },
     "long_tail_bg_local": {
-      "x": 220,
-      "y": 460,
+      "x": 680,
+      "y": 2449,
       "w": 72,
       "h": 72
     },
     "long_tail_bg_opponent": {
-      "x": 293,
-      "y": 460,
+      "x": 753,
+      "y": 2449,
       "w": 72,
       "h": 72
     },
     "long_tail_bg_switch": {
-      "x": 366,
-      "y": 460,
+      "x": 826,
+      "y": 2449,
       "w": 72,
       "h": 72
     },
     "long_tail_bg_top": {
-      "x": 439,
-      "y": 460,
+      "x": 899,
+      "y": 2449,
       "w": 72,
       "h": 72
     },
     "long_tail_local": {
-      "x": 512,
-      "y": 460,
+      "x": 1,
+      "y": 2522,
       "w": 72,
       "h": 72
     },
     "long_tail_opponent": {
-      "x": 585,
-      "y": 460,
+      "x": 74,
+      "y": 2522,
       "w": 72,
       "h": 72
     },
     "long_tail_switch": {
-      "x": 658,
-      "y": 460,
+      "x": 147,
+      "y": 2522,
       "w": 72,
       "h": 72
     },
     "long_tail_top": {
-      "x": 731,
-      "y": 460,
+      "x": 220,
+      "y": 2522,
       "w": 72,
       "h": 72
     },
+    "miss_flare": {
+      "x": 182,
+      "y": 1694,
+      "w": 180,
+      "h": 180
+    },
+    "miss_sparks": {
+      "x": 1,
+      "y": 1469,
+      "w": 784,
+      "h": 224
+    },
+    "slide_burst_column": {
+      "x": 589,
+      "y": 2012,
+      "w": 64,
+      "h": 106
+    },
+    "slide_burst_embers": {
+      "x": 1,
+      "y": 2012,
+      "w": 240,
+      "h": 128
+    },
+    "slide_burst_flash": {
+      "x": 242,
+      "y": 2012,
+      "w": 160,
+      "h": 120
+    },
+    "slide_burst_orbit": {
+      "x": 400,
+      "y": 1875,
+      "w": 448,
+      "h": 128
+    },
+    "slide_burst_streaks": {
+      "x": 722,
+      "y": 1240,
+      "w": 50,
+      "h": 225
+    },
+    "slide_sparks": {
+      "x": 363,
+      "y": 1694,
+      "w": 640,
+      "h": 144
+    },
     "sub_line": {
       "x": 1,
-      "y": 632,
+      "y": 2812,
       "w": 798,
       "h": 8
     },
     "sub_ring_down_red": {
-      "x": 220,
-      "y": 533,
+      "x": 386,
+      "y": 2737,
       "w": 48,
       "h": 48
     },
     "sub_ring_up_blue": {
-      "x": 269,
-      "y": 533,
+      "x": 435,
+      "y": 2737,
       "w": 48,
       "h": 48
     },
+    "swich_eff": {
+      "x": 592,
+      "y": 2666,
+      "w": 64,
+      "h": 64
+    },
+    "swich_eff_on": {
+      "x": 657,
+      "y": 2666,
+      "w": 64,
+      "h": 64
+    },
     "swich_long_body_off": {
-      "x": 280,
-      "y": 1,
+      "x": 187,
+      "y": 927,
       "w": 92,
       "h": 312
     },
     "swich_long_body_on": {
-      "x": 373,
-      "y": 1,
+      "x": 280,
+      "y": 927,
       "w": 92,
       "h": 312
     },
     "swich_off_00": {
-      "x": 804,
-      "y": 460,
+      "x": 293,
+      "y": 2522,
+      "w": 72,
+      "h": 72
+    },
+    "swich_off_01": {
+      "x": 366,
+      "y": 2522,
       "w": 72,
       "h": 72
     },
     "swich_on": {
-      "x": 877,
-      "y": 460,
+      "x": 439,
+      "y": 2522,
       "w": 72,
       "h": 72
     },
     "tap_local": {
-      "x": 950,
-      "y": 460,
+      "x": 512,
+      "y": 2522,
       "w": 72,
       "h": 72
     },
     "tap_opponent": {
-      "x": 1,
-      "y": 533,
+      "x": 585,
+      "y": 2522,
       "w": 72,
       "h": 72
     },
+    "top_assist_bg": {
+      "x": 786,
+      "y": 1469,
+      "w": 74,
+      "h": 200
+    },
+    "top_assist_line": {
+      "x": 722,
+      "y": 2666,
+      "w": 68,
+      "h": 62
+    },
     "top_local": {
-      "x": 74,
-      "y": 533,
+      "x": 658,
+      "y": 2522,
       "w": 72,
       "h": 72
     },
     "top_opponent": {
-      "x": 147,
-      "y": 533,
+      "x": 731,
+      "y": 2522,
       "w": 72,
+      "h": 72
+    },
+    "wide_big_local": {
+      "x": 1,
+      "y": 2376,
+      "w": 360,
+      "h": 72
+    },
+    "wide_big_opponent": {
+      "x": 362,
+      "y": 2376,
+      "w": 360,
+      "h": 72
+    },
+    "wide_small_local": {
+      "x": 723,
+      "y": 2376,
+      "w": 240,
+      "h": 72
+    },
+    "wide_small_opponent": {
+      "x": 1,
+      "y": 2449,
+      "w": 240,
       "h": 72
     }
   },
   "roles": {
     "chain_local": "chain_local",
     "chain_opponent": "chain_opponent",
+    "collection_ring": "collection_ring",
+    "collection_wide_big_0": "collection_wide_big_0",
+    "collection_wide_big_1": "collection_wide_big_1",
+    "collection_wide_big_2": "collection_wide_big_2",
+    "collection_wide_small_0": "collection_wide_small_0",
+    "collection_wide_small_1": "collection_wide_small_1",
+    "collection_wide_small_2": "collection_wide_small_2",
     "douji_ring": "eff_douji_normal",
+    "douji_ring_classic": "eff_douji_classic",
+    "douji_ring_diagonal_blue": "douji_ring_diagonal_blue",
+    "douji_ring_diagonal_red": "douji_ring_diagonal_red",
     "gold_local": "gold_local",
     "gold_opponent": "gold_opponent",
+    "hit_column": "hit_column",
+    "hit_sparks": "hit_sparks",
+    "hold_loop_glow": "hold_loop_glow",
+    "hold_loop_ring": "hold_loop_ring",
+    "hold_loop_sparks": "hold_loop_sparks",
+    "hold_tail_light_blue": "hold_tail_light_blue",
+    "hold_tail_light_red": "hold_tail_light_red",
+    "hud_digits": "hud_digits",
+    "hud_labels": "hud_labels",
     "judge_bg_local": "line_red_bg",
     "judge_bg_opponent": "line_blue_bg",
     "judge_line_local": "line_red",
@@ -239,15 +522,26 @@
     "long_tail_local": "long_tail_local",
     "long_tail_opponent": "long_tail_opponent",
     "long_tail_top": "long_tail_top",
+    "miss_flare": "miss_flare",
+    "miss_sparks": "miss_sparks",
+    "slide_burst_column": "slide_burst_column",
+    "slide_burst_embers": "slide_burst_embers",
+    "slide_burst_flash": "slide_burst_flash",
+    "slide_burst_orbit": "slide_burst_orbit",
+    "slide_burst_streaks": "slide_burst_streaks",
     "slide_local": "tap_local",
     "slide_opponent": "tap_opponent",
+    "slide_sparks": "slide_sparks",
     "sub_line": "sub_line",
     "sub_ring_down": "sub_ring_down_red",
     "sub_ring_up": "sub_ring_up_blue",
     "switch_body_off": "swich_long_body_off",
     "switch_body_on": "swich_long_body_on",
+    "switch_head_glint": "swich_eff",
     "switch_head_off": "swich_off_00",
+    "switch_head_off_overlay": "swich_off_01",
     "switch_head_on": "swich_on",
+    "switch_head_on_highlight": "swich_eff_on",
     "switch_tail_bg_local": "long_tail_bg_switch",
     "switch_tail_bg_opponent": "long_tail_bg_switch",
     "switch_tail_bg_top": "long_tail_bg_switch",
@@ -256,7 +550,13 @@
     "switch_tail_top": "long_tail_switch",
     "tap_local": "tap_local",
     "tap_opponent": "tap_opponent",
+    "top_assist_bg": "top_assist_bg",
+    "top_assist_line": "top_assist_line",
     "top_local": "top_local",
-    "top_opponent": "top_opponent"
+    "top_opponent": "top_opponent",
+    "wide_big_local": "wide_big_local",
+    "wide_big_opponent": "wide_big_opponent",
+    "wide_small_local": "wide_small_local",
+    "wide_small_opponent": "wide_small_opponent"
   }
 }

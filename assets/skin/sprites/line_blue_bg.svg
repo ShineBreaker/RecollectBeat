@@ -1,14 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="798" height="72" viewBox="0 0 798 72">
   <defs>
-    <linearGradient id="band" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#45c8ff" stop-opacity="0"/>
-      <stop offset=".2" stop-color="#45c8ff" stop-opacity=".18"/>
-      <stop offset=".5" stop-color="#45c8ff" stop-opacity=".62"/>
-      <stop offset=".8" stop-color="#45c8ff" stop-opacity=".18"/>
-      <stop offset="1" stop-color="#45c8ff" stop-opacity="0"/>
+    <linearGradient id="light" x1="0" x2="0" y1="0" y2="1">
+      <stop offset="0" stop-color="#154e79"/>
+      <stop offset=".07" stop-color="#0b2b45"/>
+      <stop offset=".17" stop-color="#010203"/>
+      <stop offset=".21" stop-color="#010203"/>
+      <stop offset=".37" stop-color="#103e5d"/>
+      <stop offset=".48" stop-color="#103e5d"/>
+      <stop offset=".57" stop-color="#103e5d"/>
+      <stop offset=".77" stop-color="#010203"/>
+      <stop offset=".83" stop-color="#010203"/>
+      <stop offset=".93" stop-color="#0b2b45"/>
+      <stop offset="1" stop-color="#154e79"/>
     </linearGradient>
   </defs>
-  <rect x="1" y="0" width="796" height="72" fill="url(#band)"/>
-  <rect x="1" y="32" width="796" height="8" fill="#8ee0ff" opacity=".34"/>
-  <rect x="1" y="35" width="796" height="2" fill="#c9f3ff" opacity=".58"/>
+  <rect width="798" height="72" fill="url(#light)"/>
 </svg>

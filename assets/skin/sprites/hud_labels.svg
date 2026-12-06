@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="384" height="48" viewBox="0 0 384 48">
+<defs>
+<path id="hud_letter_Y" d="M0 0h8v1H6l5 8 5-8h-3V0h7v1h-2l-6 10v5h3v2H6v-2h3v-5L2 1H0z" fill-rule="evenodd"/>
+<path id="hud_letter_O" d="M10 0c6 0 10 4 10 9s-4 9-10 9S0 14 0 9s4-9 10-9zm0 1.5c-4 0-6 3.2-6 7.5s2.5 7.5 6 7.5 6-3 6-7.5-2-7.5-6-7.5z" fill-rule="evenodd"/>
+<path id="hud_letter_U" d="M0 0h8v1H6v10c0 4 2 5 5 5s5-2 5-5V1h-2V0h6v1h-2v10c0 5-3 7-8 7s-8-2-8-7V1H0z" fill-rule="evenodd"/>
+<path id="hud_letter_R" d="M0 0h9c5 0 8 2 8 5 0 2-1 4-5 5l5 6 3 1v1h-5l-7-8H6v6h3v2H0v-2h2V1H0zm6 1.5v7h2c4 0 5-1.5 5-3.5S11 1.5 8 1.5z" fill-rule="evenodd"/>
+<path id="hud_letter_S" d="M15 0v5h-1c-1-3-3-4-6-4S4 3 4 4c0 2 2 3 6 4s6 3 6 5c0 4-3 5-8 5-3 0-5-1-7-1v-5h1c1 3 3 5 7 5 3 0 4-1 4-3s-2-3-6-4C3 9 1 7 1 5c0-3 3-5 7-5 4 0 5 1 7 0z" fill-rule="evenodd"/>
+<path id="hud_letter_C" d="M18 1v5h-1c-1-3-3-4-6-4-5 0-7 3-7 7 0 5 3 8 7 8 3 0 5-2 7-4l1 1c-2 3-5 4-9 4C4 18 0 14 0 9s5-9 11-9c3 0 5 1 7 1z" fill-rule="evenodd"/>
+<path id="hud_letter_E" d="M0 0h16v4h-1l-1-2H6v6h6l1-2h1v6h-1l-1-2H6v6h8l2-3h1l-1 5H0v-1l2-1V2L0 1z" fill-rule="evenodd"/>
+<path id="hud_letter_I" d="M0 0h9v1H6v15h3v2H0v-2h3V1H0z" fill-rule="evenodd"/>
+<path id="hud_letter_V" d="M0 0h8v1H6l6 13 5-13h-2V0h6v1h-2l-8 17h-1L2 1H0z" fill-rule="evenodd"/>
+<path id="hud_letter_A" d="M0 17l2-1L9 0h1l8 16 2 1v1h-8v-1l2-1-2-4H6l-2 4 3 1v1H0zm7-7h5L9 4z" fill-rule="evenodd"/>
+<path id="hud_letter_L" d="M0 0h9v1H6v15h7l3-4h1l-1 6H0v-1l2-1V1H0z" fill-rule="evenodd"/>
+<path id="hud_letter_M" d="M0 0h6l6 13 6-13h6v1h-2v15l2 1v1h-8v-1l2-1V3l-7 15h-1L4 4v12l2 1v1H0v-1l2-1V1H0z" fill-rule="evenodd"/>
+<path id="hud_letter_B" d="M0 0h9c5 0 8 1 8 4 0 2-2 4-4 4 4 1 6 2 6 5 0 3-3 5-9 5H0v-1l2-1V1H0zm6 2v6h2c4 0 5-1 5-3 0-3-2-3-5-3zm0 7v7h3c4 0 6-1 6-3s-2-4-5-4z" fill-rule="evenodd"/>
+</defs>
+<g fill="#ff21ac" transform="translate(2 2) scale(0.64921 1.11111)">
+  <use href="#hud_letter_Y" x="0"/>
+  <use href="#hud_letter_O" x="21"/>
+  <use href="#hud_letter_U" x="42"/>
+  <use href="#hud_letter_R" x="63"/>
+  <use href="#hud_letter_S" x="94"/>
+  <use href="#hud_letter_C" x="111"/>
+  <use href="#hud_letter_O" x="132"/>
+  <use href="#hud_letter_R" x="153"/>
+  <use href="#hud_letter_E" x="174"/>
+</g>
+<g fill="#15c9f8" transform="translate(130 2) scale(0.64921 1.11111)">
+  <use href="#hud_letter_Y" x="0"/>
+  <use href="#hud_letter_O" x="21"/>
+  <use href="#hud_letter_U" x="42"/>
+  <use href="#hud_letter_R" x="63"/>
+  <use href="#hud_letter_S" x="94"/>
+  <use href="#hud_letter_C" x="111"/>
+  <use href="#hud_letter_O" x="132"/>
+  <use href="#hud_letter_R" x="153"/>
+  <use href="#hud_letter_E" x="174"/>
+</g>
+<g fill="#ff21ac" transform="translate(258 2) scale(0.62626 1.11111)">
+  <use href="#hud_letter_R" x="0"/>
+  <use href="#hud_letter_I" x="21"/>
+  <use href="#hud_letter_V" x="31"/>
+  <use href="#hud_letter_A" x="52"/>
+  <use href="#hud_letter_L" x="73"/>
+  <use href="#hud_letter_S" x="101"/>
+  <use href="#hud_letter_C" x="118"/>
+  <use href="#hud_letter_O" x="139"/>
+  <use href="#hud_letter_R" x="160"/>
+  <use href="#hud_letter_E" x="181"/>
+</g>
+<g fill="#15c9f8" transform="translate(2 26) scale(0.62626 1.11111)">
+  <use href="#hud_letter_R" x="0"/>
+  <use href="#hud_letter_I" x="21"/>
+  <use href="#hud_letter_V" x="31"/>
+  <use href="#hud_letter_A" x="52"/>
+  <use href="#hud_letter_L" x="73"/>
+  <use href="#hud_letter_S" x="101"/>
+  <use href="#hud_letter_C" x="118"/>
+  <use href="#hud_letter_O" x="139"/>
+  <use href="#hud_letter_R" x="160"/>
+  <use href="#hud_letter_E" x="181"/>
+</g>
+<g fill="#eeeef2" transform="translate(130 26) scale(1.14815 1.11111)">
+  <use href="#hud_letter_C" x="0"/>
+  <use href="#hud_letter_O" x="21"/>
+  <use href="#hud_letter_M" x="42"/>
+  <use href="#hud_letter_B" x="67"/>
+  <use href="#hud_letter_O" x="88"/>
+</g>
+<g fill="#ffdb21" transform="translate(258 26) scale(1.14815 1.11111)">
+  <use href="#hud_letter_C" x="0"/>
+  <use href="#hud_letter_O" x="21"/>
+  <use href="#hud_letter_M" x="42"/>
+  <use href="#hud_letter_B" x="67"/>
+  <use href="#hud_letter_O" x="88"/>
+</g>
+</svg>

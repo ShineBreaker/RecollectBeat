@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="500" viewBox="0 0 600 500">
+<defs>
+<g id="spark_sector_0">
+<g transform="rotate(0.0)"><path d="M-.7 -4 .2 -24 1.3 -8Z" fill="#659fdc" opacity=".68"/><circle cy="-20" r="0.65" fill="#b9e8ff"/></g>
+<g transform="rotate(29.7)"><path d="M-.7 -4 .2 -27 1.3 -8Z" fill="#659fdc" opacity=".68"/><circle cy="-23" r="0.90" fill="#b9e8ff"/></g>
+<g transform="rotate(59.4)"><path d="M-.7 -4 .2 -30 1.3 -8Z" fill="#659fdc" opacity=".68"/><circle cy="-26" r="1.15" fill="#b9e8ff"/></g>
+<g transform="rotate(84.1)"><path d="M-.7 -4 .2 -33 1.3 -8Z" fill="#659fdc" opacity=".68"/><circle cy="-29" r="0.65" fill="#b9e8ff"/></g>
+<g transform="rotate(113.8)"><path d="M-.7 -4 .2 -36 1.3 -8Z" fill="#659fdc" opacity=".68"/><circle cy="-32" r="0.90" fill="#b9e8ff"/></g>
+<g transform="rotate(138.5)"><path d="M-.7 -4 .2 -39 1.3 -8Z" fill="#659fdc" opacity=".68"/><circle cy="-35" r="1.15" fill="#b9e8ff"/></g>
+<g transform="rotate(168.2)"><path d="M-.7 -4 .2 -25 1.3 -8Z" fill="#659fdc" opacity=".68"/><circle cy="-21" r="0.65" fill="#b9e8ff"/></g>
+<g transform="rotate(197.8)"><path d="M-.7 -4 .2 -28 1.3 -8Z" fill="#659fdc" opacity=".68"/><circle cy="-24" r="0.90" fill="#b9e8ff"/></g>
+<g transform="rotate(222.5)"><path d="M-.7 -4 .2 -31 1.3 -8Z" fill="#659fdc" opacity=".68"/><circle cy="-27" r="1.15" fill="#b9e8ff"/></g>
+<g transform="rotate(252.2)"><path d="M-.7 -4 .2 -34 1.3 -8Z" fill="#659fdc" opacity=".68"/><circle cy="-30" r="0.65" fill="#b9e8ff"/></g>
+<g transform="rotate(276.9)"><path d="M-.7 -4 .2 -37 1.3 -8Z" fill="#659fdc" opacity=".68"/><circle cy="-33" r="0.90" fill="#b9e8ff"/></g>
+<g transform="rotate(306.6)"><path d="M-.7 -4 .2 -40 1.3 -8Z" fill="#659fdc" opacity=".68"/><circle cy="-36" r="1.15" fill="#b9e8ff"/></g>
+<g transform="rotate(336.3)"><path d="M-.7 -4 .2 -26 1.3 -8Z" fill="#659fdc" opacity=".68"/><circle cy="-22" r="0.65" fill="#b9e8ff"/></g>
+</g>
+<g id="spark_sector_1">
+<g transform="rotate(8.0)"><path d="M-.7 -5 .2 -31 1.3 -9Z" fill="#659fdc" opacity=".68"/><circle cy="-27" r="0.65" fill="#b9e8ff"/></g>
+<g transform="rotate(37.7)"><path d="M-.7 -5 .2 -34 1.3 -9Z" fill="#659fdc" opacity=".68"/><circle cy="-30" r="0.90" fill="#b9e8ff"/></g>
+<g transform="rotate(67.4)"><path d="M-.7 -5 .2 -37 1.3 -9Z" fill="#659fdc" opacity=".68"/><circle cy="-33" r="1.15" fill="#b9e8ff"/></g>
+<g transform="rotate(92.1)"><path d="M-.7 -5 .2 -40 1.3 -9Z" fill="#659fdc" opacity=".68"/><circle cy="-36" r="0.65" fill="#b9e8ff"/></g>
+<g transform="rotate(121.8)"><path d="M-.7 -5 .2 -26 1.3 -9Z" fill="#659fdc" opacity=".68"/><circle cy="-22" r="0.90" fill="#b9e8ff"/></g>
+<g transform="rotate(146.5)"><path d="M-.7 -5 .2 -29 1.3 -9Z" fill="#659fdc" opacity=".68"/><circle cy="-25" r="1.15" fill="#b9e8ff"/></g>
+<g transform="rotate(176.2)"><path d="M-.7 -5 .2 -32 1.3 -9Z" fill="#659fdc" opacity=".68"/><circle cy="-28" r="0.65" fill="#b9e8ff"/></g>
+<g transform="rotate(205.8)"><path d="M-.7 -5 .2 -35 1.3 -9Z" fill="#659fdc" opacity=".68"/><circle cy="-31" r="0.90" fill="#b9e8ff"/></g>
+<g transform="rotate(230.5)"><path d="M-.7 -5 .2 -38 1.3 -9Z" fill="#659fdc" opacity=".68"/><circle cy="-34" r="1.15" fill="#b9e8ff"/></g>
+<g transform="rotate(260.2)"><path d="M-.7 -5 .2 -24 1.3 -9Z" fill="#659fdc" opacity=".68"/><circle cy="-20" r="0.65" fill="#b9e8ff"/></g>
+<g transform="rotate(284.9)"><path d="M-.7 -5 .2 -27 1.3 -9Z" fill="#659fdc" opacity=".68"/><circle cy="-23" r="0.90" fill="#b9e8ff"/></g>
+<g transform="rotate(314.6)"><path d="M-.7 -5 .2 -30 1.3 -9Z" fill="#659fdc" opacity=".68"/><circle cy="-26" r="1.15" fill="#b9e8ff"/></g>
+<g transform="rotate(344.3)"><path d="M-.7 -5 .2 -33 1.3 -9Z" fill="#659fdc" opacity=".68"/><circle cy="-29" r="0.65" fill="#b9e8ff"/></g>
+</g>
+<g id="spark_sector_2">
+<g transform="rotate(16.0)"><path d="M-.7 -6 .2 -38 1.3 -10Z" fill="#659fdc" opacity=".68"/><circle cy="-34" r="0.65" fill="#b9e8ff"/></g>
+<g transform="rotate(45.7)"><path d="M-.7 -6 .2 -24 1.3 -10Z" fill="#659fdc" opacity=".68"/><circle cy="-20" r="0.90" fill="#b9e8ff"/></g>
+<g transform="rotate(75.4)"><path d="M-.7 -6 .2 -27 1.3 -10Z" fill="#659fdc" opacity=".68"/><circle cy="-23" r="1.15" fill="#b9e8ff"/></g>
+<g transform="rotate(100.1)"><path d="M-.7 -6 .2 -30 1.3 -10Z" fill="#659fdc" opacity=".68"/><circle cy="-26" r="0.65" fill="#b9e8ff"/></g>
+<g transform="rotate(129.8)"><path d="M-.7 -6 .2 -33 1.3 -10Z" fill="#659fdc" opacity=".68"/><circle cy="-29" r="0.90" fill="#b9e8ff"/></g>
+<g transform="rotate(154.5)"><path d="M-.7 -6 .2 -36 1.3 -10Z" fill="#659fdc" opacity=".68"/><circle cy="-32" r="1.15" fill="#b9e8ff"/></g>
+<g transform="rotate(184.2)"><path d="M-.7 -6 .2 -39 1.3 -10Z" fill="#659fdc" opacity=".68"/><circle cy="-35" r="0.65" fill="#b9e8ff"/></g>
+<g transform="rotate(213.8)"><path d="M-.7 -6 .2 -25 1.3 -10Z" fill="#659fdc" opacity=".68"/><circle cy="-21" r="0.90" fill="#b9e8ff"/></g>
+<g transform="rotate(238.5)"><path d="M-.7 -6 .2 -28 1.3 -10Z" fill="#659fdc" opacity=".68"/><circle cy="-24" r="1.15" fill="#b9e8ff"/></g>
+<g transform="rotate(268.2)"><path d="M-.7 -6 .2 -31 1.3 -10Z" fill="#659fdc" opacity=".68"/><circle cy="-27" r="0.65" fill="#b9e8ff"/></g>
+<g transform="rotate(292.9)"><path d="M-.7 -6 .2 -34 1.3 -10Z" fill="#659fdc" opacity=".68"/><circle cy="-30" r="0.90" fill="#b9e8ff"/></g>
+<g transform="rotate(322.6)"><path d="M-.7 -6 .2 -37 1.3 -10Z" fill="#659fdc" opacity=".68"/><circle cy="-33" r="1.15" fill="#b9e8ff"/></g>
+<g transform="rotate(352.3)"><path d="M-.7 -6 .2 -40 1.3 -10Z" fill="#659fdc" opacity=".68"/><circle cy="-36" r="0.65" fill="#b9e8ff"/></g>
+</g>
+</defs>
+<g transform="translate(50 50)"><use href="#spark_sector_0" transform="rotate(0.00) scale(0.370)" opacity="0.000"/><use href="#spark_sector_1" transform="rotate(3.46) scale(0.630)" opacity="0.917"/><use href="#spark_sector_2" transform="rotate(-3.46) scale(0.890)" opacity="0.917"/></g>
+<g transform="translate(150 50)"><use href="#spark_sector_0" transform="rotate(0.83) scale(0.396)" opacity="0.258"/><use href="#spark_sector_1" transform="rotate(2.97) scale(0.656)" opacity="0.947"/><use href="#spark_sector_2" transform="rotate(-3.80) scale(0.916)" opacity="0.881"/></g>
+<g transform="translate(250 50)"><use href="#spark_sector_0" transform="rotate(1.63) scale(0.422)" opacity="0.390"/><use href="#spark_sector_1" transform="rotate(2.35) scale(0.682)" opacity="0.970"/><use href="#spark_sector_2" transform="rotate(-3.98) scale(0.942)" opacity="0.837"/></g>
+<g transform="translate(350 50)"><use href="#spark_sector_0" transform="rotate(2.35) scale(0.448)" opacity="0.494"/><use href="#spark_sector_1" transform="rotate(1.63) scale(0.708)" opacity="0.987"/><use href="#spark_sector_2" transform="rotate(-3.98) scale(0.968)" opacity="0.786"/></g>
+<g transform="translate(450 50)"><use href="#spark_sector_0" transform="rotate(2.97) scale(0.474)" opacity="0.583"/><use href="#spark_sector_1" transform="rotate(0.83) scale(0.734)" opacity="0.997"/><use href="#spark_sector_2" transform="rotate(-3.80) scale(0.994)" opacity="0.727"/></g>
+<g transform="translate(550 50)"><use href="#spark_sector_0" transform="rotate(3.46) scale(0.500)" opacity="0.660"/><use href="#spark_sector_1" transform="rotate(0.00) scale(0.760)" opacity="1.000"/><use href="#spark_sector_2" transform="rotate(-3.46) scale(1.020)" opacity="0.660"/></g>
+<g transform="translate(50 150)"><use href="#spark_sector_0" transform="rotate(3.80) scale(0.526)" opacity="0.727"/><use href="#spark_sector_1" transform="rotate(-0.83) scale(0.786)" opacity="0.997"/><use href="#spark_sector_2" transform="rotate(-2.97) scale(1.046)" opacity="0.583"/></g>
+<g transform="translate(150 150)"><use href="#spark_sector_0" transform="rotate(3.98) scale(0.552)" opacity="0.786"/><use href="#spark_sector_1" transform="rotate(-1.63) scale(0.812)" opacity="0.987"/><use href="#spark_sector_2" transform="rotate(-2.35) scale(1.072)" opacity="0.494"/></g>
+<g transform="translate(250 150)"><use href="#spark_sector_0" transform="rotate(3.98) scale(0.578)" opacity="0.837"/><use href="#spark_sector_1" transform="rotate(-2.35) scale(0.838)" opacity="0.970"/><use href="#spark_sector_2" transform="rotate(-1.63) scale(1.098)" opacity="0.390"/></g>
+<g transform="translate(350 150)"><use href="#spark_sector_0" transform="rotate(3.80) scale(0.604)" opacity="0.881"/><use href="#spark_sector_1" transform="rotate(-2.97) scale(0.864)" opacity="0.947"/><use href="#spark_sector_2" transform="rotate(-0.83) scale(1.124)" opacity="0.258"/></g>
+<g transform="translate(450 150)"><use href="#spark_sector_0" transform="rotate(3.46) scale(0.630)" opacity="0.917"/><use href="#spark_sector_1" transform="rotate(-3.46) scale(0.890)" opacity="0.917"/><use href="#spark_sector_2" transform="rotate(0.00) scale(0.370)" opacity="0.000"/></g>
+<g transform="translate(550 150)"><use href="#spark_sector_0" transform="rotate(2.97) scale(0.656)" opacity="0.947"/><use href="#spark_sector_1" transform="rotate(-3.80) scale(0.916)" opacity="0.881"/><use href="#spark_sector_2" transform="rotate(0.83) scale(0.396)" opacity="0.258"/></g>
+<g transform="translate(50 250)"><use href="#spark_sector_0" transform="rotate(2.35) scale(0.682)" opacity="0.970"/><use href="#spark_sector_1" transform="rotate(-3.98) scale(0.942)" opacity="0.837"/><use href="#spark_sector_2" transform="rotate(1.63) scale(0.422)" opacity="0.390"/></g>
+<g transform="translate(150 250)"><use href="#spark_sector_0" transform="rotate(1.63) scale(0.708)" opacity="0.987"/><use href="#spark_sector_1" transform="rotate(-3.98) scale(0.968)" opacity="0.786"/><use href="#spark_sector_2" transform="rotate(2.35) scale(0.448)" opacity="0.494"/></g>
+<g transform="translate(250 250)"><use href="#spark_sector_0" transform="rotate(0.83) scale(0.734)" opacity="0.997"/><use href="#spark_sector_1" transform="rotate(-3.80) scale(0.994)" opacity="0.727"/><use href="#spark_sector_2" transform="rotate(2.97) scale(0.474)" opacity="0.583"/></g>
+<g transform="translate(350 250)"><use href="#spark_sector_0" transform="rotate(0.00) scale(0.760)" opacity="1.000"/><use href="#spark_sector_1" transform="rotate(-3.46) scale(1.020)" opacity="0.660"/><use href="#spark_sector_2" transform="rotate(3.46) scale(0.500)" opacity="0.660"/></g>
+<g transform="translate(450 250)"><use href="#spark_sector_0" transform="rotate(-0.83) scale(0.786)" opacity="0.997"/><use href="#spark_sector_1" transform="rotate(-2.97) scale(1.046)" opacity="0.583"/><use href="#spark_sector_2" transform="rotate(3.80) scale(0.526)" opacity="0.727"/></g>
+<g transform="translate(550 250)"><use href="#spark_sector_0" transform="rotate(-1.63) scale(0.812)" opacity="0.987"/><use href="#spark_sector_1" transform="rotate(-2.35) scale(1.072)" opacity="0.494"/><use href="#spark_sector_2" transform="rotate(3.98) scale(0.552)" opacity="0.786"/></g>
+<g transform="translate(50 350)"><use href="#spark_sector_0" transform="rotate(-2.35) scale(0.838)" opacity="0.970"/><use href="#spark_sector_1" transform="rotate(-1.63) scale(1.098)" opacity="0.390"/><use href="#spark_sector_2" transform="rotate(3.98) scale(0.578)" opacity="0.837"/></g>
+<g transform="translate(150 350)"><use href="#spark_sector_0" transform="rotate(-2.97) scale(0.864)" opacity="0.947"/><use href="#spark_sector_1" transform="rotate(-0.83) scale(1.124)" opacity="0.258"/><use href="#spark_sector_2" transform="rotate(3.80) scale(0.604)" opacity="0.881"/></g>
+<g transform="translate(250 350)"><use href="#spark_sector_0" transform="rotate(-3.46) scale(0.890)" opacity="0.917"/><use href="#spark_sector_1" transform="rotate(0.00) scale(0.370)" opacity="0.000"/><use href="#spark_sector_2" transform="rotate(3.46) scale(0.630)" opacity="0.917"/></g>
+<g transform="translate(350 350)"><use href="#spark_sector_0" transform="rotate(-3.80) scale(0.916)" opacity="0.881"/><use href="#spark_sector_1" transform="rotate(0.83) scale(0.396)" opacity="0.258"/><use href="#spark_sector_2" transform="rotate(2.97) scale(0.656)" opacity="0.947"/></g>
+<g transform="translate(450 350)"><use href="#spark_sector_0" transform="rotate(-3.98) scale(0.942)" opacity="0.837"/><use href="#spark_sector_1" transform="rotate(1.63) scale(0.422)" opacity="0.390"/><use href="#spark_sector_2" transform="rotate(2.35) scale(0.682)" opacity="0.970"/></g>
+<g transform="translate(550 350)"><use href="#spark_sector_0" transform="rotate(-3.98) scale(0.968)" opacity="0.786"/><use href="#spark_sector_1" transform="rotate(2.35) scale(0.448)" opacity="0.494"/><use href="#spark_sector_2" transform="rotate(1.63) scale(0.708)" opacity="0.987"/></g>
+<g transform="translate(50 450)"><use href="#spark_sector_0" transform="rotate(-3.80) scale(0.994)" opacity="0.727"/><use href="#spark_sector_1" transform="rotate(2.97) scale(0.474)" opacity="0.583"/><use href="#spark_sector_2" transform="rotate(0.83) scale(0.734)" opacity="0.997"/></g>
+<g transform="translate(150 450)"><use href="#spark_sector_0" transform="rotate(-3.46) scale(1.020)" opacity="0.660"/><use href="#spark_sector_1" transform="rotate(3.46) scale(0.500)" opacity="0.660"/><use href="#spark_sector_2" transform="rotate(0.00) scale(0.760)" opacity="1.000"/></g>
+<g transform="translate(250 450)"><use href="#spark_sector_0" transform="rotate(-2.97) scale(1.046)" opacity="0.583"/><use href="#spark_sector_1" transform="rotate(3.80) scale(0.526)" opacity="0.727"/><use href="#spark_sector_2" transform="rotate(-0.83) scale(0.786)" opacity="0.997"/></g>
+<g transform="translate(350 450)"><use href="#spark_sector_0" transform="rotate(-2.35) scale(1.072)" opacity="0.494"/><use href="#spark_sector_1" transform="rotate(3.98) scale(0.552)" opacity="0.786"/><use href="#spark_sector_2" transform="rotate(-1.63) scale(0.812)" opacity="0.987"/></g>
+<g transform="translate(450 450)"><use href="#spark_sector_0" transform="rotate(-1.63) scale(1.098)" opacity="0.390"/><use href="#spark_sector_1" transform="rotate(3.98) scale(0.578)" opacity="0.837"/><use href="#spark_sector_2" transform="rotate(-2.35) scale(0.838)" opacity="0.970"/></g>
+<g transform="translate(550 450)"><use href="#spark_sector_0" transform="rotate(-0.83) scale(1.124)" opacity="0.258"/><use href="#spark_sector_1" transform="rotate(3.80) scale(0.604)" opacity="0.881"/><use href="#spark_sector_2" transform="rotate(-2.97) scale(0.864)" opacity="0.947"/></g>
+</svg>

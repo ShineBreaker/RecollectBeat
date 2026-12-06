@@ -1,44 +1,41 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 72 72">
   <defs>
-    <radialGradient id="core" cx=".42" cy=".36" r=".75">
-      <stop offset="0" stop-color="#90CAFB"/>
-      <stop offset=".38" stop-color="#90CAFB"/>
-      <stop offset="1" stop-color="#07469C"/>
-    </radialGradient>
-    <linearGradient id="silver" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#F2F0F4"/>
-      <stop offset=".45" stop-color="#C5C5C5"/>
-      <stop offset=".62" stop-color="#8C9092"/>
-      <stop offset="1" stop-color="#E0E2E4"/>
-    </linearGradient>
-    <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#9A9D9E"/>
-      <stop offset="1" stop-color="#555758"/>
-    </linearGradient>
-    <linearGradient id="goldband" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#FFDE05"/>
-      <stop offset=".5" stop-color="#FFB800"/>
-      <stop offset="1" stop-color="#D59502"/>
-    </linearGradient>
-    <radialGradient id="sheen" cx=".5" cy=".5" r=".5">
-      <stop offset="0" stop-color="#fff" stop-opacity=".55"/>
-      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
-    </radialGradient>
+  <linearGradient id="metal" x2="0" y2="100%">
+    <stop offset="0" stop-color="#fcffff"/>
+    <stop offset=".10" stop-color="#d8e1e9"/>
+    <stop offset=".29" stop-color="#79808a"/>
+    <stop offset=".48" stop-color="#292938"/>
+    <stop offset=".57" stop-color="#57616d"/>
+    <stop offset=".83" stop-color="#e3edf4"/>
+    <stop offset="1" stop-color="#697079"/>
+  </linearGradient>
+  <linearGradient id="enamel" x2="0" y2="100%">
+    <stop offset="0" stop-color="#fffad1"/>
+    <stop offset=".17" stop-color="#ffed74"/>
+    <stop offset=".38" stop-color="#e9c726"/>
+    <stop offset=".57" stop-color="#88620a"/>
+    <stop offset=".75" stop-color="#e9c726"/>
+    <stop offset=".92" stop-color="#ffed74"/>
+    <stop offset="1" stop-color="#fffad1"/>
+  </linearGradient>
+  <linearGradient id="glass" x2="0" y2="100%">
+    <stop offset="0" stop-color="#f0ffff"/>
+    <stop offset=".17" stop-color="#85deff"/>
+    <stop offset=".38" stop-color="#20addf"/>
+    <stop offset=".57" stop-color="#065692"/>
+    <stop offset=".75" stop-color="#20addf"/>
+    <stop offset=".92" stop-color="#85deff"/>
+    <stop offset="1" stop-color="#f0ffff"/>
+  </linearGradient>
   </defs>
-  <!-- outer silver edge -->
-  <circle cx="36" cy="36" r="34" fill="url(#edge)"/>
-  <!-- coloured outer band -->
-  <circle cx="36" cy="36" r="30.5" fill="url(#goldband)"/>
-  <!-- deep body with hot core -->
-  <circle cx="36" cy="36" r="24" fill="#07469C"/>
-  <circle cx="36" cy="36" r="24" fill="url(#core)"/>
-  <!-- silver inner ring: measured as a crisp bright ring around r 20-22 -->
-  <circle cx="36" cy="36" r="20.5" fill="none" stroke="url(#silver)" stroke-width="2.6"/>
-  <!-- glassy top-left sheen -->
-  <ellipse cx="26" cy="20" rx="13" ry="7.5" fill="url(#sheen)" transform="rotate(-24 26 20)"/>
-  <!-- hand-drawn swirl motif echoing the crystal core (two nested commas) -->
-  <g fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="1.6" stroke-linecap="round">
-    <path d="M36 24 C 45 24 48 31 44.5 36 C 41 41 33 41.5 30.5 37 C 28.6 33.6 31 29.5 35 29.8"/>
-    <path d="M36 48 C 27 48 24 41 27.5 36" stroke-opacity=".45"/>
-  </g>
+  <circle cx="36" cy="36" r="36" fill="url(#metal)"/>
+  <circle cx="36" cy="36" r="33" fill="#171c27"/>
+  <circle cx="36" cy="36" r="31.5" fill="url(#enamel)"/>
+  <circle cx="36" cy="36" r="26" fill="#404052"/>
+  <circle cx="36" cy="36" r="34.7" fill="none" stroke="#20addf" stroke-width="1.8"/>
+  <circle cx="36" cy="36" r="24" fill="url(#metal)"/>
+  <circle cx="36" cy="36" r="22" fill="url(#glass)"/>
+  <path d="M17 34q4-14 17-16 9-1 14 4-16-3-31 12Z" fill="#f0ffff" opacity=".68"/>
+  <path d="M24 46q7 6 13 5 7-1 12-6-4 9-13 9-8 0-12-8Z" fill="#85deff"/>
+  <path d="M26 40q3-10 12-12l-3 6 10-1q-5 8-12 10l3-7Z" fill="#f0ffff" opacity=".86"/>
 </svg>

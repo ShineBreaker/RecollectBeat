@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180" viewBox="0 0 180 180">
+<defs>
+  <linearGradient id="contact_arc"><stop stop-color="#65baff" stop-opacity="0"/><stop offset=".45" stop-color="#99e2ff"/><stop offset=".72" stop-color="#6ac7ff"/><stop offset="1" stop-color="#438ded" stop-opacity="0"/></linearGradient>
+</defs>
+<g fill="none" stroke="url(#contact_arc)">
+  <path d="M13 105A79 79 0 0 1 158 49M168 86a79 79 0 0 1-87 82" stroke-width="8" opacity=".18"/>
+  <path d="M13 105A79 79 0 0 1 158 49M168 86a79 79 0 0 1-87 82" stroke-width="2.1"/>
+</g>
+</svg>

@@ -1,13 +1,29 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 72 72">
   <defs>
-    <radialGradient id="body" cx="32%" cy="24%" r="80%">
-      <stop offset="0" stop-color="#fff0a8"/>
-      <stop offset=".55" stop-color="#ffcf4a"/>
-      <stop offset="1" stop-color="#a87410"/>
-    </radialGradient>
+  <linearGradient id="metal" x2="0" y2="100%">
+    <stop offset="0" stop-color="#fcffff"/>
+    <stop offset=".10" stop-color="#d8e1e9"/>
+    <stop offset=".29" stop-color="#79808a"/>
+    <stop offset=".48" stop-color="#292938"/>
+    <stop offset=".57" stop-color="#57616d"/>
+    <stop offset=".83" stop-color="#e3edf4"/>
+    <stop offset="1" stop-color="#697079"/>
+  </linearGradient>
+  <linearGradient id="enamel" x2="0" y2="100%">
+    <stop offset="0" stop-color="#fffad1"/>
+    <stop offset=".17" stop-color="#ffed74"/>
+    <stop offset=".38" stop-color="#e9c726"/>
+    <stop offset=".57" stop-color="#88620a"/>
+    <stop offset=".75" stop-color="#e9c726"/>
+    <stop offset=".92" stop-color="#ffed74"/>
+    <stop offset="1" stop-color="#fffad1"/>
+  </linearGradient>
   </defs>
-  <circle cx="36" cy="36" r="31" fill="url(#body)" stroke="#fff0a8" stroke-opacity=".9" stroke-width="2"/>
-  <circle cx="36" cy="36" r="14" fill="none" stroke="#fff7d6" stroke-width="9"/>
-  <circle cx="36" cy="36" r="18.5" fill="none" stroke="#5d4108" stroke-opacity=".35" stroke-width="1.5"/>
-  <ellipse cx="27" cy="22" rx="10" ry="5" fill="#fff" fill-opacity=".22" transform="rotate(-28 27 22)"/>
+  <circle cx="36" cy="36" r="36" fill="url(#metal)"/>
+  <circle cx="36" cy="36" r="33" fill="#593e20"/>
+  <circle cx="36" cy="36" r="31.5" fill="url(#enamel)"/>
+  <circle cx="36" cy="36" r="24" fill="url(#metal)"/>
+  <circle cx="36" cy="36" r="21.4" fill="url(#enamel)"/>
+  <g fill="none" stroke="#493044" stroke-width="4.3" stroke-linejoin="round" stroke-linecap="round"><path transform="translate(28 36)" d="M-5 0c0-6 1.5-10 5-10s5 4 5 10-1.5 10-5 10-5-4-5-10Z"/><path transform="translate(44 36)" d="M-5 10v-20L5 10v-20"/></g>
+  <g fill="none" stroke="#fffbe6" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><path transform="translate(28 36)" d="M-5 0c0-6 1.5-10 5-10s5 4 5 10-1.5 10-5 10-5-4-5-10Z"/><path transform="translate(44 36)" d="M-5 10v-20L5 10v-20"/></g>
 </svg>

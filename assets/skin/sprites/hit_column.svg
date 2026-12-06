@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="106" viewBox="0 0 64 106">
+<defs><linearGradient id="hit_column_rise" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#7e8e12" stop-opacity="0"/><stop offset=".58" stop-color="#a7bb11" stop-opacity=".2"/><stop offset="1" stop-color="#c5dd27" stop-opacity=".7"/></linearGradient></defs>
+<path d="M10 105 27 3 35 0 53 105Z" fill="url(#hit_column_rise)" opacity=".32"/>
+<defs><linearGradient id="hit_column_width"><stop stop-color="#487005" stop-opacity="0"/><stop offset=".18" stop-color="#809719" stop-opacity=".28"/><stop offset=".5" stop-color="#bdcf1f" stop-opacity=".62"/><stop offset=".82" stop-color="#809719" stop-opacity=".28"/><stop offset="1" stop-color="#487005" stop-opacity="0"/></linearGradient><linearGradient id="hit_column_mask_gradient" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#fff" stop-opacity="0"/><stop offset=".64" stop-color="#fff" stop-opacity=".60"/><stop offset="1" stop-color="#fff"/></linearGradient><mask id="hit_column_mask"><rect width="64" height="106" fill="url(#hit_column_mask_gradient)"/></mask></defs><rect x="1" width="62" height="106" fill="url(#hit_column_width)" mask="url(#hit_column_mask)"/>
+<path d="M17.9 106 20.5 64.8 23.1 106Z" fill="url(#hit_column_rise)" opacity="0.23"/>
+<path d="M40.2 106 41.6 40.3 43.0 106Z" fill="url(#hit_column_rise)" opacity="0.20"/>
+<path d="M30.1 106 32.2 40.2 34.4 106Z" fill="url(#hit_column_rise)" opacity="0.32"/>
+<path d="M44.3 106 45.9 34.0 47.5 106Z" fill="url(#hit_column_rise)" opacity="0.27"/>
+<path d="M37.3 106 40.1 16.7 42.9 106Z" fill="url(#hit_column_rise)" opacity="0.42"/>
+<path d="M40.2 106 43.1 2.8 46.0 106Z" fill="url(#hit_column_rise)" opacity="0.37"/>
+<path d="M12.7 106 15.3 67.0 18.0 106Z" fill="url(#hit_column_rise)" opacity="0.38"/>
+<path d="M15.1 106 17.5 51.8 19.9 106Z" fill="url(#hit_column_rise)" opacity="0.20"/>
+<path d="M30.5 106 32.5 35.8 34.6 106Z" fill="url(#hit_column_rise)" opacity="0.41"/>
+<path d="M28.1 106 30.2 58.9 32.4 106Z" fill="url(#hit_column_rise)" opacity="0.32"/>
+<path d="M46.1 106 47.5 30.9 48.9 106Z" fill="url(#hit_column_rise)" opacity="0.36"/>
+<path d="M43.8 106 46.7 49.7 49.5 106Z" fill="url(#hit_column_rise)" opacity="0.35"/>
+<path d="M28.2 106 29.9 66.7 31.7 106Z" fill="url(#hit_column_rise)" opacity="0.34"/>
+</svg>

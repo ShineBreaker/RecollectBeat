@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="130" height="130" viewBox="0 0 130 130">
+<defs><radialGradient id="hold_tail_light_red"><stop offset="0" stop-color="#ffffff" stop-opacity="1"/><stop offset=".16" stop-color="#ff9ad8" stop-opacity="1"/><stop offset=".42" stop-color="#ff189a" stop-opacity=".86"/><stop offset=".8" stop-color="#ff189a" stop-opacity=".18"/><stop offset="1" stop-color="#ff189a" stop-opacity="0"/></radialGradient></defs>
+<g transform="translate(36 53)"><circle r="17" fill="url(#hold_tail_light_red)"/>
+<path d="M0 -13.6 1.8 -2l11.1 2-8 1.6L0 13.6 -2 2l-11.1-2 8-1.6Z" fill="#ff9ad8"/><circle r="2.2" fill="#fff"/></g>
+<g transform="translate(46 39)"><circle r="13" fill="url(#hold_tail_light_red)"/>
+<path d="M0 -10.4 1.8 -2l8.5 2-8 1.6L0 10.4 -2 2l-8.5-2 8-1.6Z" fill="#ff9ad8"/><circle r="2.2" fill="#fff"/></g>
+<g transform="translate(65 32)"><circle r="17" fill="url(#hold_tail_light_red)"/>
+<path d="M0 -13.6 1.8 -2l11.1 2-8 1.6L0 13.6 -2 2l-11.1-2 8-1.6Z" fill="#ff9ad8"/><circle r="2.2" fill="#fff"/></g>
+<g transform="translate(83 38)"><circle r="13" fill="url(#hold_tail_light_red)"/>
+<path d="M0 -10.4 1.8 -2l8.5 2-8 1.6L0 10.4 -2 2l-8.5-2 8-1.6Z" fill="#ff9ad8"/><circle r="2.2" fill="#fff"/></g>
+<g transform="translate(94 53)"><circle r="17" fill="url(#hold_tail_light_red)"/>
+<path d="M0 -13.6 1.8 -2l11.1 2-8 1.6L0 13.6 -2 2l-11.1-2 8-1.6Z" fill="#ff9ad8"/><circle r="2.2" fill="#fff"/></g>
+</svg>

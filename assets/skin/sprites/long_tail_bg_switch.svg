@@ -1,10 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 72 72">
   <defs>
-    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
-      <feGaussianBlur stdDeviation="3"/>
-    </filter>
+  <linearGradient id="fill" x2="100%" y2="0">
+    <stop offset="0" stop-color="#88620a"/>
+    <stop offset=".16" stop-color="#fbe865"/>
+    <stop offset=".38" stop-color="#c3a52a"/>
+    <stop offset=".62" stop-color="#c3a52a"/>
+    <stop offset=".84" stop-color="#fbe865"/>
+    <stop offset="1" stop-color="#88620a"/>
+  </linearGradient>
+  <clipPath id="cap"><path d="M4 36a32 32 0 0 1 64 0Z" fill="white"/></clipPath>
   </defs>
-  <path d="M4 62 C4 41 18 25 36 25 C54 25 68 41 68 62 Z" fill="#ffcf4a" opacity=".34" filter="url(#glow)"/>
-  <path d="M12 58 C12 43 23 34 36 34 C49 34 60 43 60 58 Z" fill="#ffcf4a" fill-opacity=".34" stroke="#fff0a8" stroke-opacity=".7" stroke-width="1.5"/>
-  <path d="M18 56 H54" stroke="#fff0a8" stroke-opacity=".6" stroke-width="2"/>
+  <path d="M4 36a32 32 0 0 1 64 0Z" fill="url(#fill)"/>
+  <path d="M15 4v32m10-32v32m12-32v32m13-32v32m10-32v32" fill="none" stroke="#fff078" stroke-width="2.5" clip-path="url(#cap)"/>
 </svg>
