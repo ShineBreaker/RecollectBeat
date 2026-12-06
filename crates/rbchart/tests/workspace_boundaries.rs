@@ -17,7 +17,7 @@ const ALLOWED_WORKSPACE_DEPS: &[(&str, &[&str])] = &[
     ("rbviewer-core", &["rbchart", "rbsim"]),
     // Presentation: the shared wgpu pipeline sits between the playback core and the platform
     // shells; it never depends on a shell.
-    ("rbrender", &["rbviewer-core"]),
+    ("rbrender", &["rbviewer-core", "rbafp"]),
     ("rbviewer-web", &["rbrender", "rbviewer-core"]),
     // Time: pure clock arithmetic, no workspace dependencies.
     ("rbtime", &[]),

@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="448" height="512" viewBox="0 0 448 512">
+  <defs>
+    <linearGradient id="gold" x2="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#fff3ca"/><stop offset=".18" stop-color="#f8dfa1"/>
+      <stop offset=".48" stop-color="#fff2b0"/><stop offset=".50" stop-color="#94672d"/>
+      <stop offset=".81" stop-color="#bd964c"/><stop offset=".94" stop-color="#eed498"/>
+      <stop offset="1" stop-color="#9c7d41"/>
+    </linearGradient>
+    <path id="E" d="M1 1h37l1 10h-2c-2-6-4-7-10-7H13v18h12c5 0 7-1 8-5h1v14h-1c-1-5-3-6-8-6H13v19h15c7 0 10-2 13-9h2l-3 12H1v-2c4 0 6-1 6-6V9c0-5-2-6-6-6z"/>
+    <path id="Y" d="M0 1h19v2c-5 0-5 2-3 6l12 18L40 8c2-3 1-5-4-5V1h16v2c-4 0-6 2-9 7L30 30v9c0 5 1 6 7 6v2H16v-2c6 0 7-1 7-6v-8L8 9C5 5 4 3 0 3z"/>
+  </defs>
+  <!-- Independent lettering. The two initials and the two runs each occupy a separate cell. -->
+  <g fill="url(#gold)" stroke="#624e33" stroke-width=".8" stroke-linejoin="round">
+    <path id="initialA" d="M4 140c24-5 49-23 74-46l77-74c10-9 18-15 25-18-9 16-14 40-17 64-4 26-4 53 2 65l11-8 2 2-20 21c-8-12-9-33-8-53l-44 1 7-8h38c2-23 6-46 12-64L86 98c-14 14-32 28-49 37 19-1 37 3 59 3 16 0 30-7 43-23l2 1c-13 25-31 34-52 32-27-3-56-9-85-3z"/>
+    <g transform="translate(170 153)"><g id="reYou">
+      <path d="M1 1h23c13 0 19 5 19 12 0 6-4 10-12 13 4 6 10 13 15 17 2 2 4 3 7 3v2c-9 0-14-2-20-10l-8-10h-9v12c0 5 1 6 7 6v2H1v-2c6 0 7-1 7-6V9c0-5-1-6-7-6zm15 3v21h7c8 0 12-4 12-11S31 4 23 4z"/>
+      <use href="#E" x="53"/>
+      <use href="#Y" x="116"/>
+      <path fill-rule="evenodd" d="M190 0c15 0 26 9 26 23s-11 25-26 25c-16 0-26-10-26-24s12-24 26-24zm-1 3c-11 0-17 7-17 19 0 14 7 23 19 23 10 0 17-8 17-20 0-13-7-22-19-22z"/>
+      <path d="M219 1h21v2c-5 0-7 1-7 6v20c0 11 5 15 14 15 10 0 15-5 15-15V10c0-6-1-7-7-7V1h18v2c-6 0-7 2-7 7v19c0 13-7 20-21 20-15 0-20-7-20-20V9c0-5-1-6-6-6z"/>
+    </g></g>
+    <g transform="translate(0 153)"><path id="initialR" d="M5 77c-4-17 7-39 25-52C51 9 83 1 113 3c22 1 39 8 40 20 1 14-18 25-46 29 9 6 14 18 21 29 4 5 8 8 16 5l1 2-16 10c-12-8-18-28-28-40L81 79C56 103 12 111 5 77zm6-3c3 27 35 25 61 2 7-6 14-13 20-21-9-4-20-1-27 4l-2-2c6-11 22-18 37-11 6-9 10-16 16-27l9-3c-3 12-8 20-15 30 19-3 35-12 34-22-1-11-18-17-35-16-29 1-58 14-77 31C19 51 9 64 11 74z"/></g>
+    <g transform="translate(174 210) scale(.99 .91)"><g id="eady">
+      <use href="#E"/>
+      <path fill-rule="evenodd" d="M46 46c4 0 5-2 7-6L71 0h2l18 40c2 4 3 6 7 6v2H79v-2c5 0 6-1 4-6l-4-9H61l-4 10c-1 4 0 5 5 5v2H46zm16-18h16l-8-19z"/>
+      <path fill-rule="evenodd" d="M98 1h22c20 0 31 7 31 23s-12 24-31 24H98v-2c6 0 7-1 7-6V9c0-5-1-6-7-6zm14 3v40l7 1c16 0 24-7 24-21 0-13-8-20-23-20z"/>
+      <use href="#Y" x="149"/>
+      <path d="M202 5c4-5 8-6 13-5 9 1 12 6 11 13-1 7-6 10-10 14-3 3-4 5-4 9h-3c-1-6 1-10 4-14 5-6 6-10 5-13-1-4-5-6-8-5-3 1-4 4-5 7h-3zm9 34 5 5-5 5-5-5z"/>
+    </g></g>
+    <g transform="translate(0 256)">
+      <use href="#initialA"/><use href="#reYou" transform="translate(169 65) scale(.99 1.10)"/>
+    </g>
+    <g transform="translate(0 408)">
+      <use href="#initialR"/><use href="#eady" transform="translate(134 31) scale(.98 1.24)"/>
+    </g>
+  </g>
+</svg>

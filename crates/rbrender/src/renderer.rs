@@ -13,20 +13,41 @@
 use std::mem::size_of;
 
 use bytemuck::{Pod, Zeroable};
-use rbviewer_core::layout::{playfield_rect_fit, view_transform_fit, Fit};
+use rbviewer_core::layout::{field_effect_rect_fit, playfield_rect_fit, view_transform_fit, Fit};
 use rbviewer_core::Scene;
 
 use crate::RenderInitError;
 
+use wgpu::util::DeviceExt;
+
+mod animation;
 mod background;
 mod background_cache;
+mod damage;
 mod diagnostics;
+mod finish;
+mod finish_burst;
+mod finish_text;
+mod gauges;
+mod hit;
+mod hold;
 mod instance_buffer;
+mod judgement;
+mod lettering;
+mod note_animation;
 mod notes;
 mod primitives;
+mod ready;
+mod reflec;
+mod result;
+pub use result::MovieSurface;
+mod rings;
 mod scene_instances;
+mod score;
 mod skin;
-use background_cache::BackgroundCache;
+mod slide_hit;
+mod switch;
+use background_cache::{BackgroundCache, BackgroundMovie};
 use diagnostics::DiagnosticsHandle;
 use instance_buffer::InstanceBuffer;
 use primitives::clear_color;
@@ -51,9 +72,14 @@ struct Instance {
     flags: u32,
     rotation_sin: f32,
     rotation_cos: f32,
+    animation_id: u32,
+    animation_tick: i32,
+    // Projected atlas quads store their two numerator axes in half and the
+    // rotation pair. These coefficients give the depth change along each axis.
+    perspective: [f32; 2],
 }
 
-const INSTANCE_ATTRS: [wgpu::VertexAttribute; 9] = [
+const INSTANCE_ATTRS: [wgpu::VertexAttribute; 10] = [
     wgpu::VertexAttribute {
         format: wgpu::VertexFormat::Float32x2,
         offset: 0,
@@ -99,14 +125,23 @@ const INSTANCE_ATTRS: [wgpu::VertexAttribute; 9] = [
         offset: 60,
         shader_location: 8,
     },
+    wgpu::VertexAttribute {
+        format: wgpu::VertexFormat::Float32x2,
+        offset: std::mem::offset_of!(Instance, perspective) as u64,
+        shader_location: 9,
+    },
 ];
 
 /// Visual-style bundle handed to the scene instance builder every frame: the user's customize
 /// choices that affect drawing but never judgement.
 #[derive(Clone, Copy)]
 pub(super) struct VisualStyle {
+    pub frame_style: u32,
     pub object_scale: f32,
+    pub caption_layout: Option<(f32, f32)>,
     pub multi_fx: MultiFx,
+    /// Hit pack selection for the lower and upper playfields (0x10164a10).
+    pub alternate_hits: [bool; 2],
     pub lane_guide: bool,
     /// Simultaneous-press connecting beam color, `None` hides the beam entirely. The arcade
     /// draws no such beam — it is a project extension — so it is opt-in, defaulting to gold
@@ -124,11 +159,17 @@ pub enum MultiFx {
 
 pub struct Renderer {
     surface: wgpu::Surface<'static>,
+    adapter: wgpu::Adapter,
     device: wgpu::Device,
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
     pipeline: wgpu::RenderPipeline,
+    animations: std::collections::BTreeMap<u32, animation::AnimationLayer>,
+    animation_pipelines: Option<animation::Pipelines>,
+    animations_enabled: bool,
     bind_group: wgpu::BindGroup,
+    ready_letters: wgpu::BindGroup,
+    lettering: wgpu::TextureView,
     bind_group_layout: wgpu::BindGroupLayout,
     globals: wgpu::Buffer,
     sampler: wgpu::Sampler,
@@ -141,7 +182,11 @@ pub struct Renderer {
     surface_format: String,
     backend: String,
     object_scale: f32,
+    caption_layout: Option<(f32, f32)>,
     multi_fx: MultiFx,
+    alternate_hits: [bool; 2],
+    background_style: u32,
+    frame_style: u32,
     lane_guide: bool,
     fit: Fit,
     /// X positions of the judgement-point rings on the auxiliary line. BASIC/MEDIUM use the
@@ -149,8 +194,8 @@ pub struct Renderer {
     /// the caller derives the count from the difficulty key, since community charts carry no
     /// reliable per-difficulty ring metadata.
     ring_xs: Vec<f32>,
-    /// Judgement-line palette per screen half `(upper_red, lower_red)`; see
-    /// `background::HalfRed`. Defaults to the versus layout (upper blue, lower red).
+    /// Judgement-line palette per screen half `(upper_red, lower_red)`.
+    /// The initial palette matches single play on the red side.
     half_red: (bool, bool),
     beam_color: Option<[f32; 3]>,
     diagnostics: DiagnosticsHandle,
@@ -175,7 +220,8 @@ impl Renderer {
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("rbrender"),
                 required_features: wgpu::Features::empty(),
-                required_limits: wgpu::Limits::downlevel_webgl2_defaults(),
+                required_limits: wgpu::Limits::downlevel_webgl2_defaults()
+                    .using_resolution(adapter.limits()),
                 ..Default::default()
             })
             .await
@@ -229,13 +275,27 @@ impl Renderer {
             .get_default_config(adapter, width, height)
             .ok_or_else(|| RenderInitError::Surface("no usable configuration".into()))?;
         config.desired_maximum_frame_latency = 2;
+        // The cabinet blends its 8-bit texture and vertex colors directly. A
+        // linear UNORM attachment preserves that arithmetic (K112). Some
+        // presenters expose only an sRGB attachment.
+        let unorm = config.format.remove_srgb_suffix();
+        if surface.get_capabilities(adapter).formats.contains(&unorm) {
+            config.format = unorm;
+        }
         surface.configure(&device, &config);
         let surface_srgb = config.format.is_srgb();
         let surface_format = format!("{:?}", config.format);
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("rbviewer quads"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(
+                    include_str!("shader.wgsl"),
+                    "\n",
+                    include_str!("reflec.wgsl")
+                )
+                .into(),
+            ),
         });
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("rbviewer globals"),
@@ -252,6 +312,16 @@ impl Renderer {
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: true },
@@ -301,7 +371,7 @@ impl Renderer {
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: config.format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
             }),
@@ -327,16 +397,52 @@ impl Renderer {
         });
         let white = create_white_texture(&device, &queue);
         let white_view = white.create_view(&wgpu::TextureViewDescriptor::default());
-        let bind_group =
-            create_bind_group(&device, &bind_group_layout, &globals, &sampler, &white_view);
+        let lettering = lettering_view(
+            &device,
+            &queue,
+            surface_srgb,
+            "gameplay lettering",
+            include_bytes!("../assets/lettering.png"),
+            [1024, 384],
+        );
+        let bind_group = create_bind_group(
+            &device,
+            &bind_group_layout,
+            &globals,
+            &sampler,
+            &white_view,
+            &lettering,
+        );
+        let ready_view = lettering_view(
+            &device,
+            &queue,
+            surface_srgb,
+            "READY lettering",
+            include_bytes!("../assets/ready.png"),
+            [448, 512],
+        );
+        let ready_letters = create_bind_group(
+            &device,
+            &bind_group_layout,
+            &globals,
+            &sampler,
+            &ready_view,
+            &lettering,
+        );
         let instance_buffer = InstanceBuffer::new(&device, 1024);
 
         Ok(Renderer {
             surface,
+            adapter: adapter.clone(),
             device,
             queue,
             config,
             pipeline,
+            animations: Default::default(),
+            animation_pipelines: None,
+            animations_enabled: true,
+            ready_letters,
+            lettering,
             bind_group,
             bind_group_layout,
             globals,
@@ -350,7 +456,11 @@ impl Renderer {
             surface_format,
             backend,
             object_scale: 1.0,
+            caption_layout: None,
             multi_fx: MultiFx::Standard,
+            alternate_hits: [false; 2],
+            background_style: 0,
+            frame_style: 0,
             lane_guide: true,
             fit: Fit::default(),
             ring_xs: vec![128.0, 384.0, 640.0],
@@ -366,6 +476,18 @@ impl Renderer {
         if scale.is_finite() && scale > 0.1 {
             self.object_scale = scale;
         }
+    }
+
+    pub fn set_hit_styles(&mut self, alternate_lower: bool, alternate_upper: bool) {
+        self.alternate_hits = [alternate_lower, alternate_upper];
+    }
+
+    pub fn set_background_style(&mut self, style: u32) {
+        self.background_style = style;
+    }
+
+    pub fn set_frame_style(&mut self, style: u32) {
+        self.frame_style = style;
     }
 
     pub fn set_multi_fx_classic(&mut self, classic: bool) {
@@ -398,7 +520,14 @@ impl Renderer {
         &self.ring_xs
     }
 
-    /// Judgement-line palette per screen half; see `background::HalfRed`.
+    /// The lower half is local in single play and chart side 1 in dual play.
+    pub fn set_player_side(&mut self, player_side: u8) {
+        let lower_side = if player_side == 2 { 1 } else { player_side };
+        let lower_red = rbviewer_core::scene::is_red_chart_side(lower_side);
+        self.set_half_red(!lower_red, lower_red);
+    }
+
+    /// Select the chart palette shown on each screen half.
     pub fn set_half_red(&mut self, upper_red: bool, lower_red: bool) {
         self.half_red = (upper_red, lower_red);
     }
@@ -410,6 +539,36 @@ impl Renderer {
 
     pub fn set_lane_guide(&mut self, enabled: bool) {
         self.lane_guide = enabled;
+    }
+
+    /// Player caption scale and fraction from the line towards the ring. The
+    /// viewer uses the cabinet placements until a client requests its own layout.
+    pub fn set_caption_layout(&mut self, scale: f32, fraction: f32) {
+        self.caption_layout = Some((scale.clamp(0.5, 2.0), fraction.clamp(0.2, 0.8)));
+    }
+
+    /// Imported or built-in lettering covers each ordinary judgement slot.
+    pub fn draws_caption(&self, grade: rbviewer_core::scene::Grade) -> bool {
+        use rbviewer_core::scene::Grade;
+        matches!(
+            grade,
+            Grade::Just | Grade::Great | Grade::Good | Grade::Keep | Grade::Miss
+        )
+    }
+
+    /// Android supplies text when the active atlas lacks the five labels or digit set.
+    pub fn draws_judge_counts(&self) -> bool {
+        self.skin_enabled && self.skin.as_ref().is_some_and(|skin| skin.has_counter_row)
+    }
+
+    /// Local score and combo rows supplied by the active atlas.
+    pub fn score_rows(&self, unbroken: bool) -> (bool, bool) {
+        self.skin
+            .as_ref()
+            .filter(|_| self.skin_enabled)
+            .map_or((false, false), |skin| {
+                skin.score_panel.local_rows(self.half_red.1, unbroken)
+            })
     }
 
     pub fn backend(&self) -> &str {
@@ -495,17 +654,23 @@ impl Renderer {
             &self.globals,
             &self.sampler,
             &view,
+            &self.lettering,
         );
 
         let sprite_count = manifest.sprites.len();
         let role_count = manifest.roles.len();
         self.background_cache.invalidate();
-        self.skin = Some(Skin {
+        let mut skin = Skin {
+            score_panel: Default::default(),
+            has_counter_row: false,
             sprites: manifest.sprites,
             roles: manifest.roles,
             atlas_w: width,
             atlas_h: height,
-        });
+        };
+        skin.score_panel = score::ScorePanel::load(&skin);
+        skin.has_counter_row = gauges::has_counter_row(&skin);
+        self.skin = Some(skin);
         self.skin_enabled = true;
         Ok(serde_json::json!({
             "sprites": sprite_count,
@@ -520,6 +685,40 @@ impl Renderer {
             self.skin_enabled = enabled;
             self.background_cache.invalidate_upload();
         }
+    }
+
+    pub fn set_animations(
+        &mut self,
+        assets: &crate::animation::AnimationAssets,
+    ) -> Result<(), String> {
+        self.set_animation_layers(assets, |_| true)
+    }
+
+    /// Menu surfaces upload only their own artwork; the field owns its separate GPU cache.
+    pub fn set_animation_layers(
+        &mut self,
+        assets: &crate::animation::AnimationAssets,
+        include: impl Fn(crate::animation::Role) -> bool,
+    ) -> Result<(), String> {
+        let layers = animation::upload_layers(self, assets, include)?;
+        if !layers.is_empty() && self.animation_pipelines.is_none() {
+            self.animation_pipelines = Some(animation::pipelines(self));
+        }
+        self.animations = layers;
+        Ok(())
+    }
+
+    pub fn set_animations_enabled(&mut self, enabled: bool) {
+        self.animations_enabled = enabled;
+    }
+
+    pub fn ready_frames(&self) -> i32 {
+        self.animations
+            .get(&(crate::animation::Role::Ready as u32))
+            .filter(|_| self.animations_enabled)
+            .map_or(rbviewer_core::playback::BUILTIN_READY_FRAMES, |layer| {
+                layer.duration() as i32
+            })
     }
 
     /// Swapchain depth (frames the presenter may queue). The default is 2; a latency-sensitive
@@ -544,33 +743,119 @@ impl Renderer {
         self.surface.configure(&self.device, &self.config);
     }
 
+    pub fn has_animation(&self, role: crate::animation::Role) -> bool {
+        self.animations_enabled && self.animations.contains_key(&(role as u32))
+    }
+
+    pub fn animation_frames(&self, role: crate::animation::Role) -> usize {
+        self.animations
+            .get(&(role as u32))
+            .filter(|_| self.animations_enabled)
+            .map_or(0, animation::AnimationLayer::duration)
+    }
+
     /// Draw one scene. `show_opponent` controls the upper-half guide lines; the scene itself has
     /// already been filtered by the playback layer.
     pub fn render(&mut self, scene: Option<&Scene>, show_opponent: bool) -> bool {
+        let (scale, offset) = view_transform_fit(self.config.width, self.config.height, self.fit);
         self.instance_buffer.clear();
+        let mut ready_range = 0..0;
         {
             let instances = self.instance_buffer.data_mut();
             let skin = self.skin.as_ref().filter(|_| self.skin_enabled);
             let geo = scene.map(|scene| scene.geo).unwrap_or_default();
+            let background = scene
+                .filter(|_| self.animations_enabled)
+                .and_then(|s| BackgroundMovie::select(s, self.background_style, &self.animations));
             self.background_cache.prepare(
                 show_opponent,
                 geo,
                 self.surface_srgb,
-                skin,
-                &self.ring_xs,
-                self.object_scale,
-                self.half_red,
+                skin.is_some(),
+                background,
             );
             instances.extend_from_slice(self.background_cache.instances());
+            let line_alpha = scene.map_or([1.0; 2], |s| {
+                [s.judge_line_center_percent, s.judge_line_glow_percent]
+                    .map(|p| f32::from(p) / 100.0)
+            });
+            background::draw_judge_line(
+                instances,
+                skin,
+                geo.line_local as f32,
+                self.half_red.1,
+                line_alpha,
+                self.surface_srgb,
+            );
+            if show_opponent {
+                background::draw_judge_line(
+                    instances,
+                    skin,
+                    geo.line_opponent as f32,
+                    self.half_red.0,
+                    line_alpha,
+                    self.surface_srgb,
+                );
+            }
+            let clips = note_animation::NoteClips(
+                self.animations_enabled
+                    .then_some(&self.animations)
+                    .filter(|_| scene.is_some()),
+            );
+            // K128: the six glows advance with the stage background even during READY.
+            let tick = scene.map_or(0, |s| s.stage_tick);
             if let Some(scene) = scene {
-                self.scene_instances.push_scene_instances(
+                if let Some(sk) = skin {
+                    sk.score_panel
+                        .draw(instances, scene, sk, self.half_red, self.surface_srgb);
+                }
+                clips.gauges(
+                    instances,
+                    scene,
+                    skin,
+                    self.half_red,
+                    show_opponent,
+                    self.surface_srgb,
+                );
+            }
+            let pulse = scene.map_or(1.0, |s| s.beat_pulse);
+            for (upper, y, red) in [
+                (false, geo.aux_local, self.half_red.1),
+                (true, geo.aux_opponent, self.half_red.0),
+            ] {
+                if upper && !show_opponent {
+                    continue;
+                }
+                rings::RingRow {
+                    upper,
+                    y: y as f32,
+                    red,
+                    scale: self.object_scale,
+                    entry_alpha: line_alpha[0],
+                }
+                .draw(
+                    instances,
+                    &self.ring_xs,
+                    skin,
+                    clips,
+                    tick,
+                    pulse,
+                    self.surface_srgb,
+                );
+            }
+            if let Some(scene) = scene {
+                ready_range = self.scene_instances.push_scene_instances(
                     instances,
                     scene,
                     self.surface_srgb,
                     skin,
+                    clips,
                     VisualStyle {
+                        frame_style: self.frame_style,
                         object_scale: self.object_scale,
+                        caption_layout: self.caption_layout,
                         multi_fx: self.multi_fx,
+                        alternate_hits: self.alternate_hits,
                         lane_guide: self.lane_guide,
                         beam_color: self.beam_color,
                     },
@@ -586,7 +871,6 @@ impl Renderer {
         self.instance_buffer
             .upload_dynamic(&self.queue, self.background_cache.len());
 
-        let (scale, offset) = view_transform_fit(self.config.width, self.config.height, self.fit);
         let globals = Globals { scale, offset };
         self.queue
             .write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
@@ -641,16 +925,77 @@ impl Renderer {
             let (sx, sy, sw, sh) =
                 playfield_rect_fit(self.config.width, self.config.height, self.fit);
             pass.set_scissor_rect(sx, sy, sw, sh);
-            pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &self.bind_group, &[]);
-            pass.set_vertex_buffer(0, self.instance_buffer.buffer().slice(..));
+            let mut first = 0;
+            if let (Some(scene), Some(pipelines)) = (
+                scene.filter(|_| self.animations_enabled),
+                &self.animation_pipelines,
+            ) {
+                for (i, instance) in self.instance_buffer.instances().iter().enumerate() {
+                    let id = instance.animation_id;
+                    let Some(layer) = self.animations.get(&id) else {
+                        continue;
+                    };
+                    let tick = instance.animation_tick;
+                    if first < i as u32 {
+                        self.draw_quads(&mut pass, first..i as u32, &ready_range);
+                    }
+                    let offset = (i * size_of::<Instance>()) as u64;
+                    pass.set_vertex_buffer(1, self.instance_buffer.buffer().slice(offset..));
+                    if id == crate::animation::Role::Damage as u32 {
+                        // The cabinet frame covers the portion of a border flash outside
+                        // gameplay. Clip in screen space, for either anchor (K99, K126).
+                        let (x, y, w, h) =
+                            field_effect_rect_fit(self.config.width, self.config.height, self.fit);
+                        if h > 0 {
+                            pass.set_scissor_rect(x, y, w, h);
+                            layer.draw(&mut pass, pipelines, tick, self.half_red, scene.difficulty);
+                            pass.set_scissor_rect(sx, sy, sw, sh);
+                        }
+                    } else {
+                        layer.draw(&mut pass, pipelines, tick, self.half_red, scene.difficulty);
+                    }
+                    first = i as u32 + 1;
+                }
+            }
             if !self.instance_buffer.is_empty() {
-                pass.draw(0..6, 0..self.instance_buffer.len() as u32);
+                self.draw_quads(
+                    &mut pass,
+                    first..self.instance_buffer.len() as u32,
+                    &ready_range,
+                );
             }
         }
         self.queue.submit(Some(encoder.finish()));
         self.queue.present(texture);
         true
+    }
+
+    fn draw_quads(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        range: std::ops::Range<u32>,
+        ready: &std::ops::Range<u32>,
+    ) {
+        pass.set_pipeline(&self.pipeline);
+        pass.set_vertex_buffer(0, self.instance_buffer.buffer().slice(..));
+        let overlap = range.start.max(ready.start)..range.end.min(ready.end);
+        if overlap.is_empty() {
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            pass.draw(0..6, range);
+            return;
+        }
+        // READY is between the playfield and cabinet frame (K134). A partial skin
+        // can replace either of those neighbours without supplying its own lettering.
+        for (span, texture) in [
+            (range.start..overlap.start, &self.bind_group),
+            (overlap.clone(), &self.ready_letters),
+            (overlap.end..range.end, &self.bind_group),
+        ] {
+            if !span.is_empty() {
+                pass.set_bind_group(0, texture, &[]);
+                pass.draw(0..6, span);
+            }
+        }
     }
 
     fn record_surface_error(&self, message: &str) {
@@ -713,12 +1058,58 @@ fn create_white_texture(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Tex
     texture
 }
 
+/// Independent letter sheets remain addressable when a partial skin replaces the playfield atlas.
+fn lettering_view(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    srgb: bool,
+    label: &str,
+    png: &[u8],
+    [width, height]: [u32; 2],
+) -> wgpu::TextureView {
+    let mut reader = png::Decoder::new(std::io::Cursor::new(png))
+        .read_info()
+        .expect(label);
+    let mut pixels = vec![0; (width * height * 4) as usize];
+    let info = reader.next_frame(&mut pixels).expect(label);
+    assert_eq!(
+        (info.width, info.height, info.buffer_size()),
+        (width, height, pixels.len())
+    );
+    device
+        .create_texture_with_data(
+            queue,
+            &wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: if srgb {
+                    wgpu::TextureFormat::Rgba8UnormSrgb
+                } else {
+                    wgpu::TextureFormat::Rgba8Unorm
+                },
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            &pixels,
+        )
+        .create_view(&Default::default())
+}
+
 fn create_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     globals: &wgpu::Buffer,
     sampler: &wgpu::Sampler,
     texture_view: &wgpu::TextureView,
+    lettering: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("rbviewer globals"),
@@ -731,6 +1122,10 @@ fn create_bind_group(
             wgpu::BindGroupEntry {
                 binding: 1,
                 resource: wgpu::BindingResource::TextureView(texture_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::TextureView(lettering),
             },
             wgpu::BindGroupEntry {
                 binding: 2,

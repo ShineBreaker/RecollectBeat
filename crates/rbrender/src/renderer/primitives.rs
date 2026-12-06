@@ -79,6 +79,9 @@ pub(super) fn push_rect(
         flags: 0,
         rotation_sin: 0.0,
         rotation_cos: 1.0,
+        animation_id: 0,
+        animation_tick: 0,
+        perspective: [0.0; 2],
     });
 }
 
@@ -107,6 +110,9 @@ pub(super) fn push_rotated_rect(
         flags: 0,
         rotation_sin: rotation.sin(),
         rotation_cos: rotation.cos(),
+        animation_id: 0,
+        animation_tick: 0,
+        perspective: [0.0; 2],
     });
 }
 
@@ -135,6 +141,7 @@ pub(super) fn push_sprite(
         color,
         surface_srgb,
         0.0,
+        false,
     );
 }
 
@@ -151,6 +158,7 @@ pub(super) fn push_sprite_rotated(
     color: [f32; 4],
     surface_srgb: bool,
     rotation: f32,
+    additive: bool,
 ) {
     if w <= 0.0 || h <= 0.0 {
         return;
@@ -159,6 +167,14 @@ pub(super) fn push_sprite_rotated(
     let v0 = sprite.y as f32 / atlas_h as f32;
     let u1 = (sprite.x + sprite.w) as f32 / atlas_w as f32;
     let v1 = (sprite.y + sprite.h) as f32 / atlas_h as f32;
+    // The two fixed orb orientations dominate dense scenes (0x10155800).
+    let (rotation_sin, rotation_cos) = if rotation == 0.0 {
+        (0.0, 1.0)
+    } else if rotation == std::f32::consts::PI {
+        (0.0, -1.0)
+    } else {
+        rotation.sin_cos()
+    };
     out.push(Instance {
         center: [x, y],
         half: [w * 0.5, h * 0.5],
@@ -166,9 +182,12 @@ pub(super) fn push_sprite_rotated(
         radius: 0.0,
         uv_min: [u0, v0],
         uv_max: [u1, v1],
-        flags: 1,
-        rotation_sin: rotation.sin(),
-        rotation_cos: rotation.cos(),
+        flags: if additive { 1 | 8 } else { 1 },
+        rotation_sin,
+        rotation_cos,
+        animation_id: 0,
+        animation_tick: 0,
+        perspective: [0.0; 2],
     });
 }
 
@@ -201,23 +220,5 @@ pub(super) fn note_color(kind: Kind, top: bool, red: bool) -> [f32; 4] {
         mix_white(c, 0.22)
     } else {
         c
-    }
-}
-
-/// Skin sprite colour suffix keyed on the chart-side colour identity.
-pub(super) fn colour_name(red: bool) -> &'static str {
-    if red {
-        "red"
-    } else {
-        "blue"
-    }
-}
-
-/// Skin role suffix: `local` roles carry the red half's look, `opponent` the blue half's.
-pub(super) fn side_name(red: bool) -> &'static str {
-    if red {
-        "local"
-    } else {
-        "opponent"
     }
 }

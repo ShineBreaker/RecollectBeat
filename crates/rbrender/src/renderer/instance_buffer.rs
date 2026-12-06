@@ -29,6 +29,10 @@ impl InstanceBuffer {
         &mut self.data
     }
 
+    pub(super) fn instances(&self) -> &[Instance] {
+        &self.data
+    }
+
     pub(super) fn len(&self) -> usize {
         self.data.len()
     }

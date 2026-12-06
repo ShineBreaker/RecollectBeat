@@ -60,9 +60,12 @@ GM_OBJECT_TEXTURES = [
     "eff_douji_normal", "eff_douji_classic", "eff_douji_naname_red", "eff_douji_naname_blue",
     "eff_just_red_00", "eff_just_red_01", "eff_just_red_02",
     "eff_just_blue_00", "eff_just_blue_01", "eff_just_blue_02",
+    *[f"ef_jr_{family}_{pose:02}" for family in ("a", "b") for pose in range(31)],
+    "eff_loop_31", "eff_loop_32",
     "eff_just_head_red", "eff_just_head_blue",
     "eff_long_tail_red", "eff_long_tail_blue", "eff_long_tail_switch",
-    "eff_jc_ring",
+    "ef_jc_ring",
+    *[f"ef_jc_bigbang_{size}{pose:02d}" for size in ("", "s_") for pose in range(3)],
     "swich_on", "swich_off_00", "swich_off_01", "swich_eff", "swich_eff_on", "swich_eff_off",
     "swich_long_body_on", "swich_long_body_off",
     "top_assist_bg", "top_assist_line",
@@ -72,12 +75,19 @@ GM_PARTS_TEXTURES = [
     "line_normal_red", "line_normal_blue",
     "line_normal_red_bg", "line_normal_blue_bg",
     "line_top_red", "line_top_blue", "line_top_eff", "line_top_parts",
+    "line_top_red_mark_you", "line_top_red_mark_rival",
+    "line_top_blue_mark_you", "line_top_blue_mark_rival",
     # HUD digit/label sprites: score, combo, judgement words, gauges.
     "score_you_red", "score_you_blue", "score_rival_red", "score_rival_blue",
     "combo_big_white", "combo_big_yellow", "combo_small_white", "combo_small_yellow",
     "judge_just_00", "judge_just_01", "judge_just_02", "judge_just_03",
     "judge_great", "judge_good", "judge_keep", "judge_miss",
     "cl_gauge", "cl_gauge_base_you", "cl_gauge_base_rival", "cl_gauge_line", "cl_gauge_judge_ar",
+    *[f"cl_gauge_judge_{grade}" for grade in ("just", "great", "good", "keep", "miss")],
+    *[f"cl_gauge_judge_as_{n:02d}" for n in range(10)],
+    *[f"cl_gauge_ar_as_white_{n:02d}" for n in range(10)],
+    *[f"cl_gauge_ars_as_white_{n:02d}" for n in range(10)],
+    "cl_gauge_ar_per_white",
     "hard_gauge", "hard_gauge_line",
     "jr_gauge_tubu_red", "jr_gauge_tubu_blue",
     "reflesia_gauge_base_you", "reflesia_life_gauge_line",
@@ -158,9 +168,19 @@ UI_TEXTURES = {
         *[f"card_ar_as_s{n:02d}" for n in range(10)],
         *[f"card_ar_as_ss_{n:02d}" for n in range(10)],
         "card_ar_as_ss_per",
-        # Big score digits (white/yellow are in gmparts; result screen uses result_as_a_*).
+        # CULSpriteNumber2 uses separate images for score, counters and tenths (K181).
+        *[f"result_sc_{n:02d}" for n in range(10)],
+        "sc_ti_just_03", "sc_ti_jr_03", "friend_card_waku_00",
+        "result_you_red", "result_you_blue", "result_rival_red", "result_rival_blue",
         *[f"result_as_a_{n:02d}" for n in range(10)],
         *[f"result_as_a_s_{n:02d}" for n in range(10)],
+        *[f"result_as_{color}{size}_{n:02d}" for color in ("r", "bl") for size in ("", "_s") for n in range(10)],
+        "sc_jc_up_r", "sc_jc_up_bl",
+        *[f"result_as_b{size}_{n:02d}" for size in ("", "_s") for n in range(10)],
+        "result_as_b_10", "result_as_r_10",
+        *[f"sc_newrecord_{n:02d}" for n in range(4)],
+        *[f"result_rank_l_{n:02d}" for n in range(7)],
+        "clear_star",
     ],
     "cmn.ifs": [
         # Shared pieces: jacket placeholders and the touch-feedback ripple.
@@ -182,22 +202,6 @@ COLOUR_KEYED_SPRITES = {
     "long_body_red", "long_body_blue", "long_body_top",
     "swich_long_body_on", "swich_long_body_off",
 }
-
-# Additive-glow sprites are opaque pixels on black; convert luminance to alpha so the
-# alpha-blending pipeline reads them as the same glow over the dark playfield.
-ADDITIVE_SPRITES = {"eff_douji_classic"}
-
-
-def apply_additive_key(images):
-    for name in ADDITIVE_SPRITES & images.keys():
-        image = images[name].convert("RGBA")
-        pixels = image.load()
-        for y in range(image.height):
-            for x in range(image.width):
-                red, green, blue, _ = pixels[x, y]
-                pixels[x, y] = (red, green, blue, max(red, green, blue))
-        images[name] = image
-
 
 def apply_colour_key(images):
     for name in COLOUR_KEYED_SPRITES & images.keys():
@@ -243,14 +247,21 @@ def sha256(path: Path) -> str:
 
 
 def export_atlas(graphics: Path, skin: Path, decoder) -> dict:
-    """Playfield role atlas: gmobject + gmparts sprites packed into one sheet."""
+    """Pack field sprites and the individual layers of both no-miss finishes."""
     images = {}
     images.update(decode_ifs(graphics / "gmobject.ifs", GM_OBJECT_TEXTURES, decoder))
     images.update(decode_ifs(graphics / "gmparts.ifs", GM_PARTS_TEXTURES, decoder))
+    effect_archive = graphics / "gmexp_effect.ifs"
+    if effect_archive.is_file():
+        labels = [f"fullcombo_text_{i:02}" for i in range(7)] + [f"exc_text_{i:02}" for i in range(4)]
+        burst = ["fullcombo_eff_red", "eff_line_00", "full_ef_02", "full_ef_b02", "full_ef_b03",
+                 "onpu_02", "onpu_04", "onpu_05", "onpu_06"]
+        burst.extend(f"ef_tone_{pose:02d}" for pose in range(28))
+        images.update(decode_ifs(effect_archive, labels + burst, decoder))
     apply_colour_key(images)
-    apply_additive_key(images)
 
-    width = 1024
+    # The 28 dust poses would push a 1024-wide atlas past an 8192px GPU limit.
+    width = 1280 if "ef_tone_00" in images else 1024
     atlas, placed = pack(images, width)
     sprites = {
         name: {"x": px, "y": py, "w": images[name].width, "h": images[name].height}
@@ -266,8 +277,7 @@ def export_atlas(graphics: Path, skin: Path, decoder) -> dict:
         "wide_small_opponent": "obj_bigbang_small_blue",
         "wide_big_local": "obj_bigbang_big_red",
         "wide_big_opponent": "obj_bigbang_big_blue",
-        # The slide object reuses the normal note art; its wider hit rectangle is a rule,
-        # not a sprite.
+        # Round heads cover the opponent half. Playable slides select the four plate roles above (K162).
         "slide_local": "obj_normal_red",
         "slide_opponent": "obj_normal_blue",
         "top_local": "obj_top_red",
@@ -301,10 +311,18 @@ def export_atlas(graphics: Path, skin: Path, decoder) -> dict:
         "chain_opponent": "eff_chain_blue",
         "douji_ring": "eff_douji_normal",
         "douji_ring_classic": "eff_douji_classic",
+        "douji_ring_diagonal_red": "eff_douji_naname_red",
+        "douji_ring_diagonal_blue": "eff_douji_naname_blue",
         "judge_line_local": "line_normal_red",
         "judge_line_opponent": "line_normal_blue",
         "judge_bg_local": "line_normal_red_bg",
         "judge_bg_opponent": "line_normal_blue_bg",
+        "collection_ring": "ef_jc_ring",
+        **{
+            f"collection_wide_{size}_{pose}": f"ef_jc_bigbang_{prefix}{pose:02d}"
+            for size, prefix in (("big", ""), ("small", "s_"))
+            for pose in range(3)
+        },
         "top_assist_bg": "top_assist_bg",
         "top_assist_line": "top_assist_line",
     }
@@ -318,7 +336,7 @@ def export_atlas(graphics: Path, skin: Path, decoder) -> dict:
         "sprites": sprites,
         "source": {
             archive: sha256(graphics / archive)
-            for archive in ("gmobject.ifs", "gmparts.ifs")
+            for archive in ("gmobject.ifs", "gmparts.ifs", "gmexp_effect.ifs")
             if (graphics / archive).is_file()
         },
     }
@@ -333,7 +351,12 @@ def export_ui(graphics: Path, skin: Path, decoder) -> dict:
     images: dict[str, object] = {}
     missing: list[str] = []
     archive_of: dict[str, str] = {}
-    for archive, wanted in UI_TEXTURES.items():
+    archives = dict(UI_TEXTURES)
+    if (graphics / "result_ja.ifs").is_file():
+        archives["result_ja.ifs"] = ["result_base", "result_base_01"]
+    if (graphics / "characard_s_00.ifs").is_file():
+        archives["characard_s_00.ifs"] = ["characard_s_000", "characard_s_008"]
+    for archive, wanted in archives.items():
         decoded = decode_ifs(graphics / archive, wanted, decoder)
         for name, image in decoded.items():
             images.setdefault(name, image)
@@ -363,7 +386,7 @@ def export_ui(graphics: Path, skin: Path, decoder) -> dict:
         "sprites": sprites,
         "source": {
             archive: sha256(graphics / archive)
-            for archive in list(UI_TEXTURES) + list(BACKGROUND_TEXTURES)
+            for archive in list(archives) + list(BACKGROUND_TEXTURES)
             if (graphics / archive).is_file()
         },
     }

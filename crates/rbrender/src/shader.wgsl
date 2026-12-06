@@ -16,6 +16,8 @@ var<uniform> globals: Globals;
 var atlas: texture_2d<f32>;
 @group(0) @binding(2)
 var atlas_sampler: sampler;
+@group(0) @binding(3)
+var lettering: texture_2d<f32>;
 
 struct VertexOut {
     @builtin(position) position: vec4<f32>,
@@ -39,6 +41,7 @@ fn vs_main(
     @location(6) flags: u32,
     @location(7) rotation_sin: f32,
     @location(8) rotation_cos: f32,
+    @location(9) perspective: vec2<f32>,
 ) -> VertexOut {
     var corners = array<vec2<f32>, 6>(
         vec2<f32>(-1.0, -1.0),
@@ -57,6 +60,13 @@ fn vs_main(
     let logical = center + rotation_matrix * local;
     var out: VertexOut;
     out.position = vec4<f32>(logical * globals.scale + globals.offset, 0.0, 1.0);
+    if ((flags & 128u) != 0u) {
+        let w = 1.0 + dot(perspective, corner);
+        let axes = mat2x2<f32>(half_size, vec2<f32>(rotation_sin, rotation_cos));
+        let projected = (center * globals.scale + globals.offset) * w
+                        + (axes * corner) * globals.scale;
+        out.position = vec4<f32>(projected, 0.0, w);
+    }
     out.local = local;
     out.half_size = half_size;
     out.radius = min(radius, min(half_size.x, half_size.y));
@@ -71,12 +81,59 @@ fn rounded_box_sdf(p: vec2<f32>, half_size: vec2<f32>, radius: f32) -> f32 {
     return length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - radius;
 }
 
-@fragment
-fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
+fn quad_color(in: VertexOut) -> vec4<f32> {
+    if ((in.flags & 2048u) != 0u) {
+        // The dust gathers in a spiral around the clef. A pose lasts two steps.
+        let p = in.local / in.half_size * in.uv;
+        let age = in.radius / 27.0;
+        let r = length(p);
+        let ring = 0.08 + 0.53 * sqrt(age);
+        let arc = atan2(p.y, p.x) + 4.0 * r - 2.4 * age;
+        let band = exp(-12.0 * abs(r - ring - 0.08 * sin(arc * 2.0)));
+        let grid = p * 76.0 + vec2<f32>(floor(age * 19.0), 0.0);
+        let noise = fract(sin(dot(floor(grid), vec2<f32>(47.7, 13.1))) * 13579.0);
+        let speck = 1.0 - smoothstep(0.06, 0.49, length(fract(grid) - 0.5));
+        let dust = band * (0.10 + 3.2 * speck * pow(noise, 4.0));
+        let glow = dust * (1.0 - age) * (0.65 + 0.35 * sin(arc * 3.0));
+        return vec4<f32>(in.color.rgb, in.color.a * min(1.0, glow));
+    }
+    if ((in.flags & 1024u) != 0u) {
+        return reflec_color(in);
+    }
+    if (in.flags == 64u) {
+        return in.color;
+    }
+    if ((in.flags & 256u) != 0u) {
+        // Built-in finish beam. The bright foot and vertical streaks compress
+        // with the quad as the last-note beam narrows.
+        let uv = 0.5 + 0.5 * in.local / in.half_size;
+        let ridges = 0.5 + 0.5 * cos(uv.x * 47.0 + 1.4 * sin(uv.x * 19.0));
+        let intensity = mix(uv.y, smoothstep(0.0, 1.0, uv.y), 0.65);
+        return vec4<f32>(in.color.rgb, intensity * (0.90 + 0.10 * ridges));
+    }
+    if ((in.flags & 2u) != 0u) {
+        let toward_edge = 0.5 + 0.5 * in.local.y / in.half_size.y;
+        // Stage damage has a dark inner third, followed by a bright outer rim.
+        let start = select(0.0, 0.31, (in.flags & 8u) != 0u);
+        return vec4<f32>(in.color.rgb, in.color.a * smoothstep(start, 1.0, toward_edge));
+    }
+    if ((in.flags & 4u) != 0u) {
+        let p = (in.local - vec2<f32>(0.0, in.half_size.y)) / in.half_size.x;
+        let r = length(p);
+        let core = 1.0 - smoothstep(0.08, 0.45, r);
+        let ring = 1.0 - smoothstep(0.02, 0.13, abs(r - 0.64));
+        let halo = 1.0 - smoothstep(0.0, 1.0, r);
+        return vec4<f32>(mix(in.color.rgb, vec3<f32>(1.0), core),
+                         in.color.a * max(core, max(ring, halo * 0.65)));
+    }
     if ((in.flags & 1u) == 0u) {
         // One logical pixel of anti-aliasing; the playfield is scaled to the canvas as a whole.
         let distance = rounded_box_sdf(in.local, in.half_size, in.radius);
-        let coverage = 1.0 - smoothstep(-1.0, 0.0, distance);
+        var coverage = 1.0 - smoothstep(-1.0, 0.0, distance);
+        if ((in.flags & 16u) != 0u) {
+            let inner = -0.055 * in.radius;
+            coverage *= smoothstep(inner - 1.0, inner, distance);
+        }
         if (coverage <= 0.0) {
             discard;
         }
@@ -85,6 +142,22 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 
     // Explicit LOD keeps this sample legal in non-uniform control flow while preserving the
     // atlas's level-0 filtering for textured instances.
-    let texel = textureSampleLevel(atlas, atlas_sampler, in.uv, 0.0);
+    var uv = in.uv;
+    if ((in.flags & 32u) != 0u) {
+        let size = vec2<f32>(select(textureDimensions(atlas, 0), textureDimensions(lettering, 0), (in.flags & 512u) != 0u));
+        uv = (floor(uv * size) + 0.5) / size;
+    }
+    if ((in.flags & 512u) != 0u) {
+        return textureSampleLevel(lettering, atlas_sampler, uv, 0.0) * in.color;
+    }
+    let texel = textureSampleLevel(atlas, atlas_sampler, uv, 0.0);
     return vec4<f32>(texel.rgb * in.color.rgb, texel.a * in.color.a);
+}
+
+@fragment
+fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
+    let c = quad_color(in);
+    // Keep the destination colour for additive atlas parts (AFP blend 8).
+    let alpha = select(c.a, 0.0, (in.flags & 8u) != 0u);
+    return vec4<f32>(c.rgb * c.a, alpha);
 }

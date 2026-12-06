@@ -1070,7 +1070,9 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "log",
+ "png",
  "pollster",
+ "rbafp",
  "rbviewer-core",
  "serde",
  "serde_json",

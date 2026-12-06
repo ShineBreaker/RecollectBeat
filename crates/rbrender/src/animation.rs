@@ -1,0 +1,1103 @@
+//! Geometry for one fixed-step AFP timeline, reusable across surface recreation.
+
+use bytemuck::{Pod, Zeroable};
+use rbafp::eval::{flatten, Matrix};
+use rbafp::{AnimPackage, Scene, SceneInstance};
+use std::collections::BTreeMap;
+use std::ops::Range;
+mod stage_frame;
+pub(crate) use stage_frame::FrameSlot;
+
+/// Resource names and roles in the default 1P effect pools (reflecbeat 0x10164a10,
+/// 0x10155f10, 0x10165540). The layer's script still controls its internal children.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum Role {
+    Background = 1,
+    SwitchHeadOn,
+    SwitchHeadOff,
+    SwitchBodyOn,
+    SwitchBodyOff,
+    SwitchTail,
+    Hit,
+    SlideHit,
+    Keep,
+    Damage,
+    HoldLoop,
+    LongTailRed,
+    LongTailBlue,
+    SlideBigRed,
+    SlideBigBlue,
+    SlideSmallRed,
+    SlideSmallBlue,
+    DamageLowerRed,
+    DamageLowerBlue,
+    DamageUpperRed,
+    DamageUpperBlue,
+    JudgeMiss,
+    JudgeJust,
+    JudgeGreat,
+    JudgeGood,
+    JudgeKeep,
+    WallRed,
+    WallBlue,
+    TopAssistBeam,
+    TopRingGlow,
+    FullComboYou,
+    FullComboRival,
+    FullComboBurstYou,
+    FullComboBurstRival,
+    ExcellentYou,
+    ExcellentRival,
+    ExcellentBurstYou,
+    ExcellentBurstRival,
+    FinishBlack,
+    FinishBeamRed,
+    FinishBeamBlue,
+    FinishBeamYellow,
+    FinishBeamGreen,
+    FinishBeamPurple,
+    Ready,
+    ReflecFlight,
+    ReflecTop,
+    ReflecHeadRed,
+    ReflecHeadBlue,
+    GaugeRed,
+    GaugeBlue,
+    ClearGauge,
+    HitAlternate,
+    SlideHitAlternate,
+    BackgroundClear,
+    Background2,
+    Background2Clear,
+    Background3,
+    Background3Clear,
+    Frame1,
+    Frame2,
+    Frame3,
+    Frame4,
+    Frame5,
+    Frame6,
+    Collection,
+    CollectionTop,
+    CollectionBig,
+    CollectionSmall,
+    RankC,
+    RankB,
+    RankA,
+    RankAA,
+    RankAAA,
+    RankAAAPlus,
+    RankS,
+    NewRecord,
+    ResultClearTitle,
+    ResultFailedTitle,
+    ResultClearEntrance,
+    ResultFailedEntrance,
+    CardSelect,
+    CardBaseBasic,
+    CardBaseMedium,
+    CardBaseHard,
+    CardBaseWhite,
+}
+
+use Role::*;
+impl Role {
+    pub const CARD_MOVIES: [Role; 5] = [
+        CardSelect,
+        CardBaseBasic,
+        CardBaseMedium,
+        CardBaseHard,
+        CardBaseWhite,
+    ];
+    pub const RESULT_RANKS: [Role; 7] = [RankC, RankB, RankA, RankAA, RankAAA, RankAAAPlus, RankS];
+    pub(crate) const STAGE_FRAMES: [Role; 6] = [Frame1, Frame2, Frame3, Frame4, Frame5, Frame6];
+
+    // K145: 0x10164a10 pool flag, plus explicit layer overrides in
+    // 0x101569e0, 0x1014bc20, 0x10152210 and 0x1014ec50.
+    pub(crate) fn linear_filter(self) -> bool {
+        matches!(
+            self,
+            SwitchHeadOn
+                | SwitchHeadOff
+                | SwitchBodyOn
+                | SwitchBodyOff
+                | SwitchTail
+                | LongTailRed
+                | LongTailBlue
+                | ReflecFlight
+                | ReflecTop
+                | ReflecHeadRed
+                | ReflecHeadBlue
+                | SlideBigRed
+                | SlideBigBlue
+                | SlideSmallRed
+                | SlideSmallBlue
+                | Collection
+                | CollectionTop
+                | CollectionBig
+                | CollectionSmall
+                | Ready
+                | Background
+                | BackgroundClear
+                | Background2
+                | Background2Clear
+                | Background3
+                | Background3Clear
+                | FullComboYou
+                | FullComboRival
+                | FullComboBurstYou
+                | FullComboBurstRival
+                | ExcellentYou
+                | ExcellentRival
+                | ExcellentBurstYou
+                | ExcellentBurstRival
+        )
+    }
+
+    pub(crate) fn caption(grade: rbviewer_core::scene::Grade) -> Self {
+        use rbviewer_core::scene::Grade;
+        match grade {
+            Grade::Just => JudgeJust,
+            Grade::Great => JudgeGreat,
+            Grade::Good => JudgeGood,
+            Grade::Keep => JudgeKeep,
+            Grade::Miss => JudgeMiss,
+        }
+    }
+}
+pub const BINDINGS: &[(Role, &str, &str)] = &[
+    // K155: ordinary result composition's "clear" locator (0x100c3070).
+    (ResultClearTitle, "result", "clear_01"),
+    (ResultFailedTitle, "result", "failed_01"),
+    (ResultClearEntrance, "result", "clear_00"),
+    (ResultFailedEntrance, "result", "failed_00"),
+    (CardSelect, "music", "card_select"),
+    (CardBaseBasic, "music", "card_base_b"),
+    (CardBaseMedium, "music", "card_base_m"),
+    (CardBaseHard, "music", "card_base_h"),
+    (CardBaseWhite, "music", "card_base_wh"),
+    (NewRecord, "result", "newrecord"),
+    (RankC, "result", "result_rank_l_00"),
+    (RankB, "result", "result_rank_l_01"),
+    (RankA, "result", "result_rank_l_02"),
+    (RankAA, "result", "result_rank_l_03"),
+    (RankAAA, "result", "result_rank_l_04"),
+    (RankAAAPlus, "result", "result_rank_l_05"),
+    (RankS, "result", "result_rank_l_06"),
+    (Frame1, "gmframe_00", "gmframe"),
+    (Frame2, "gmframe_01", "gmframe"),
+    (Frame3, "gmframe_02", "gmframe"),
+    (Frame4, "gmframe_03", "gmframe"),
+    (Frame5, "gmframe_04", "gmframe"),
+    (Frame6, "gmframe_05", "gmframe"),
+    (Background, "gmbg_00", "gmbg_00"),
+    (BackgroundClear, "gmbg_00", "gmbg_01"),
+    (Background2, "gmbg_01", "gmbg_00"),
+    (Background2Clear, "gmbg_01", "gmbg_01"),
+    (Background3, "gmbg_02", "gmbg_00"),
+    (Background3Clear, "gmbg_02", "gmbg_01"),
+    (Collection, "gmobject", "eff_justcollection"),
+    (CollectionTop, "gmobject", "eff_justcollection_top"),
+    (CollectionBig, "gmobject", "eff_justcollection_bigbang_b"),
+    (CollectionSmall, "gmobject", "eff_justcollection_bigbang_s"),
+    (SwitchHeadOn, "gmobject", "swich_on"),
+    (SwitchHeadOff, "gmobject", "swich_off"),
+    (SwitchBodyOn, "gmobject", "swich_long_body_on"),
+    (SwitchBodyOff, "gmobject", "swich_long_body_off"),
+    (SwitchTail, "gmobject", "long_tail_bg_switch"),
+    (SlideBigRed, "gmobject", "obj_bigbang_big_red"),
+    (SlideBigBlue, "gmobject", "obj_bigbang_big_blue"),
+    (SlideSmallRed, "gmobject", "obj_bigbang_small_red"),
+    (SlideSmallBlue, "gmobject", "obj_bigbang_small_blue"),
+    (LongTailRed, "gmobject", "eff_long_tail_red"),
+    (LongTailBlue, "gmobject", "eff_long_tail_blue"),
+    (Hit, "gmexp_00", "exp1_just"),
+    (SlideHit, "gmexp_00", "exp1_bigbang"),
+    (HitAlternate, "gmexp_01", "exp1_just"),
+    (SlideHitAlternate, "gmexp_01", "exp1_bigbang"),
+    (Keep, "gmexp_effect", "exp_keep"),
+    (Damage, "gmexp_effect", "exp_damage"),
+    (HoldLoop, "gmexp_effect", "exp_loop"),
+    (DamageLowerRed, "gmparts", "damage_eff_you"),
+    (DamageLowerBlue, "gmparts", "damage_eff_you"),
+    (DamageUpperRed, "gmparts", "damage_eff_rival"),
+    (DamageUpperBlue, "gmparts", "damage_eff_rival"),
+    (JudgeMiss, "gmparts", "judge_miss"),
+    (JudgeJust, "gmparts", "judge_just"),
+    (JudgeGreat, "gmparts", "judge_great"),
+    (JudgeGood, "gmparts", "judge_good"),
+    (JudgeKeep, "gmparts", "judge_keep"),
+    (WallRed, "gmparts", "exp_kabe_red"),
+    (WallBlue, "gmparts", "exp_kabe_blue"),
+    (TopAssistBeam, "gmobject", "top_assist"),
+    (TopRingGlow, "gmparts", "line_top_eff"),
+    (FullComboYou, "gmexp_effect", "fullcombo_text_you"),
+    (FullComboRival, "gmexp_effect", "fullcombo_text_rival"),
+    (FullComboBurstYou, "gmexp_effect", "exp_fullcombo_you"),
+    (FullComboBurstRival, "gmexp_effect", "exp_fullcombo_rival"),
+    (ExcellentYou, "gmexp_effect", "exc_text_you"),
+    (ExcellentRival, "gmexp_effect", "exc_text_rival"),
+    (ExcellentBurstYou, "gmexp_effect", "exp_exc_you"),
+    (ExcellentBurstRival, "gmexp_effect", "exp_exc_rival"),
+    (FinishBlack, "gmexp_effect", "black"),
+    (FinishBeamRed, "gmexp_effect", "fullcombo_line_red"),
+    (FinishBeamBlue, "gmexp_effect", "fullcombo_line_blue"),
+    (FinishBeamYellow, "gmexp_effect", "fullcombo_line_yellow"),
+    (FinishBeamGreen, "gmexp_effect", "fullcombo_line_green"),
+    (FinishBeamPurple, "gmexp_effect", "fullcombo_line_purple"),
+    (Ready, "gmparts", "ready"),
+    (ReflecFlight, "gmobject", "eff_justreflec"),
+    (ReflecTop, "gmobject", "eff_justreflec_top"),
+    (ReflecHeadRed, "gmobject", "eff_just_head_red_01"),
+    (ReflecHeadBlue, "gmobject", "eff_just_head_blue_01"),
+    (GaugeRed, "gmparts", "jr_gauge_tubu_red"),
+    (GaugeBlue, "gmparts", "jr_gauge_tubu_blue"),
+    (ClearGauge, "gmparts", "cl_gauge"),
+];
+
+pub type AnimationAssets = BTreeMap<Role, AnimationAsset>;
+
+// Compare complete movie state so a stopped root can still have a running child.
+// Check frame zero for one full root period, then allow an introductory sequence.
+struct TimelineCycle {
+    root_frames: usize,
+    checkpoint: Option<(usize, rbafp::ClipInstance)>,
+    next: usize,
+}
+
+impl TimelineCycle {
+    fn new(root_frames: usize) -> Self {
+        Self {
+            root_frames,
+            checkpoint: None,
+            next: 0,
+        }
+    }
+
+    fn observe(
+        &mut self,
+        tick: usize,
+        root: &rbafp::ClipInstance,
+    ) -> Result<Option<usize>, String> {
+        if let Some((start, state)) = &self.checkpoint {
+            if state == root {
+                return Ok(Some(*start));
+            }
+        }
+        if tick >= 4 * (u16::MAX as usize + 1) {
+            return Err("timeline exceeds the compiled frame budget".into());
+        }
+        if tick == self.next {
+            self.checkpoint = Some((tick, root.clone()));
+            self.next = if tick == 0 {
+                self.root_frames
+            } else {
+                tick * 2
+            };
+        }
+        Ok(None)
+    }
+}
+
+mod card;
+mod score_panel;
+pub use card::{builtin_card_light, builtin_card_touch, CardTouch, CARD_PITCH};
+pub use score_panel::ScorePanel;
+
+pub struct CompiledArchive {
+    pub clips: Vec<(Role, Animation)>,
+    pub card_touch: Option<CardTouch>,
+    pub card_pitch: Option<[f32; 2]>,
+    pub result_layouts: std::collections::BTreeMap<&'static str, ScorePanel>,
+}
+
+pub fn compile_archive(json: &str, archive: &str) -> Result<CompiledArchive, String> {
+    let package = AnimPackage::parse(json).map_err(|error| error.to_string())?;
+    if package.archive != archive {
+        return Err(format!("expected {archive}, got {}", package.archive));
+    }
+    let mut result = Vec::new();
+    for &(role, source, name) in BINDINGS {
+        if source != archive {
+            continue;
+        }
+        if let Some(scene) = package.scene(name) {
+            let mut clip = Animation::compile(scene, Some(role))
+                .map_err(|error| format!("{archive}/{name}: {error}"))?;
+            // Both stage clips use the same red placeholder. The cabinet replaces
+            // its texture according to the side palette at load time (0x10150750).
+            if matches!(role, DamageLowerBlue | DamageUpperBlue) {
+                for texture in &mut clip.textures {
+                    if texture == "damage_eff_red" {
+                        *texture = "damage_eff_blue".into();
+                    }
+                }
+            }
+            result.push((role, clip));
+        }
+    }
+    let card_touch = if archive == "music" {
+        package
+            .scene("card")
+            .map(card::read_touch)
+            .transpose()?
+            .flatten()
+    } else {
+        None
+    };
+    Ok(CompiledArchive {
+        result_layouts: ["result", "music_main", "result_score_00", "result_score_01"]
+            .into_iter()
+            .filter(|_| archive == "result")
+            .filter_map(|name| package.scene(name).map(|scene| (name, scene)))
+            .map(|(name, scene)| Ok::<_, String>((name, ScorePanel::read(scene)?)))
+            .collect::<Result<_, _>>()?,
+        card_pitch: if archive == "music" {
+            package
+                .scene("card_all")
+                .map(card::read_pitch)
+                .transpose()?
+                .flatten()
+        } else {
+            None
+        },
+        clips: result,
+        card_touch,
+    })
+}
+
+#[derive(Clone, Copy, Pod, Zeroable)]
+#[repr(C)]
+pub(crate) struct Vertex {
+    pub(crate) position: [f32; 2],
+    uv: [f32; 2],
+    mult: [f32; 4],
+    add: [f32; 4],
+    w: f32,
+}
+
+#[derive(Clone)]
+pub(crate) struct Draw {
+    pub vertices: Range<u32>,
+    pub texture: Option<usize>,
+    pub frame_slot: Option<FrameSlot>,
+    pub blend: Blend,
+}
+
+/// Pixel pipelines selected by the gameplay driver (K112, 0x1002c2c0).
+#[derive(Clone, Copy)]
+pub(crate) enum Blend {
+    Normal,
+    Add,
+    Multiply,
+    DoubleProduct,
+    ReverseSubtract,
+    Lighten,
+    Darken,
+    Exclusion,
+    /// Mode 9 reaches the driver's default branch, which preserves the last state.
+    KeepPrevious,
+}
+
+impl Blend {
+    fn from_afp(mode: u8) -> Option<Self> {
+        Some(match mode {
+            0 => Self::Normal,
+            8 => Self::Add,
+            3 => Self::Multiply,
+            13 => Self::DoubleProduct,
+            70 => Self::ReverseSubtract,
+            5 => Self::Lighten,
+            6 => Self::Darken,
+            75 => Self::Exclusion,
+            9 => Self::KeepPrevious,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Clone, Default)]
+struct FrameTrack {
+    ranges: Vec<Range<usize>>,
+    repeat_from: usize,
+}
+
+impl FrameTrack {
+    fn sample(&self, age: usize) -> Range<usize> {
+        let index = if age < self.ranges.len() {
+            age
+        } else {
+            self.repeat_from + (age - self.repeat_from) % (self.ranges.len() - self.repeat_from)
+        };
+        self.ranges[index].clone()
+    }
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct AnimationFrames {
+    active: FrameTrack,
+    idle: Option<FrameTrack>,
+    off_label: bool,
+    on_label: bool,
+}
+
+impl AnimationFrames {
+    pub fn len(&self) -> usize {
+        self.active.ranges.len()
+    }
+
+    pub fn switch_tick(&self, spawn_age: i32, on_age: Option<i32>, off_age: i32) -> i32 {
+        // A missing label leaves the running movie untouched (libafp 0x100b2050).
+        if let Some(age) = on_age.filter(|&age| self.on_label && (!self.off_label || age < off_age))
+        {
+            return age;
+        }
+        let age = if self.off_label { off_age } else { spawn_age };
+        !age
+    }
+
+    // Negative ticks encode elapsed OFF time as -1 - age.
+    pub fn sample(&self, tick: i32) -> Range<usize> {
+        if tick < 0 {
+            self.idle
+                .as_ref()
+                .unwrap_or(&self.active)
+                .sample((!tick) as usize)
+        } else {
+            self.active.sample(tick as usize)
+        }
+    }
+}
+
+pub struct Animation {
+    pub textures: Vec<String>,
+    pub(crate) frame_textures: BTreeMap<FrameSlot, Vec<usize>>,
+    required_textures: usize,
+    pub(crate) origin: [f32; 2],
+    pub(crate) vertices: Vec<Vertex>,
+    pub(crate) draws: Vec<Draw>,
+    pub(crate) frames: AnimationFrames,
+    pub size: [f32; 2],
+}
+
+impl Animation {
+    /// Dynamic alternatives can be absent in older skin packages.
+    pub fn missing_variant(&self, index: usize) -> Option<std::sync::Arc<AnimationImage>> {
+        (index >= self.required_textures).then(|| {
+            std::sync::Arc::new(AnimationImage {
+                width: 1,
+                height: 1,
+                pixels: vec![0; 4],
+            })
+        })
+    }
+
+    pub fn frame_count(&self) -> usize {
+        self.frames.len()
+    }
+
+    pub fn from_json(json: &str, scene_name: &str) -> Result<Self, String> {
+        let package = AnimPackage::parse(json).map_err(|error| error.to_string())?;
+        let scene = package
+            .scene(scene_name)
+            .ok_or_else(|| format!("missing scene {scene_name}"))?;
+        Self::compile(scene, None)
+    }
+
+    fn compile(scene: &Scene, role: Option<Role>) -> Result<Self, String> {
+        if scene.fps != 60.0 || !scene.unhandled.is_empty() {
+            return Err(format!("unsupported animation metadata in {}", scene.name));
+        }
+        let [left, right, top, bottom] = scene.rect.map(|value| value as f32);
+        let size = [right - left, bottom - top];
+        if size.iter().any(|extent| *extent <= 0.0) {
+            return Err("empty scene canvas".into());
+        }
+        let mut result = Self {
+            textures: Vec::new(),
+            required_textures: 0,
+            frame_textures: BTreeMap::new(),
+            origin: [left, top],
+            vertices: Vec::new(),
+            draws: Vec::new(),
+            frames: AnimationFrames::default(),
+            size,
+        };
+        let switched = matches!(
+            role,
+            Some(SwitchHeadOn | SwitchHeadOff | SwitchBodyOn | SwitchBodyOff | SwitchTail)
+        );
+        result.frames.off_label = switched && scene.labels.contains_key("off");
+        result.frames.on_label = switched && scene.labels.contains_key("on");
+        let labels: &[Option<&str>] = if result.frames.off_label || result.frames.on_label {
+            &[Some("off"), Some("on")]
+        } else if switched {
+            &[Some("on")]
+        } else {
+            &[None]
+        };
+        let mut leaves = Vec::new();
+        // These layers play while their gameplay actor is active (K128–129,
+        // K134, 0x1015bf30/0x1015cb90/0x10155a00). A short root may hold
+        // a longer running child.
+        let complete_cycle = switched
+            || role.is_some_and(|r| Role::RESULT_RANKS.contains(&r))
+            || role.is_some_and(|r| Role::STAGE_FRAMES.contains(&r))
+            || matches!(
+                role,
+                Some(
+                    CardSelect
+                        | NewRecord
+                        | ResultClearTitle
+                        | ResultFailedTitle
+                        | Collection
+                        | CollectionTop
+                        | CollectionBig
+                        | CollectionSmall
+                        | HoldLoop
+                        | LongTailRed
+                        | LongTailBlue
+                        | TopRingGlow
+                        | Background
+                        | BackgroundClear
+                        | Background2
+                        | Background2Clear
+                        | Background3
+                        | Background3Clear
+                        | SlideBigRed
+                        | SlideBigBlue
+                        | SlideSmallRed
+                        | SlideSmallBlue
+                        | ReflecFlight
+                        | ReflecTop
+                        | ReflecHeadRed
+                        | ReflecHeadBlue
+                )
+            );
+        for &label in labels {
+            let mut instance = SceneInstance::new(scene).map_err(|error| error.to_string())?;
+            if let Some(label) = label.filter(|label| scene.labels.contains_key(*label)) {
+                // 0x101569e0 / 0x101568e0 dispatch deep-goto-play-label (0xf09).
+                instance
+                    .root
+                    .goto_label(label, true)
+                    .map_err(|error| error.to_string())?;
+            }
+            let mut track = FrameTrack::default();
+            let mut cycle = TimelineCycle::new(scene.frames.len());
+            loop {
+                instance.step().map_err(|error| error.to_string())?;
+                if complete_cycle {
+                    let index = track.ranges.len();
+                    if let Some(start) = cycle.observe(index, &instance.root)? {
+                        track.repeat_from = start;
+                        break;
+                    }
+                }
+                leaves.clear();
+                flatten(
+                    &instance.root,
+                    &instance.registry,
+                    Matrix::IDENTITY,
+                    &mut leaves,
+                    &|id| {
+                        scene
+                            .shapes
+                            .get(&id.to_string())
+                            .and_then(|shape| shape.bounds)
+                    },
+                );
+                let range = result.append_frame(scene, &leaves, role)?;
+                track.ranges.push(range);
+                if !complete_cycle && track.ranges.len() == scene.frames.len() {
+                    break;
+                }
+            }
+            if label == Some("off") {
+                result.frames.idle = Some(track);
+            } else {
+                result.frames.active = track;
+            }
+        }
+        result.required_textures = result.textures.len();
+        for (&slot, indices) in &mut result.frame_textures {
+            for &name in slot.textures() {
+                let index = result
+                    .textures
+                    .iter()
+                    .position(|t| t == name)
+                    .unwrap_or_else(|| {
+                        result.textures.push(name.into());
+                        result.textures.len() - 1
+                    });
+                indices.push(index);
+            }
+        }
+        // Clip masks are evaluated in scene coordinates before this normalization. The GPU
+        // uses the same centre/extent/rotation instance as the corresponding gameplay sprite.
+        for vertex in &mut result.vertices {
+            vertex.position = [
+                (vertex.position[0] - left) * 2.0 / size[0] - 1.0,
+                (vertex.position[1] - top) * 2.0 / size[1] - 1.0,
+            ];
+        }
+        Ok(result)
+    }
+    fn append_frame(
+        &mut self,
+        scene: &Scene,
+        leaves: &[rbafp::eval::DisplayLeaf],
+        role: Option<Role>,
+    ) -> Result<Range<usize>, String> {
+        let first = self.draws.len();
+        let stage_frame = role.is_some_and(|r| Role::STAGE_FRAMES.contains(&r));
+        for leaf in leaves {
+            let shape = &scene.shapes[&leaf.shape_id.to_string()];
+            for param in &shape.render_params {
+                if param.flags & 1 == 0 {
+                    continue;
+                }
+                let name = leaf.movie_name.as_deref().unwrap_or("");
+                // The cabinet hides these locating quads and draws profile content
+                // separately. An authored bitmap in a skin is already usable as-is.
+                if stage_frame && param.texture.is_none() && stage_frame::profile_locator(name) {
+                    continue;
+                }
+                let frame_slot = if stage_frame {
+                    param
+                        .texture
+                        .as_deref()
+                        .and_then(|t| FrameSlot::from_art(name, t))
+                } else {
+                    None
+                };
+                if let Some(slot) = frame_slot {
+                    self.frame_textures.entry(slot).or_default();
+                }
+                // K126/K128/K130: impact, ring glow and both stage damage movies
+                // set AFP 8 on the root. All child fills inherit it.
+                let blend = match role {
+                    Some(
+                        Hit | HitAlternate | SlideHit | SlideHitAlternate | Keep | Damage
+                        | TopRingGlow | DamageLowerRed | DamageLowerBlue | DamageUpperRed
+                        | DamageUpperBlue,
+                    ) => Blend::Add,
+                    _ => Blend::from_afp(leaf.blend)
+                        .ok_or_else(|| format!("unsupported AFP blend mode {}", leaf.blend))?,
+                };
+                if param.mode != 4
+                    || !matches!(param.flags, 3 | 9 | 67)
+                    || param.indices.len() != usize::from(param.tri_count)
+                    || !param.indices.len().is_multiple_of(3)
+                {
+                    return Err(format!(
+                        "unsupported material or triangle data on shape {}",
+                        leaf.shape_id
+                    ));
+                }
+                let start = self.vertices.len() as u32;
+                // A named slot uses the driver's selected image. Its authoring
+                // placeholder (e.g. frame_round_03) need not exist in the skin.
+                let texture =
+                    if let Some(name) = param.texture.as_ref().filter(|_| frame_slot.is_none()) {
+                        if name.is_empty()
+                            || name.contains(['/', '\\'])
+                            || matches!(name.as_str(), "." | "..")
+                        {
+                            return Err(format!("invalid texture name {name:?}"));
+                        }
+                        Some(
+                            match self.textures.iter().position(|existing| existing == name) {
+                                Some(index) => index,
+                                None => {
+                                    self.textures.push(name.clone());
+                                    self.textures.len() - 1
+                                }
+                            },
+                        )
+                    } else {
+                        None
+                    };
+                let color = param.blend_color.as_deref().unwrap_or(&[1.0; 4]);
+                let base: &[f32; 4] = color.try_into().map_err(|_| "invalid RGBA color")?;
+                for indices in param.indices.as_chunks::<3>().0 {
+                    let mut vertices = Vec::with_capacity(3);
+                    for index in indices {
+                        let index = usize::from(*index);
+                        let &[x, y] = shape
+                            .vertex_points
+                            .get(index)
+                            .ok_or("invalid vertex index")?;
+                        let w = leaf.world.weight(x, y);
+                        if !(w.is_finite() && w > 0.0) {
+                            return Err("geometry crosses the AFP camera plane".into());
+                        }
+                        let (x, y) = leaf.world.apply(x, y);
+                        let uv = if param.texture.is_some() {
+                            *param
+                                .local_uv
+                                .get(index)
+                                .ok_or("missing local texture coordinates")?
+                        } else {
+                            [0.0; 2]
+                        };
+                        vertices.push(Vertex {
+                            position: [x, y],
+                            w,
+                            uv,
+                            mult: std::array::from_fn(|channel| {
+                                leaf.mult_color[channel] * base[channel]
+                            }),
+                            add: leaf.add_color,
+                        });
+                    }
+                    for mask in &leaf.masks {
+                        clip_polygon(&mut vertices, mask);
+                    }
+                    for pair in vertices.get(1..).unwrap_or_default().windows(2) {
+                        if self.vertices.len() >= 2_000_000 {
+                            return Err("animation geometry exceeds buffer limit".into());
+                        }
+                        self.vertices.extend([vertices[0], pair[0], pair[1]]);
+                    }
+                }
+                if start != self.vertices.len() as u32 {
+                    self.draws.push(Draw {
+                        vertices: start..self.vertices.len() as u32,
+                        texture,
+                        frame_slot,
+                        blend,
+                    });
+                }
+            }
+        }
+
+        Ok(first..self.draws.len())
+    }
+}
+
+fn clip_polygon(vertices: &mut Vec<Vertex>, points: &[(f32, f32); 4]) {
+    let cross = |(ax, ay): (f32, f32), (bx, by): (f32, f32)| ax * by - ay * bx;
+    let area: f32 = (0..4)
+        .map(|index| cross(points[index], points[(index + 1) % 4]))
+        .sum();
+    if area == 0.0 {
+        vertices.clear();
+        return;
+    }
+    for edge in 0..4 {
+        let (x, y) = points[edge];
+        let (next_x, next_y) = points[(edge + 1) % 4];
+        let distance = |vertex: Vertex| {
+            cross(
+                (next_x - x, next_y - y),
+                (vertex.position[0] - x, vertex.position[1] - y),
+            ) * area.signum()
+        };
+        clip_edge(vertices, distance);
+    }
+}
+
+fn clip_edge(vertices: &mut Vec<Vertex>, distance: impl Fn(Vertex) -> f32) {
+    if vertices.iter().all(|v| distance(*v) >= 0.0) {
+        return;
+    }
+    let input = std::mem::take(vertices);
+    let Some(mut previous) = input.last().copied() else {
+        return;
+    };
+    for current in input {
+        let before = distance(previous);
+        let after = distance(current);
+        if (before >= 0.0) != (after >= 0.0) {
+            let weight = before / (before - after);
+            let lerp = |left: [f32; 2], right: [f32; 2]| {
+                std::array::from_fn(|i| left[i] + weight * (right[i] - left[i]))
+            };
+            vertices.push(Vertex {
+                position: lerp(previous.position, current.position),
+                w: 1.0 / ((1.0 - weight) / previous.w + weight / current.w),
+                uv: std::array::from_fn(|i| {
+                    ((1.0 - weight) * previous.uv[i] / previous.w
+                        + weight * current.uv[i] / current.w)
+                        / ((1.0 - weight) / previous.w + weight / current.w)
+                }),
+                ..current
+            });
+        }
+        if after >= 0.0 {
+            vertices.push(current);
+        }
+        previous = current;
+    }
+}
+
+pub struct AnimationImage {
+    pub width: u32,
+    pub height: u32,
+    pub pixels: Vec<u8>,
+}
+
+pub struct AnimationAsset {
+    pub animation: Animation,
+    pub images: Vec<std::sync::Arc<AnimationImage>>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn nested_color_scene() -> Scene {
+        let place = |source, index| {
+            json!({
+                "kind":"place_object","tag_id":127,"index":index,"object_id":1,"depth":1,
+                "source_tag_id":source,"update":false,"projection":"none",
+                "transform":{"a":1,"b":0,"c":0,"d":1,"tx":0,"ty":0,"tz":0},
+                "mult_color":[1,1,1,1],"add_color":[0,0,0,0],"color_present":false,
+                "has_transform":true,"has_color":false,"has_blend":false,
+                "has_rotation_origin":false,"unhandled_flags":0
+            })
+        };
+        let mut green = place(1, 1);
+        green["update"] = json!(true);
+        green["has_color"] = json!(true);
+        green["color_parts"] = json!({"mult":true});
+        green["mult_color"] = json!([0, 1, 0, 1]);
+        serde_json::from_value(json!({
+            "name":"swich_long_body_on","exported_name":"swich_long_body_on","fps":60,
+            "rect":[0,8,0,8],"width":8,"height":8,"labels":{"on":4,"off":0},
+            "frames":[{"start":0,"count":4},{"start":4,"count":0},{"start":4,"count":0},
+                      {"start":4,"count":0},{"start":4,"count":0}],
+            "tags":[
+                {"kind":"shape","tag_id":132,"index":0,"shape_id":1,"reference":"tile"},
+                {"kind":"define_sprite","tag_id":121,"index":1,"sprite_id":2,"labels":{},
+                 "frames":[{"start":0,"count":1},{"start":1,"count":1},{"start":2,"count":0}],
+                 "tags":[place(1,0),green]},
+                {"kind":"define_sprite","tag_id":121,"index":2,"sprite_id":3,"labels":{},
+                 "frames":[{"start":0,"count":1},{"start":1,"count":0},{"start":1,"count":0}],
+                 "tags":[place(2,0)]},place(3,3)],
+            "shapes":{"1":{"bounds":[0,8,0,8],"vertex_points":[[0,0],[8,0],[0,8]],
+                 "render_params":[{"mode":4,"flags":9,"tex_index":0,"tex2_index":0,"tri_count":3,
+                 "indices":[0,1,2],"rgba":"ffffffff","blend_color":[1,1,1,1]}]}}
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn looping_materials_follow_children_beyond_a_single_root_frame() {
+        let mut scene = nested_color_scene();
+        scene.labels.clear();
+        scene.frames.truncate(1);
+        for role in [
+            HoldLoop,
+            LongTailRed,
+            LongTailBlue,
+            TopRingGlow,
+            Background,
+            SlideSmallBlue,
+            CardSelect,
+            ReflecHeadRed,
+        ] {
+            let clip = Animation::compile(&scene, Some(role)).unwrap();
+            for tick in [0, 1, 2, 3, 10_000, 1, 0] {
+                let draw = &clip.draws[clip.frames.sample(tick).start];
+                let expected = if tick % 3 == 0 {
+                    [1.; 4]
+                } else {
+                    [0., 1., 0., 1.]
+                };
+                assert_eq!(
+                    clip.vertices[draw.vertices.start as usize].mult, expected,
+                    "{role:?} at {tick}"
+                );
+            }
+        }
+        assert_eq!(
+            Animation::compile(&scene, Some(Ready))
+                .unwrap()
+                .frame_count(),
+            1
+        );
+    }
+
+    #[test]
+    fn switch_labels_seek_the_new_display_list_before_drawing() {
+        let scene = nested_color_scene();
+        let clip = Animation::compile(&scene, Some(Role::SwitchBodyOn)).unwrap();
+        let color = |range: &Range<usize>| {
+            clip.vertices[clip.draws[range.start].vertices.start as usize].mult
+        };
+        assert_eq!(color(&clip.frames.sample(-1)), [1.; 4]);
+        assert_eq!(color(&clip.frames.sample(-2)), [0., 1., 0., 1.]);
+        assert_eq!(color(&clip.frames.sample(-6)), [1.; 4]);
+        // Both children were placed at frame zero. At frame four each has
+        // reached offset 4 % 3, where the inner triangle is green.
+        assert_eq!(color(&clip.frames.sample(0)), [0., 1., 0., 1.]);
+        let mut frames = clip.frames;
+        // A MISS at age 30 follows an ON command at age 20.
+        assert_eq!(frames.switch_tick(31, Some(11), 1), !1);
+        frames.off_label = false;
+        assert_eq!(frames.switch_tick(31, Some(11), 1), 11);
+        assert_eq!(frames.switch_tick(31, None, 1), !31);
+        frames.on_label = false;
+        assert_eq!(frames.switch_tick(31, Some(11), 1), !31);
+    }
+
+    #[test]
+    fn installed_switch_labels_preserve_the_visible_frames() {
+        let Some(root) = std::env::var_os("RB_ANIM_DIR") else {
+            return;
+        };
+        let path = std::path::Path::new(&root).join("gmobject.anim.json");
+        let package = AnimPackage::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
+        for &(role, _, name) in BINDINGS {
+            let count = match role {
+                SwitchHeadOn | SwitchHeadOff => 40,
+                SwitchBodyOn | SwitchBodyOff | SwitchTail => 30,
+                _ => continue,
+            };
+            let clip = Animation::compile(package.scene(name).unwrap(), Some(role)).unwrap();
+            if matches!(role, SwitchBodyOn | SwitchBodyOff | SwitchTail) {
+                for (tick, base) in [(!0, 128), (0, 255), (16, 255), (!8, 128), (0, 255)] {
+                    let draws = &clip.draws[clip.frames.sample(tick)];
+                    let draw = draws.iter().find(|draw| draw.texture.is_some()).unwrap();
+                    let vertex = &clip.vertices[draw.vertices.start as usize];
+                    assert_eq!(
+                        (vertex.mult[3] * 255.0).round() as u8,
+                        base,
+                        "{name} {tick}"
+                    );
+                }
+            }
+            let distinct_frames = |off| {
+                let mut seen = std::collections::HashSet::new();
+                for age in 0..180 {
+                    let tick = if off { !age } else { age };
+                    let draws = &clip.draws[clip.frames.sample(tick)];
+                    let frame: Vec<_> = draws
+                        .iter()
+                        .map(|d| {
+                            let r = d.vertices.start as usize..d.vertices.end as usize;
+                            (
+                                d.texture,
+                                d.blend as u8,
+                                bytemuck::cast_slice::<_, u8>(&clip.vertices[r]),
+                            )
+                        })
+                        .collect();
+                    seen.insert(frame);
+                }
+                seen.len()
+            };
+            // Counted independently by stepping and flattening the two labels (K124).
+            assert_eq!(distinct_frames(true), 1, "{name} off");
+            assert_eq!(distinct_frames(false), count, "{name} on");
+        }
+    }
+
+    #[test]
+    fn installed_stage_frames_preserve_the_independent_timer_cycle() {
+        let Some(root) = std::env::var_os("RB_ANIM_DIR") else {
+            return;
+        };
+        for &(role, archive, _) in BINDINGS
+            .iter()
+            .filter(|(r, _, _)| Role::STAGE_FRAMES.contains(r))
+        {
+            let path = std::path::Path::new(&root).join(format!("{archive}.anim.json"));
+            if !path.is_file() {
+                continue;
+            }
+            let (_, clip) = compile_archive(&std::fs::read_to_string(path).unwrap(), archive)
+                .unwrap()
+                .clips
+                .into_iter()
+                .find(|(r, _)| *r == role)
+                .unwrap();
+            let timer = |tick| {
+                clip.draws[clip.frames.sample(tick)]
+                    .iter()
+                    .filter_map(|d| d.texture.map(|index| &clip.textures[index]))
+                    .find(|name| name.starts_with("timer_eff_"))
+                    .unwrap()
+            };
+            let period: std::collections::BTreeSet<_> = (0..112).map(timer).collect();
+            assert_eq!(period.len(), 56, "{archive}");
+            for tick in 0..224 {
+                assert_eq!(timer(tick), timer(tick + 112), "{archive} at {tick}");
+            }
+            assert_eq!(clip.frame_textures.len(), 6, "{archive} named slots");
+        }
+    }
+
+    #[test]
+    fn installed_full_scene_geometry() {
+        let Some(root) = std::env::var_os("RB_FULL_ANIM_DIR") else {
+            return;
+        };
+        let mut count = 0;
+        for entry in std::fs::read_dir(root).unwrap() {
+            let path = entry.unwrap().path();
+            if !path
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .ends_with(".anim.json")
+            {
+                continue;
+            }
+            let package = AnimPackage::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            for scene in package.scenes {
+                let clip = Animation::compile(&scene, None)
+                    .unwrap_or_else(|error| panic!("{}/{}: {error}", package.archive, scene.name));
+                assert_eq!(clip.frame_count(), scene.frames.len());
+                count += 1;
+            }
+        }
+        assert_eq!(count, 652);
+    }
+
+    #[test]
+    fn stage_effects_with_additive_roots_apply_it_to_the_whole_movie() {
+        let scene = serde_json::from_value(json!({
+            "name":"exp_damage","exported_name":"exp_damage","fps":60,
+            "rect":[10,30,10,30],"width":20,"height":20,
+            "frames":[{"start":1,"count":1}],
+            "tags":[
+                {"kind":"shape","tag_id":132,"index":0,"shape_id":1,"reference":"triangle"},
+                {"kind":"place_object","tag_id":127,"index":1,"object_id":1,"depth":1,
+                 "update":false,"source_tag_id":1,"projection":"none",
+                 "transform":{"a":1,"d":1,"b":0,"c":0,"tx":20,"ty":20,"tz":0},
+                 "mult_color":[1,1,1,1],"add_color":[0,0,0,0],"color_present":false,
+                 "has_transform":true,"has_color":false,"has_blend":false,
+                 "has_rotation_origin":false,"unhandled_flags":0}
+            ],
+            "shapes":{"1":{"bounds":[0,20,0,20],"vertex_points":[[0,0],[20,0],[10,20]],
+                "render_params":[{"mode":4,"flags":9,"tex_index":0,"tex2_index":0,
+                "tri_count":3,"indices":[0,1,2],"rgba":"000000ff","blend_color":[0,0,0,1]}]}}
+        }))
+        .unwrap();
+        for role in [
+            Hit,
+            HitAlternate,
+            SlideHit,
+            SlideHitAlternate,
+            Keep,
+            Damage,
+            TopRingGlow,
+            DamageLowerRed,
+            DamageLowerBlue,
+            DamageUpperRed,
+            DamageUpperBlue,
+        ] {
+            let clip = Animation::compile(&scene, Some(role)).unwrap();
+            assert!(matches!(clip.draws[0].blend, Blend::Add));
+            assert!(clip.vertices.iter().all(|v| v.mult == [0.0, 0.0, 0.0, 1.0]));
+            assert!(clip.vertices.iter().any(|v| v.position[1] < 0.0));
+            assert!(clip.vertices.iter().any(|v| v.position[1] > 0.0));
+        }
+        let standalone = Animation::compile(&scene, None).unwrap();
+        assert!(matches!(standalone.draws[0].blend, Blend::Normal));
+    }
+}

@@ -1,0 +1,242 @@
+//! Just Reflec flight and particle art (K110/K175, 0x1015cb90, 0x1015ccd0,
+//! 0x1015c920). The original ordinary and TOP movies use different palettes.
+use super::primitives::{push_rotated_rect, push_sprite_rotated};
+use super::{Instance, Skin};
+use rbviewer_core::scene::{ReflecFlight, ReflecParticle};
+use std::f32::consts::{FRAC_PI_2, TAU};
+
+macro_rules! tail_names {
+    ($($frame:literal),+) => {
+        [[$(concat!("ef_jr_a_", $frame)),+], [$(concat!("ef_jr_b_", $frame)),+]]
+    };
+}
+
+const TAILS: [[&str; 31]; 2] = tail_names!(
+    "00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "15",
+    "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30"
+);
+
+#[derive(Clone, Copy)]
+enum Part {
+    Tail,
+    Orbit,
+    Crest,
+    Spark,
+}
+
+struct Painting<'a> {
+    out: &'a mut Vec<Instance>,
+    skin: Option<&'a Skin>,
+    srgb: bool,
+}
+
+impl Painting<'_> {
+    #[allow(clippy::too_many_arguments)]
+    fn layer(
+        &mut self,
+        part: Part,
+        name: &str,
+        [x, y]: [f32; 2],
+        [w, h]: [f32; 2],
+        rotation: f32,
+        phase: f32,
+        tint: [f32; 4],
+    ) {
+        if let Some((sk, sprite)) = self.skin.and_then(|sk| Some((sk, sk.role_or(name, name)?))) {
+            let (w, h) = if matches!(part, Part::Spark) {
+                (sprite.w as f32, sprite.h as f32)
+            } else {
+                (w, h)
+            };
+            push_sprite_rotated(
+                self.out,
+                x,
+                y,
+                w,
+                h,
+                sprite,
+                sk.atlas_w,
+                sk.atlas_h,
+                [1.0, 1.0, 1.0, tint[3]],
+                self.srgb,
+                rotation,
+                true,
+            );
+            if matches!(part, Part::Tail) {
+                let quad = self.out.last_mut().unwrap();
+                std::mem::swap(&mut quad.uv_min[1], &mut quad.uv_max[1]);
+            }
+        } else {
+            push_rotated_rect(self.out, x, y, w, h, 0.0, tint, self.srgb, rotation);
+            let quad = self.out.last_mut().unwrap();
+            quad.flags = 1024 | 8;
+            // Procedural parts use these constant coordinates as material inputs.
+            quad.uv_min = [part as usize as f32, phase];
+            quad.uv_max = quad.uv_min;
+        }
+    }
+}
+
+pub(super) fn flight(
+    out: &mut Vec<Instance>,
+    flight: &ReflecFlight,
+    skin: Option<&Skin>,
+    srgb: bool,
+) {
+    let mut paint = Painting { out, skin, srgb };
+    let center = [flight.x as f32, flight.y as f32];
+    let (sin, cos) = flight.angle.sin_cos();
+    let offset = |dy| [center[0] + dy * sin, center[1] + dy * cos];
+    let frame = flight.age.rem_euclid(124);
+    let pose = frame as usize / 4;
+    let top = flight.top;
+    paint.layer(
+        Part::Tail,
+        TAILS[usize::from(top)][pose],
+        offset(87.0),
+        [207.0, 414.0],
+        flight.angle,
+        pose as f32 * TAU / 31.0,
+        if top {
+            [0.59, 1.0, 0.35, 1.0]
+        } else {
+            [0.71, 0.79, 1.0, 1.0]
+        },
+    );
+
+    let orbit = if top { "eff_loop_32" } else { "eff_loop_31" };
+    let orbit_tint = if top {
+        [0.66, 1.0, 0.35, 1.0]
+    } else {
+        [1.0, 0.80, 0.36, 1.0]
+    };
+    let step = frame.min(119);
+    let first_angle = step.min(118) as f32 * TAU / 119.0;
+    let second_angle = step as f32 * TAU / 119.0 + FRAC_PI_2;
+    let pulse = if step <= 60 {
+        (60 - step) as f32 / 60.0
+    } else {
+        (step - 60) as f32 / 59.0
+    };
+    for (angle, scale) in [
+        (first_angle, 0.55222),
+        (second_angle, 0.55222 + pulse * 0.05999),
+    ] {
+        paint.layer(
+            Part::Orbit,
+            orbit,
+            center,
+            [180.0 * scale; 2],
+            flight.angle - angle,
+            0.0,
+            orbit_tint,
+        );
+    }
+    let crest = if top {
+        "eff_just_head_blue"
+    } else {
+        "eff_just_head_red"
+    };
+    let crest_tint = if top {
+        [0.68, 1.0, 0.32, 1.0]
+    } else {
+        [1.0, 0.26, 0.65, 1.0]
+    };
+    let tick = frame.min(120) % 30;
+    for offset_steps in [0, 15] {
+        let t = (tick + offset_steps) % 30;
+        let width = if t == 0 && (frame != 0 || offset_steps != 0) {
+            1010
+        } else {
+            1024 - (t.min(30 - t) * 205 + 14) / 15
+        };
+        paint.layer(
+            Part::Crest,
+            crest,
+            offset(-1.0),
+            [156.0 * width as f32 / 1024.0, 132.0],
+            flight.angle,
+            0.0,
+            crest_tint,
+        );
+    }
+}
+
+pub(super) fn particles(
+    out: &mut Vec<Instance>,
+    particles: &[ReflecParticle],
+    frame: i32,
+    skin: Option<&Skin>,
+    srgb: bool,
+) {
+    const NAMES: [[&str; 3]; 2] = [
+        ["eff_just_red_00", "eff_just_red_01", "eff_just_red_02"],
+        ["eff_just_blue_00", "eff_just_blue_01", "eff_just_blue_02"],
+    ];
+    let mut paint = Painting { out, skin, srgb };
+    for p in particles {
+        let alpha = (80 - 3 * (frame - p.start)) as f32 / 100.0;
+        let tint = if p.red {
+            [1.0, 0.18, 0.59, alpha]
+        } else {
+            [0.16, 0.69, 1.0, alpha]
+        };
+        let name = NAMES[usize::from(!p.red)][p.variant];
+        paint.layer(
+            Part::Spark,
+            name,
+            [p.x as f32, p.y as f32],
+            [40.0; 2],
+            0.0,
+            p.variant as f32,
+            tint,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::renderer::Sprite;
+
+    #[test]
+    fn each_missing_flight_layer_uses_its_own_fallback() {
+        let mut skin = Skin::builtin();
+        skin.sprites.insert(
+            "ef_jr_b_01".into(),
+            Sprite {
+                x: 35,
+                y: 21,
+                w: 138,
+                h: 138,
+            },
+        );
+        let mut flight = ReflecFlight {
+            x: 360,
+            y: 260,
+            angle: 0.0,
+            age: 4,
+            red: true,
+            top: true,
+        };
+        let paint = |f: &ReflecFlight| {
+            let mut out = vec![];
+            super::flight(&mut out, f, Some(&skin), false);
+            out
+        };
+        let out = paint(&flight);
+        assert_eq!(out.len(), 5);
+        assert_eq!(out[0].flags, 1 | 8);
+        assert_eq!(out[0].center, [360.0, 347.0]);
+        assert!(out[0].uv_min[1] > out[0].uv_max[1]);
+        assert!(out[1..].iter().all(|q| q.flags == 1024 | 8));
+        flight.age = 7;
+        assert_eq!(paint(&flight)[0].uv_min, out[0].uv_min);
+        flight.age = 8;
+        assert_eq!(paint(&flight)[0].flags, 1024 | 8);
+        flight.age = 128;
+        assert_eq!(paint(&flight)[0].uv_min, out[0].uv_min);
+        flight.top = false;
+        assert_eq!(paint(&flight)[0].flags, 1024 | 8);
+    }
+}

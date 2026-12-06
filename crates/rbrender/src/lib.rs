@@ -9,9 +9,10 @@
 //! Scene extraction, layout transforms and timing live in `rbviewer-core`; this crate never reads
 //! the wall clock and never touches input.
 
+pub mod animation;
 mod renderer;
 
-pub use renderer::{MultiFx, Renderer};
+pub use renderer::{MovieSurface, MultiFx, Renderer};
 use std::fmt;
 
 /// Failure of the adapter/device/surface set-up that precedes pipeline construction.
