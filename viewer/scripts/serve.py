@@ -28,6 +28,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from config import (  # noqa: E402
+    animation_files,
     chart_root,
     env_path,
     fumens_root,
@@ -120,6 +121,16 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if parsed.path.startswith("/library/jacket/"):
             self.send_jacket(unquote(parsed.path[len("/library/jacket/"):]))
+            return
+        if parsed.path == "/anim/index.json":
+            self.send_json({"archives": self.animation_archives})
+            return
+        if parsed.path.startswith("/anim/"):
+            target = self.animations.get(unquote(parsed.path[len("/anim/"):]))
+            if target is None:
+                self.send_text("unknown animation asset", HTTPStatus.NOT_FOUND)
+            else:
+                self.send_file(target, self.guess_type(str(target)), CACHE_ASSET)
             return
         if parsed.path.startswith("/skin/"):
             self.send_skin(unquote(parsed.path[len("/skin/"):]))
@@ -557,6 +568,7 @@ def main() -> int:
         except (OSError, ValueError) as exc:
             print(f"cannot read ui manifest: {exc}", file=sys.stderr)
 
+    Handler.animation_archives, Handler.animations = animation_files(library or library_root())
     Handler.root = root
     Handler.charts = charts
     Handler.skin = skin

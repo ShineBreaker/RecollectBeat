@@ -423,35 +423,81 @@ body.library-collapsed .library { transform: translateX(calc(-100% - 24px)); }
   cursor: pointer;
   content-visibility: auto;
   contain-intrinsic-size: auto 120px;
-  background: center / 100% 100% no-repeat;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .4));
-  transition: transform .1s ease;
+  isolation: isolate;
 }
-.song.diff-b, .song.diff-x { background-image: url("/skin/ui/card_base_b.png"), url("/ui/card_base_b.svg"), linear-gradient(180deg, var(--paper), var(--paper-dim)); }
-.song.diff-m { background-image: url("/skin/ui/card_base_m.png"), url("/ui/card_base_m.svg"), linear-gradient(180deg, var(--paper), var(--paper-dim)); }
-.song.diff-h { background-image: url("/skin/ui/card_base_h.png"), url("/ui/card_base_h.svg"), linear-gradient(180deg, var(--paper), var(--paper-dim)); }
-.song.diff-w, .song.diff-s { background-image: url("/skin/ui/card_base_wh.png"), url("/ui/card_base_wh.svg"), linear-gradient(180deg, var(--paper), var(--paper-dim)); }
-.song:hover { transform: translateY(-1px); filter: drop-shadow(0 3px 7px rgba(0, 0, 0, .5)) brightness(1.04); }
-
-/* 选中态整圈框+洋红染色+上下横杠全部由 card_select(318x160) 贴图提供:
-   它比卡片(322x152)高 5%,纵向微微越出,正好像原版那样夹住卡片。
-   贴图内区有一层 alpha≈40% 的洋红染色;原样蒙上去太重,main.js 启动时把那层的
-   alpha 降到 1/4 后再缓存成 blob URL 放进 --card-select-url,只留隐约的选中提示。 */
-.song.active::after {
+/* K161: music/card puts the 318 x 160 selection behind the 322 x 152 plate. */
+.song::after {
   content: "";
   position: absolute;
-  left: 0.6%;
-  right: 0.6%;
-  top: -2.6%;
-  bottom: -2.6%;
-  background: var(--card-select-url, url("/skin/ui/card_select.png")) center / 100% 100% no-repeat,
-    url("/ui/card_select.svg") center / 100% 100% no-repeat;
-  z-index: 3;
   pointer-events: none;
+  left: -.310559%;
+  top: -.657895%;
+  width: 102.484472%;
+  height: 105.263158%;
+  z-index: -1;
+  opacity: var(--shadow-alpha, 1);
+  background: var(--card-shadow, url("/ui/card_base_sdw.svg")) center / 100% 100% no-repeat;
 }
-.song.active {
-  filter: drop-shadow(0 0 10px rgba(208, 16, 128, .55)) drop-shadow(0 2px 4px rgba(0, 0, 0, .4));
+.card-face {
+  position: absolute;
+  inset: 0;
+  transform: translate(var(--card-dx, 0), var(--card-dy, 0));
+  background: var(--card-base) center / 100% 100% no-repeat,
+              var(--card-builtin) center / 100% 100% no-repeat;
 }
+.song.diff-b, .song.diff-x { --card-base: url("/skin/ui/card_base_b.png"); --card-builtin: url("/ui/card_base_b.svg"); }
+.song.diff-m { --card-base: url("/skin/ui/card_base_m.png"); --card-builtin: url("/ui/card_base_m.svg"); }
+.song.diff-h { --card-base: url("/skin/ui/card_base_h.png"); --card-builtin: url("/ui/card_base_h.svg"); }
+.song.diff-w, .song.diff-s { --card-base: url("/skin/ui/card_base_wh.png"); --card-builtin: url("/ui/card_base_wh.svg"); }
+.song.active { content-visibility: visible; }
+.card-selection {
+  position: absolute;
+  left: 1.242236%;
+  top: -1.315789%;
+  width: 98.757764%;
+  height: 105.263158%;
+  z-index: -2;
+  overflow: hidden;
+  pointer-events: none;
+  background: url("/ui/card_select.svg") center / 100% 100% no-repeat;
+}
+.card-selection.external-skin { background-image: var(--external-plate, url("/ui/card_select.svg")); }
+.card-selection i {
+  position: absolute;
+  inset: 1.25% 0 auto;
+  height: 2.5%;
+  mix-blend-mode: plus-lighter;
+}
+.card-selection i:nth-child(2) { top: 96.25%; transform: rotate(180deg); }
+.card-selection i::before, .card-selection i::after {
+  content: "";
+  position: absolute;
+  height: 100%;
+  mix-blend-mode: plus-lighter;
+  background-size: 100% 100%;
+}
+.card-selection i::before {
+  inset-inline: .314465%;
+  background-image: url("/ui/card_select_eff_01.svg");
+  animation: selection-pulse 2s steps(60, end) infinite;
+}
+.card-selection i::after {
+  left: -.314465%;
+  width: 15.72327%;
+  background-image: url("/ui/card_select_eff_00.svg");
+  animation: selection-sweep calc(2s / 3) steps(40, end) infinite,
+             selection-shine calc(2s / 3) linear infinite;
+}
+@keyframes selection-pulse { 0%, 100% { opacity: .502; } 50% { opacity: 0; } }
+@keyframes selection-sweep { to { transform: translateX(534%); } }
+@keyframes selection-shine {
+  0%, 100% { opacity: 0; animation-timing-function: steps(7, end); }
+  17.5%, 82.5% { opacity: .698; animation-timing-function: steps(7, end); }
+}
+.card-selection canvas { position: absolute; inset: 0; width: 100%; height: 100%; visibility: hidden; }
+.card-selection.has-movie { background-image: none; }
+.card-selection.has-movie i { display: none; }
+.card-selection.has-movie canvas { visibility: visible; }
 
 /* 卡片槽位坐标按 card_base_*(322x152) 贴图彩带扫描实测:
    封面区 x17-140/y16-139(即 5.3-43.5% / 10.5-91.4%),正好嵌入难度色带;
@@ -645,6 +691,7 @@ button:disabled { cursor: default; }
   background: radial-gradient(ellipse at 50% 30%, #101018 0%, #050508 70%);
 }
 #canvas { display: block; width: 100%; height: 100%; }
+#canvas.game-input { touch-action: none; }
 
 .hud {
   position: absolute;
@@ -1145,43 +1192,25 @@ kbd {
   .hud-left { max-width: 60%; }
   .hud-time { font-size: 19px; }
 
-  /* 移动端选曲网格照抄街机布局: 水平滚动、列方向延展;
-     行(非滚动轴)必须完整不裁剪——JS 按容器高度把行数对齐整数,
-     卡片高度随之 = (容器高 - 行间缝隙)/行数,宽度保持街机卡片比例 ~2.14:1。
-     flex-flow: column wrap 先纵向后横向排布,溢出列向右滚;
-     卡片贴左缘吸附,滚动后右缘自然露出下一列一部分作滚动提示。 */
+  /* K178. Three rows per column. The dimensions follow card_all's layout
+     anchors, including when a skin makes neighbouring cards overlap. */
   .song-list {
-    display: flex;
-    flex-flow: column wrap;
-    /* column wrap 下: 主轴纵向,行靠顶排布,列靠左排布,溢出的列向右滚;
-       row-gap 是纵向行缝,column-gap 是横向列缝。
-       放不下的行会自动换到下一列,行永远不会被裁剪,无需任何 JS 拟合;
-       容器高度不是行高整数倍时,justify-content:center 把余量平分到上下,
-       行栈在容器里垂直居中而不是贴顶留底部死区。 */
-    justify-content: center;
-    align-content: flex-start;
-    gap: 6px 8px;
+    display: grid;
+    grid-auto-flow: column;
+    grid-template-columns: none;
+    grid-template-rows: repeat(2, var(--row-pitch, 74px)) var(--card-height, 72px);
+    grid-auto-columns: var(--column-pitch, 156px);
+    justify-content: start;
+    align-content: center;
+    gap: 0;
     overflow-x: auto;
     overflow-y: hidden;
-    padding-bottom: 6px;
-    scroll-snap-type: x proximity;
-    scroll-padding-left: 10px;
-    grid-template-columns: none;
+    touch-action: pan-y pinch-zoom;
+    user-select: none;
   }
   .song-list .song {
-    flex: none;
-    width: auto;
-    /* 街机卡片宽 38.4% 屏宽(像素实测 299/778),宽高比沿用皮肤 322/152,
-       高 = 38.4/2.12 ≈ 18.1vw——卡片与详情面板(同为宽度等比)在感官尺度上
-       保持一致,这是街机布局和谐感的来源。
-       --sel-scale 是整个选曲界面的缩放参考: 默认 = 视口宽(100vw),
-       平板宽度下界面按 560px 列宽封顶居中(见下方媒体查询),参考也随之封顶,
-       卡片/控件回到手机尺度而不是随平板宽度失控放大。
-       横屏/超宽时 22vh 上限避免卡片随宽度放得过大。 */
-    height: min(calc(var(--sel-scale, 100vw) * 0.181), 22vh);
-    aspect-ratio: 322 / 152;
-    scroll-snap-align: start;
-    contain-intrinsic-size: auto 60px;
+    width: var(--card-width, 153px);
+    height: var(--card-height, 72px);
   }
   /* 选曲层其余组件同步随 --sel-scale 等比(街机整个界面按屏宽缩放),
      clamp 下限保住极小屏可读性 */
@@ -1195,7 +1224,6 @@ kbd {
   .library-meta .muted { font-size: clamp(9px, calc(var(--sel-scale, 100vw) * .026), 12px); }
   .pill-small { font-size: clamp(11px, calc(var(--sel-scale, 100vw) * .03), 15px); padding: clamp(3px, calc(var(--sel-scale, 100vw) * .01), 6px) clamp(8px, calc(var(--sel-scale, 100vw) * .022), 12px); }
   .song-list {
-    gap: clamp(5px, calc(var(--sel-scale, 100vw) * .015), 9px) clamp(6px, calc(var(--sel-scale, 100vw) * .02), 12px);
     padding: 6px clamp(8px, calc(var(--sel-scale, 100vw) * .024), 12px) clamp(8px, calc(var(--sel-scale, 100vw) * .02), 12px);
   }
 }

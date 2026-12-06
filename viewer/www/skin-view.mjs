@@ -1,14 +1,14 @@
 // Browser-facing skin view.
 //
 // SkinCatalog owns the read-only resource protocol. This module owns browser image decoding,
-// atlas upload, skin status projection and the softened card selection style. Playback state and
-// renderer policy remain behind the injected callbacks.
+// atlas uploads and skin status. Playback state stays with the viewer.
 
 export class SkinView {
   constructor({
     catalog,
     elements,
     getViewer,
+    cardSelection,
     onSkinReady,
     onStatus,
     documentRef = globalThis.document,
@@ -20,6 +20,7 @@ export class SkinView {
   }) {
     this.catalog = catalog;
     this.elements = elements;
+    this.cardSelection = cardSelection;
     this.getViewer = getViewer;
     this.onSkinReady = onSkinReady;
     this.onStatus = onStatus;
@@ -31,30 +32,47 @@ export class SkinView {
   }
 
   async load() {
-    try {
-      this.arcadeAsset = await this.catalog.readArcadeAtlas().catch(() => null);
-      const builtinAsset = await this.catalog.readBuiltinAtlas().catch(() => null);
-      const initial = this.arcadeAsset ?? builtinAsset;
-      if (!initial) return null;
-      // Both atlases are decoded once and kept resident: the 原版贴图 toggle swaps between
-      // them by re-uploading pixels instead of re-decoding. The arcade upload happens first
-      // when present, so the renderer never flashes the builtin look for a frame.
-      await this.decodeIntoCache(builtinAsset, 'builtin');
-      if (this.arcadeAsset) await this.decodeIntoCache(this.arcadeAsset, 'arcade');
-      const report = this.upload(this.arcadeAsset ? 'arcade' : 'builtin');
-      if (!report) return null;
-      return report;
-    } catch (error) {
-      this.elements.stats.textContent = '未导出（几何示意）';
-      this.console.warn('skin not loaded:', error);
-      return null;
+    let report = null;
+    for (const kind of ['arcade', 'builtin']) {
+      try {
+        const asset = kind === 'arcade'
+          ? await this.catalog.readArcadeAtlas()
+          : await this.catalog.readBuiltinAtlas();
+        await this.decodeIntoCache(asset, kind);
+        report ??= this.upload(kind);
+      } catch (error) {
+        if (this.cache) delete this.cache[kind];
+        this.console.warn(`Cannot load ${kind} atlas`, error);
+      }
     }
+    if (!report) this.elements.stats.textContent = '未导出（几何示意）';
+    try {
+      const archives = await this.catalog.animationArchives?.() ?? [];
+      const decode = blob => this.readImage(blob);
+      const loads = await Promise.allSettled([
+        this.getViewer().loadAnimations?.(this.catalog, decode, archives.filter(name => name !== 'music')),
+        this.cardSelection?.load(this.catalog, decode, archives),
+      ]);
+      this.animationCount = 0;
+      for (const result of loads) {
+        if (result.status === 'fulfilled') this.animationCount += result.value ?? 0;
+        else {
+          this.console.warn('Animation import failed', result.reason);
+          this.onStatus(`动画导入失败：${result.reason?.message ?? result.reason}`);
+        }
+      }
+    } catch (error) {
+      this.console.warn('Animation import failed:', error);
+      this.onStatus(`动画导入失败：${error.message ?? error}`);
+    }
+    return report;
   }
 
   async decodeIntoCache(asset, kind) {
     if (!asset) return;
     const image = await this.readImage(asset.blob);
     if (!image) throw new Error(`${kind} atlas failed to decode`);
+    image.bitmap.close?.();
     (this.cache ??= {})[kind] = {
       manifest: asset.manifest,
       width: image.width,
@@ -88,51 +106,29 @@ export class SkinView {
     return report;
   }
 
-  // The 原版贴图 checkbox: on means the exported arcade atlas, off means the builtin svg.
-  // Without an export the checkbox stays disabled and the svg skin is the only look;
-  // the geometry fallback is no longer reachable from the ui.
+  // The same switch controls external movies when only animation assets are installed.
   select(arcade) {
     const kind = arcade && this.cache?.arcade ? 'arcade' : 'builtin';
-    if (!this.cache?.[kind]) return null;
     this.announced = true;
+    this.cardSelection?.select(arcade);
+    this.getViewer()?.enableAnimations?.(arcade);
+    if (!this.cache?.[kind]) {
+      this.getViewer()?.setSkinEnabled?.(false);
+      this.loaded = null;
+      this.elements.stats.textContent = '未导出（几何示意）';
+      this.elements.badge.textContent = '';
+      return null;
+    }
     return this.upload(kind);
   }
 
   hasArcade() {
-    return Boolean(this.arcadeAsset);
-  }
-
-  async softenCardSelect() {
-    try {
-      const sourceBlob = await this.catalog.readUi('card_select');
-      if (!sourceBlob) return false;
-      const image = await this.readImage(sourceBlob);
-      if (!image) return false;
-      const data = image.data.data;
-      for (let i = 0; i < data.length; i += 4) {
-        const r = data[i];
-        const g = data[i + 1];
-        const b = data[i + 2];
-        const a = data[i + 3];
-        if (a > 20 && a < 200 && r > 150 && b > 100 && g < r - 40) {
-          data[i + 3] = Math.round(a * 0.25);
-        }
-      }
-      image.context.putImageData(image.data, 0, 0);
-      const blob = await new Promise((resolve) => image.canvas.toBlob(resolve, 'image/png'));
-      if (!blob) return false;
-      this.document.documentElement.style.setProperty(
-        '--card-select-url',
-        `url("${this.url.createObjectURL(blob)}")`,
-      );
-      return true;
-    } catch {
-      return false;
-    }
+    return Boolean(this.cache?.arcade || this.animationCount || this.cardSelection?.hasStatic);
   }
 
   report() {
-    return this.loaded;
+    if (!this.loaded && !this.animationCount) return null;
+    return { sprites: 0, ...this.loaded, animationScenes: this.animationCount ?? 0 };
   }
 
   async readImage(blob) {

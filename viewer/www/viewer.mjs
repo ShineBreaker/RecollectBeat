@@ -3,6 +3,8 @@
 // The generated binding exposes several snapshots as JSON strings. This adapter parses those
 // strings once at the platform boundary and keeps the page independent from generated method names.
 
+import { collectionRecord } from './collection.mjs';
+
 function parseJson(value) {
   return typeof value === 'string' ? JSON.parse(value) : value;
 }
@@ -36,17 +38,77 @@ export class ViewerBridge {
     return parseJson(this.raw.run_to_end());
   }
 
-  setChart(text, name) {
-    return parseJson(this.raw.set_chart(text, name));
+  setChart(text, name, identity = name) {
+    const loaded = parseJson(this.raw.set_chart(text, name));
+    this.chartKey = this.raw.collection_key(identity, text);
+    this.loadCollection(this.collectionEnabled);
+    return loaded;
   }
 
   setOptions(seed, side, opponent, mode, hiSpeed) {
-    return parseJson(this.raw.set_options(seed, side, opponent, mode, hiSpeed));
+    const loaded = parseJson(this.raw.set_options(seed, side, opponent, mode, hiSpeed));
+    this.playerSide = side;
+    this.loadCollection(this.collectionEnabled);
+    return loaded;
+  }
+
+  async loadCollection(enabled) {
+    this.collectionEnabled = enabled;
+    const generation = this.collectionGeneration = (this.collectionGeneration ?? 0) + 1;
+    if (!this.chartKey) return;
+    this.raw.apply_collection('{}', false);
+    if (!enabled) return;
+    try {
+      const row = await collectionRecord(this.recordKey);
+      if (generation === this.collectionGeneration) this.raw.apply_collection(row, true);
+    } catch (error) {
+      console.warn('Just Collection record unavailable', error);
+    }
+  }
+
+  get recordKey() {
+    return this.chartKey + '/' + (this.playerSide ?? 0);
+  }
+
+  async finishCollection() {
+    const result = this.raw.completed_collection();
+    if (!result || !this.chartKey) return;
+    const key = this.recordKey;
+    try {
+      await collectionRecord(key, old => this.raw.merge_collections(old, result));
+      if (this.recordKey === key && this.collectionEnabled) await this.loadCollection(true);
+    } catch (error) {
+      console.warn('Just Collection record could not be saved', error);
+    }
   }
 
   setSkin(manifest, pixels, width, height) {
     return parseJson(this.raw.set_skin(manifest, pixels, width, height));
   }
+
+  async loadAnimations(catalog, decode, archives) {
+    try {
+      for (const archive of archives ?? await catalog.animationArchives()) {
+        const json = await catalog.animationScene(archive);
+        const textures = parseJson(this.raw.animation_archive(archive, json));
+        for (const name of textures) {
+          const blob = await catalog.animationTexture(archive, name);
+          if (!blob) continue; // The archive compiler checks required images at finish.
+          const image = await decode(blob);
+          if (!image) throw new Error(`Animation image failed to decode: ${name}`);
+          this.raw.animation_image(name, image.width, image.height, new Uint8Array(image.data.data.buffer));
+          image.bitmap.close?.();
+        }
+        this.raw.finish_animation_archive();
+      }
+      return this.raw.install_animations();
+    } catch (error) {
+      this.raw.cancel_animation_import();
+      throw error;
+    }
+  }
+
+  enableAnimations(enabled) { this.raw.enable_animations(enabled); }
 
   timeline(bins) {
     if (typeof this.raw.timeline_json !== 'function') return null;
@@ -74,6 +136,14 @@ export class ViewerBridge {
     this.raw.advance(time);
   }
 
+  pointer(id, kind, x, y, time) {
+    return this.raw.pointer(id, kind, x, y, time);
+  }
+
+  clearInput() {
+    this.raw.clear_input();
+  }
+
   resize(width, height) {
     this.raw.resize(width, height);
   }
@@ -92,6 +162,18 @@ export class ViewerBridge {
 
   setMultiFxClassic(classic) {
     this.raw.set_multi_fx_classic(classic);
+  }
+
+  setHitStyles(alternateLower, alternateUpper) {
+    this.raw.set_hit_styles(alternateLower, alternateUpper);
+  }
+
+  setBackgroundStyle(style) {
+    this.raw.set_background_style(style);
+  }
+
+  setFrameStyle(style) {
+    this.raw.set_frame_style(style);
   }
 
   setRingXs(xs) {

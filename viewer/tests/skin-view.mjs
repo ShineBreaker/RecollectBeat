@@ -2,35 +2,21 @@ import assert from 'node:assert/strict';
 import { SkinView } from '../www/skin-view.mjs';
 
 const pixels = new Uint8ClampedArray([200, 20, 180, 100, 20, 30, 40, 255]);
-const style = new Map();
 const imageData = { data: pixels };
 const context = {
   drawImage() {},
   getImageData() {
     return imageData;
   },
-  putImageData(data) {
-    this.put = data;
-  },
 };
 const canvas = {
   getContext() {
     return context;
   },
-  toBlob(callback) {
-    callback({ kind: 'softened' });
-  },
 };
 const documentRef = {
   createElement() {
     return canvas;
-  },
-  documentElement: {
-    style: {
-      setProperty(name, value) {
-        style.set(name, value);
-      },
-    },
   },
 };
 const catalog = {
@@ -40,10 +26,7 @@ const catalog = {
   async readBuiltinAtlas() {
     return { manifest: '{"version":1,"builtin":true}', blob: { kind: 'atlas-svg', type: 'image/svg+xml' } };
   },
-  async readUi(name) {
-    assert.equal(name, 'card_select');
-    return { kind: 'card-select' };
-  },
+  async animationArchives() { return ['music', 'gmobject']; },
 };
 const viewerCalls = [];
 const status = [];
@@ -51,8 +34,22 @@ let skinReady = 0;
 const readyArgs = [];
 const view = new SkinView({
   catalog,
+  cardSelection: {
+    async load(source, decode, archives) {
+      assert.equal(source, catalog);
+      assert.ok(archives.includes('music'));
+      const image = await decode({ kind: 'card-select' });
+      assert.equal(image.data.data[3], 100);
+      return 1;
+    },
+    select() {},
+  },
   elements: { badge: { textContent: '' }, stats: { textContent: '' } },
   getViewer: () => ({
+    async loadAnimations(source, decode, archives) {
+      assert.deepEqual(archives, ['gmobject']);
+      return 2;
+    },
     setSkin(...args) {
       viewerCalls.push(args);
       return { sprites: 7 };
@@ -111,9 +108,24 @@ view.select(true);
 assert.equal(viewerCalls[viewerCalls.length - 1][0], '{"version":1}');
 assert.deepEqual(view.loaded, { sprites: 7, builtin: false });
 
-assert.equal(await view.softenCardSelect(), true);
-assert.equal(pixels[3], 25);
-assert.equal(style.get('--card-select-url'), 'url("blob:softened")');
-assert.equal(context.put, imageData);
+assert.equal(view.report().animationScenes, 3);
+
+// An animation-only installation can use the renderer's geometry on both halves.
+const animationToggles = [];
+const moviesOnly = new SkinView({
+  catalog: { readArcadeAtlas: async () => null, readBuiltinAtlas: async () => null },
+  elements: view.elements,
+  getViewer: () => ({
+    loadAnimations: async () => 4,
+    enableAnimations: enabled => animationToggles.push(enabled),
+  }),
+  onSkinReady() {}, onStatus() {},
+});
+await moviesOnly.load();
+assert.equal(moviesOnly.report()?.animationScenes, 4);
+assert.equal(moviesOnly.hasArcade(), true);
+moviesOnly.select(false);
+moviesOnly.select(true);
+assert.deepEqual(animationToggles, [false, true]);
 
 console.log('viewer skin view tests passed');

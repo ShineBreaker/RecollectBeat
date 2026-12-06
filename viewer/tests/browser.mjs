@@ -11,160 +11,19 @@
 // The screenshot is written to tests/output/browser.png (gitignored).
 
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { Cdp, ROOT, requireBuild, sleep, startChrome, startServer } from './browser-driver.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'tests', 'output');
-const CHROMIUM = process.env.CHROMIUM || 'chromium';
 const PINNED = JSON.parse(
   fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'synthetic.game-hash.txt'), 'utf8'),
 );
 const PINNED_HISPEED2 = JSON.parse(
   fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'synthetic.game-hash-hispeed2.txt'), 'utf8'),
 );
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-function requireBuild() {
-  const wasm = path.join(ROOT, 'www', 'pkg', 'rbviewer_bg.wasm');
-  if (!fs.existsSync(wasm)) {
-    throw new Error(`missing ${wasm}; run scripts/build.sh first`);
-  }
-}
-
-async function startServer(chartsDir, skinDir, libraryDir) {
-  const args = [
-    '-I',
-    'scripts/serve.py',
-    '--root',
-    'www',
-    '--charts',
-    chartsDir,
-    '--port',
-    '0',
-  ];
-  // serve.py defaults to RB_DATA_DIR/skin.  The browser test needs an explicit
-  // empty value when RB_SKIN_DIR is unset so that its geometry fallback check
-  // remains independent of the developer data root.
-  args.push('--skin', skinDir ?? '');
-  if (libraryDir) args.push('--library', libraryDir);
-  const child = spawn('python3', args, {
-    cwd: ROOT,
-    stdio: ['ignore', 'ignore', 'pipe'],
-  });
-  const port = await new Promise((resolve, reject) => {
-    let buffer = '';
-    const timer = setTimeout(() => reject(new Error('dev server did not start')), 10000);
-    child.stderr.on('data', (chunk) => {
-      buffer += chunk.toString();
-      const match = buffer.match(/viewer: http:\/\/127\.0\.0\.1:(\d+)\//);
-      if (match) {
-        clearTimeout(timer);
-        resolve(Number(match[1]));
-      }
-    });
-    child.on('exit', (code) => {
-      clearTimeout(timer);
-      reject(new Error(`dev server exited with ${code}: ${buffer}`));
-    });
-  });
-  return { child, port };
-}
-
-async function startChrome(profile) {
-  const child = spawn(
-    CHROMIUM,
-    [
-      '--headless=new',
-      '--no-sandbox',
-      '--disable-dev-shm-usage',
-      '--use-gl=angle',
-      // SwiftShader is the GPU-less default; some drivers return a null WebGL2 context for it,
-      // so RB_ANGLE can select another ANGLE backend (for example `gl`) on those machines.
-      `--use-angle=${process.env.RB_ANGLE || 'swiftshader'}`,
-      '--enable-unsafe-swiftshader',
-      '--remote-debugging-port=0',
-      `--user-data-dir=${profile}`,
-      '--window-size=1400,1000',
-      '--hide-scrollbars',
-      'about:blank',
-    ],
-    { stdio: ['ignore', 'ignore', 'pipe'] },
-  );
-  const activePort = path.join(profile, 'DevToolsActivePort');
-  let stderr = '';
-  child.stderr.on('data', (chunk) => {
-    stderr += chunk.toString();
-  });
-  const deadline = Date.now() + 20000;
-  while (Date.now() < deadline) {
-    if (fs.existsSync(activePort)) {
-      const lines = fs.readFileSync(activePort, 'utf8').trim().split('\n');
-      if (lines.length >= 2) {
-        const wsUrl = `ws://127.0.0.1:${lines[0]}${lines[1]}`;
-        return { child, wsUrl };
-      }
-    }
-    if (child.exitCode !== null) break;
-    await sleep(100);
-  }
-  child.kill('SIGTERM');
-  throw new Error('Chromium did not expose a DevTools endpoint:\n' + stderr.slice(-2000));
-}
-
-class Cdp {
-  constructor(url) {
-    this.ws = new WebSocket(url);
-    this.nextId = 1;
-    this.pending = new Map();
-    this.events = [];
-    this.ws.addEventListener('message', (event) => {
-      const message = JSON.parse(event.data);
-      if (message.id) {
-        const pending = this.pending.get(message.id);
-        if (!pending) return;
-        this.pending.delete(message.id);
-        if (message.error) pending.reject(new Error(`${pending.method}: ${message.error.message}`));
-        else pending.resolve(message.result);
-      } else {
-        this.events.push(message);
-      }
-    });
-    this.ws.addEventListener('close', () => {
-      for (const pending of this.pending.values()) {
-        pending.reject(new Error('CDP socket closed'));
-      }
-      this.pending.clear();
-    });
-  }
-
-  async open() {
-    if (this.ws.readyState === WebSocket.OPEN) return;
-    await new Promise((resolve, reject) => {
-      this.ws.addEventListener('open', resolve, { once: true });
-      this.ws.addEventListener('error', reject, { once: true });
-    });
-  }
-
-  send(method, params = {}, sessionId) {
-    const id = this.nextId++;
-    const payload = { id, method, params };
-    if (sessionId) payload.sessionId = sessionId;
-    const promise = new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject, method });
-    });
-    this.ws.send(JSON.stringify(payload));
-    return promise;
-  }
-
-  close() {
-    this.ws.close();
-  }
-}
 
 async function evaluate(cdp, sessionId, expression) {
   const result = await cdp.send(
@@ -382,7 +241,7 @@ async function main() {
   const libraryDir = testLibrary.dir;
   const { child: server, port } = await startServer(chartsDir, skinDir, libraryDir);
   const { child: chrome, wsUrl } = await startChrome(profile);
-  const cdp = new Cdp(wsUrl);
+  const cdp = new Cdp(wsUrl, []);
   const results = {};
 
   try {
@@ -566,14 +425,15 @@ async function main() {
         };
         wrap.dispatchEvent(new PointerEvent('pointerdown', init));
         wrap.dispatchEvent(new PointerEvent('pointerup', init));
-        return { playing, paused, time: window.__rbViewer.transport().time };
+        const { first_time, end_time } = window.__rbViewer.loaded();
+        return { playing, paused, time: window.__rbViewer.transport().time, midpoint: (first_time + end_time) / 2 };
       })()`,
     );
     assert.equal(domTransport.playing, true, 'the play button starts the clock');
     assert.equal(domTransport.paused, true, 'the play button pauses the clock');
     assert.ok(
-      Math.abs(domTransport.time - 4.45) < 0.2,
-      `clicking the timeline midpoint seeks to 4.45 s, got ${domTransport.time}`,
+      Math.abs(domTransport.time - domTransport.midpoint) < 0.2,
+      `clicking the timeline midpoint seeks to ${domTransport.midpoint} s, got ${domTransport.time}`,
     );
     results.library = {
       total: library.total,
@@ -624,6 +484,9 @@ async function main() {
       assert.ok(skin && skin.sprites > 0, 'builtin svg skin must load without an export');
       assert.equal(skin.builtin, true, 'no export must use the builtin svg skin');
     }
+    if (process.env.RB_ANIM_DIR) {
+      assert.ok(skin.animationScenes > 0, 'external animation scenes must reach the GPU');
+    }
     results.skin = skin;
 
     const state = await evaluate(cdp, sessionId, 'window.__rbViewer.state()');
@@ -670,14 +533,18 @@ async function main() {
       `(async () => {
         const run = window.__rbViewer.runToEnd();
         const state = window.__rbViewer.state();
-        return { run, state };
+        return { run, state, events: window.__rbViewer.events().events };
       })()`,
     );
     assert.equal(auto.state.options.mode, 'auto');
     assert.equal(auto.state.game.counters[0][4], 0, 'autoplay must not miss on the local side');
     assert.equal(auto.state.game.counters[1][4], 0, 'autoplay must not miss on the opponent side');
-    assert.equal(auto.state.game.counters[0][0], 11, 'every local head is JUST');
-    assert.equal(auto.state.game.counters[1][0], 9, 'every opponent head is JUST');
+    for (const [side, heads] of [11, 9].entries()) {
+      const just = auto.events.filter(([, player, , , grade]) => player === side && grade === 0);
+      assert.equal(just.filter((event) => event[3] === 'hit').length, heads);
+      assert.equal(just.filter((event) => event[3] === 'point-keep').length, 2);
+      assert.equal(auto.state.game.counters[side][0], heads + 2);
+    }
     assert.ok(auto.state.game.counters[0][3] > 0, 'long/switch bodies are kept');
     assert.ok(auto.state.game.events > 20, 'hold/tail events are recorded');
     assert.ok(auto.state.game.score[0] > 0, 'autoplay scores');
@@ -732,7 +599,7 @@ async function main() {
     // ---- preview mode: every object, and a reflected object at its target pixel -----------------
     await cdp.send(
       'Page.navigate',
-      { url: `${base}?chart=synthetic.json&paused=1&mode=preview&t=1.2` },
+      { url: `${base}?chart=synthetic.json&paused=1&mode=preview&t=${71 / 60}` },
       sessionId,
     );
     await waitFor(
@@ -750,6 +617,7 @@ async function main() {
     assert.ok(scene.notes.some((note) => !note.local));
     const reflection = scene.notes.find((note) => note.index === 1);
     assert.ok(reflection, 'note 1 (reflection) must be visible in preview mode');
+    assert.equal(reflection.c0, 1, 'reflected tap reaches the line before the arrival-step judgement');
     assert.ok(Math.abs(reflection.x - 288) <= 2, `reflection x ${reflection.x}`);
     assert.ok(Math.abs(reflection.y - 204) <= 2, `reflection y ${reflection.y}`);
     results.preview = {
@@ -851,12 +719,12 @@ async function main() {
       assert.equal(report.route_waiting_ok, 6860);
       assert.equal(report.route_waiting_bad, 0);
       assert.equal(report.route_unexplained, 0);
-      assert.equal(report.exact, 31850);
-      assert.equal(report.late_one, 441);
+      assert.equal(report.exact, 32073);
+      assert.equal(report.late_one, 220);
       assert.equal(report.early_one, 14);
       assert.equal(report.subpixel, 61);
       assert.equal(report.missing, 198);
-      assert.equal(report.unexplained, 132);
+      assert.equal(report.unexplained, 130);
       results.arcade = {
         chart: arcade.chart,
         seed: arcade.seed,

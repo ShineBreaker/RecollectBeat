@@ -181,6 +181,10 @@ def main() -> int:
 
     linker.tree(fumens, out / "fumens")
     linker.tree(sfx, out / "sfx")
+    archives, animations = animation_files(library)
+    write_json(out / "anim" / "index.json", {"archives": archives})
+    for relative, path in animations.items():
+        linker.file(path, out / "anim" / relative)
     if skin is not None and skin.is_dir():
         linker.tree(skin, out / "skin")
     else:

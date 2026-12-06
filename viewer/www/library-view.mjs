@@ -18,6 +18,7 @@ export class LibraryView {
   constructor({
     catalog,
     cardView,
+    columns,
     list,
     empty,
     count,
@@ -25,6 +26,7 @@ export class LibraryView {
     summary = {},
     getBrowse,
     getSelection,
+    onMarkSelection,
     onSelect,
     onDecide,
     documentRef = globalThis.document,
@@ -32,6 +34,7 @@ export class LibraryView {
   }) {
     this.catalog = catalog;
     this.cardView = cardView;
+    this.columns = columns;
     this.list = list;
     this.empty = empty;
     this.count = count;
@@ -39,6 +42,7 @@ export class LibraryView {
     this.summary = summary;
     this.getBrowse = getBrowse;
     this.getSelection = getSelection;
+    this.onMarkSelection = onMarkSelection;
     this.onSelect = onSelect;
     this.onDecide = onDecide;
     this.document = documentRef;
@@ -124,6 +128,7 @@ export class LibraryView {
   }
 
   render() {
+    this.columns?.cancel();
     const songs = this.catalog.filtered(this.filters);
     const fragment = this.document.createDocumentFragment();
     for (const song of songs) {
@@ -165,14 +170,19 @@ export class LibraryView {
   }
 
   reveal(songId) {
-    this.rowFor(songId)?.scrollIntoView({ block: 'nearest' });
+    const row = this.rowFor(songId);
+    if (row) this.columns.reveal(row);
   }
 
   markSelection() {
     const selected = this.getBrowse();
+    let active = null;
     for (const row of this.list.children) {
-      row.classList.toggle('active', Boolean(selected && row.dataset.song === selected.id));
+      const matches = Boolean(selected && row.dataset.song === selected.id);
+      row.classList.toggle('active', matches);
+      if (matches) active = row;
     }
+    this.onMarkSelection?.(active);
   }
 
   songFromEvent(event) {

@@ -88,6 +88,7 @@ function cacheControl(pathname) {
     pathname.startsWith('/fumens/') ||
     pathname.startsWith('/library/') ||
     pathname.startsWith('/sfx/') ||
+    pathname.startsWith('/anim/') ||
     pathname.startsWith('/skin/') ||
     pathname.startsWith('/jackets/') ||
     pathname.startsWith('/charts/')

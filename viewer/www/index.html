@@ -188,14 +188,51 @@
               <span class="cnote">同押音符的金环样式：标准是扁平金环，经典加放射光芒（与原版一致）</span>
             </div>
             <div class="crow">
+              <label class="cname" for="justCollection">Just Collection · 标记未达 JUST 的音符</label>
+              <input id="justCollection" type="checkbox">
+            </div>
+            <div class="crow">
+              <label class="cname" for="backgroundStyle">场地背景</label>
+              <select id="backgroundStyle" class="cinput short">
+                <option value="0">样式 1</option>
+                <option value="1">样式 2</option>
+                <option value="2">样式 3</option>
+              </select>
+            </div>
+            <div class="crow">
+              <label class="cname" for="frameStyle">场地外框</label>
+              <select id="frameStyle" class="cinput short">
+                <option value="0">样式 1</option>
+                <option value="1">样式 2</option>
+                <option value="2">样式 3</option>
+                <option value="3">样式 4</option>
+                <option value="4">样式 5</option>
+                <option value="5">样式 6</option>
+              </select>
+            </div>
+            <div class="crow">
+              <label class="cname" for="hitStyleLower">下半场击打特效</label>
+              <select id="hitStyleLower" class="cinput short">
+                <option value="0">样式 1</option>
+                <option value="1">样式 2</option>
+              </select>
+            </div>
+            <div class="crow">
+              <label class="cname" for="hitStyleUpper">上半场击打特效</label>
+              <select id="hitStyleUpper" class="cinput short">
+                <option value="0">样式 1</option>
+                <option value="1">样式 2</option>
+              </select>
+            </div>
+            <div class="crow">
               <label class="ccheck"><input id="showOpponent" type="checkbox"> 绘制对面半场</label>
               <label class="ccheck"><input id="useSkin" type="checkbox" disabled> 原版贴图</label>
             </div>
             <div class="crow">
               <label for="playerSide" class="cname">本地谱面侧</label>
               <select id="playerSide" class="cinput short">
-                <option value="0" selected>side 0</option>
-                <option value="1">side 1</option>
+                <option value="0" selected>side 0 · 红侧</option>
+                <option value="1">side 1 · 蓝侧</option>
               </select>
               <label for="mode" class="cname">模式</label>
               <select id="mode" class="cinput">

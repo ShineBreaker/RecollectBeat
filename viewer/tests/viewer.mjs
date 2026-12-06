@@ -6,6 +6,8 @@ function rawBinding() {
   const json = (value) => JSON.stringify(value);
   return {
     calls,
+    collection_key: () => "fixture",
+    apply_collection() {},
     backend: () => 'fake',
     state_json: () => json({ frame: 12 }),
     loaded_json: () => json({ loaded: true }),

@@ -58,6 +58,26 @@ export class SkinCatalog {
     }
   }
 
+  async animationArchives() {
+    const response = await this.fetchImpl('/anim/index.json', {cache: 'no-cache'});
+    if (response.status === 404) return [];
+    if (!response.ok) throw new Error(`Animation index: HTTP ${response.status}`);
+    return (await response.json()).archives;
+  }
+
+  async animationScene(archive) {
+    const response = await this.fetchImpl(`/anim/${encodeURIComponent(archive)}.anim.json`);
+    if (!response.ok) throw new Error(`${archive}: HTTP ${response.status}`);
+    return response.text();
+  }
+
+  async animationTexture(archive, name) {
+    const response = await this.fetchImpl(`/anim/textures/${encodeURIComponent(archive)}/${encodeURIComponent(name)}.png`);
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(`${archive}/${name}: HTTP ${response.status}`);
+    return response.blob();
+  }
+
   async readUi(name) {
     const response = await this.fetchImpl(uiUrl(name), { cache: 'force-cache' });
     if (!response.ok) return null;

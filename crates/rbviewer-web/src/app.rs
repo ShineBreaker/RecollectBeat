@@ -6,7 +6,10 @@
 
 use log::{Level, LevelFilter, Metadata, Record};
 use rbrender::Renderer;
-use rbviewer_core::{CaptureObs, Mode, Options, Playback, Scene};
+use rbviewer_core::layout::playfield_to_logical;
+use rbviewer_core::{
+    CaptureObs, Mode, Options, Playback, PointerAction, PointerEvent, PointerTracker, Scene,
+};
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
@@ -99,7 +102,11 @@ fn parse_capture_rows(
 #[wasm_bindgen]
 pub struct Viewer {
     renderer: Renderer,
+    animation_import: super::animations::Import,
+    card_touch: Option<rbrender::animation::CardTouch>,
+    card_pitch: Option<[f32; 2]>,
     playback: Option<Playback>,
+    input: PointerTracker,
     options: Options,
     chart_name: String,
     last_scene: Option<Scene>,
@@ -107,15 +114,26 @@ pub struct Viewer {
 }
 
 #[wasm_bindgen]
+pub fn builtin_card_touch() -> String {
+    serde_json::to_string(&rbrender::animation::builtin_card_touch()).unwrap()
+}
+
+#[wasm_bindgen]
 pub async fn create_viewer(canvas: HtmlCanvasElement) -> Result<Viewer, JsValue> {
     console_error_panic_hook::set_once();
     let _ = log::set_boxed_logger(Box::new(ConsoleLogger))
         .map(|()| log::set_max_level(LevelFilter::Warn));
-    let renderer = create_renderer(canvas).await?;
+    let options = Options::default();
+    let mut renderer = create_renderer(canvas).await?;
+    renderer.set_player_side(options.player_side);
     let mut viewer = Viewer {
         renderer,
+        animation_import: Default::default(),
+        card_touch: None,
+        card_pitch: None,
         playback: None,
-        options: Options::default(),
+        input: PointerTracker::new(),
+        options,
         chart_name: String::new(),
         last_scene: None,
         render_dirty: true,
@@ -126,6 +144,59 @@ pub async fn create_viewer(canvas: HtmlCanvasElement) -> Result<Viewer, JsValue>
 
 #[wasm_bindgen]
 impl Viewer {
+    pub fn animation_archive(&mut self, archive: &str, json: &str) -> Result<String, JsValue> {
+        self.animation_import.archive(archive, json)
+    }
+    pub fn animation_image(
+        &mut self,
+        name: String,
+        width: u32,
+        height: u32,
+        bytes: Vec<u8>,
+    ) -> Result<(), JsValue> {
+        self.animation_import.image(name, width, height, bytes)
+    }
+    pub fn finish_animation_archive(&mut self) -> Result<(), JsValue> {
+        self.animation_import.finish_archive()
+    }
+    pub fn cancel_animation_import(&mut self) {
+        self.animation_import = Default::default();
+    }
+    /// Translation of the dynamic card contents and opacity of the stationary shadow.
+    pub fn card_touch_frames(&self) -> String {
+        serde_json::to_string(&self.card_touch).unwrap()
+    }
+
+    pub fn card_pitch(&self) -> Vec<f32> {
+        self.card_pitch.into_iter().flatten().collect()
+    }
+
+    pub fn install_animations(&mut self) -> Result<usize, JsValue> {
+        let mut import = std::mem::take(&mut self.animation_import);
+        let touch = import.card_touch.take();
+        let pitch = import.card_pitch;
+        let count = import.finish(&mut self.renderer)?;
+        self.card_touch = touch;
+        self.card_pitch = pitch;
+        self.sync_ready_duration();
+        self.render();
+        Ok(count)
+    }
+    /// Draw on the song browser's dedicated canvas using the menu clock.
+    pub fn draw_card_selection(
+        &mut self,
+        tick: i32,
+        width: u32,
+        height: u32,
+    ) -> Result<(), JsValue> {
+        self.renderer.resize(width, height);
+        self.renderer.render_card_selection(tick).map_err(js_error)
+    }
+    pub fn enable_animations(&mut self, enabled: bool) {
+        self.renderer.set_animations_enabled(enabled);
+        self.sync_ready_duration();
+        self.render();
+    }
     /// Adapter/backend description, shown in the sidebar and used by the smoke test.
     pub fn backend(&self) -> String {
         self.renderer.backend().to_owned()
@@ -138,14 +209,54 @@ impl Viewer {
 
     /// Parse, validate and load a community JSON chart. Returns the loaded-state JSON.
     pub fn set_chart(&mut self, text: &str, name: &str) -> Result<String, JsValue> {
-        let playback = Playback::from_json(text, self.options).map_err(js_error)?;
+        let mut playback = Playback::from_json(text, self.options).map_err(js_error)?;
+        playback.set_ready_frames(self.renderer.ready_frames());
+        if let Some(difficulty) = rbviewer_core::Difficulty::ALL
+            .into_iter()
+            .find(|diff| diff.file_name() == name)
+        {
+            playback.set_difficulty(difficulty);
+        }
+        self.input.reset();
         self.playback = Some(playback);
         self.chart_name = name.to_owned();
         self.render();
         Ok(self.loaded_json())
     }
 
+    pub fn collection_key(&self, song: &str, chart: &str) -> String {
+        rbviewer_core::CollectionRecord::chart_key(song, chart.as_bytes())
+    }
+
+    pub fn apply_collection(&mut self, json: &str, enabled: bool) -> Result<(), JsValue> {
+        if let Some(play) = &mut self.playback {
+            let record =
+                serde_json::from_str(json).map_err(|e| js_error(format!("collection: {e}")))?;
+            play.set_collection_record(&record, enabled);
+            self.render();
+        }
+        Ok(())
+    }
+
+    pub fn completed_collection(&self) -> Option<String> {
+        let mut result = rbviewer_core::CollectionRecord::default();
+        result
+            .merge_play(self.playback.as_ref()?)
+            .then(|| serde_json::to_string(&result).unwrap())
+    }
+
+    pub fn merge_collections(&self, previous: &str, incoming: &str) -> Result<String, JsValue> {
+        let parse = |text| {
+            serde_json::from_str::<rbviewer_core::CollectionRecord>(text)
+                .map_err(|e| js_error(format!("collection: {e}")))
+        };
+        let mut record = parse(previous)?;
+        record.merge(&parse(incoming)?);
+        Ok(serde_json::to_string(&record).unwrap())
+    }
+
     pub fn clear_chart(&mut self) {
+        self.input.reset();
         self.playback = None;
         self.chart_name.clear();
         self.last_scene = None;
@@ -175,7 +286,9 @@ impl Viewer {
         if let Some(playback) = &mut self.playback {
             playback.rebuild(options).map_err(js_error)?;
         }
+        self.input.reset();
         self.options = options;
+        self.renderer.set_player_side(player_side);
         self.render();
         Ok(self.loaded_json())
     }
@@ -185,12 +298,47 @@ impl Viewer {
         self.render_dirty
     }
 
+    /// Accept a canvas sample only inside the same letterbox used for drawing.
+    pub fn pointer(&mut self, id: u32, kind: &str, px: f32, py: f32, time_s: f64) -> bool {
+        if self.options.mode != Mode::Game
+            || !time_s.is_finite()
+            || !self
+                .playback
+                .as_ref()
+                .is_some_and(|p| p.accepts_input_at(time_s))
+        {
+            return false;
+        }
+        let (width, height) = self.renderer.surface_size();
+        let Some((x, y)) = playfield_to_logical(px, py, width, height) else {
+            return false;
+        };
+        let action = match kind {
+            "down" => PointerAction::Down,
+            "move" => PointerAction::Move,
+            "up" => PointerAction::Up,
+            _ => return false,
+        };
+        self.input.push(PointerEvent {
+            pointer: id,
+            action,
+            x,
+            y,
+            time_s,
+        });
+        true
+    }
+
+    pub fn clear_input(&mut self) {
+        self.input.reset();
+    }
+
     /// Set the authoritative play time and draw. The caller may pass the same time while paused.
     pub fn advance(&mut self, time_s: f64) {
-        let previous_frame = self.playback.as_ref().map(Playback::frame);
         if let Some(playback) = &mut self.playback {
-            playback.advance_to(time_s);
-            self.render_dirty |= previous_frame != Some(playback.frame());
+            let previous = rbviewer_core::frame_at_time(playback.time_s());
+            playback.advance_to_with_input(time_s, Some(&mut self.input));
+            self.render_dirty |= previous != rbviewer_core::frame_at_time(playback.time_s());
         }
         if self.render_dirty {
             self.render();
@@ -206,6 +354,7 @@ impl Viewer {
     }
 
     pub fn restart(&mut self) -> f64 {
+        self.input.reset();
         if let Some(playback) = &mut self.playback {
             playback.restart();
         }
@@ -251,6 +400,22 @@ impl Viewer {
     /// Rendering-only, the judgement model never sees it.
     pub fn set_object_scale(&mut self, scale: f32) {
         self.renderer.set_object_scale(scale);
+        self.render();
+    }
+
+    pub fn set_hit_styles(&mut self, alternate_lower: bool, alternate_upper: bool) {
+        self.renderer
+            .set_hit_styles(alternate_lower, alternate_upper);
+        self.render();
+    }
+
+    pub fn set_background_style(&mut self, style: u32) {
+        self.renderer.set_background_style(style);
+        self.render();
+    }
+
+    pub fn set_frame_style(&mut self, style: u32) {
+        self.renderer.set_frame_style(style);
         self.render();
     }
 
@@ -421,7 +586,7 @@ impl Viewer {
             .last_scene
             .as_ref()
             .map(|s| s.bpm)
-            .unwrap_or_else(|| playback.runtime().bpm_at(playback.frame())));
+            .unwrap_or_else(|| playback.runtime().field_bpm_at(playback.frame())));
         value["hash"] = match playback.hash() {
             Some(hash) => json!(format!("0x{hash:016x}")),
             None => Value::Null,
@@ -432,6 +597,12 @@ impl Viewer {
             None => Value::Null,
         };
         value
+    }
+
+    fn sync_ready_duration(&mut self) {
+        if let Some(playback) = &mut self.playback {
+            playback.set_ready_frames(self.renderer.ready_frames());
+        }
     }
 
     fn render(&mut self) {

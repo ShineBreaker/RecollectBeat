@@ -25,6 +25,9 @@ export class SongCardView {
     row.dataset.song = song.id;
     row.tabIndex = 0;
     row.setAttribute('role', 'listitem');
+    const face = this.document.createElement('div');
+    face.className = 'card-face';
+    row.appendChild(face);
 
     const jacketUrl = this.coverUrl(song);
     if (jacketUrl) {
@@ -38,11 +41,11 @@ export class SongCardView {
         placeholder.className = 'jacket';
         jacket.replaceWith(placeholder);
       });
-      row.appendChild(jacket);
+      face.appendChild(jacket);
     } else {
       const jacket = this.document.createElement('div');
       jacket.className = 'jacket';
-      row.appendChild(jacket);
+      face.appendChild(jacket);
     }
 
     const main = this.document.createElement('div');
@@ -57,15 +60,15 @@ export class SongCardView {
     const meta = this.document.createElement('div');
     meta.className = 'song-meta';
     main.append(title, artist, meta);
-    row.appendChild(main);
+    face.appendChild(main);
 
     const diffLabel = this.document.createElement('div');
     diffLabel.className = 'card-diff-label';
-    row.appendChild(diffLabel);
+    face.appendChild(diffLabel);
 
     const orb = this.document.createElement('div');
     orb.className = 'card-orb';
-    row.appendChild(orb);
+    face.appendChild(orb);
 
     // browser.mjs 用 lv-type4 计数含开关长条的难度数;视觉上是宝珠右上角的金点。
     for (const diff of availableDiffs(song)) {
@@ -73,7 +76,7 @@ export class SongCardView {
       const mark = this.document.createElement('span');
       mark.className = 'lv-type4';
       mark.dataset.diff = diff;
-      row.appendChild(mark);
+      face.appendChild(mark);
     }
 
     this.update(row, song, browse, selection);

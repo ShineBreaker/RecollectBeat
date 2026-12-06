@@ -8,7 +8,7 @@
 // The viewer never counts render frames. Changing the display refresh rate changes how often the
 // same time is sampled, not which logic step is reached.
 
-import init, { create_viewer } from './pkg/rbviewer.js';
+import init, { builtin_card_touch, create_viewer } from './pkg/rbviewer.js';
 import {
   cycleBrowseDiff,
   DIFF_NAMES,
@@ -22,6 +22,7 @@ import { DetailView } from './detail.mjs';
 import { SongCardView } from './cards.mjs';
 import { keyboardShortcut } from './keyboard.mjs';
 import { ViewerBridge } from './viewer.mjs';
+import { bindPlayfieldInput } from './playfield-input.mjs';
 import { densityFromChart, frameAtTime } from './timeline.mjs';
 import { cycleLoop, normalizeLoop } from './loop.mjs';
 import { advanceClock, resolveBoundary } from './transport.mjs';
@@ -34,6 +35,8 @@ import { OptionsView } from './options-view.mjs';
 import { LayoutView } from './layout-view.mjs';
 import { FileInputView } from './file-input-view.mjs';
 import { PlaybackView, errorText, formatClock } from './playback-view.mjs';
+import { CardSelection } from './card-selection.mjs';
+import { CardColumns } from './card-columns.mjs';
 import { SkinView } from './skin-view.mjs';
 import { PlaybackControlsView } from './playback-controls-view.mjs';
 import { VisualSettingsView } from './visual-settings-view.mjs';
@@ -151,10 +154,22 @@ const optionsView = new OptionsView({
   onOptionsChange: () => applyOptions(),
   onSkinChange: (enabled) => {
     skinView.select(enabled);
-    timelineView.draw();
+    const loaded = state.viewer?.loaded();
+    if (loaded?.loaded && loaded.first_time !== state.first) {
+      // The selected READY movie can change the negative transport span. A seek
+      // is only needed if the old playhead moved (at the start or outside it).
+      const moved = loaded.time !== state.time;
+      applyLoaded(loaded);
+      if (moved) seekTo(loaded.time);
+    } else {
+      timelineView.draw();
+    }
   },
 });
+const columns = new CardColumns($('songList'));
+const cardSelection = new CardSelection(create_viewer, builtin_card_touch, columns);
 const skinView = new SkinView({
+  cardSelection,
   catalog: skinCatalog,
   elements: {
     badge: $('skinBadge'),
@@ -189,8 +204,10 @@ const fileInputView = new FileInputView({
 
 const cardView = new SongCardView({ coverUrl, uiUrl });
 const libraryView = new LibraryView({
+  columns,
   catalog,
   cardView,
+  onMarkSelection: row => cardSelection.attach(row),
   list: $('songList'),
   empty: $('libraryEmpty'),
   count: $('libraryCount'),
@@ -278,11 +295,16 @@ const visualSettingsView = new VisualSettingsView({
   controls: {
     objectSize: $('objectSize'),
     objectSizeValue: $('objectSizeValue'),
+    backgroundStyle: $('backgroundStyle'),
+    frameStyle: $('frameStyle'),
+    hitStyleLower: $('hitStyleLower'),
+    hitStyleUpper: $('hitStyleUpper'),
   },
   getViewer: () => state.viewer,
 });
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+let resetPlayfieldInput;
 
 function setStatus(...args) {
   return playbackView.setStatus(...args);
@@ -326,7 +348,7 @@ async function main() {
   // not run on later uploads — the checkbox state is user intent, not a mirror of whatever
   // atlas was uploaded most recently.
   optionsView.reflectSkinAvailability(skinView.hasArcade());
-  skinView.softenCardSelect();
+  cardSelection.select(skinView.hasArcade());
   await initLibrary();
   await applyOptions();
 
@@ -450,6 +472,9 @@ async function main() {
   };
 
   await handleUrlParams();
+  const collection = $('justCollection');
+  collection.addEventListener('change', () => state.viewer.loadCollection(collection.checked));
+  state.viewer.loadCollection(collection.checked);
   requestAnimationFrame(frame);
 }
 
@@ -504,6 +529,7 @@ function sizeCanvas() {
 
 function frame(now) {
   requestAnimationFrame(frame);
+  cardSelection.draw(now);
   stepFrame(now);
 }
 
@@ -512,18 +538,9 @@ function frame(now) {
 function stepFrame(now) {
   if (!state.viewer) return;
 
+  let finished = false;
   if (state.playing) {
-    const audioTime =
-      audio.hasBuffer() && audio.isPlaying() && state.time >= 0
-        ? audio.clockTime(state.time, state.speed)
-        : null;
-    const clock = advanceClock({
-      time: state.time,
-      lastNow: state.lastNow,
-      now,
-      speed: state.speed,
-      audioTime,
-    });
+    const clock = sampleClock(now);
     state.time = clock.time;
     state.lastNow = clock.lastNow;
 
@@ -541,6 +558,7 @@ function stepFrame(now) {
     if (boundary.action === 'loop') {
       seekTo(state.ab.a, true);
     } else if (boundary.action === 'stop') {
+      finished = true;
       stopClock();
     }
   }
@@ -552,6 +570,7 @@ function stepFrame(now) {
     pollJudgements();
     state.lastRenderedTime = frame;
   }
+  if (finished) state.viewer.finishCollection();
   const timelineFrame = frameAtTime(state.time);
   if (timelineFrame !== state.lastTimelineTime) {
     timelineView.draw();
@@ -586,6 +605,12 @@ function stepFrame(now) {
   }
 }
 
+function sampleClock(now) {
+  const audioTime = audio.hasBuffer() && audio.isPlaying() && state.time >= 0
+    ? audio.clockTime(state.time, state.speed) : null;
+  return advanceClock({ time: state.time, lastNow: state.lastNow, now, speed: state.speed, audioTime });
+}
+
 function startClock() {
   if (!state.loaded) return;
   if (state.time >= state.end - 1e-6) seekTo(state.first, true);
@@ -600,6 +625,7 @@ function startClock() {
 }
 
 function stopClock() {
+  resetPlayfieldInput?.();
   state.playing = false;
   audio.stopSource();
   updateTransport();
@@ -616,6 +642,7 @@ function synchronizeViewerAt(time) {
 
 function seekTo(time, keepPlaying = false) {
   if (!state.loaded) return;
+  resetPlayfieldInput?.();
   state.time = clamp(Number.isFinite(time) ? time : state.first, state.first, state.end);
   audio.seek(state.time, state.playing, state.speed);
   state.lastNow = performance.now();
@@ -643,7 +670,7 @@ function updateTransport() {
 
 // ---------------------------------------------------------------- chart loading
 
-async function loadChartText(text, name) {
+async function loadChartText(text, name, identity = name) {
   if (!state.viewer) throw new Error('renderer not ready');
   stopClock();
   if (audio.kindName() === 'song') audio.clear();
@@ -653,7 +680,7 @@ async function loadChartText(text, name) {
   await nextFrame();
   let loaded;
   try {
-    loaded = state.viewer.setChart(text, name);
+    loaded = state.viewer.setChart(text, name, identity);
     state.viewer.setSpeed(state.speed);
   } catch (error) {
     setStatus('谱面载入失败：' + errorText(error), true, true);
@@ -696,7 +723,7 @@ async function loadChartFromPath(path, meta = null) {
     }
   }
   state.trackMeta = meta;
-  const loaded = await loadChartText(text, name);
+  const loaded = await loadChartText(text, name, path);
   return loaded;
 }
 
@@ -798,6 +825,7 @@ function selectBrowse(song) {
   if (diff == null) return;
   state.browse = { id: song.id, diff };
   libraryView.syncSelection(song.id);
+  cardSelection.touch(libraryView.rowFor(song.id));
   detailView.render();
   libraryView.reveal(song.id);
 }
@@ -850,6 +878,7 @@ async function applyOptions() {
 }
 
 function updateModeUi() {
+  $('canvas').classList.toggle('game-input', optionsView.mode() === 'game');
   playbackView.updateMode({ mode: optionsView.mode(), loaded: Boolean(state.loaded) });
 }
 
@@ -1011,6 +1040,11 @@ function pollJudgements() {
 // ---------------------------------------------------------------- UI wiring
 
 function bindUi() {
+  resetPlayfieldInput = bindPlayfieldInput($('canvas'), state.viewer, stamp => {
+    if (!state.playing || state.loaded?.options.mode !== 'game') return null;
+    const now = performance.now();
+    return sampleClock(now).time - Math.max(0, now - stamp) * state.speed / 1000;
+  });
   libraryView.bind();
   audioView.bind();
   optionsView.bind();
