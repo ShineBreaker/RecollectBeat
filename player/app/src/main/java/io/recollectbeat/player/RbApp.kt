@@ -2,13 +2,14 @@ package io.recollectbeat.player
 
 import android.app.Application
 import android.util.Log
-
 class RbApp : Application() {
     override fun onCreate() {
         super.onCreate()
         RbPlayer.nativeInit(this)
         Log.i(TAG, "native ${RbPlayer.nativeVersion()}")
-        Log.i(TAG, "skin: ${installSkin(this)}")
+        kotlin.concurrent.thread(name = "RecollectBeat-skin") {
+            Log.i(TAG, "skin: ${installSkin(this)}")
+        }
     }
 
     private companion object {
@@ -22,7 +23,15 @@ class RbApp : Application() {
  * atlas (`assets/skin/`) is the ship-safe fallback. Returns a log line; also used to hot-reload
  * right after a skin import.
  */
+@Synchronized
 fun installSkin(context: android.content.Context): String {
+    val directory = java.io.File(skinDir(context), "anim")
+    val atlas = installAtlas(context)
+    val animation = RbPlayer.nativeLoadAnimations(directory.absolutePath)
+    return listOf(atlas, animation).joinToString(", ")
+}
+
+private fun installAtlas(context: android.content.Context): String {
     val png = java.io.File(skinDir(context), "atlas.png")
     val json = java.io.File(skinDir(context), "atlas.json")
     try {

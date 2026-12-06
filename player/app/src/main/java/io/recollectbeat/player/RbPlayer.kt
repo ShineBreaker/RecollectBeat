@@ -16,24 +16,31 @@ object RbPlayer {
 
     /** Build identity of the native library, shown on the placeholder screen and in logs. */
     external fun nativeVersion(): String
+    external fun nativeRankIndex(basisPoints: Int): Int
+    external fun nativeSkillTenths(coefficient: Int, score: Int, combo: Int, units: Int, targets: Int, launches: Int): Int
 
     /** Installs the native logger, binds the Android context for audio, starts the render thread. */
     external fun nativeInit(context: Context)
 
     /** Hands a `SurfaceView`'s surface to the render thread, or `null` when it is destroyed. */
     external fun nativeSetSurface(surface: Surface?)
+    external fun nativeSetResultSurface(slot: Int, owner: Long, surface: Surface?)
+    external fun nativeSetCardSurface(id: Long, slot: Int, playing: Boolean, origin: Long, surface: Surface?)
+    external fun nativeCardComplete(directory: String, diff: String, records: String, dual: Boolean): Boolean
+    external fun nativeSkipResultEntrance()
 
     /**
      * Installs the note/judgement skin from raw PNG + manifest JSON bytes (the renderer decodes
      * nothing itself). Returns `{"ok":true,"width":...,"height":...}` or `{"ok":false,"error"}`.
      */
     external fun nativeSetSkin(atlasPng: ByteArray, manifestJson: String): String
+    external fun nativeLoadAnimations(directory: String): String
 
     /**
      * Loads a song directory (`song.json` + chart + audio). Blocking: decode happens here, so
      * call from a background thread. Returns `{"ok":true,...}` or `{"ok":false,"error":...}`.
      */
-    external fun nativeLoadSong(dir: String, difficulty: String, playerSide: Int, hiSpeed: Float): String
+    external fun nativeLoadSong(dir: String, difficulty: String, playerSide: Int, hiSpeed: Float, recordsDir: String, justCollection: Boolean): String
 
     /** Starts from the beginning (from Ready/Ended) or resumes from Paused. */
     external fun nativePlay(): Boolean
@@ -52,9 +59,15 @@ object RbPlayer {
 
     /** Renderer note scale (`1 + steps * 0.1`, MINI -3 .. MAX +1); never affects judgement. */
     external fun nativeSetObjectScale(scale: Float)
+    external fun nativeSetCaptionLayout(scale: Float, position: Float)
 
     /** Selects the classic multi-press radiance instead of the flat ring. */
     external fun nativeSetMultiFxClassic(classic: Boolean)
+
+    external fun nativeSetHitStyles(alternateLower: Boolean, alternateUpper: Boolean)
+
+    external fun nativeSetBackgroundStyle(style: Int)
+    external fun nativeSetFrameStyle(style: Int)
 
     /** Lane-guide beams announcing incoming objects per judgement slot. */
     external fun nativeSetLaneGuide(enabled: Boolean)

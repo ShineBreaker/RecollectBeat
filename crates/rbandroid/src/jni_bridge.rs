@@ -20,6 +20,64 @@ use crate::shell::{self, Command};
 use crate::skin;
 use crate::song;
 
+/// Song cards and the result screen use the same seven grades (0x1011e6c0).
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeRankIndex(
+    _env: EnvUnowned<'_>,
+    _this: JObject<'_>,
+    basis_points: jint,
+) -> jint {
+    rbsim::score::ResultRate::from_basis_points(basis_points.clamp(0, 10_000) as u16).rank() as jint
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeCardComplete<'local>(
+    mut env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    directory: JString<'local>,
+    diff: JString<'local>,
+    records: JString<'local>,
+    dual: jboolean,
+) -> jboolean {
+    let records = PathBuf::from(java_string(&mut env, &records));
+    if !records.is_dir() {
+        return JNI_FALSE;
+    }
+    let dir = PathBuf::from(java_string(&mut env, &directory));
+    let diff = java_string(&mut env, &diff);
+    let result = song::load_dir(&dir, &diff).and_then(|song| {
+        let paths = crate::collection::record_paths(&records, &dir, &diff, &song.chart);
+        crate::collection::card_complete(&paths, &song.chart, dual != JNI_FALSE)
+            .map_err(|e| e.to_string())
+    });
+    if result.unwrap_or(false) {
+        JNI_TRUE
+    } else {
+        JNI_FALSE
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSkillTenths(
+    _env: EnvUnowned<'_>,
+    _this: JObject<'_>,
+    coefficient: jint,
+    score: jint,
+    combo: jint,
+    units: jint,
+    targets: jint,
+    launches: jint,
+) -> jint {
+    rbsim::score::skill_tenths(
+        coefficient.clamp(0, i32::from(u16::MAX)) as u16,
+        score.max(0) as u32,
+        combo.max(0) as u32,
+        units.max(0) as u32,
+        targets.max(0) as u32,
+        launches.max(0) as u32,
+    ) as jint
+}
+
 /// Reads a Java byte array fully; the skin assets are a few hundred kilobytes, small enough
 /// to copy through JNI once at startup.
 fn java_bytes(env: &mut EnvUnowned<'_>, array: &jni::objects::JByteArray<'_>) -> Vec<u8> {
@@ -120,7 +178,56 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetSurface<'local
     _this: JObject<'local>,
     surface: JObject<'local>,
 ) {
-    let window = if surface.is_null() {
+    shell::send(Command::SetSurface(native_window(env, surface)));
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetResultSurface<'local>(
+    env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    slot: jint,
+    owner: jni::sys::jlong,
+    surface: JObject<'local>,
+) {
+    shell::send(Command::SetResultSurface(
+        slot as usize,
+        owner,
+        native_window(env, surface),
+    ));
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetCardSurface<'local>(
+    env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    id: jni::sys::jlong,
+    slot: jint,
+    playing: jboolean,
+    origin: jni::sys::jlong,
+    surface: JObject<'local>,
+) {
+    shell::send(Command::SetCardSurface {
+        id,
+        slot,
+        playing: playing != JNI_FALSE,
+        origin: origin.max(0) as u128,
+        window: native_window(env, surface),
+    });
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSkipResultEntrance(
+    _env: EnvUnowned<'_>,
+    _this: JObject<'_>,
+) {
+    shell::send(Command::SkipResultEntrance);
+}
+
+fn native_window<'local>(
+    env: EnvUnowned<'local>,
+    surface: JObject<'local>,
+) -> Option<NativeWindow> {
+    if surface.is_null() {
         None
     } else {
         // SAFETY: `surface` is a live android.view.Surface held by Kotlin for the duration of
@@ -133,8 +240,7 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetSurface<'local
             // SAFETY: non-null and acquired by ANativeWindow_fromSurface; we own that reference.
             unsafe { NativeWindow::from_ptr(ptr) }
         })
-    };
-    shell::send(Command::SetSurface(window));
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -145,12 +251,22 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeLoadSong<'local>(
     difficulty: JString<'local>,
     player_side: jint,
     hi_speed: jfloat,
+    records_dir: JString<'local>,
+    collection_enabled: jboolean,
 ) -> JString<'local> {
     let dir = PathBuf::from(java_string(&mut env, &dir));
     let difficulty = java_string(&mut env, &difficulty);
+    let records_dir = PathBuf::from(java_string(&mut env, &records_dir));
     let reply = song::load_dir(&dir, &difficulty).and_then(|loaded| {
+        let paths = crate::collection::record_paths(&records_dir, &dir, &difficulty, &loaded.chart);
+        let player_side = player_side.clamp(0, 2) as u8;
+        let record_path = paths[usize::from(player_side)].clone();
+        let other_record = (player_side < 2).then(|| paths[usize::from(1 - player_side)].clone());
+        let info = rbviewer_core::ChartInfo::from_chart(&loaded.chart);
         let summary = serde_json::json!({
             "ok": true,
+            "min_bpm": info.min_bpm.round() as i32,
+            "max_bpm": info.max_bpm.round() as i32,
             "title": loaded.summary.title,
             "artist": loaded.summary.artist,
             "difficulty": loaded.summary.difficulty,
@@ -167,7 +283,10 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeLoadSong<'local>(
         };
         let delivered = shell::send(Command::LoadSong(Box::new(shell::LoadSong {
             loaded,
-            player_side: player_side.clamp(0, 2) as u8,
+            record_path,
+            other_record,
+            collection_enabled: collection_enabled == JNI_TRUE,
+            player_side,
             hi_speed,
             pcm,
         })));
@@ -264,6 +383,16 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetObjectScale<'l
     shell::send(Command::SetObjectScale(scale));
 }
 
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetCaptionLayout<'local>(
+    _env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    scale: jfloat,
+    position: jfloat,
+) {
+    shell::send(Command::SetCaptionLayout(scale, position));
+}
+
 /// Lane-guide beams announcing incoming objects at each judgement slot.
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetLaneGuide<'local>(
@@ -290,6 +419,35 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetBeam<'local>(
         (b.clamp(0, 255) as f32) / 255.0,
     ];
     shell::send(Command::SetBeam { enabled, color });
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetHitStyles<'local>(
+    _env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    alternate_lower: jboolean,
+    alternate_upper: jboolean,
+) {
+    shell::send(Command::SetHitStyles([alternate_lower, alternate_upper]));
+}
+
+/// Selects one of the three stage background packages.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetBackgroundStyle<'local>(
+    _env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    style: jint,
+) {
+    shell::send(Command::SetBackgroundStyle(style as u32));
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetFrameStyle<'local>(
+    _env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    style: jint,
+) {
+    shell::send(Command::SetFrameStyle(style as u32));
 }
 
 /// Simultaneous-press ring style: flat gold ring or the classic radiance variant.
@@ -391,6 +549,29 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetSkin<'local>(
             }
         }
         Err(error) => serde_json::json!({"ok": false, "error": error}),
+    };
+    json_string(&mut env, &reply)
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeLoadAnimations<'local>(
+    mut env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    directory: JString<'local>,
+) -> JString<'local> {
+    let path = PathBuf::from(java_string(&mut env, &directory));
+    let result = skin::load_animations(&path).and_then(|loaded| {
+        let count = loaded.assets.len();
+        let cards = rbrender::animation::Role::CARD_MOVIES.map(|role| loaded.assets.contains_key(&role));
+        if !shell::send(Command::Animations(Arc::new(loaded.assets))) {
+            return Err("render thread unavailable".into());
+        }
+        Ok(serde_json::json!({"ok":true, "animation_scenes":count, "card_select":cards[0], "card_movies":cards, "card_light":rbrender::animation::builtin_card_light().as_slice(),
+            "card_touch":loaded.touch, "card_pitch":loaded.pitch, "result_layouts":loaded.result_layouts}))
+    });
+    let reply = match result {
+        Ok(success) => success,
+        Err(error) => serde_json::json!({"ok":false, "error":error}),
     };
     json_string(&mut env, &reply)
 }

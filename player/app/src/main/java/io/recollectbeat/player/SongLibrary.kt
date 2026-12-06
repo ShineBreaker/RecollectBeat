@@ -36,6 +36,7 @@ data class SongEntry(
     val charts: Map<String, String>,
     /** difficulty key → level (null allowed in the format) */
     val levels: Map<String, Int?>,
+    val skillCoefficients: Map<String, Int?> = emptyMap(),
     val type4: Map<String, Boolean>,
     val coverFile: File?,
     val hasAudio: Boolean,
@@ -110,6 +111,7 @@ private fun parseEntry(dir: File): SongEntry? {
         versionName = json.optString("version_name", ""),
         charts = charts,
         levels = json.levelMap("levels"),
+        skillCoefficients = json.levelMap("skill_coefficients"),
         type4 = json.boolMap("type4"),
         coverFile = coverFile,
         hasAudio = audioName != null && File(dir, audioName).isFile,
@@ -269,6 +271,16 @@ private fun skinRelativePath(name: String): String? {
     if (parts.isEmpty() || parts.any { it == ".." || it == "." }) return null
     val file = parts.last()
     val parent = parts.getOrNull(parts.size - 2)
+    val anim = parts.lastIndexOf("anim")
+    if (anim >= 0) {
+        val tail = parts.drop(anim)
+        val accepted = when (tail.size) {
+            2 -> file.endsWith(".anim.json")
+            4 -> tail[1] == "textures" && file.endsWith(".png")
+            else -> false
+        }
+        return if (accepted) tail.joinToString("/") else null
+    }
     return when {
         file == "atlas.png" || file == "atlas.json" || file == "assets-manifest.json" -> file
         parent == "ui" && file.endsWith(".png") -> "ui/$file"

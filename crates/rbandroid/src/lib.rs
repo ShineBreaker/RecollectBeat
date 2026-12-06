@@ -14,6 +14,7 @@
 
 #[cfg(target_os = "android")]
 pub mod audio;
+mod collection;
 pub mod input;
 #[cfg(target_os = "android")]
 mod jni_bridge;

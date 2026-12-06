@@ -248,6 +248,8 @@ fun PlayScreen(
                         difficulty,
                         if (settings.dualPlay) DUAL_PLAYER_SIDE else resolvePlayerSide(settings.playerSide),
                         if (settings.dualPlay) 1.0f else settings.hiSpeed,
+                        context.filesDir.resolve("just_collection").path,
+                        false,
                     )
                 }
                     .getOrElse { "{\"ok\":false,\"error\":\"${it.message}\"}" }

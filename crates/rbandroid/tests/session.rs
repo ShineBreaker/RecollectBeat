@@ -45,6 +45,43 @@ fn state(session: &Session) -> serde_json::Value {
 }
 
 #[test]
+fn ready_plays_before_the_chart_clock_and_resumes_at_the_same_tick() {
+    let dir = write_song_dir("ready-motion");
+    let loaded = song::load_dir(&dir, "m").unwrap();
+    let mut session =
+        Session::with_ready(loaded, 0, 1.0, Box::new(SilentSink::new(48_000)), 30).unwrap();
+    assert_eq!(session.scene().ready_tick, None, "settings panel");
+    assert_eq!(session.scene().judge_line_center_percent, 100);
+    session.play(0);
+    session.advance(250_000_000);
+    let scene = session.scene();
+    assert_eq!((scene.ready_tick, scene.frame), (None, -150));
+    assert_eq!(
+        (
+            scene.judge_line_center_percent,
+            scene.judge_line_glow_percent
+        ),
+        (32, 32)
+    );
+    assert!(scene.notes.is_empty());
+    session.pause();
+    session.advance(6_250_000_000);
+    assert_eq!(session.scene().judge_line_center_percent, 32);
+    session.resume(6_250_000_000);
+    session.advance(6_820_000_000);
+    assert_eq!(session.scene().judge_line_center_percent, 100);
+    assert_eq!(session.scene().ready_tick, None);
+    session.advance(7_500_000_000);
+    assert_eq!(session.scene().ready_tick, Some(16));
+    session.advance(7_735_000_000);
+    assert_eq!(session.scene().ready_tick, None);
+    assert_eq!(session.scene().frame, -150);
+    session.advance(10_233_333_333);
+    assert!(session.chart_time().abs() < 1e-6);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn load_dir_reads_the_manifest_and_the_chart() {
     let dir = write_song_dir("load_dir_reads_the_manifest_and_the_chart");
     let loaded = song::load_dir(&dir, "m").unwrap();
@@ -72,8 +109,8 @@ fn session_runs_from_the_lead_in_to_the_end_on_the_monotonic_clock() {
     let early = state(&session);
     assert_eq!(
         early["t"].as_f64().unwrap(),
-        -2.0,
-        "chart time starts at -LEAD_S"
+        -5.917,
+        "serialized transport starts at step -355, rounded to milliseconds"
     );
     assert_eq!(early["gauge_max"], 500);
     for key in [
@@ -104,6 +141,27 @@ fn session_runs_from_the_lead_in_to_the_end_on_the_monotonic_clock() {
     let end = state(&session);
     assert!(end["ended"].as_bool().unwrap());
     assert!(!end["playing"].as_bool().unwrap());
+    assert_eq!(end["result_rate"], 0);
+    assert_eq!(end["result_rank"], "C");
+    let ended = clock.now_ns();
+    assert_eq!(session.result_animation(ended), Some((0, 0)));
+    assert_eq!(session.result_animation(ended + 16_666_666), Some((0, 0)));
+    assert_eq!(session.result_animation(ended + 16_666_667), Some((0, 1)));
+    assert_eq!(
+        session.result_animation(ended + 2_000_000_000),
+        Some((0, 120))
+    );
+    // The full-screen entrance holds frame zero during the transition. A
+    // short custom movie also finishes on its own final root frame.
+    assert_eq!(session.result_entrance_tick(99, 3), 0);
+    assert_eq!(session.result_entrance_tick(100, 3), 0);
+    assert_eq!(session.result_entrance_tick(101, 3), 1);
+    assert_eq!(session.result_entrance_tick(220, 3), 2);
+    session.skip_result_entrance(ended + 1_666_666_666);
+    assert_eq!(session.result_entrance_tick(100, 120), 0);
+    session.skip_result_entrance(ended + 1_666_666_667);
+    assert_eq!(session.result_entrance_tick(100, 120), 119);
+    assert_eq!(session.result_entrance_tick(100, 3), 2);
     let (objects, total, miss) = (
         end["objects"].as_u64().unwrap(),
         end["total"].as_u64().unwrap(),
@@ -119,6 +177,8 @@ fn session_runs_from_the_lead_in_to_the_end_on_the_monotonic_clock() {
         miss >= total,
         "no input: every local object missed: {miss} >= {total}"
     );
+    session.play(ended + 3_000_000_000);
+    assert!(session.result_animation(ended + 3_000_000_000).is_none());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -129,7 +189,7 @@ fn pause_freezes_the_chart_and_resume_continues_from_the_same_time() {
     let mut session = Session::new(loaded, 1, 1.0, Box::new(SilentSink::new(48_000))).unwrap();
     let clock = FakeClock(AtomicU64::new(0));
     session.play(clock.now_ns());
-    let now = clock.advance_ns(3_000_000_000);
+    let now = clock.advance_ns(((session::LEAD_S + 1.0) * 1e9).round() as u64);
     session.advance(now);
     let t = session.chart_time();
     assert!((t - 1.0).abs() < 1e-6, "one second into the chart: {t}");
@@ -197,6 +257,94 @@ fn touches_are_mapped_through_the_width_first_fit_and_judged_in_their_step() {
 }
 
 #[test]
+fn clock_correction_during_a_hold_preserves_contact_and_animation() {
+    let dir = write_song_dir("hold_clock_correction");
+    let loaded = song::load_dir(&dir, "m").unwrap();
+    let mut session = Session::new(loaded, 0, 1.0, Box::new(SilentSink::new(48_000))).unwrap();
+    session.set_surface(768, 1360);
+    session.play(0);
+    let arrival_ns = ((session::LEAD_S + session.arrival_time_s(2)) * 1e9).round() as i64;
+    let (x, y) = session.target_point(2);
+    session.push_touch(input::RawTouch {
+        pointer: 1,
+        action: input::TouchAction::Down,
+        x: x as f32,
+        y: y as f32,
+        event_time_ns: arrival_ns + 33_333_333,
+    });
+    let now = arrival_ns as u128 + 150_000_000;
+    let contact_age = |session: &Session| {
+        session
+            .scene()
+            .notes
+            .iter()
+            .find(|n| n.index == 2)
+            .unwrap()
+            .light_age
+    };
+    session.advance(now);
+    let held = contact_age(&session).expect("hold was hit");
+    let frame = session.scene().frame;
+    // A live calibration change feeds the same backwards chart clock sample
+    // as a delayed DAC anchor. The next display callback is 6 ms later.
+    session.set_user_offset_ms(40);
+    session.advance(now + 6_000_000);
+    assert_eq!(session.scene().frame, frame);
+    assert_eq!(contact_age(&session), Some(held));
+    session.advance(now + 80_000_000);
+    assert!(contact_age(&session).unwrap() > held);
+
+    session.advance(now + 30_000_000_000);
+    assert_eq!(session.phase(), Phase::Ended);
+    session.play(now + 31_000_000_000);
+    session.advance(now + 31_000_000_000);
+    assert_eq!(session.phase(), Phase::Playing);
+    assert!(session.chart_time() < 0.0);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn missed_hold_ticks_refresh_the_hud_until_the_skin_draws_that_grade() {
+    let dir = write_song_dir("missed_hold_hud");
+    let loaded = song::load_dir(&dir, "m").unwrap();
+    let mut session = Session::new(loaded, 0, 1.0, Box::new(SilentSink::new(48_000))).unwrap();
+    // Fixture note 2 is a 600 ms ordinary hold on chart side 0.
+    let arrival = session.arrival_time_s(2);
+    session.play(0);
+    let mut head_frame = None;
+    for offset in [13, 17] {
+        let time = session::LEAD_S + arrival + f64::from(offset) / 60.0;
+        session.advance((time * 1e9).round() as u128);
+        let hud = state(&session);
+        let caption = hud["judgements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["note"] == 2)
+            .expect("an ordinary hold MISS is visible in the fallback HUD");
+        assert_eq!(caption["grade"], "MISS");
+        let frame = caption["frame"].as_i64().unwrap();
+        if let Some(head) = head_frame {
+            assert!(frame > head, "the middle tick restarts the head caption");
+        }
+        head_frame = Some(frame);
+        let skinned: serde_json::Value = serde_json::from_str(
+            &session.state_json_for_hud(true, |grade| grade == rbsim::Grade::Miss),
+        )
+        .unwrap();
+        assert!(skinned["judgements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["grade"] != "MISS"));
+        assert_eq!(hud["miss"], skinned["miss"]);
+        assert_eq!(hud["counts_in_field"], false);
+        assert_eq!(skinned["counts_in_field"], true);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn stop_returns_to_ready() {
     let dir = write_song_dir("stop_returns_to_ready");
     let loaded = song::load_dir(&dir, "m").unwrap();
@@ -209,4 +357,48 @@ fn stop_returns_to_ready() {
     assert_eq!(session.phase(), Phase::Ready);
     assert_eq!(session.chart_time(), -session::LEAD_S);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn single_player_collection_reads_both_histories_and_retry_preserves_gains() {
+    let dir = write_song_dir("both-collection-records");
+    let paths = [dir.join("red.json"), dir.join("blue.json")];
+    let mut previous = [0; 2];
+    for side in [0u8, 1, 0, 1] {
+        let other = 1 - usize::from(side);
+        let idx = usize::from(side);
+        let mut stage = Session::new(
+            song::load_dir(&dir, "m").unwrap(),
+            side,
+            1.,
+            Box::new(SilentSink::new(48_000)),
+        )
+        .unwrap();
+        stage.set_surface(768, 1360);
+        stage.load_collection(paths[idx].clone(), Some(&paths[other]), false);
+        stage.play(0);
+        let note = stage.first_local_note().unwrap();
+        let (x, y) = stage.target_point(note);
+        let event_time_ns = ((session::LEAD_S + stage.arrival_time_s(note)) * 1e9).round() as i64;
+        stage.push_touch(input::RawTouch {
+            pointer: 1,
+            action: input::TouchAction::Down,
+            x: x as f32,
+            y: y as f32,
+            event_time_ns,
+        });
+        stage.advance(event_time_ns as u128 + 16_666_667);
+        stage.advance(120_000_000_000);
+        let hud = state(&stage);
+        let result = &hud["collection"];
+        assert_eq!(result["just"][idx], 1, "{hud}");
+        assert_eq!(result["just"][other], previous[other]);
+        assert_eq!(result["gained"], 1 - previous[idx]);
+        assert_eq!(
+            result["show_gain"],
+            previous[idx] == 0 && previous[other] > 0
+        );
+        previous[idx] = 1;
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }

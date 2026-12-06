@@ -1,13 +1,14 @@
 //! One play session: a loaded song, the playback cursor driven by the clock model, pointer
 //! input and the audio sink. Owned by the render thread; the JNI bridge only sends commands.
 //!
-//! Chart time runs from `-LEAD_S` (silence) to the chart end. Every touch is converted to chart
+//! Chart time runs from the silent lead-in to the chart end. Every touch is converted to chart
 //! time through the same clock model the cursor uses, so a touch is judged in the logic step in
 //! which it physically happened, not the one in which the render thread happened to read it.
 
 use rbsim::Grade;
 use rbtime::{Anchor, ClockModel, MonotonicNs};
 use rbviewer_core::layout::{playfield_to_logical_fit, Fit};
+use rbviewer_core::playback::{BUILTIN_READY_FRAMES, CHART_PREROLL_FRAMES, STAGE_ENTRY_FRAMES};
 use rbviewer_core::{
     Mode, Options, Playback, PointerAction, PointerEvent, PointerTracker, Scene, DEFAULT_SEED,
 };
@@ -15,8 +16,11 @@ use rbviewer_core::{
 use crate::input::{RawTouch, TouchAction};
 use crate::song::LoadedSong;
 
-/// Silence before the song starts; chart time is negative until then.
-pub const LEAD_S: f64 = 2.0;
+/// Default lead for a chart starting at or after the ordinary preroll. Imported
+/// READY clips and earlier chart onsets can give a session a different lead.
+pub const LEAD_S: f64 = (STAGE_ENTRY_FRAMES + BUILTIN_READY_FRAMES + CHART_PREROLL_FRAMES) as f64
+    / rbviewer_core::LOGIC_HZ;
+
 /// Arcade gauge ceiling (`rbsim::score` clamps to this value).
 pub const GAUGE_MAX: i32 = 500;
 
@@ -118,12 +122,28 @@ impl Default for SfxConfig {
     }
 }
 
+#[derive(Clone, Copy)]
+struct FinishedResult {
+    collection: Option<super::collection::CollectionResult>,
+    opponent_rate: rbsim::score::ResultRate,
+    rate: rbsim::score::ResultRate,
+    normal_clear: bool,
+    started_ns: MonotonicNs,
+    entrance_skipped: bool,
+}
+
+// 0x100c2e50 waits for the 40-step transition, then waits 60 more steps.
+pub(crate) const RESULT_ENTRANCE_LEAD: i32 = 40 + 60;
+
 pub struct Session {
     playback: Playback,
+    collection: Option<super::collection::SavedCollection>,
     tracker: PointerTracker,
     clock: ClockModel,
+    lead_s: f64,
     audio: Box<dyn AudioSink>,
     phase: Phase,
+    result: Option<FinishedResult>,
     surface: (u32, u32),
     /// Chart time from the clock model, including the lead-in that lies before the playable
     /// span (`Playback::advance_to` clamps its own cursor, so it cannot report this).
@@ -133,9 +153,8 @@ pub struct Session {
     /// Number of judgement events already scanned for sound triggers.
     sfx_cursor: usize,
     /// Active hold keeps keyed by note index: (frame the keep started, frame the body ends).
-    /// Drives both the keep loop sfx and the persistent KEEP caption. Approximation: the
-    /// original's exact keep-caption window is not established; this uses the successful-hold
-    /// interval from the head hit to the body end plus a small slack.
+    /// Drives keep loop sounds and the persistent switch caption. Ordinary hold captions
+    /// follow contact in the simulation, including release grace and late re-grabs.
     active_holds: std::collections::HashMap<usize, (i32, i32)>,
     /// Chart identity kept for the debug dump (the playback owns the chart itself).
     title: String,
@@ -188,6 +207,26 @@ impl Session {
         hi_speed: f32,
         audio: Box<dyn AudioSink>,
     ) -> Result<Session, String> {
+        Self::with_ready(loaded, player_side, hi_speed, audio, BUILTIN_READY_FRAMES)
+    }
+
+    pub fn with_ready(
+        loaded: LoadedSong,
+        player_side: u8,
+        hi_speed: f32,
+        audio: Box<dyn AudioSink>,
+        ready_frames: i32,
+    ) -> Result<Session, String> {
+        Self::with_audio(loaded, player_side, hi_speed, ready_frames, |_| audio)
+    }
+
+    pub fn with_audio(
+        loaded: LoadedSong,
+        player_side: u8,
+        hi_speed: f32,
+        ready_frames: i32,
+        make_audio: impl FnOnce(f64) -> Box<dyn AudioSink>,
+    ) -> Result<Session, String> {
         // Dual play (player_side 2) shows both halves — they are both touch-driven — and the
         // arcade dual rule locks HI-SPEED at 1x (docs/tech-profile.md).
         let dual = player_side == 2;
@@ -199,14 +238,23 @@ impl Session {
             hi_speed: if dual { 1.0 } else { hi_speed },
         };
         let mut playback = Playback::new(loaded.chart, options)?;
+        playback.set_ready_frames(ready_frames);
+        if let Some(difficulty) = crate::song::parse_difficulty(&loaded.summary.difficulty) {
+            playback.set_difficulty(difficulty);
+        }
         playback.advance_to(playback.first_time());
-        let clock = ClockModel::new(audio.sample_rate(), LEAD_S);
+        let lead_s = -playback.first_time();
+        let audio = make_audio(lead_s);
+        let clock = ClockModel::new(audio.sample_rate(), lead_s);
         Ok(Session {
             playback,
+            collection: None,
             tracker: PointerTracker::new(),
             clock,
+            lead_s,
             audio,
             phase: Phase::Ready,
+            result: None,
             surface: (1, 1),
             chart_t: None,
             telemetry: TouchTelemetry::default(),
@@ -219,6 +267,21 @@ impl Session {
         })
     }
 
+    pub fn load_collection(
+        &mut self,
+        path: std::path::PathBuf,
+        other: Option<&std::path::Path>,
+        enabled: bool,
+    ) {
+        match super::collection::SavedCollection::load(path, other, enabled, &self.playback) {
+            Ok(saved) => {
+                self.playback.set_collection_record(&saved.record, enabled);
+                self.collection = Some(saved);
+            }
+            Err(error) => log::warn!("cannot load Just Collection record: {error}"),
+        }
+    }
+
     pub fn set_surface(&mut self, width: u32, height: u32) {
         self.surface = (width.max(1), height.max(1));
     }
@@ -227,14 +290,22 @@ impl Session {
         self.phase
     }
 
+    pub fn player_side(&self) -> u8 {
+        self.playback.options().player_side
+    }
+
+    pub fn difficulty(&self) -> &str {
+        &self.difficulty
+    }
+
     /// Whether the opponent half is part of the presentation (dual play drives both halves).
     pub fn shows_opponent(&self) -> bool {
         self.playback.options().shows_opponent()
     }
 
-    /// Current chart time (seconds; negative during the lead-in). `-LEAD_S` before play.
+    /// Transport time in seconds, including the silent lead-in and any imported READY clip.
     pub fn chart_time(&self) -> f64 {
-        self.chart_t.unwrap_or(-LEAD_S)
+        self.chart_t.unwrap_or(-self.lead_s)
     }
 
     pub fn first_time(&self) -> f64 {
@@ -275,9 +346,11 @@ impl Session {
                 self.phase = Phase::Playing;
             }
             Phase::Ended => {
+                self.result = None;
                 self.playback.restart();
                 self.tracker.reset();
                 self.clock.reset();
+                self.chart_t = None;
                 self.sfx_cursor = 0;
                 self.active_holds.clear();
                 self.audio.release_all_sfx_loops();
@@ -301,7 +374,7 @@ impl Session {
         if self.phase != Phase::Paused {
             return;
         }
-        let chart_frames = ((self.chart_time() + LEAD_S) * f64::from(self.audio.sample_rate()))
+        let chart_frames = ((self.chart_time() + self.lead_s) * f64::from(self.audio.sample_rate()))
             .round()
             .max(0.0) as u64;
         let anchor = self.audio.resume(now_ns, chart_frames);
@@ -323,6 +396,7 @@ impl Session {
         self.active_holds.clear();
         self.chart_t = None;
         self.phase = Phase::Ready;
+        self.result = None;
     }
 
     /// Queue a decoded touch. Presses outside the playfield are ignored; releases are always
@@ -348,6 +422,9 @@ impl Session {
         else {
             return;
         };
+        if !self.playback.accepts_input_at(time_s) {
+            return;
+        }
         let action = match raw.action {
             TouchAction::Down => PointerAction::Down,
             TouchAction::Move => PointerAction::Move,
@@ -406,7 +483,7 @@ impl Session {
                 )
             })
         };
-        let events = self.playback.judgement_events().to_vec();
+        let events = self.playback.judgement_events();
         for event in events.iter().skip(self.sfx_cursor) {
             if event.player != 0 {
                 continue;
@@ -504,17 +581,85 @@ impl Session {
         let Some(t) = self.clock.chart_time(now_ns) else {
             return;
         };
+        // A DAC correction or a live offset change can cross a logic-step
+        // boundary backwards. Seeking would discard the player's input history.
+        // Keep the last presented step until the adjusted clock catches up.
+        if self.chart_t.is_some_and(|last| t < last) {
+            return;
+        }
         self.chart_t = Some(t);
         self.playback
             .advance_to_with_input(t, Some(&mut self.tracker));
         self.sound_new_judgements();
         if t >= self.playback.end_time() {
             self.phase = Phase::Ended;
+            self.result = self.playback.game_state().map(|state| FinishedResult {
+                collection: None,
+                rate: rbsim::score::ResultRate::from_achievement(state.achievement),
+                opponent_rate: rbsim::score::ResultRate::from_achievement(
+                    state.opponent_achievement,
+                ),
+                normal_clear: state.normal_clear,
+                started_ns: now_ns,
+                entrance_skipped: false,
+            });
+            if let Some(saved) = &mut self.collection {
+                match saved.finish(&self.playback) {
+                    Ok(collection) => {
+                        if let Some(result) = &mut self.result {
+                            result.collection = Some(collection);
+                        }
+                    }
+                    Err(error) => log::warn!("cannot save Just Collection record: {error}"),
+                }
+                self.playback
+                    .set_collection_record(&saved.record, saved.enabled);
+            }
         }
     }
 
     pub fn scene(&self) -> Scene {
-        self.playback.scene()
+        let mut scene = self.playback.scene_with_caption_rows(true);
+        if self.phase == Phase::Ready {
+            scene.ready_tick = None;
+            scene.background_alpha_percent = 100;
+            scene.judge_line_center_percent = 100;
+            scene.judge_line_glow_percent = 100;
+        }
+        scene
+    }
+
+    /// The result timeline keeps its own 60 Hz clock after chart playback stops.
+    pub fn result_animation(&self, now_ns: MonotonicNs) -> Option<(usize, i32)> {
+        let result = self.result?;
+        let tick = now_ns.saturating_sub(result.started_ns).saturating_mul(60) / 1_000_000_000;
+        Some((result.rate.rank(), tick.min(i32::MAX as u128) as i32))
+    }
+
+    pub fn opponent_result_rank(&self) -> usize {
+        self.result.map_or(0, |r| r.opponent_rate.rank())
+    }
+
+    /// K155: the ordinary result title uses the difficulty-adjusted clear gauge.
+    pub fn result_is_clear(&self) -> bool {
+        self.result.is_some_and(|result| result.normal_clear)
+    }
+
+    pub fn skip_result_entrance(&mut self, now_ns: MonotonicNs) {
+        if let (Some((_, tick)), Some(result)) =
+            (self.result_animation(now_ns), self.result.as_mut())
+        {
+            result.entrance_skipped |= tick >= RESULT_ENTRANCE_LEAD;
+        }
+    }
+
+    pub fn result_entrance_tick(&self, result_tick: i32, frames: usize) -> i32 {
+        let last = frames.saturating_sub(1).min(i32::MAX as usize) as i32;
+        if self.result.is_some_and(|r| r.entrance_skipped) {
+            last
+        } else {
+            (result_tick - RESULT_ENTRANCE_LEAD).clamp(0, last)
+        }
     }
 
     /// Full-fidelity snapshot for visual debugging: the playback inputs (they fully determine
@@ -566,6 +711,25 @@ impl Session {
 
     /// Snapshot for the HUD, in the JSON shape the Kotlin side parses.
     pub fn state_json(&self) -> String {
+        self.state_json_for_hud(false, |_| false)
+    }
+
+    pub fn state_json_for_hud(
+        &self,
+        counts_in_field: bool,
+        rendered: impl Fn(Grade) -> bool,
+    ) -> String {
+        self.state_json_for_field(counts_in_field, (false, false), [false; 4], 0, rendered)
+    }
+
+    pub(crate) fn state_json_for_field(
+        &self,
+        counts_in_field: bool,
+        (score_in_field, combo_in_field): (bool, bool),
+        [rank_art, record_art, title_art, rival_art]: [bool; 4],
+        entrance_frames: usize,
+        rendered: impl Fn(Grade) -> bool,
+    ) -> String {
         let state = self.playback.game_state();
         let counters = state.as_ref().map(|s| s.counters[0]).unwrap_or([0; 5]);
         // One head judgement per object; KEEP counts long-note ticks, not objects.
@@ -581,109 +745,96 @@ impl Session {
             .iter()
             .filter(|note| note.is_local())
             .count();
-        // Recent local head judgements for the judgement-text overlay. The Kotlin side anchors
-        // the text at the three judgement-line slots, so each entry carries the object's target
-        // slot x, not the hit position. The window covers one HUD poll (30 frames at 20 Hz);
-        // consumers deduplicate by (frame, note_index).
-        //
-        // Display mapping is an approximation: hits flash their grade, head/auto/tail misses
-        // flash MISS, and tick/point misses never flash — the original's exact text policy per
-        // event kind is not established (docs/tech-profile.md lists judgement windows only).
-        let frame_now = self.playback.frame();
-        let mut judgements: Vec<serde_json::Value> = self
-            .playback
-            .judgement_events()
+        // A caption slot lives on the chart clock for 30 steps (0x10148510).
+        // The presenter draws scored captions. A session without a surface can still report their text.
+        let captions: Vec<_> = self.playback.captions(true).collect();
+        let judgements: Vec<_> = captions
             .iter()
-            .filter(|event| event.player == 0)
-            .filter(|event| frame_now - event.frame < 30)
-            .filter_map(|event| {
-                use rbsim::EventKind;
-                let grade = match event.kind {
-                    EventKind::Hit => event.grade.as_str(),
-                    EventKind::HeadMiss | EventKind::AutoMiss | EventKind::TailMiss => "MISS",
-                    _ => return None,
-                };
-                let target = self
-                    .playback
-                    .runtime()
-                    .notes()
-                    .get(event.note_index)
-                    .map(|note| (note.target_point(), note.route_side));
-                let ((target_x, target_y), route_side) = target.unwrap_or(((-1, -1), 1));
-                if target_x < 0 {
+            .filter_map(|caption| {
+                let note = self.playback.runtime().note(caption.note);
+                if !note.is_local() || rendered(caption.grade) {
                     return None;
                 }
-                // The flash anchors at the judgement-line points, not at the object: outer-lane
-                // objects report at the nearest ring (the arcade's three circles sit at x =
-                // 128/384/640 mirrored per half). Lane-guide beams keep the object's true target.
-                let target_x = snap_to_judge_ring(target_x);
-                // The caption zone sits between the judgement line and the judgement-point
-                // rings. The client anchors inside it given both edges: the line and the aux
-                // (ring) line of the note's half — the target y alone is ambiguous because it
-                // equals the ring for top objects but the line itself for bottom ones.
-                let (line_y, aux_y) = self
-                    .playback
-                    .runtime()
-                    .notes()
-                    .get(event.note_index)
-                    .map(|note| {
-                        (
-                            note.geo.judge_line(route_side),
-                            note.geo.aux_line(route_side),
-                        )
-                    })
-                    .unwrap_or((target_y, target_y));
                 Some(serde_json::json!({
-                    "frame": event.frame,
-                    "note": event.note_index,
-                    "grade": grade,
-                    "x": target_x,
-                    "y": target_y,
-                    "line_y": line_y,
-                    "aux_y": aux_y,
-                }))
-            })
-            .collect();
-        // The arcade flashes one text per judgement point even when several objects are judged
-        // there on the same frame: later duplicates of the same (x, y, frame) drop. A repeat on
-        // a *later* frame is a separate flash and stays.
-        let mut seen_points = std::collections::HashSet::new();
-        judgements.retain(|entry| {
-            let key = (
-                entry["x"].as_i64(),
-                entry["y"].as_i64(),
-                entry["frame"].as_i64(),
-            );
-            seen_points.insert(key)
-        });
-        // Persistent KEEP captions for active holds (longs and switch longs): one per object,
-        // anchored at its judgement-ring slot like the grade flashes.
-        let keeps: Vec<serde_json::Value> = self
-            .active_holds
-            .keys()
-            .filter_map(|index| {
-                let note = self.playback.runtime().notes().get(*index)?;
-                let (target_x, target_y) = note.target_point();
-                Some(serde_json::json!({
-                    "note": index,
-                    "x": snap_to_judge_ring(target_x),
-                    "y": target_y,
+                    "frame": caption.frame,
+                    "note": caption.note,
+                    "grade": caption.grade.as_str(),
+                    "x": caption.ring_x(),
+                    "y": note.target_point().1,
                     "line_y": note.geo.judge_line(note.route_side),
                     "aux_y": note.geo.aux_line(note.route_side),
                 }))
             })
             .collect();
+        // Ordinary KEEP follows contact, which can disappear and restart without a scored
+        // event. The switch's persistent caption spans its alternating press/release phases.
+        let keeps: Vec<serde_json::Value> = self
+            .playback
+            .held_longs()
+            .chain(
+                self.active_holds
+                    .keys()
+                    .map(|&i| self.playback.runtime().note(i))
+                    .filter(|note| note.is_switch_long()),
+            )
+            .filter(|note| {
+                !captions
+                    .iter()
+                    .any(|c| c.grade == Grade::Keep && c.note == note.index)
+            })
+            .map(|note| {
+                let (target_x, target_y) = note.target_point();
+                serde_json::json!({
+                    "note": note.index,
+                    "x": snap_to_judge_ring(target_x),
+                    "y": target_y,
+                    "line_y": note.geo.judge_line(note.route_side),
+                    "aux_y": note.geo.aux_line(note.route_side),
+                })
+            })
+            .collect();
+        // 0x1015fd60 writes two independent result records. Dual play aggregates
+        // both chart halves into player zero and has no separate rival result.
+        let rival = self.result.zip(state.as_ref()).filter(|_| self.player_side() != 2)
+            .map(|(r, s)| serde_json::json!({
+                "score": s.score_target[1], "max_combo": s.max_combo[1],
+                "judgement_units": s.judgement_units[1], "reflec_launches": s.reflec_launches[1],
+                "reflec_limit": s.reflec_limit[1], "counters": s.counters[1],
+                "rate": r.opponent_rate.basis_points(), "rank": r.opponent_rate.rank_name(),
+                "rank_art": rival_art,
+            }));
         serde_json::json!({
+            "collection": self.result.and_then(|r| r.collection),
             "phase": self.phase,
             "playing": self.phase == Phase::Playing,
             "ended": self.phase == Phase::Ended,
             "t": (self.chart_time() * 1000.0).round() / 1000.0,
             "frame": self.playback.frame(),
-            "score": state.as_ref().map(|s| s.score[0]).unwrap_or(0),
+            "score": state.as_ref().map_or(0, |s| s.score_target[0]),
             "combo": state.as_ref().map(|s| s.combo[0]).unwrap_or(0),
             "max_combo": state.as_ref().map(|s| s.max_combo[0]).unwrap_or(0),
+            "judgement_units": state.as_ref().map_or(0, |s| s.judgement_units[0]),
+            "reflec_launches": state.as_ref().map_or(0, |s| s.reflec_launches[0]),
+            "reflec_limit": state.as_ref().map_or(0, |s| s.reflec_limit[0]),
             "gauge": state.as_ref().map(|s| s.gauge[0]).unwrap_or(0),
             "gauge_max": GAUGE_MAX,
+            "achievement": state.as_ref().map_or(0.0, |s| s.achievement),
+            "result_rate": self.result.map(|r| r.rate.basis_points()),
+            "result_rank": self.result.map(|r| r.rate.rank_name()),
+            "result_rank_art": rank_art,
+            "result_side": self.player_side(),
+            "rival": rival,
+            "result_record_art": record_art,
+            "result_title_art": title_art,
+            "result_start_ns": self.result.map(|r| r.started_ns as u64),
+            "result_entrance_frames": entrance_frames,
+            "result_entrance_lead": RESULT_ENTRANCE_LEAD,
+            "result_entrance_skipped": self.result.is_some_and(|r| r.entrance_skipped),
+            "counts_in_field": counts_in_field,
+            "score_in_field": score_in_field,
+            "combo_in_field": combo_in_field,
+            "display_score": state.as_ref().map_or(0, |s| s.display_score[0]),
+            "normal_clear": state.as_ref().is_some_and(|s| s.normal_clear),
             "just": counters[Grade::Just.index()],
             "great": counters[Grade::Great.index()],
             "good": counters[Grade::Good.index()],

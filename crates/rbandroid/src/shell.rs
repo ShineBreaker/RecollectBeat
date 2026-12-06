@@ -9,7 +9,7 @@ use std::fs::File;
 use std::io::{pipe, Read, Write};
 use std::mem::ManuallyDrop;
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
@@ -20,7 +20,7 @@ use ndk::looper::{FdEvent, ThreadLooper};
 use ndk::native_window::NativeWindow;
 use ndk_sys::{AChoreographer, AChoreographer_getInstance, AChoreographer_postFrameCallback64};
 use rbaudio::Pcm;
-use rbrender::Renderer;
+use rbrender::{animation::Role, Renderer};
 use rbtime::{MonotonicClock, SystemMonotonic};
 use rbviewer_core::Scene;
 
@@ -34,6 +34,15 @@ use crate::song::LoadedSong;
 pub enum Command {
     /// Present to this window from now on; `None` releases the current one (surface destroyed).
     SetSurface(Option<NativeWindow>),
+    SetResultSurface(usize, i64, Option<NativeWindow>),
+    SetCardSurface {
+        id: i64,
+        slot: i32,
+        playing: bool,
+        origin: u128,
+        window: Option<NativeWindow>,
+    },
+    SkipResultEntrance,
     /// Replace the session (boxed: the chart dwarfs the other variants). The song PCM (if any)
     /// was decoded on the calling thread; the audio sink is opened here, on the render thread,
     /// because the output stream never leaves it.
@@ -49,8 +58,12 @@ pub enum Command {
     SetSfxConfig(session::SfxConfig),
     /// Note object scale (renderer-only, never judgement).
     SetObjectScale(f32),
+    SetCaptionLayout(f32, f32),
     /// Classic vs flat simultaneous-press ring.
     SetMultiFxClassic(bool),
+    SetHitStyles([bool; 2]),
+    SetBackgroundStyle(u32),
+    SetFrameStyle(u32),
     /// Lane-guide beams announcing incoming objects per judgement slot.
     SetLaneGuide(bool),
     SetBeam {
@@ -59,6 +72,7 @@ pub enum Command {
     },
     /// Decoded note/judgement skin; applies immediately and to every future presenter.
     SetSkin(Box<crate::skin::DecodedSkin>),
+    Animations(Arc<rbrender::animation::AnimationAssets>),
     /// Build the full debug snapshot on the render thread (it owns the session and the
     /// presenter) and send it back over the attached channel.
     DebugDump(Sender<String>),
@@ -66,6 +80,9 @@ pub enum Command {
 
 /// Payload of [`Command::LoadSong`].
 pub struct LoadSong {
+    pub record_path: std::path::PathBuf,
+    pub other_record: Option<std::path::PathBuf>,
+    pub collection_enabled: bool,
     pub loaded: LoadedSong,
     pub player_side: u8,
     pub hi_speed: f32,
@@ -88,6 +105,7 @@ static SHELL: OnceLock<Shell> = OnceLock::new();
 /// Latest decoded skin, applied to the presenter and to any presenter built later
 /// (surface rotation/recreation rebuilds the renderer). Written once at startup in practice.
 static SKIN: Mutex<Option<Arc<DecodedSkin>>> = Mutex::new(None);
+static ANIMATIONS: Mutex<Option<Arc<rbrender::animation::AnimationAssets>>> = Mutex::new(None);
 
 /// Decoded judgement sounds. JNI writes entries; sinks read them when a judgement fires.
 /// One bank per process: sinks hold an `Arc` to it, so installs need no command round-trip.
@@ -116,7 +134,11 @@ impl Default for VisualConfig {
     fn default() -> Self {
         Self {
             object_scale: 1.0,
+            caption_layout: (1.0, 0.5),
             multi_fx_classic: false,
+            alternate_hits: [false; 2],
+            background_style: 0,
+            frame_style: 0,
             lane_guide: true,
             beam_enabled: true,
             beam_color: [1.0, 0.78, 0.20],
@@ -127,7 +149,11 @@ impl Default for VisualConfig {
 #[derive(Clone, Copy)]
 pub struct VisualConfig {
     pub object_scale: f32,
+    pub caption_layout: (f32, f32),
     pub multi_fx_classic: bool,
+    pub alternate_hits: [bool; 2],
+    pub background_style: u32,
+    pub frame_style: u32,
     pub lane_guide: bool,
     pub beam_enabled: bool,
     pub beam_color: [f32; 3],
@@ -135,7 +161,11 @@ pub struct VisualConfig {
 
 static VISUAL_CONFIG: Mutex<VisualConfig> = Mutex::new(VisualConfig {
     object_scale: 1.0,
+    caption_layout: (1.0, 0.5),
     multi_fx_classic: false,
+    alternate_hits: [false; 2],
+    background_style: 0,
+    frame_style: 0,
     lane_guide: true,
     beam_enabled: true,
     beam_color: [1.0, 0.78, 0.20],
@@ -147,8 +177,17 @@ fn install_visual_config(presenter: &mut Presenter) {
     presenter.renderer.set_object_scale(config.object_scale);
     presenter
         .renderer
+        .set_caption_layout(config.caption_layout.0, config.caption_layout.1);
+    presenter
+        .renderer
         .set_multi_fx_classic(config.multi_fx_classic);
     presenter.renderer.set_lane_guide(config.lane_guide);
+    let [lower, upper] = config.alternate_hits;
+    presenter.renderer.set_hit_styles(lower, upper);
+    presenter
+        .renderer
+        .set_background_style(config.background_style);
+    presenter.renderer.set_frame_style(config.frame_style);
 }
 
 fn install_skin(presenter: &mut Presenter) {
@@ -166,7 +205,7 @@ fn install_skin(presenter: &mut Presenter) {
     }
 }
 /// Set from the choreographer callback (same thread, inside the poll); the loop renders on it.
-static FRAME_DUE: AtomicBool = AtomicBool::new(false);
+static FRAME_TIME_NS: AtomicI64 = AtomicI64::new(-1);
 
 /// Starts the render thread once per process. Later calls are no-ops.
 pub fn init() {
@@ -229,18 +268,100 @@ pub fn send(command: Command) -> bool {
     (&shell.wake).write_all(&byte).is_ok()
 }
 
-extern "C" fn frame_callback(_frame_time_nanos: i64, _data: *mut core::ffi::c_void) {
-    FRAME_DUE.store(true, Ordering::SeqCst);
+extern "C" fn frame_callback(frame_time_nanos: i64, _data: *mut core::ffi::c_void) {
+    FRAME_TIME_NS.store(frame_time_nanos, Ordering::Relaxed);
 }
+
+// Order is shared with ResultSlot in the Android UI.
+const ENTRANCE: usize = 4;
+const RESULT_SURFACES: usize = ENTRANCE + 1;
 
 /// What the render thread currently presents to. Dropped before the window reference is released.
 struct Presenter {
+    movies: [Option<(rbrender::MovieSurface, NativeWindow)>; RESULT_SURFACES],
+    movie_failed: [bool; RESULT_SURFACES],
+    instance: wgpu::Instance,
     renderer: Renderer,
     window: NativeWindow,
     width: u32,
     height: u32,
     /// A choreographer callback is outstanding; none is posted until it fires.
     posted: bool,
+}
+
+/// The caller must keep an acquired native window alive until the returned surface drops.
+unsafe fn window_surface(
+    instance: &wgpu::Instance,
+    window: &NativeWindow,
+) -> Result<wgpu::Surface<'static>, String> {
+    let target = wgpu::SurfaceTargetUnsafe::RawHandle {
+        raw_display_handle: Some(wgpu::rwh::RawDisplayHandle::Android(
+            wgpu::rwh::AndroidDisplayHandle::new(),
+        )),
+        raw_window_handle: wgpu::rwh::RawWindowHandle::AndroidNdk(
+            wgpu::rwh::AndroidNdkWindowHandle::new(window.ptr().cast()),
+        ),
+    };
+    unsafe { instance.create_surface_unsafe(target) }.map_err(|e| format!("surface: {e}"))
+}
+
+/// Visible cards share the menu GPU and the cabinet's 80-step clock (K188).
+/// The surface must drop before its native window.
+struct CardWindow {
+    movie: Option<rbrender::MovieSurface>,
+    window: NativeWindow,
+    role: Role,
+    playing: bool,
+    last: Option<(i32, u32, u32)>,
+}
+impl CardWindow {
+    fn new(window: NativeWindow, role: Role, playing: bool) -> Self {
+        Self {
+            movie: None,
+            window,
+            role,
+            playing,
+            last: None,
+        }
+    }
+
+    fn reset(&mut self) {
+        self.movie = None;
+        self.last = None;
+    }
+
+    fn present(&mut self, p: &Presenter, tick: i32) -> Result<(), String> {
+        let w = self.window.width().max(1) as u32;
+        let h = self.window.height().max(1) as u32;
+        let step = if self.role == Role::CardSelect {
+            tick
+        } else if self.playing {
+            tick % 80
+        } else {
+            0
+        };
+        if self.last == Some((step, w, h)) {
+            return Ok(());
+        }
+        if self.movie.is_none() {
+            let surface = unsafe { window_surface(&p.instance, &self.window) }?;
+            self.movie = Some(rbrender::MovieSurface::new(&p.renderer, surface, w, h)?);
+        }
+        if let Some(movie) = self.movie.as_mut() {
+            // Static cards also retry a missed acquisition on the next vsync.
+            if movie.present(
+                &p.renderer,
+                self.role,
+                step,
+                w,
+                h,
+                rbviewer_core::Difficulty::Basic,
+            )? {
+                self.last = Some((step, w, h));
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Presenter {
@@ -251,22 +372,8 @@ impl Presenter {
             backends: wgpu::Backends::VULKAN | wgpu::Backends::GL,
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
-        // An `ANativeWindow` carries no display handle, and `ndk::NativeWindow` only implements
-        // `HasWindowHandle`; wgpu-core refuses a surface that has no display handle from either
-        // the instance or the target, so the Android empty marker is supplied explicitly. SAFETY:
-        // the raw window handle must outlive the surface — `Presenter` keeps `window` alive and
-        // drops `renderer` first. The surface is claimed for `'static` because the presenter, not
-        // a borrow, owns the window.
-        let target = wgpu::SurfaceTargetUnsafe::RawHandle {
-            raw_display_handle: Some(wgpu::rwh::RawDisplayHandle::Android(
-                wgpu::rwh::AndroidDisplayHandle::new(),
-            )),
-            raw_window_handle: wgpu::rwh::RawWindowHandle::AndroidNdk(
-                wgpu::rwh::AndroidNdkWindowHandle::new(window.ptr().cast()),
-            ),
-        };
-        let surface = unsafe { instance.create_surface_unsafe(target) }
-            .map_err(|e| format!("surface: {e}"))?;
+        // The renderer is dropped before its acquired native window.
+        let surface = unsafe { window_surface(&instance, &window) }?;
         let mut renderer =
             Renderer::new(&instance, surface, width, height).map_err(|e| e.to_string())?;
         // Phones are always wider than the 768x1360 field aspect: width-first fit keeps the
@@ -279,6 +386,9 @@ impl Presenter {
             height
         );
         Ok(Presenter {
+            movies: std::array::from_fn(|_| None),
+            movie_failed: [false; RESULT_SURFACES],
+            instance,
             renderer,
             window,
             width,
@@ -287,12 +397,48 @@ impl Presenter {
         })
     }
 
+    fn set_result_surface(&mut self, slot: usize, window: Option<&NativeWindow>) {
+        self.movies[slot] = None;
+        let Some(window) = window else { return };
+        // The tuple owns a window reference and drops its surface first.
+        let result = unsafe { window_surface(&self.instance, window) }.and_then(|surface| {
+            rbrender::MovieSurface::new(
+                &self.renderer,
+                surface,
+                window.width().max(1) as u32,
+                window.height().max(1) as u32,
+            )
+        });
+        match result {
+            Ok(movie) => {
+                self.movies[slot] = Some((movie, window.clone()));
+                self.movie_failed[slot] = false;
+            }
+            Err(e) => {
+                self.movie_failed[slot] = true;
+                error!("result surface: {e}");
+            }
+        }
+    }
+
+    fn attach_session(&mut self, session: &mut Session) {
+        let (width, height) = self.size();
+        session.set_surface(width, height);
+        // BASIC/MEDIUM have only the outer two rings (docs/ui-design.md).
+        let rings = match session.difficulty() {
+            "b" | "m" => vec![128.0, 640.0],
+            _ => vec![128.0, 384.0, 640.0],
+        };
+        self.renderer.set_ring_xs(rings);
+        self.renderer.set_player_side(session.player_side());
+    }
+
     fn post_frame(&mut self, choreographer: *mut AChoreographer) {
         if self.posted {
             return;
         }
         // SAFETY: `choreographer` is the process-lifetime instance obtained on this thread; the
-        // callback only flips a static flag and reads no pointer state.
+        // callback only publishes the frame timestamp and reads no pointer state.
         unsafe {
             AChoreographer_postFrameCallback64(
                 choreographer,
@@ -342,8 +488,15 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
     let monotonic = SystemMonotonic;
     let mut presenter: Option<Presenter> = None;
     let mut session: Option<Session> = None;
+    let mut card: Option<(i64, Presenter, u128)> = None;
+    let mut plates = std::collections::BTreeMap::<i64, CardWindow>::new();
+    let mut result_windows: [Option<(i64, NativeWindow)>; RESULT_SURFACES] =
+        std::array::from_fn(|_| None);
     loop {
-        match presenter.as_mut() {
+        match presenter
+            .as_mut()
+            .or_else(|| card.as_mut().map(|(_, p, _)| p))
+        {
             Some(current) => {
                 if !choreographer.is_null() {
                     current.post_frame(choreographer);
@@ -363,7 +516,21 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                     presenter = match Presenter::new(window) {
                         Ok(mut current) => {
                             install_skin(&mut current);
+                            if let Some(asset) =
+                                ANIMATIONS.lock().ok().and_then(|guard| guard.clone())
+                            {
+                                if let Err(message) =
+                                    current.renderer.set_animation_layers(&asset, |role| {
+                                        !Role::CARD_MOVIES.contains(&role)
+                                    })
+                                {
+                                    error!("animation rejected: {message}");
+                                }
+                            }
                             install_visual_config(&mut current);
+                            for (i, entry) in result_windows.iter().enumerate() {
+                                current.set_result_surface(i, entry.as_ref().map(|(_, w)| w));
+                            }
                             Some(current)
                         }
                         Err(message) => {
@@ -371,9 +538,73 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                             None
                         }
                     };
-                    if let (Some(current), Some(active)) = (presenter.as_ref(), session.as_mut()) {
-                        let (width, height) = current.size();
-                        active.set_surface(width, height);
+                    if let (Some(current), Some(active)) = (presenter.as_mut(), session.as_mut()) {
+                        current.attach_session(active);
+                    }
+                }
+                Ok(Command::SetCardSurface {
+                    id,
+                    slot: -1,
+                    origin,
+                    window,
+                    ..
+                }) => {
+                    if let Some(window) = window {
+                        let assets = ANIMATIONS.lock().ok().and_then(|guard| guard.clone());
+                        match Presenter::new(window).and_then(|mut p| {
+                            p.renderer.enable_transparent_surface()?;
+                            if let Some(assets) = assets {
+                                p.renderer.set_animation_layers(&assets, |role| {
+                                    Role::CARD_MOVIES.contains(&role)
+                                })?;
+                            }
+                            Ok(p)
+                        }) {
+                            Ok(p) => card = Some((id, p, origin)),
+                            Err(e) => {
+                                error!("menu renderer: {e}");
+                                card = None;
+                            }
+                        }
+                    } else if card.as_ref().is_some_and(|(active, _, _)| *active == id) {
+                        card = None;
+                    } else {
+                        continue;
+                    }
+                    for plate in plates.values_mut() {
+                        plate.reset();
+                    }
+                }
+                Ok(Command::SetCardSurface {
+                    id,
+                    slot,
+                    playing,
+                    window,
+                    ..
+                }) => {
+                    if let Some(window) = window {
+                        if let Some(&role) = Role::CARD_MOVIES.get(slot as usize) {
+                            plates.insert(id, CardWindow::new(window, role, playing));
+                        }
+                    } else {
+                        plates.remove(&id);
+                    }
+                }
+                Ok(Command::SetResultSurface(slot, owner, window)) => {
+                    let Some(entry) = result_windows.get_mut(slot) else {
+                        continue;
+                    };
+                    if window.is_none() && !entry.as_ref().is_some_and(|(id, _)| *id == owner) {
+                        continue;
+                    }
+                    *entry = window.map(|w| (owner, w));
+                    if let Some(current) = presenter.as_mut() {
+                        current.set_result_surface(slot, entry.as_ref().map(|(_, w)| w));
+                    }
+                }
+                Ok(Command::SkipResultEntrance) => {
+                    if let Some(active) = session.as_mut() {
+                        active.skip_result_entrance(monotonic.now_ns());
                     }
                 }
                 Ok(Command::SetSurface(None)) => {
@@ -384,6 +615,9 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                 Ok(Command::LoadSong(load)) => {
                     let LoadSong {
                         loaded,
+                        record_path,
+                        other_record,
+                        collection_enabled,
                         player_side,
                         hi_speed,
                         pcm,
@@ -391,7 +625,16 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                     if let Some(active) = session.as_mut() {
                         active.stop();
                     }
-                    let audio = audio::sink_for(pcm, session::LEAD_S, sfx_bank());
+                    let ready_frames = ANIMATIONS
+                        .lock()
+                        .ok()
+                        .and_then(|assets| {
+                            assets
+                                .as_ref()?
+                                .get(&rbrender::animation::Role::Ready)
+                                .map(|ready| ready.animation.frame_count() as i32)
+                        })
+                        .unwrap_or(rbviewer_core::playback::BUILTIN_READY_FRAMES);
                     let audio_file = loaded
                         .audio_path
                         .as_deref()
@@ -406,27 +649,18 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                         "notes": loaded.summary.notes,
                         "duration_s": loaded.summary.duration_s,
                     });
-                    // Ring count follows the original difficulty split (docs/ui-design.md):
-                    // BASIC/MEDIUM two outer rings, HARD/WHITE HARD all three. The key, not the
-                    // level number, decides — community charts carry no reliable ring metadata.
-                    let two_ring = matches!(loaded.summary.difficulty.as_str(), "b" | "m");
-                    let ring_xs = if two_ring {
-                        vec![128.0, 640.0]
-                    } else {
-                        vec![128.0, 384.0, 640.0]
-                    };
-                    // Judgement-line palette follows the chart side the player is on: blue-side
-                    // solo play turns the lower (local) line blue, red-side keeps it pink. Dual
-                    // always runs the versus layout (upper blue / lower pink).
-                    let lower_red = player_side != 0;
-                    match Session::new(loaded, player_side, hi_speed, audio) {
+                    match Session::with_audio(loaded, player_side, hi_speed, ready_frames, |lead| {
+                        audio::sink_for(pcm, lead, sfx_bank())
+                    }) {
                         Ok(mut fresh) => {
+                            fresh.load_collection(
+                                record_path,
+                                other_record.as_deref(),
+                                collection_enabled,
+                            );
                             fresh.set_sfx_config(sfx_config());
                             if let Some(current) = presenter.as_mut() {
-                                let (width, height) = current.size();
-                                fresh.set_surface(width, height);
-                                current.renderer.set_ring_xs(ring_xs);
-                                current.renderer.set_half_red(false, lower_red);
+                                current.attach_session(&mut fresh);
                             }
                             info!("song loaded: {}", summary);
                             session = Some(fresh);
@@ -472,12 +706,45 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                         current.renderer.set_object_scale(scale);
                     }
                 }
+                Ok(Command::SetCaptionLayout(scale, position)) => {
+                    if let Ok(mut guard) = VISUAL_CONFIG.lock() {
+                        guard.caption_layout = (scale, position);
+                    }
+                    if let Some(current) = presenter.as_mut() {
+                        current.renderer.set_caption_layout(scale, position);
+                    }
+                }
                 Ok(Command::SetMultiFxClassic(classic)) => {
                     if let Ok(mut guard) = VISUAL_CONFIG.lock() {
                         guard.multi_fx_classic = classic;
                     }
                     if let Some(current) = presenter.as_mut() {
                         current.renderer.set_multi_fx_classic(classic);
+                    }
+                }
+                Ok(Command::SetHitStyles(styles)) => {
+                    if let Ok(mut guard) = VISUAL_CONFIG.lock() {
+                        guard.alternate_hits = styles;
+                    }
+                    if let Some(current) = presenter.as_mut() {
+                        let [lower, upper] = styles;
+                        current.renderer.set_hit_styles(lower, upper);
+                    }
+                }
+                Ok(Command::SetBackgroundStyle(style)) => {
+                    if let Ok(mut guard) = VISUAL_CONFIG.lock() {
+                        guard.background_style = style;
+                    }
+                    if let Some(current) = presenter.as_mut() {
+                        current.renderer.set_background_style(style);
+                    }
+                }
+                Ok(Command::SetFrameStyle(style)) => {
+                    if let Ok(mut guard) = VISUAL_CONFIG.lock() {
+                        guard.frame_style = style;
+                    }
+                    if let Some(current) = presenter.as_mut() {
+                        current.renderer.set_frame_style(style);
                     }
                 }
                 Ok(Command::SetLaneGuide(enabled)) => {
@@ -505,6 +772,31 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                     }
                     if let Some(active) = session.as_mut() {
                         active.set_sfx_config(config);
+                    }
+                }
+                Ok(Command::Animations(asset)) => {
+                    if let Some(current) = presenter.as_mut() {
+                        if let Err(message) = current
+                            .renderer
+                            .set_animation_layers(&asset, |role| !Role::CARD_MOVIES.contains(&role))
+                        {
+                            error!("animation rejected: {message}");
+                            continue;
+                        }
+                    }
+                    if let Some((_, p, _)) = card.as_mut() {
+                        if let Err(e) = p
+                            .renderer
+                            .set_animation_layers(&asset, |role| Role::CARD_MOVIES.contains(&role))
+                        {
+                            error!("selection animation rejected: {e}");
+                        }
+                        for plate in plates.values_mut() {
+                            plate.reset();
+                        }
+                    }
+                    if let Ok(mut guard) = ANIMATIONS.lock() {
+                        *guard = Some(asset);
                     }
                 }
                 Ok(Command::SetSkin(decoded)) => {
@@ -558,6 +850,9 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                         "visual": {
                             "object_scale": visual.object_scale,
                             "multi_fx_classic": visual.multi_fx_classic,
+                            "alternate_hits": visual.alternate_hits,
+                            "background_style": visual.background_style,
+                            "frame_style": visual.frame_style,
                             "lane_guide": visual.lane_guide,
                         },
                         "skin_loaded": skin_loaded,
@@ -573,15 +868,86 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
             }
         }
 
-        if FRAME_DUE.swap(false, Ordering::SeqCst) {
+        if let Ok(frame_time) = u128::try_from(FRAME_TIME_NS.swap(-1, Ordering::Relaxed)) {
+            if let Some((_, p, start)) = card.as_mut() {
+                p.posted = false;
+                let tick = (frame_time.saturating_sub(*start) * 60 / 1_000_000_000)
+                    .min(i32::MAX as u128) as i32;
+                plates.retain(|_, plate| match plate.present(p, tick) {
+                    Ok(()) => true,
+                    Err(e) => {
+                        error!("menu movie: {e}");
+                        false
+                    }
+                });
+            }
             if let (Some(current), Some(active)) = (presenter.as_mut(), session.as_mut()) {
                 current.posted = false;
                 let (width, height) = current.size();
                 active.set_surface(width, height);
-                active.advance(monotonic.now_ns());
-                current.render(Some(&active.scene()), active.shows_opponent());
+                // Frame time and DAC anchors share CLOCK_MONOTONIC. Sampling the
+                // looper after dispatch can cross a 60 Hz boundary (K153).
+                active.advance(frame_time);
+                let scene = active.scene();
+                let rows = scene.score_readouts[0]
+                    .map_or((false, false), |v| current.renderer.score_rows(v.unbroken));
+                current.render(Some(&scene), active.shows_opponent());
+                let mut available = [false; ENTRANCE];
+                let mut entrance_frames = 0;
+                if let Some((rank, tick)) = active.result_animation(frame_time) {
+                    let (title, entrance) = if active.result_is_clear() {
+                        (Role::ResultClearTitle, Role::ResultClearEntrance)
+                    } else {
+                        (Role::ResultFailedTitle, Role::ResultFailedEntrance)
+                    };
+                    let roles = [
+                        Role::RESULT_RANKS[rank],
+                        Role::NewRecord,
+                        title,
+                        Role::RESULT_RANKS[active.opponent_result_rank()],
+                        entrance,
+                    ];
+                    for (slot, role) in roles.into_iter().enumerate() {
+                        if current.movie_failed[slot] || !current.renderer.has_animation(role) {
+                            continue;
+                        }
+                        let frame = if slot == ENTRANCE {
+                            entrance_frames = current.renderer.animation_frames(role);
+                            active.result_entrance_tick(tick, entrance_frames)
+                        } else {
+                            tick
+                        };
+                        if let Some((movie, window)) = current.movies[slot].as_mut() {
+                            if let Err(e) = movie.present(
+                                &current.renderer,
+                                role,
+                                frame,
+                                window.width().max(1) as u32,
+                                window.height().max(1) as u32,
+                                scene.difficulty,
+                            ) {
+                                error!("result movie {slot}: {e}");
+                                current.movie_failed[slot] = true;
+                                current.movies[slot] = None;
+                                if slot == ENTRANCE {
+                                    entrance_frames = 0;
+                                }
+                                continue;
+                            }
+                        }
+                        if let Some(flag) = available.get_mut(slot) {
+                            *flag = true;
+                        }
+                    }
+                }
                 if let Ok(mut guard) = state.lock() {
-                    *guard = active.state_json();
+                    *guard = active.state_json_for_field(
+                        current.renderer.draws_judge_counts(),
+                        rows,
+                        available,
+                        entrance_frames,
+                        |grade| current.renderer.draws_caption(grade),
+                    );
                 }
             } else if let Some(current) = presenter.as_mut() {
                 current.posted = false;

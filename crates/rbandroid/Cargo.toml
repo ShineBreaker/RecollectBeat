@@ -24,6 +24,9 @@ serde_json = "1"
 # Decodes the atlas PNG asset once at startup; pure Rust, no platform dependency.
 png = "0.18"
 
+[dev-dependencies]
+rbrender = { path = "../rbrender" }
+
 [target.'cfg(target_os = "android")'.dependencies]
 rbaudio = { path = "../rbaudio" }
 rbrender = { path = "../rbrender" }
