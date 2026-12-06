@@ -98,16 +98,19 @@ pub enum Role {
     CardBaseMedium,
     CardBaseHard,
     CardBaseWhite,
+    SelectDifficultyLight,
+    ResultDifficultyLight,
 }
 
 use Role::*;
 impl Role {
-    pub const CARD_MOVIES: [Role; 5] = [
+    pub const MENU_MOVIES: [Role; 6] = [
         CardSelect,
         CardBaseBasic,
         CardBaseMedium,
         CardBaseHard,
         CardBaseWhite,
+        SelectDifficultyLight,
     ];
     pub const RESULT_RANKS: [Role; 7] = [RankC, RankB, RankA, RankAA, RankAAA, RankAAAPlus, RankS];
     pub(crate) const STAGE_FRAMES: [Role; 6] = [Frame1, Frame2, Frame3, Frame4, Frame5, Frame6];
@@ -176,6 +179,8 @@ pub const BINDINGS: &[(Role, &str, &str)] = &[
     (CardBaseMedium, "music", "card_base_m"),
     (CardBaseHard, "music", "card_base_h"),
     (CardBaseWhite, "music", "card_base_wh"),
+    (SelectDifficultyLight, "music", "main_dif_select_eff"),
+    (ResultDifficultyLight, "result", "main_dif_select_eff"),
     (NewRecord, "result", "newrecord"),
     (RankC, "result", "result_rank_l_00"),
     (RankB, "result", "result_rank_l_01"),
@@ -345,10 +350,21 @@ pub fn compile_archive(json: &str, archive: &str) -> Result<CompiledArchive, Str
     } else {
         None
     };
+    let panels: &[&str] = match archive {
+        "result" => &[
+            "result",
+            "music_main",
+            "result_score_00",
+            "result_score_01",
+            "music_main_dif",
+        ],
+        "music" => &["main", "main_dif"],
+        _ => &[],
+    };
     Ok(CompiledArchive {
-        result_layouts: ["result", "music_main", "result_score_00", "result_score_01"]
-            .into_iter()
-            .filter(|_| archive == "result")
+        result_layouts: panels
+            .iter()
+            .copied()
             .filter_map(|name| package.scene(name).map(|scene| (name, scene)))
             .map(|(name, scene)| Ok::<_, String>((name, ScorePanel::read(scene)?)))
             .collect::<Result<_, _>>()?,
@@ -547,6 +563,8 @@ impl Animation {
                 role,
                 Some(
                     CardSelect
+                        | SelectDifficultyLight
+                        | ResultDifficultyLight
                         | NewRecord
                         | ResultClearTitle
                         | ResultFailedTitle
@@ -678,9 +696,19 @@ impl Animation {
                 // set AFP 8 on the root. All child fills inherit it.
                 let blend = match role {
                     Some(
-                        Hit | HitAlternate | SlideHit | SlideHitAlternate | Keep | Damage
-                        | TopRingGlow | DamageLowerRed | DamageLowerBlue | DamageUpperRed
-                        | DamageUpperBlue,
+                        Hit
+                        | HitAlternate
+                        | SlideHit
+                        | SlideHitAlternate
+                        | Keep
+                        | Damage
+                        | TopRingGlow
+                        | DamageLowerRed
+                        | DamageLowerBlue
+                        | DamageUpperRed
+                        | DamageUpperBlue
+                        | SelectDifficultyLight
+                        | ResultDifficultyLight,
                     ) => Blend::Add,
                     _ => Blend::from_afp(leaf.blend)
                         .ok_or_else(|| format!("unsupported AFP blend mode {}", leaf.blend))?,

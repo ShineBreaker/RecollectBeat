@@ -7,7 +7,8 @@ import androidx.compose.runtime.setValue
 
 internal object MenuMovies {
     var resultLayouts by androidx.compose.runtime.mutableStateOf(emptyMap<String, ScorePanelTrack>())
-    var cardMovies by androidx.compose.runtime.mutableStateOf(List(5) { false })
+    var cardMovies by androidx.compose.runtime.mutableStateOf(List(6) { false })
+    var resultDifficultyLight by androidx.compose.runtime.mutableStateOf(false)
     var cardLight by androidx.compose.runtime.mutableStateOf(emptyList<CardLight>())
     var cardTouch by androidx.compose.runtime.mutableStateOf(emptyList<CardPose>())
     var cardPitch by androidx.compose.runtime.mutableStateOf(328f to 154f)
@@ -41,6 +42,7 @@ fun installSkin(context: android.content.Context): String {
     val animation = RbPlayer.nativeLoadAnimations(directory.absolutePath)
     val report = org.json.JSONObject(animation)
     if (report.optBoolean("ok")) {
+        MenuMovies.resultDifficultyLight = report.getBoolean("result_difficulty_light")
         val cards = report.getJSONArray("card_movies")
         MenuMovies.cardMovies = List(cards.length()) { cards.getBoolean(it) }
         val light = report.getJSONArray("card_light")

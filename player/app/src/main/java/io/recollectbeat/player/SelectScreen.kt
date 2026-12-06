@@ -147,14 +147,14 @@ private fun difficultyColor(diff: String): Color = when (diff) {
 
 
 /** Digit tint for the purple WH glyph variant: white on blue, dark on silver. */
-private fun digitTint(diff: String): ColorFilter? = when (diff) {
+internal fun digitTint(diff: String): ColorFilter? = when (diff) {
     "s" -> ColorFilter.tint(Color.White, BlendMode.SrcIn)
     "w" -> ColorFilter.tint(Color(0xFF3A3440), BlendMode.SrcIn)
     else -> null
 }
 
 /** Banner tint for the purple WH banner variant so it follows the SPECIAL/WHITE HARD hue. */
-private fun bannerTint(diff: String): ColorFilter? = when (diff) {
+internal fun bannerTint(diff: String): ColorFilter? = when (diff) {
     "s" -> ColorFilter.tint(difficultyColor("s"), BlendMode.SrcIn)
     "w" -> ColorFilter.tint(difficultyColor("w"), BlendMode.SrcIn)
     else -> null
@@ -166,7 +166,7 @@ private fun bannerTint(diff: String): ColorFilter? = when (diff) {
  * orb keeps every difficulty on the same gold-rimmed language.
  */
 @Composable
-private fun DifficultyOrb(
+internal fun DifficultyOrb(
     diff: String,
     active: Boolean,
     modifier: Modifier = Modifier,
@@ -564,6 +564,7 @@ fun SelectScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
                         .aspectRatio(752f / 270f),
+                    onSelect = { key -> browseSong?.let { sfx?.play("cycle"); browse = it.id to key } },
                     onCycle = {
                         browseSong?.let { song ->
                             val next = cycleBrowseDiff(song, browse, lastDecidedDiff)
@@ -1203,6 +1204,7 @@ private fun DetailPanel(
     diff: String?,
     bpmText: String,
     modifier: Modifier = Modifier,
+    onSelect: (String) -> Unit,
     onCycle: () -> Unit,
     onDecide: () -> Unit,
 ) {
@@ -1327,20 +1329,10 @@ private fun DetailPanel(
                     .basicMarquee(),
             )
         }
-        // Difficulty frame y 0.596-0.904: three orb slots, H/WH interleave.
-        Box(
-            Modifier
-                .offset(x = w * 0.352f, y = h * 0.596f)
-                .width(w * 0.292f)
-                .height(h * 0.308f)
-                .clickable(onClick = onCycle),
-        ) {
-            DifficultySlots(
-                song,
-                diff,
-                Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 4.dp),
-            )
-        }
+        Box(Modifier.offset(x = w * 0.352f, y = h * 0.596f)
+            .width(w * 0.296f).height(h * 0.36f)
+            .clickable(enabled = song != null, onClick = onCycle))
+        DifficultySlots(song, diff, w / 752, onSelect)
         // DECIDE: right 2%, bottom 5%, width 28.5%, height 29.6%.
         Box(
             Modifier
@@ -1375,103 +1367,12 @@ private fun DetailPanel(
     }
 }
 
-/** Three difficulty slots in arcade order inside the band; the third interleaves H/WH art. */
-@Composable
-private fun DifficultySlots(song: SongEntry?, diff: String?, modifier: Modifier = Modifier) {
-    val hasW = song?.charts?.containsKey("w") == true
-    Row(modifier, horizontalArrangement = Arrangement.SpaceEvenly) {
-        listOf("b", "m", "h").forEach { slotKey ->
-            val occupied = when {
-                song == null -> null
-                slotKey == "h" -> when {
-                    diff == "w" && song.charts.containsKey("w") -> "w"
-                    diff == "h" && song.charts.containsKey("h") -> "h"
-                    song.charts.containsKey("h") -> "h"
-                    song.charts.containsKey("w") -> "w"
-                    else -> null
-                }
-                song.charts.containsKey(slotKey) -> slotKey
-                else -> null
-            }
-            if (occupied != null && song != null) {
-                val active = diff == occupied || (slotKey == "h" && (diff == "h" || diff == "w"))
-                DifficultySlot(
-                    song = song,
-                    occupied = occupied,
-                    active = active,
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .weight(if (slotKey == "h" && hasW) 1.3f else 1f),
-                )
-            } else {
-                Box(Modifier.fillMaxHeight().weight(1f))
-            }
-        }
-    }
-}
-
-/** One detail orb: banner on top, drawn orb, level digits inside, selection deco when active. */
 /** 0x100c3070 indexes the level glyphs from zero. */
 @Composable
-private fun levelGlyph(diff: String, level: Int?): ImageBitmap? =
+internal fun levelGlyph(diff: String, level: Int?, archive: String = "music"): ImageBitmap? =
     level?.takeIf { it in 1..16 }?.let {
-        uiBitmap("main_difas_${difficultyFamily(diff)}_${"%02d".format(it - 1)}", "music")
+        uiBitmap("main_difas_${difficultyFamily(diff)}_${"%02d".format(java.util.Locale.ROOT, it - 1)}", archive)
     }
-
-@Composable
-internal fun DifficultySlot(song: SongEntry, occupied: String, active: Boolean, modifier: Modifier = Modifier) {
-    val family = difficultyFamily(occupied)
-    val banner = uiBitmap("main_dif_title_$family")
-    val deco = uiBitmap("main_dif_select")
-    val level = song.levels[occupied]
-    val digits = levelGlyph(occupied, level)
-    Box(modifier) {
-        if (banner != null) {
-            Image(
-                bitmap = banner,
-                contentDescription = null,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth(0.62f)
-                    .aspectRatio(50f / 24f),
-                contentScale = ContentScale.Fit,
-                colorFilter = bannerTint(occupied),
-            )
-        }
-        Box(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxHeight(0.82f)
-                .aspectRatio(1f),
-            contentAlignment = Alignment.Center,
-        ) {
-            DifficultyOrb(
-                diff = occupied,
-                active = active,
-                modifier = Modifier.fillMaxSize(),
-            )
-            if (digits != null) {
-                Image(
-                    bitmap = digits,
-                    contentDescription = "${DIFF_NAMES[occupied]} Lv.$level",
-                    modifier = Modifier.fillMaxHeight(0.4f).aspectRatio(36f / 32f),
-                    contentScale = ContentScale.Fit,
-                    alpha = if (active) 1f else 0.45f,
-                    colorFilter = digitTint(occupied),
-                )
-            }
-            if (active && deco != null) {
-                Image(
-                    bitmap = deco,
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Fit,
-                )
-            }
-        }
-    }
-}
-
 
 /** Line style for text inside the bitmap frames: CJK fonts carry ascent/descent padding far
  * taller than the glyphs, so a frame-height box centers the padded line and the visible ink

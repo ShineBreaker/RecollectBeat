@@ -78,7 +78,7 @@ internal fun ResultEntrance(state: HudState, card: @Composable BoxScope.(Int) ->
     }
 }
 
-internal enum class ResultSlot { Rank, Record, Title, RivalRank, Entrance }
+internal enum class ResultSlot { Rank, Record, Title, RivalRank, Entrance, DifficultyLight }
 
 private val resultSurfaceOwners = AtomicLong()
 

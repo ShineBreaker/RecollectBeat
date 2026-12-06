@@ -562,11 +562,12 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeLoadAnimations<'l
     let path = PathBuf::from(java_string(&mut env, &directory));
     let result = skin::load_animations(&path).and_then(|loaded| {
         let count = loaded.assets.len();
-        let cards = rbrender::animation::Role::CARD_MOVIES.map(|role| loaded.assets.contains_key(&role));
+        let cards = rbrender::animation::Role::MENU_MOVIES.map(|role| loaded.assets.contains_key(&role));
+        let result_difficulty_light = loaded.assets.contains_key(&rbrender::animation::Role::ResultDifficultyLight);
         if !shell::send(Command::Animations(Arc::new(loaded.assets))) {
             return Err("render thread unavailable".into());
         }
-        Ok(serde_json::json!({"ok":true, "animation_scenes":count, "card_select":cards[0], "card_movies":cards, "card_light":rbrender::animation::builtin_card_light().as_slice(),
+        Ok(serde_json::json!({"ok":true, "animation_scenes":count, "result_difficulty_light":result_difficulty_light, "card_select":cards[0], "card_movies":cards, "card_light":rbrender::animation::builtin_card_light().as_slice(),
             "card_touch":loaded.touch, "card_pitch":loaded.pitch, "result_layouts":loaded.result_layouts}))
     });
     let reply = match result {

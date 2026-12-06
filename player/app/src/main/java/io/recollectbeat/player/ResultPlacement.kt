@@ -32,7 +32,9 @@ internal fun ResultPlacement(
     val bounds = Modifier.offset(unit * (cx - width / 2f), unit * (cy - height / 2f))
         .size(unit * width, unit * height)
     if (m == null) {
-        Box(bounds) { content() }
+        // K189. Both stock H/WH locators have the authored scale 1034/1024.
+        val hardOrb = name == "main_dif_h" || name == "main_dif_wh"
+        Box(if (hardOrb) bounds.graphicsLayer { scaleX = 1.009765625f; scaleY = scaleX } else bounds) { content() }
         return
     }
     val px = m[6] / w

@@ -282,6 +282,11 @@ def export_archive(path, locale, staging, no_textures, discovery, partial_textur
         # 0x1011e6c0 selects one of seven textures independently of the AFP template.
         textures.update(f"match_card_rank_{rank:02d}" for rank in range(7))
         textures.add("match_card_rank_base")
+    if stem in {"music", "result"}:
+        # K189: The difficulty widget binds these by name after the template loads.
+        for family in ("b", "m", "h", "wh"):
+            textures.update((f"main_dif_base_{family}", f"main_dif_title_{family}"))
+            textures.update(f"main_difas_{family}_{i:02d}" for i in range(16))
     if stem in {f"gmframe_{i:02}" for i in range(6)}:
         # K134: the cabinet attaches these bitmaps to gmframe's named locators.
         textures.update(("frame_round_00", "frame_dif_m", "frame_dif_h", "frame_dif_wh",

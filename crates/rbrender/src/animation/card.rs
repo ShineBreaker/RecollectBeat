@@ -121,6 +121,56 @@ mod tests {
     use super::*;
 
     #[test]
+    fn difficulty_light_cycles_through_56_images_under_the_digits() {
+        use super::super::{Animation, Role};
+        let Some(dir) = std::env::var_os("RB_FULL_ANIM_DIR") else {
+            return;
+        };
+        for (archive, role, parent) in [
+            ("music", Role::SelectDifficultyLight, "main_dif"),
+            ("result", Role::ResultDifficultyLight, "music_main_dif"),
+        ] {
+            let path = std::path::Path::new(&dir).join(format!("{archive}.anim.json"));
+            let package =
+                rbafp::AnimPackage::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
+            let clip =
+                Animation::compile(package.scene("main_dif_select_eff").unwrap(), Some(role))
+                    .unwrap();
+            let mut orb = SceneInstance::new(package.scene(parent).unwrap()).unwrap();
+            orb.step().unwrap();
+            let depth = |name| {
+                orb.root
+                    .placed
+                    .iter()
+                    .find(|p| p.movie_name.as_deref() == Some(name))
+                    .unwrap()
+                    .depth
+            };
+            assert!(depth("main_dif_base") < depth("main_dif_select_eff"));
+            assert!(depth("main_dif_select_eff") < depth("main_dif_select"));
+            assert!(depth("main_dif_select") < depth("main_difas"));
+            assert!(depth("main_difas") < depth("main_dif_title"));
+            for tick in 0..224 {
+                let frame = &clip.draws[clip.frames.sample(tick)];
+                assert_eq!(frame.len(), 1, "{archive} step {tick}");
+                assert_eq!(
+                    clip.textures[frame[0].texture.unwrap()],
+                    format!("time_eff_{:02}", tick % 112 / 2)
+                );
+                let half = 23. / 40.;
+                for x in [-half, half] {
+                    for y in [-half, half] {
+                        assert!(frame[0].vertices.clone().any(|i| {
+                            let [vx, vy] = clip.vertices[i as usize].position;
+                            (vx - x).abs() < 1e-6 && (vy - y).abs() < 1e-6
+                        }));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn card_base_light_and_mask_use_the_shared_eighty_step_cycle() {
         let Some(dir) = std::env::var_os("RB_FULL_ANIM_DIR") else {
             return;
@@ -129,7 +179,7 @@ mod tests {
         let archive = rbafp::AnimPackage::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
         for (role, _, name) in super::super::BINDINGS
             .iter()
-            .filter(|(r, _, _)| super::super::Role::CARD_MOVIES[1..].contains(r))
+            .filter(|(r, _, _)| super::super::Role::MENU_MOVIES[1..5].contains(r))
         {
             let model = super::super::Animation::compile(archive.scene(name).unwrap(), Some(*role))
                 .unwrap();

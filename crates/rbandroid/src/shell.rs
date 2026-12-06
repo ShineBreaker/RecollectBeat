@@ -274,7 +274,7 @@ extern "C" fn frame_callback(frame_time_nanos: i64, _data: *mut core::ffi::c_voi
 
 // Order is shared with ResultSlot in the Android UI.
 const ENTRANCE: usize = 4;
-const RESULT_SURFACES: usize = ENTRANCE + 1;
+const RESULT_SURFACES: usize = ENTRANCE + 2;
 
 /// What the render thread currently presents to. Dropped before the window reference is released.
 struct Presenter {
@@ -312,15 +312,17 @@ struct CardWindow {
     window: NativeWindow,
     role: Role,
     playing: bool,
+    origin: u128,
     last: Option<(i32, u32, u32)>,
 }
 impl CardWindow {
-    fn new(window: NativeWindow, role: Role, playing: bool) -> Self {
+    fn new(window: NativeWindow, role: Role, playing: bool, origin: u128) -> Self {
         Self {
             movie: None,
             window,
             role,
             playing,
+            origin,
             last: None,
         }
     }
@@ -330,10 +332,12 @@ impl CardWindow {
         self.last = None;
     }
 
-    fn present(&mut self, p: &Presenter, tick: i32) -> Result<(), String> {
+    fn present(&mut self, p: &Presenter, frame_time: u128) -> Result<(), String> {
         let w = self.window.width().max(1) as u32;
         let h = self.window.height().max(1) as u32;
-        let step = if self.role == Role::CardSelect {
+        let tick = (frame_time.saturating_sub(self.origin) * 60 / 1_000_000_000)
+            .min(i32::MAX as u128) as i32;
+        let step = if matches!(self.role, Role::CardSelect | Role::SelectDifficultyLight) {
             tick
         } else if self.playing {
             tick % 80
@@ -488,15 +492,12 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
     let monotonic = SystemMonotonic;
     let mut presenter: Option<Presenter> = None;
     let mut session: Option<Session> = None;
-    let mut card: Option<(i64, Presenter, u128)> = None;
+    let mut card: Option<(i64, Presenter)> = None;
     let mut plates = std::collections::BTreeMap::<i64, CardWindow>::new();
     let mut result_windows: [Option<(i64, NativeWindow)>; RESULT_SURFACES] =
         std::array::from_fn(|_| None);
     loop {
-        match presenter
-            .as_mut()
-            .or_else(|| card.as_mut().map(|(_, p, _)| p))
-        {
+        match presenter.as_mut().or_else(|| card.as_mut().map(|(_, p)| p)) {
             Some(current) => {
                 if !choreographer.is_null() {
                     current.post_frame(choreographer);
@@ -521,7 +522,7 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                             {
                                 if let Err(message) =
                                     current.renderer.set_animation_layers(&asset, |role| {
-                                        !Role::CARD_MOVIES.contains(&role)
+                                        !Role::MENU_MOVIES.contains(&role)
                                     })
                                 {
                                     error!("animation rejected: {message}");
@@ -545,7 +546,6 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                 Ok(Command::SetCardSurface {
                     id,
                     slot: -1,
-                    origin,
                     window,
                     ..
                 }) => {
@@ -555,18 +555,18 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                             p.renderer.enable_transparent_surface()?;
                             if let Some(assets) = assets {
                                 p.renderer.set_animation_layers(&assets, |role| {
-                                    Role::CARD_MOVIES.contains(&role)
+                                    Role::MENU_MOVIES.contains(&role)
                                 })?;
                             }
                             Ok(p)
                         }) {
-                            Ok(p) => card = Some((id, p, origin)),
+                            Ok(p) => card = Some((id, p)),
                             Err(e) => {
                                 error!("menu renderer: {e}");
                                 card = None;
                             }
                         }
-                    } else if card.as_ref().is_some_and(|(active, _, _)| *active == id) {
+                    } else if card.as_ref().is_some_and(|(active, _)| *active == id) {
                         card = None;
                     } else {
                         continue;
@@ -580,11 +580,11 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                     slot,
                     playing,
                     window,
-                    ..
+                    origin,
                 }) => {
                     if let Some(window) = window {
-                        if let Some(&role) = Role::CARD_MOVIES.get(slot as usize) {
-                            plates.insert(id, CardWindow::new(window, role, playing));
+                        if let Some(&role) = Role::MENU_MOVIES.get(slot as usize) {
+                            plates.insert(id, CardWindow::new(window, role, playing, origin));
                         }
                     } else {
                         plates.remove(&id);
@@ -778,16 +778,16 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                     if let Some(current) = presenter.as_mut() {
                         if let Err(message) = current
                             .renderer
-                            .set_animation_layers(&asset, |role| !Role::CARD_MOVIES.contains(&role))
+                            .set_animation_layers(&asset, |role| !Role::MENU_MOVIES.contains(&role))
                         {
                             error!("animation rejected: {message}");
                             continue;
                         }
                     }
-                    if let Some((_, p, _)) = card.as_mut() {
+                    if let Some((_, p)) = card.as_mut() {
                         if let Err(e) = p
                             .renderer
-                            .set_animation_layers(&asset, |role| Role::CARD_MOVIES.contains(&role))
+                            .set_animation_layers(&asset, |role| Role::MENU_MOVIES.contains(&role))
                         {
                             error!("selection animation rejected: {e}");
                         }
@@ -869,11 +869,9 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
         }
 
         if let Ok(frame_time) = u128::try_from(FRAME_TIME_NS.swap(-1, Ordering::Relaxed)) {
-            if let Some((_, p, start)) = card.as_mut() {
+            if let Some((_, p)) = card.as_mut() {
                 p.posted = false;
-                let tick = (frame_time.saturating_sub(*start) * 60 / 1_000_000_000)
-                    .min(i32::MAX as u128) as i32;
-                plates.retain(|_, plate| match plate.present(p, tick) {
+                plates.retain(|_, plate| match plate.present(p, frame_time) {
                     Ok(()) => true,
                     Err(e) => {
                         error!("menu movie: {e}");
@@ -906,6 +904,7 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                         title,
                         Role::RESULT_RANKS[active.opponent_result_rank()],
                         entrance,
+                        Role::ResultDifficultyLight,
                     ];
                     for (slot, role) in roles.into_iter().enumerate() {
                         if current.movie_failed[slot] || !current.renderer.has_animation(role) {

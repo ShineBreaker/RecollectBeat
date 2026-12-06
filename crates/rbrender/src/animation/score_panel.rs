@@ -63,6 +63,14 @@ impl ScorePanel {
                 "sc_tsps",
                 "sc_tspd",
             ],
+            "main_dif" | "music_main_dif" => &[
+                "main_dif_base",
+                "main_dif_select_eff",
+                "main_dif_select",
+                "main_difas",
+                "main_dif_title",
+            ],
+            "main" => &["main_dif_b", "main_dif_m", "main_dif_h", "main_dif_wh"],
             "music_main" => &[
                 "clear",
                 "result_next_bt",
@@ -96,7 +104,30 @@ impl ScorePanel {
                 else {
                     continue;
                 };
-                let m = movie.root.placement_matrix(object);
+                let mut m = movie.root.placement_matrix(object);
+                // K189. The UI places these replacements by their centre. The
+                // skin may attach that same bitmap using a different pivot.
+                let centre = match slot {
+                    "main_dif_select_eff"
+                    | "main_dif_b"
+                    | "main_dif_m"
+                    | "main_dif_h"
+                    | "main_dif_wh" => Some([40., 40.]),
+                    "main_dif_base" => Some([29., 29.]),
+                    "main_dif_title" => Some([25., 12.]),
+                    "main_difas" => Some([18., 16.]),
+                    "main_dif_select" => Some([39., 31.]),
+                    _ => None,
+                };
+                if let (Some([cx, cy]), Some([x, y, ..])) =
+                    (centre, object.rotation_origin.as_deref())
+                {
+                    m = m.multiply(rbafp::eval::Matrix {
+                        tx: cx - x,
+                        ty: cy - y,
+                        ..rbafp::eval::Matrix::IDENTITY
+                    });
+                }
                 let [p, q, w] = m.denominator;
                 let alpha = if object.visible {
                     object.mult_color[3]

@@ -93,7 +93,7 @@ internal fun ResultBoard(
                 At("main_art_name", 375, 128, 204, 23) { BoardText(song.artist, unit * 16, GameTheme.ArcadeInk, Modifier.fillMaxSize()) }
                 val difficultyX = when (family) { "b" -> 306; "m" -> 375; "wh" -> 453; else -> 444 }
                 At("main_dif_$family", difficultyX, 215, 80, 80) {
-                    DifficultySlot(entry, song.difficulty, true, Modifier.fillMaxSize())
+                    DifficultySlot(entry, song.difficulty, true, state.resultStartNs, "result", unit)
                 }
                 val title = if (state.normalClear) "CLEAR" else "FAILED"
                 At("clear", 616, 120, 230, 94) {
