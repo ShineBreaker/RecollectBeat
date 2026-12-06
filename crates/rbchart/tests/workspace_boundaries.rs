@@ -10,6 +10,7 @@ use std::process::Command;
 use serde_json::Value;
 
 const ALLOWED_WORKSPACE_DEPS: &[(&str, &[&str])] = &[
+    ("rbafp", &[]),
     ("rbchart", &[]),
     ("rbtools", &["rbchart"]),
     ("rbsim", &["rbchart"]),

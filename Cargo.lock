@@ -1019,6 +1019,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rbafp"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "rbandroid"
 version = "0.1.0"
 dependencies = [

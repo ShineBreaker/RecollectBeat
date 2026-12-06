@@ -83,10 +83,18 @@ def decode_ifs(path: Path, wanted: list[str], decoder) -> dict[str, Image.Image]
         if len(payload) < width * height * 4:
             print(f"skip {name}: short payload {len(payload)} < {width * height * 4}")
             continue
-        image = Image.frombytes("RGBA", (width, height), payload[: width * height * 4], "raw", "BGRA")
-        x0 = (uvrect[0] - imgrect[0]) // 2
-        y0 = (uvrect[2] - imgrect[2]) // 2
-        x1 = (uvrect[1] - imgrect[0]) // 2
-        y1 = (uvrect[3] - imgrect[2]) // 2
-        images[name] = image.crop((x0, y0, x1, y1))
+        images[name] = crop_bgra(payload, imgrect, uvrect)
     return images
+
+
+def crop_bgra(payload, imgrect, uvrect):
+    width = (imgrect[1] - imgrect[0]) // 2
+    height = (imgrect[3] - imgrect[2]) // 2
+    x0 = (uvrect[0] - imgrect[0]) // 2
+    y0 = (uvrect[2] - imgrect[2]) // 2
+    x1 = (uvrect[1] - imgrect[0]) // 2
+    y1 = (uvrect[3] - imgrect[2]) // 2
+    if not (0 <= x0 < x1 <= width and 0 <= y0 < y1 <= height):
+        raise ValueError(f"uv rectangle {uvrect} outside image {imgrect}")
+    image = Image.frombytes("RGBA", (width, height), payload, "raw", "BGRA")
+    return image.crop((x0, y0, x1, y1))
