@@ -13,7 +13,7 @@ use rbsim::Actor;
 use rbsim::Runtime;
 
 use crate::info::ChartInfo;
-use crate::{frame_at_time, time_at_frame};
+use crate::{frame_at_time, time_at_frame, LOGIC_HZ};
 
 mod capture;
 mod capture_route;
@@ -337,6 +337,23 @@ impl Playback {
         self.time_s
     }
 
+    /// Position of the cursor inside the current logic step, in `[0, 1)`.
+    ///
+    /// A display faster than 60 Hz presents the same step on two or three consecutive
+    /// frames (165 Hz distributes them 2/3/3), which shows as judder on moving objects.
+    /// The scene extractor adds this fraction times the step velocity to the float position
+    /// so motion stays continuous between logic steps. Exact step times snap to zero, so
+    /// verification captures keep their bit-exact integer coordinates (K106).
+    pub fn step_fraction(&self) -> f32 {
+        let scaled = self.time_s * LOGIC_HZ + 1e-9;
+        let fraction = scaled - scaled.floor();
+        if fraction < 1e-4 {
+            0.0
+        } else {
+            fraction as f32
+        }
+    }
+
     pub fn first_frame(&self) -> i32 {
         match self.presentation_frames() {
             // Normal stage without a modal (K120). The imported READY timeline
@@ -468,6 +485,7 @@ mod tests {
                         &MotionHistory::default(),
                         frame,
                         Some(&[]),
+                        0.0,
                     );
                     let (vx, vy) = actor.velocity();
                     let expected = if note.top {
@@ -548,7 +566,7 @@ mod tests {
             motion.record(frame, std::slice::from_ref(&actor), &runtime);
             if let Some((c0, head, tail)) = samples.next_if(|row| row.0 == actor.c0) {
                 let actual =
-                    scene_render::scene_note(&actor, &visual, note, &motion, frame, Some(&[]));
+                    scene_render::scene_note(&actor, &visual, note, &motion, frame, Some(&[]), 0.0);
                 assert_eq!(
                     ((actual.x, actual.y), actual.tail_pos),
                     (head, tail),
@@ -595,7 +613,7 @@ mod tests {
             motion.record(frame, std::slice::from_ref(&actor), &runtime);
             if let Some((_, y, tail_y)) = samples.next_if(|row| row.0 == frame) {
                 let head =
-                    scene_render::scene_note(&actor, &visual, note, &motion, frame, Some(&[]));
+                    scene_render::scene_note(&actor, &visual, note, &motion, frame, Some(&[]), 0.0);
                 assert_eq!(
                     (head.y, head.tail_pos),
                     (y as f32, Some((192.0, tail_y as f32))),
@@ -626,13 +644,13 @@ mod tests {
             motion.record(frame, std::slice::from_ref(&actor), &runtime);
             if actor.c0 == 0 {
                 let head =
-                    scene_render::scene_note(&actor, &visual, note, &motion, frame, Some(&[]));
+                    scene_render::scene_note(&actor, &visual, note, &motion, frame, Some(&[]), 0.0);
                 assert_eq!(head.tail_pos, Some((87.0, 735.0)));
             }
         }
         // The non-atomic snap has c0=-56 but shrinking-state age 55 and
         // remaining=45. Compare the pose at that state age (K106).
-        let head = scene_render::scene_note(&actor, &visual, note, &motion, 920, Some(&[]));
+        let head = scene_render::scene_note(&actor, &visual, note, &motion, 920, Some(&[]), 0.0);
         assert_eq!((head.c0, head.x, head.y), (-55, 192.0, 1098.0));
         assert_eq!(head.body_window_steps, 73.0);
         assert_eq!(head.tail_pos, Some((146.0, 937.0)));

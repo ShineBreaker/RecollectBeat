@@ -110,6 +110,25 @@ impl OrdinaryHold {
             (self.offset.1 as f32 * fraction) as i32,
         )
     }
+
+    /// Scale of the locked tail displacement at the continuous retraction counter.
+    ///
+    /// Piecewise-linear interpolation of the integer sequence the arcade produces
+    /// (K106): the displacement is full while the head pins at `c0 = 0`, drops to
+    /// `(duration - 2) / duration` on the first retracting step `c0 = -1` because the
+    /// counter decrements before drawing (0x10159b51), then loses `1 / duration` per
+    /// further step. Within the growth and locked phases the scale stays 1.
+    fn tail_scale_continuous(&self, c0: f32, duration: i32) -> f32 {
+        if c0 >= 0.0 || duration == 0 {
+            return 1.0;
+        }
+        let duration = duration as f32;
+        if c0 > -1.0 {
+            1.0 + c0 * (2.0 / duration)
+        } else {
+            ((duration + c0 - 1.0) / duration).max(0.0)
+        }
+    }
 }
 
 /// 0x1015a470 saves the rounded head before its first growing step.
@@ -140,23 +159,28 @@ impl SwitchBody {
 
 /// 0x10157250 converts each coordinate only after subtracting the full
 /// displacement. Rounding the velocity product separately moves some joints by a pixel.
-fn switch_point(head: (i32, i32), velocity: (f32, f32), steps: i32) -> (i32, i32) {
-    let steps = f64::from(steps);
-    (
-        (f64::from(head.0) - f64::from(velocity.0) * steps) as i32,
-        (f64::from(head.1) - f64::from(velocity.1) * steps) as i32,
-    )
+/// With `quantize` the result truncates like the game's float-to-int conversion;
+/// interpolation keeps the float point so the chain follows the head smoothly.
+fn switch_point(head: (f64, f64), velocity: (f32, f32), steps: f64, quantize: bool) -> (f64, f64) {
+    let x = head.0 - f64::from(velocity.0) * steps;
+    let y = head.1 - f64::from(velocity.1) * steps;
+    if quantize {
+        (x.trunc(), y.trunc())
+    } else {
+        (x, y)
+    }
 }
 
 fn switch_geometry<'a>(
-    actor: &Actor,
     note: &'a rbsim::RuntimeNote,
-    origin: (i32, i32),
-) -> impl Iterator<Item = ((f32, f32), bool, bool)> + 'a {
-    let head = (actor.x, actor.y);
-    let velocity = actor.velocity();
-    let shrink = (-actor.c0).max(0);
+    origin: (f64, f64),
+    head: (f64, f64),
+    velocity: (f32, f32),
+    shrink: f64,
+    quantize: bool,
+) -> impl Iterator<Item = ((f64, f64), bool, bool)> + 'a {
     let line = note.geo.judge_line(note.route_side);
+    let line = f64::from(line);
     // 0x10156d40 draws the lower playfield. Mirror its inequalities for
     // the upper playable half in dual play and chart preview.
     let ahead = move |y, other| {
@@ -170,7 +194,12 @@ fn switch_geometry<'a>(
     let mut previous_y = head.1;
     let mut exposed = true;
     note.switch_markers.iter().map(move |marker| {
-        let raw = switch_point(head, velocity, (marker.offset - shrink).max(0));
+        let raw = switch_point(
+            head,
+            velocity,
+            (f64::from(marker.offset) - shrink).max(0.0),
+            quantize,
+        );
         exposed &= ahead(previous_y, origin.1);
         previous_y = raw.1;
         let before_line = ahead(line, raw.1);
@@ -181,8 +210,25 @@ fn switch_geometry<'a>(
         } else {
             origin
         };
-        ((clipped.0 as f32, clipped.1 as f32), exposed, before_line)
+        (clipped, exposed, before_line)
     })
+}
+
+/// Exact-step switch geometry: integer head, discrete shrink and truncating
+/// point conversion, matching the arcade's own 60 Hz evaluation.
+fn switch_geometry_stepped<'a>(
+    actor: &Actor,
+    note: &'a rbsim::RuntimeNote,
+    origin: (i32, i32),
+) -> impl Iterator<Item = ((f64, f64), bool, bool)> + 'a {
+    switch_geometry(
+        note,
+        (f64::from(origin.0), f64::from(origin.1)),
+        (f64::from(actor.x), f64::from(actor.y)),
+        actor.velocity(),
+        f64::from((-actor.c0).max(0)),
+        true,
+    )
 }
 
 /// Fixed-step long-note geometry and stage effects.
@@ -242,7 +288,7 @@ impl MotionHistory {
                     for (since, (_, exposed, before_line)) in body
                         .marker_since
                         .iter_mut()
-                        .zip(switch_geometry(actor, note, origin))
+                        .zip(switch_geometry_stepped(actor, note, origin))
                     {
                         if exposed && before_line {
                             since.get_or_insert(frame);
@@ -273,10 +319,35 @@ pub(super) fn scene_note(
     motion: &MotionHistory,
     frame: i32,
     point_events: Option<&[(bool, i32)]>,
+    step_fraction: f32,
 ) -> SceneNote {
     // 0x10158f20 only allocates bodies for playable records. Preview exposes
     // both complete chart parts.
     let playable_art = visual.local || point_events.is_none();
+    // Render-only interpolation inside the current logic step. Judgement keeps
+    // the stepped integer coordinates; the extrapolation only smooths what a
+    // display faster than 60 Hz would otherwise present as a 2/3/3-frame shuffle.
+    // Exact step times pass a zero fraction and keep the arcade's rounded pixels.
+    let interpolate = step_fraction > 0.0;
+    let moving = !actor.waiting && !actor.pinned;
+    let (vx, vy) = actor.velocity();
+    let (hx, hy) = if !interpolate {
+        (actor.x as f32, actor.y as f32)
+    } else if moving {
+        // 0x1015b3f0 doubles the first moving integration of taps and slides,
+        // so the interpolation towards that step anticipates both halves.
+        let scale = if actor.double_step_pending() {
+            2.0
+        } else {
+            1.0
+        };
+        (
+            actor.x_f + vx * step_fraction * scale,
+            actor.y_f + vy * step_fraction * scale,
+        )
+    } else {
+        (actor.x as f32, actor.y as f32)
+    };
     let mut tail_pos = None;
     let mut tail_angle = 0.0;
     let mut body_visible_px = 0.0;
@@ -284,24 +355,45 @@ pub(super) fn scene_note(
     let mut body_window_steps = 0.0;
     if playable_art && visual.kind == Kind::Long {
         if let Some(body) = motion.holds.get(&note.index) {
-            let (dx, dy) = body.tail_offset(actor.c0, visual.body_steps);
             body_window_steps = body.window as f32;
             body_px = (body.offset.0 as f32).hypot(body.offset.1 as f32);
-            body_visible_px = (dx as f32).hypot(dy as f32);
+            let (dx, dy, tx, ty);
+            if interpolate {
+                // The growing tail anchors at the growth origin while the head pulls
+                // away (K106 run4: the tail sits at the entry y for the whole growth),
+                // so it does not drift inside a step. Once the length is locked the
+                // tail is rigidly attached to the head. After the pin the continuous
+                // retraction scale moves it smoothly towards the head.
+                let scale =
+                    body.tail_scale_continuous(actor.c0 as f32 - step_fraction, visual.body_steps);
+                dx = body.offset.0 as f32 * scale;
+                dy = body.offset.1 as f32 * scale;
+                let locked = body.grown > 0 && body.grown == body.window;
+                let drift = if locked && moving { step_fraction } else { 0.0 };
+                tx = actor.x_f + dx + vx * drift;
+                ty = actor.y_f + dy + vy * drift;
+            } else {
+                let (ix, iy) = body.tail_offset(actor.c0, visual.body_steps);
+                dx = ix as f32;
+                dy = iy as f32;
+                tx = (actor.x + ix) as f32;
+                ty = (actor.y + iy) as f32;
+            }
+            body_visible_px = dx.hypot(dy);
             // 0x1015c400 uses the incoming velocity before growth. 0x1015c2d0
             // switches to the integer chord and keeps drawing the cap at zero length.
             let (ax, ay) = if body.grown == 0 {
-                actor.velocity()
+                (vx, vy)
             } else {
-                (-dx as f32, -dy as f32)
+                (-dx, -dy)
             };
             tail_angle = if ax == 0.0 && ay == 0.0 {
                 -std::f32::consts::FRAC_PI_2
             } else {
                 ax.atan2(ay)
             };
-            if dx != 0 || dy != 0 {
-                tail_pos = Some(((actor.x + dx) as f32, (actor.y + dy) as f32));
+            if dx != 0.0 || dy != 0.0 {
+                tail_pos = Some((tx, ty));
             }
         }
     }
@@ -312,14 +404,33 @@ pub(super) fn scene_note(
     let mut collection_points = Vec::new();
     if playable_art && visual.kind == Kind::SwitchLong {
         let origin = motion.switches.get(&note.index).and_then(|b| b.origin);
-        let head = (actor.x, actor.y);
-        let velocity = actor.velocity();
         let display_steps = note.switch_markers.last().map_or(0, |p| p.offset.max(0));
         body_window_steps = display_steps as f32;
-        let mut points = origin.map(|origin| switch_geometry(actor, note, origin));
+        let mut points = origin.map(|origin| {
+            if interpolate {
+                switch_geometry(
+                    note,
+                    (f64::from(origin.0), f64::from(origin.1)),
+                    (f64::from(hx), f64::from(hy)),
+                    (vx, vy),
+                    f64::from(step_fraction - actor.c0 as f32).max(0.0),
+                    false,
+                )
+            } else {
+                switch_geometry(
+                    note,
+                    (f64::from(origin.0), f64::from(origin.1)),
+                    (f64::from(actor.x), f64::from(actor.y)),
+                    (vx, vy),
+                    f64::from((-actor.c0).max(0)),
+                    true,
+                )
+            }
+        });
         for (index, marker) in note.switch_markers.iter().enumerate() {
             if let Some((position, exposed, before_line)) = points.as_mut().and_then(Iterator::next)
             {
+                let position = (position.0 as f32, position.1 as f32);
                 switch_chain.push(position);
                 switch_marks.push((exposed && before_line).then_some(position));
                 if visual.collection_mask & (2 << index) != 0 {
@@ -350,9 +461,14 @@ pub(super) fn scene_note(
             switch_point_kept.push(kept);
         }
         if let Some(&(tx, ty)) = switch_chain.last() {
-            body_visible_px = (head.0 as f32 - tx).hypot(head.1 as f32 - ty);
-            let full = switch_point(head, velocity, display_steps);
-            body_px = (head.0 as f32 - full.0 as f32).hypot(head.1 as f32 - full.1 as f32);
+            body_visible_px = (hx - tx).hypot(hy - ty);
+            let full = switch_point(
+                (f64::from(hx), f64::from(hy)),
+                (vx, vy),
+                f64::from(display_steps),
+                !interpolate,
+            );
+            body_px = (f64::from(hx) - full.0).hypot(f64::from(hy) - full.1) as f32;
             tail_pos = (body_visible_px > 0.0).then_some((tx, ty));
         }
     }
@@ -430,8 +546,8 @@ pub(super) fn scene_note(
         local: visual.local,
         route_side: note.route_side as u8,
         red: is_red_chart_side(note.side),
-        x: actor.x as f32,
-        y: actor.y as f32,
+        x: hx,
+        y: hy,
         target_x: note.target_point().0,
         c0: actor.c0,
         counter: actor.route_counter(),

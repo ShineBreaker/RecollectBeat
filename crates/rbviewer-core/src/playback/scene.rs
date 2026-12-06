@@ -118,6 +118,7 @@ impl Playback {
         let game_mode = players.is_some();
         let opponent_gauge = players.map_or(0, |players| players[1].gauge);
         let frame = self.frame();
+        let step_fraction = self.step_fraction();
         let show_opponent = self.options.shows_opponent();
         for actor in self.engine.actors() {
             let note = self.runtime.note(actor.note_index);
@@ -146,6 +147,7 @@ impl Playback {
                 &self.motion,
                 frame,
                 point_events,
+                step_fraction,
             ));
         }
         let line_entry = self.judge_line_entry_percent();

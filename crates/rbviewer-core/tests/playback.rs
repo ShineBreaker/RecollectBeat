@@ -608,6 +608,126 @@ fn frame_mapping_is_stable_across_samples() {
     assert_eq!(frame_at_time(-0.1), -6);
 }
 
+#[test]
+fn exact_step_times_keep_the_arcade_integer_positions() {
+    let mut playback = Playback::new(chart(), options(Mode::Preview, true)).unwrap();
+    for frame in [100, 200, 300] {
+        playback.advance_to(time_at_frame(frame));
+        assert_eq!(
+            playback.step_fraction(),
+            0.0,
+            "frame {frame} must sample the exact step state"
+        );
+        for note in playback.scene().notes {
+            assert_eq!(
+                (note.x.fract(), note.y.fract()),
+                (0.0, 0.0),
+                "note {} at frame {frame}: ({}, {})",
+                note.index,
+                note.x,
+                note.y
+            );
+        }
+    }
+}
+
+#[test]
+fn mid_step_positions_interpolate_the_flight() {
+    let mut playback = Playback::new(chart(), options(Mode::Preview, true)).unwrap();
+    // Note 1 is an opponent tap in free flight around frame 200 of the synthetic chart.
+    let frame = 200;
+    playback.advance_to(time_at_frame(frame));
+    let scene = playback.scene();
+    let flying: Vec<_> = scene
+        .notes
+        .iter()
+        .filter(|n| !n.waiting && !n.is_long() && !n.is_switch_long() && n.c0 > 2)
+        .map(|n| (n.index, n.x, n.y))
+        .collect();
+    assert!(!flying.is_empty(), "frame {frame} needs flying notes");
+
+    playback.advance_to(time_at_frame(frame + 1));
+    let next: Vec<_> = playback
+        .scene()
+        .notes
+        .iter()
+        .map(|n| (n.index, n.x, n.y))
+        .collect();
+
+    playback.advance_to(time_at_frame(frame) + 0.5 / 60.0);
+    assert!((playback.step_fraction() - 0.5).abs() < 0.01);
+    let mid = playback.scene();
+    let mut checked = 0;
+    for (index, x0, y0) in flying {
+        let Some(&(_, x1, y1)) = next.iter().find(|(i, _, _)| *i == index) else {
+            continue;
+        };
+        let Some(note) = mid.notes.iter().find(|n| n.index == index) else {
+            continue;
+        };
+        let moved = (x1 - x0).hypot(y1 - y0);
+        if moved < 2.0 {
+            continue;
+        }
+        checked += 1;
+        let mx = (x0 + x1) / 2.0;
+        let my = (y0 + y1) / 2.0;
+        // The integer endpoints quantize the continuous path to whole pixels, so
+        // the midpoint can sit up to half a pixel off the segment plus its own
+        // rounding. Anything beyond that is the interpolation going wrong.
+        assert!(
+            (note.x - mx).abs() <= 1.0 && (note.y - my).abs() <= 1.0,
+            "note {index} mid-step ({}, {}) is off the segment ({x0}, {y0})-({x1}, {y1})",
+            note.x,
+            note.y
+        );
+        assert!(
+            (note.x - x0).hypot(note.y - y0) > 0.2,
+            "note {index} did not move inside the step"
+        );
+    }
+    assert!(checked > 0, "no note moved enough to verify interpolation");
+}
+
+#[test]
+fn pinned_hold_retracts_smoothly_while_its_head_stays_put() {
+    let mut playback = Playback::new(chart(), options(Mode::Preview, true)).unwrap();
+    let note = playback.runtime().note(19).clone();
+    let arrival = note.arrival();
+    let target = note.target_point();
+    // A few steps into the hold: the tail retracts along a fixed vector, so the
+    // mid-step tail must sit on the segment between the two step positions.
+    let frame = arrival + note.lol_frames.max(1) / 2;
+    let tail_at = |pb: &mut Playback, time: f64| {
+        pb.advance_to(time);
+        pb.scene()
+            .notes
+            .iter()
+            .find(|n| n.index == 19)
+            .and_then(|n| n.tail_pos)
+    };
+    let start = tail_at(&mut playback, time_at_frame(frame)).expect("tail at the step");
+    let end = tail_at(&mut playback, time_at_frame(frame + 1)).expect("tail at the next step");
+    let moved = (end.0 - start.0).hypot(end.1 - start.1);
+    assert!(
+        moved > 1.0,
+        "the tail must retract at frame {frame}: {moved}"
+    );
+    let mid = tail_at(&mut playback, time_at_frame(frame) + 0.5 / 60.0).expect("tail mid-step");
+    let expected = ((start.0 + end.0) / 2.0, (start.1 + end.1) / 2.0);
+    assert!(
+        (mid.0 - expected.0).abs() <= 1.0 && (mid.1 - expected.1).abs() <= 1.0,
+        "mid-step tail {mid:?} is off the segment {start:?}-{end:?}"
+    );
+    let scene = playback.scene();
+    let head = scene.notes.iter().find(|n| n.index == 19).unwrap();
+    assert_eq!(
+        (head.x, head.y),
+        (target.0 as f32, target.1 as f32),
+        "the pinned head must not drift inside a step"
+    );
+}
+
 /// Optional integration test against real charts: point `RB_CHART_DIR` at the converted corpus.
 #[test]
 fn real_charts_load_and_finish() {

@@ -268,6 +268,12 @@ impl Actor {
         self.route.velocity
     }
 
+    /// True while the first moving update still owes its double integration
+    /// (0x1015b3f0). Render interpolation needs it to predict that step's jump.
+    pub fn double_step_pending(&self) -> bool {
+        self.extra_step_pending
+    }
+
     /// The last segment before the target in the live (possibly rebuilt) route.
     pub fn approach_segment(&self) -> Option<&Segment> {
         let index = self.cmds.iter().skip(1).position(|&point| point == 4)?;
