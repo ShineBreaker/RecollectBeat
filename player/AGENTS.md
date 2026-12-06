@@ -81,7 +81,7 @@ pkg-config 指到 store 里的 x86-64 副本；治本是把它加进 home profil
 扫描 `getExternalFilesDir(null)/songs/` 的曲包（`song.json` 目录，格式见 docs/chart-format.md §2.6），
 Import 走 SAF `OpenDocumentTree` 整树复制（单包或一包一目录的容器）；卡片网格 322:152、详情面板
 752:270，槽位百分比与难度循环语义复刻 `viewer/www/library.mjs`（`cycleBrowseDiff`/`availableDiffs`/
-preferred h,w,m,b,s）。等级数字字形 `main_difas_*_NN` 的 NN **就是等级本身**（`_13` 画 13）。
+preferred h,w,m,b,s）。等级数字字形 `main_difas_*_NN` 以 0 起算，Lv.1 取 `_00`，Lv.13 取 `_12`。曲卡和详情面板共用 `levelGlyph`（K187）。
 `PlayScreen(songDir, difficulty)` 参数化；Back 键停止播放并返回。
 
 Waydroid 部署测试曲：`adb push` 在这台 Waydroid 上 `fchown` 必败，用 tar 管道：
@@ -163,9 +163,8 @@ player/
 - **渲染填充**：Android 用 `Fit::WidthFirst`（宽度精确铺满、逻辑底行与屏幕底对齐），宽屏只裁顶部
   死区；web 保持 `Fit::Letterbox` 默认。触摸映射（session.rs）与渲染（shell.rs）必须保持同一 fit，
   改动时两侧同步。
-- **note 颜色**：谱面半侧固有身份（side1=红/粉、side0=蓝），与 local/opponent 无关；渲染键
+- **note 颜色**：按原版头部材质表选择谱面侧配色（side 0 为红/粉，side 1 为蓝，K104），渲染键
   `SceneNote.red`。role 名 `local`=红侧外观、`opponent`=蓝侧外观是历史命名，语义已重映射。
-- **游玩侧（カラーセレクト）**：设置项红侧(1)/蓝侧(0)/随机(3, 每曲一次)；双人 sentinel 2 不可作偏好。
-- **判定环**：原版无贴图、程序化绘制；本项目 skin 有 `sub_ring_up/down` 方向性 sprite 时优先，
-  否则 `push_primitive_ring` 程序化回退。副判定线无全宽线。
-- **Compose 布局**：全屏 Box + 顶部半透明 marquee + 底部单行 HUD；无 Scaffold 顶底栏。
+- **游玩侧（カラーセレクト）**：`PlayColor` 按玩家选定的颜色读写历史偏好，载入歌曲时转换为谱面侧。随机在每次载入时抽取。双人使用独立的请求值 2。
+- **判定环**用共享渲染器绘制。调整节拍、旋转、外部图集或旧皮肤回退时，按 `docs/sub-judge-line-spec.md` 核对四层的顺序、混合和时钟。副判定线只有环内横线。
+- **Compose 布局**：全屏 Box 加顶部半透明 marquee。使用完整判定数字图集时，Rust 在游玩场内画五列计数；旧图集与内置皮肤使用 Compose 底栏。

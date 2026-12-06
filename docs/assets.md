@@ -110,7 +110,7 @@ python3 -I viewer/scripts/export_assets.py --all
 
 ### 2.1 游玩区图集 `skin/atlas.{png,json}`
 
-gmobject.ifs + gmparts.ifs 的 196 个精灵打包成 1024 宽 RGBA 图集：
+gmobject.ifs + gmparts.ifs 的 200 个精灵打包成 1024 宽 RGBA 图集：
 
 ```
 atlas.png    1024×N RGBA（高度取 2 的幂）
@@ -126,7 +126,20 @@ atlas.json   {"version":2, "atlas":{"w","h"},
 
 特殊处理（忠实还原原版混合方式）：
 - 长条身/开关身是**色键精灵**：近黑像素转透明
-- `eff_douji_classic` 是**加法混合**：亮度转 alpha
+- `eff_douji_classic` 保留素材的 RGBA，在游玩场地上加法合成（K115）。旧版导出器曾把亮度写进 alpha，这种图集的暗部会更淡。
+
+内置普通长条另有五个可选角色。`hold_tail_light_red/blue` 采用 130×130 的尾端画布，包含彩光相对半圆尾缘的偏移。`hold_loop_sparks` 将 30 个正方形火花图块按六列五行排布，行优先，每两步一帧。`hold_loop_ring`（180×180）及 `hold_loop_glow`（120×120）分别用于旋转高光与缩放光晕。网页和 Android 读取相同的角色；同部位存在外部动画时优先播放外部片段（K157）。
+
+内置场边 MISS 使用两个可选角色。`miss_sparks` 是七列两行的图块，从左至右依次放入 13 个姿态，每格覆盖 240×240 逻辑像素。`miss_flare` 在 180×180 逻辑像素的画布上绘制单次放射光。它们跟随谱步，独立于长条本体的回缩。导入 `gmexp_effect/exp_damage` 后，由片段控制该次金光的全部图层（K159）。
+
+普通击打与 KEEP 共用自绘 `hit_sparks`。十列三行按行序放置 30 个姿态，每步换图，每格覆盖 250×266 逻辑像素。默认普通击打另取 `hit_column`，在接触点上方叠两束光；另一套普通击打和 KEEP 共用火花层。对应的外部 `exp1_just` 和 `exp_keep` 优先（K160）。
+
+- 大小 slide 的两套击打片段均为 60 步。内置版使用 `slide_burst_*` 的光柱、圆环、光芒与火星，投影环按原版遮罩裁去本地平面的左边 1、上边 11 个像素（K163）。
+- TOP 指引的绿光柱和四枚箭头由 `top_assist_bg`、`top_assist_line` 组成。每枚箭头有独立的 36 步亮度包络，同时按环可用 `eff_douji_classic` 和红蓝斜圈（K164）。
+- Just Collection 圆环的静态原图名是 `ef_jc_ring`，宽条使用 `ef_jc_bigbang_{00,01,02}` 及带 `s_` 的小宽条系列。自绘的七个对应角色是 `collection_ring`、`collection_wide_{big,small}_{0,1,2}`（K165）。
+- READY 优先读取 `gmparts/ready`，其次从图集读取 `ready_text_00…03`、`ready_text_all_00…01` 六幅静态图。内置双行字形使用独立纹理，可与只替换部分角色的皮肤同时使用（K166）。
+- 内置分数、连击使用 `hud_digits` 的十列四行与 `hud_labels` 的三列两行。导入完整的 `score_as_small_*`、`combo_{big,small}_as_*` 和对应标题时，以每一行的完整性决定使用哪套素材（K167）。
+
 
 ### 2.2 界面 chrome `skin/ui/`（350 件）
 
@@ -161,6 +174,12 @@ atlas.json   {"version":2, "atlas":{"w","h"},
 ### 3.2 Android player
 
 **几何契约（2026-12-03 起生效）**：自制 SVG 与原版导出贴图**共享同一套分数坐标布局**——
+Android 皮肤 ZIP 可放入 `anim/music.anim.json` 和 `anim/textures/music/*.png`。选曲页取 `card_select` 根场景，按自身时序播放。网页从曲库根下的同名路径加载。仅提供静态选中框时，两端可用 `ui/card_select.png` 替换底框。框位于曲卡底图下方，内置上下光带的素材为 `card_select_eff_00` 和 `card_select_eff_01`（K161）。
+
+Android 普通选曲还可按难度替换 `music/card_base_{b,m,h,wh}`。静态皮肤的 `card_base_light` 为 326×156，内置金边以自绘 SVG 生成。等级贴图 `main_difas_*_00` 对应 Lv.1，后续顺序递增。
+
+结算素材包含 `result_base`、`result_base_01` 两种面板，以及 `result_{you,rival}_{red,blue}`、`friend_card_waku_00` 和 `result_rank_l_00…06`。外部可单独替换 PNG，或同时导入带命名槽位的 `result.anim.json`。内置面板、铭牌、相框和等级均在 `viewer/www/ui` 有自绘源文件。布局槽位、遮罩和 60 Hz 时间线的格式见 [动画格式](anim-format.md)。
+
 曲卡的虚线框、封面框、宝珠框位置在两套皮肤里逐像素一致（SVG 几何已按原版实测对齐：
 title x 0.444-0.901 y 0.158-0.283、artist y 0.362-0.487、orb x 0.736-0.901 y 0.566-0.901）。
 因此客户端的 Compose 偏移只有一套，两边贴图都不会错位。改动 SVG 布局时必须保持这个契约，
@@ -239,7 +258,7 @@ cat ~/.local/share/recollectbeat/arcade-export/manifest.json
 
 | 领域 | 覆盖 | 说明 |
 |---|---|---|
-| 游玩区 note/判定线/HUD 精灵 | ✅ curated 196 件 | gmobject+gmparts 全部语义纹理 |
+| 游玩区 note/判定线/HUD 精灵 | ✅ curated 200 件 | gmobject+gmparts 全部语义纹理 |
 | 选曲/设置/结算/游玩框 chrome | ✅ curated 350 件 | 5 个 archive+背景 |
 | 曲绘 | ✅ | export_library 逐曲导出 cover.png |
 | 曲目音频/打击音 | ✅ | export_library 转码 OGG |
@@ -275,3 +294,8 @@ files/sfx/ui/select.ogg                      UI 覆盖：文件名（去后缀�
   error=sys_common_ng / open=sys_window_open / close=sys_window_close /
   decide=sys_decide_music / countdown=sys_stage_count / result_in=sys_vox_resultclear1。
 - 解码走 symphonia，容器格式不限（ogg/wav/mp3/flac 均可）；导出管线统一转 OGG。
+
+结算的 NEW RECORD 字标在没有完整动画时使用四幅静态 `sc_newrecord_00…03`（位于皮肤的 `ui/` 或 `anim/textures/result/`）。内置 `record_word` 独立绘制衬线字形，可补缺少的颜色。四个姿态以每两逻辑步一换的速度循环。资料来源为普通结算构造器 `0x100f6890` 与 `result/newrecord` 的八帧原素材（K170）。
+
+
+结算七级字形可按 `ui/result_rank_l_00.png` 至 `ui/result_rank_l_06.png` 单独替换。AAA+ 和 S 共用四角星素材 `ui/clear_star.png`。缺图时使用随应用提供的自绘字形或星光。完整结算动画与静态图的选用顺序及周期见 [动画格式](anim-format.md)。
