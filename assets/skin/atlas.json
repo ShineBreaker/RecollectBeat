@@ -7,97 +7,109 @@
   "sprites": {
     "chain_local": {
       "x": 484,
-      "y": 2737,
+      "y": 2991,
       "w": 24,
       "h": 46
     },
     "chain_opponent": {
       "x": 509,
-      "y": 2737,
+      "y": 2991,
       "w": 24,
       "h": 46
     },
     "collection_ring": {
-      "x": 1,
-      "y": 2141,
+      "x": 722,
+      "y": 2288,
       "w": 88,
       "h": 88
     },
     "collection_wide_big_0": {
       "x": 1,
-      "y": 2595,
+      "y": 2849,
       "w": 280,
       "h": 70
     },
     "collection_wide_big_1": {
       "x": 282,
-      "y": 2595,
+      "y": 2849,
       "w": 280,
       "h": 70
     },
     "collection_wide_big_2": {
       "x": 563,
-      "y": 2595,
+      "y": 2849,
       "w": 280,
       "h": 70
     },
     "collection_wide_small_0": {
       "x": 1,
-      "y": 2666,
+      "y": 2920,
       "w": 196,
       "h": 70
     },
     "collection_wide_small_1": {
       "x": 198,
-      "y": 2666,
+      "y": 2920,
       "w": 196,
       "h": 70
     },
     "collection_wide_small_2": {
       "x": 395,
-      "y": 2666,
+      "y": 2920,
       "w": 196,
       "h": 70
     },
+    "damage_eff_blue": {
+      "x": 1,
+      "y": 1875,
+      "w": 798,
+      "h": 140
+    },
+    "damage_eff_red": {
+      "x": 1,
+      "y": 2016,
+      "w": 798,
+      "h": 140
+    },
     "douji_ring_diagonal_blue": {
-      "x": 654,
-      "y": 2012,
+      "x": 413,
+      "y": 2288,
       "w": 102,
       "h": 102
     },
     "douji_ring_diagonal_red": {
-      "x": 757,
-      "y": 2012,
+      "x": 516,
+      "y": 2288,
       "w": 102,
       "h": 102
     },
     "eff_douji_classic": {
-      "x": 1,
-      "y": 1875,
+      "x": 800,
+      "y": 2016,
       "w": 136,
       "h": 136
     },
     "eff_douji_normal": {
-      "x": 860,
-      "y": 2012,
+      "x": 619,
+      "y": 2288,
       "w": 102,
       "h": 102
     },
     "gold_local": {
       "x": 242,
-      "y": 2449,
+      "y": 2703,
       "w": 72,
       "h": 72
     },
     "gold_opponent": {
       "x": 315,
-      "y": 2449,
+      "y": 2703,
       "w": 72,
       "h": 72
     },
     "hit_column": {
-      "x": 524,
-      "y": 2012,
+      "x": 283,
+      "y": 2288,
       "w": 64,
       "h": 106
     },
@@ -108,8 +120,8 @@
       "h": 228
     },
     "hold_loop_glow": {
-      "x": 403,
-      "y": 2012,
+      "x": 162,
+      "y": 2288,
       "w": 120,
       "h": 120
     },
@@ -126,14 +138,14 @@
       "h": 500
     },
     "hold_tail_light_blue": {
-      "x": 138,
-      "y": 1875,
+      "x": 1,
+      "y": 2157,
       "w": 130,
       "h": 130
     },
     "hold_tail_light_red": {
-      "x": 269,
-      "y": 1875,
+      "x": 132,
+      "y": 2157,
       "w": 130,
       "h": 130
     },
@@ -145,79 +157,79 @@
     },
     "hud_labels": {
       "x": 1,
-      "y": 2737,
+      "y": 2991,
       "w": 384,
       "h": 48
     },
     "line_blue": {
       "x": 1,
-      "y": 2786,
+      "y": 3040,
       "w": 798,
       "h": 12
     },
     "line_blue_bg": {
       "x": 1,
-      "y": 2230,
+      "y": 2484,
       "w": 798,
       "h": 72
     },
     "line_red": {
       "x": 1,
-      "y": 2799,
+      "y": 3053,
       "w": 798,
       "h": 12
     },
     "line_red_bg": {
       "x": 1,
-      "y": 2303,
+      "y": 2557,
       "w": 798,
       "h": 72
     },
     "line_top_blue": {
       "x": 800,
-      "y": 2799,
+      "y": 3053,
       "w": 74,
       "h": 12
     },
     "line_top_blue_mark_rival": {
-      "x": 90,
-      "y": 2141,
+      "x": 811,
+      "y": 2288,
       "w": 74,
       "h": 74
     },
     "line_top_blue_mark_you": {
-      "x": 165,
-      "y": 2141,
+      "x": 886,
+      "y": 2288,
       "w": 74,
       "h": 74
     },
     "line_top_eff": {
-      "x": 240,
-      "y": 2141,
+      "x": 1,
+      "y": 2409,
       "w": 74,
       "h": 74
     },
     "line_top_parts": {
-      "x": 315,
-      "y": 2141,
+      "x": 76,
+      "y": 2409,
       "w": 74,
       "h": 74
     },
     "line_top_red": {
       "x": 875,
-      "y": 2799,
+      "y": 3053,
       "w": 74,
       "h": 12
     },
     "line_top_red_mark_rival": {
-      "x": 390,
-      "y": 2141,
+      "x": 151,
+      "y": 2409,
       "w": 74,
       "h": 74
     },
     "line_top_red_mark_you": {
-      "x": 465,
-      "y": 2141,
+      "x": 226,
+      "y": 2409,
       "w": 74,
       "h": 74
     },
@@ -241,73 +253,73 @@
     },
     "long_head_local": {
       "x": 388,
-      "y": 2449,
+      "y": 2703,
       "w": 72,
       "h": 72
     },
     "long_head_opponent": {
       "x": 461,
-      "y": 2449,
+      "y": 2703,
       "w": 72,
       "h": 72
     },
     "long_head_top_local": {
       "x": 534,
-      "y": 2449,
+      "y": 2703,
       "w": 72,
       "h": 72
     },
     "long_head_top_opponent": {
       "x": 607,
-      "y": 2449,
+      "y": 2703,
       "w": 72,
       "h": 72
     },
     "long_tail_bg_local": {
       "x": 680,
-      "y": 2449,
+      "y": 2703,
       "w": 72,
       "h": 72
     },
     "long_tail_bg_opponent": {
       "x": 753,
-      "y": 2449,
+      "y": 2703,
       "w": 72,
       "h": 72
     },
     "long_tail_bg_switch": {
       "x": 826,
-      "y": 2449,
+      "y": 2703,
       "w": 72,
       "h": 72
     },
     "long_tail_bg_top": {
       "x": 899,
-      "y": 2449,
+      "y": 2703,
       "w": 72,
       "h": 72
     },
     "long_tail_local": {
       "x": 1,
-      "y": 2522,
+      "y": 2776,
       "w": 72,
       "h": 72
     },
     "long_tail_opponent": {
       "x": 74,
-      "y": 2522,
+      "y": 2776,
       "w": 72,
       "h": 72
     },
     "long_tail_switch": {
       "x": 147,
-      "y": 2522,
+      "y": 2776,
       "w": 72,
       "h": 72
     },
     "long_tail_top": {
       "x": 220,
-      "y": 2522,
+      "y": 2776,
       "w": 72,
       "h": 72
     },
@@ -324,26 +336,26 @@
       "h": 224
     },
     "slide_burst_column": {
-      "x": 589,
-      "y": 2012,
+      "x": 348,
+      "y": 2288,
       "w": 64,
       "h": 106
     },
     "slide_burst_embers": {
-      "x": 1,
-      "y": 2012,
+      "x": 712,
+      "y": 2157,
       "w": 240,
       "h": 128
     },
     "slide_burst_flash": {
-      "x": 242,
-      "y": 2012,
+      "x": 1,
+      "y": 2288,
       "w": 160,
       "h": 120
     },
     "slide_burst_orbit": {
-      "x": 400,
-      "y": 1875,
+      "x": 263,
+      "y": 2157,
       "w": 448,
       "h": 128
     },
@@ -361,31 +373,31 @@
     },
     "sub_line": {
       "x": 1,
-      "y": 2812,
+      "y": 3066,
       "w": 798,
       "h": 8
     },
     "sub_ring_down_red": {
       "x": 386,
-      "y": 2737,
+      "y": 2991,
       "w": 48,
       "h": 48
     },
     "sub_ring_up_blue": {
       "x": 435,
-      "y": 2737,
+      "y": 2991,
       "w": 48,
       "h": 48
     },
     "swich_eff": {
       "x": 592,
-      "y": 2666,
+      "y": 2920,
       "w": 64,
       "h": 64
     },
     "swich_eff_on": {
       "x": 657,
-      "y": 2666,
+      "y": 2920,
       "w": 64,
       "h": 64
     },
@@ -403,31 +415,31 @@
     },
     "swich_off_00": {
       "x": 293,
-      "y": 2522,
+      "y": 2776,
       "w": 72,
       "h": 72
     },
     "swich_off_01": {
       "x": 366,
-      "y": 2522,
+      "y": 2776,
       "w": 72,
       "h": 72
     },
     "swich_on": {
       "x": 439,
-      "y": 2522,
+      "y": 2776,
       "w": 72,
       "h": 72
     },
     "tap_local": {
       "x": 512,
-      "y": 2522,
+      "y": 2776,
       "w": 72,
       "h": 72
     },
     "tap_opponent": {
       "x": 585,
-      "y": 2522,
+      "y": 2776,
       "w": 72,
       "h": 72
     },
@@ -439,43 +451,43 @@
     },
     "top_assist_line": {
       "x": 722,
-      "y": 2666,
+      "y": 2920,
       "w": 68,
       "h": 62
     },
     "top_local": {
       "x": 658,
-      "y": 2522,
+      "y": 2776,
       "w": 72,
       "h": 72
     },
     "top_opponent": {
       "x": 731,
-      "y": 2522,
+      "y": 2776,
       "w": 72,
       "h": 72
     },
     "wide_big_local": {
       "x": 1,
-      "y": 2376,
+      "y": 2630,
       "w": 360,
       "h": 72
     },
     "wide_big_opponent": {
       "x": 362,
-      "y": 2376,
+      "y": 2630,
       "w": 360,
       "h": 72
     },
     "wide_small_local": {
       "x": 723,
-      "y": 2376,
+      "y": 2630,
       "w": 240,
       "h": 72
     },
     "wide_small_opponent": {
       "x": 1,
-      "y": 2449,
+      "y": 2703,
       "w": 240,
       "h": 72
     }
@@ -490,6 +502,8 @@
     "collection_wide_small_0": "collection_wide_small_0",
     "collection_wide_small_1": "collection_wide_small_1",
     "collection_wide_small_2": "collection_wide_small_2",
+    "damage_eff_blue": "damage_eff_blue",
+    "damage_eff_red": "damage_eff_red",
     "douji_ring": "eff_douji_normal",
     "douji_ring_classic": "eff_douji_classic",
     "douji_ring_diagonal_blue": "douji_ring_diagonal_blue",
