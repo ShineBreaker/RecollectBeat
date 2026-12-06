@@ -17,12 +17,20 @@ pub struct AnimPackage {
 
 impl AnimPackage {
     pub fn parse(json: &str) -> Result<Self, serde_json::Error> {
-        let package: Self = serde_json::from_str(json)?;
+        let mut package: Self = serde_json::from_str(json)?;
         if package.ir_version != 1 {
             return Err(serde::de::Error::custom(format!(
                 "unknown animation IR version {}",
                 package.ir_version
             )));
+        }
+        // Early IFS exports preserved an absent placement pivot as null. Native
+        // display objects start at (0,0), whereas authored v1 IR defaults to
+        // a centred pivot. Updates without a pivot inherit the previous one.
+        if package.source_sha256.is_some() {
+            for scene in &mut package.scenes {
+                restore_native_origins(&mut scene.tags);
+            }
         }
         Ok(package)
     }
@@ -31,6 +39,19 @@ impl AnimPackage {
         self.scenes
             .iter()
             .find(|s| s.name == name || s.exported_name == name)
+    }
+}
+
+fn restore_native_origins(tags: &mut [IrTag]) {
+    for tag in tags {
+        match tag {
+            IrTag::DefineSprite { tags, .. } => restore_native_origins(tags),
+            IrTag::PlaceObject(p) if !p.update && p.rotation_origin.is_none() => {
+                p.rotation_origin = Some(vec![0., 0.]);
+                p.has_rotation_origin = true;
+            }
+            _ => {}
+        }
     }
 }
 
@@ -236,4 +257,53 @@ pub struct GeoRenderParam {
     pub rgba: String,
     pub texture: Option<String>,
     pub blend_color: Option<Vec<f32>>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn omitted_pivots_in_exports_are_zero_on_placement_and_inherited_on_update() {
+        let placed = json!({
+            "kind":"place_object","tag_id":127,"index":0,"object_id":1,"depth":1,
+            "source_tag_id":1,"update":false,"projection":"affine",
+            "transform":{"a":1,"b":0,"c":0,"d":1,"tx":0,"ty":0,"tz":0},
+            "mult_color":[1,1,1,1],"add_color":[0,0,0,0],"has_transform":true,
+            "color_present":false,"has_color":false,"has_blend":false,
+            "has_rotation_origin":false,"unhandled_flags":0
+        });
+        let mut update = placed.clone();
+        update["update"] = json!(true);
+        let mut parent = placed.clone();
+        parent["rotation_origin"] = json!([23, 23]);
+        parent["has_rotation_origin"] = json!(true);
+        for export in [false, true] {
+            let hash = export.then(|| "a".repeat(64));
+            let package = AnimPackage::parse(
+                &json!({
+                    "ir_version":1,"archive":"music","source_sha256":hash,"scenes":[{
+                        "name":"light","exported_name":"light","rect":[0,80,0,80],
+                        "width":80,"height":80,"fps":60,"frames":[],
+                        "tags":[{"kind":"define_sprite","tag_id":121,"index":0,"sprite_id":2,
+                            "frames":[],"tags":[placed,update]},parent]
+                    }]
+                })
+                .to_string(),
+            )
+            .unwrap();
+            let tags = &package.scenes[0].tags;
+            let IrTag::DefineSprite { tags: child, .. } = &tags[0] else {
+                panic!()
+            };
+            let pivot = |tag: &IrTag| match tag {
+                IrTag::PlaceObject(p) => p.rotation_origin.clone(),
+                _ => panic!(),
+            };
+            assert_eq!(pivot(&child[0]), export.then(|| vec![0., 0.]));
+            assert_eq!(pivot(&child[1]), None);
+            assert_eq!(pivot(&tags[1]), Some(vec![23., 23.]));
+        }
+    }
 }

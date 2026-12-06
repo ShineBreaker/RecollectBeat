@@ -116,6 +116,11 @@ def tag_ir(tag, strings, depth=0):
             "unhandled_flags", "basis3d",
         ):
             node[key] = extra.get(key)
+        # A new AP2 display object has a zero pivot (libafp 0x10024170).
+        # Write it explicitly for readers of the centred v1 authoring format.
+        if not node["update"] and node["rotation_origin"] is None:
+            node["rotation_origin"] = [0.0, 0.0]
+            node["has_rotation_origin"] = True
         if extra.get("triggers"):
             node["triggers"] = load_triggers(extra["triggers"], strings)
     elif tag.kind == "remove_object":
