@@ -57,17 +57,6 @@ import org.json.JSONObject
 
 private const val TAG = "RecollectBeat"
 private const val DUAL_PLAYER_SIDE = 2
-private const val SIDE_RED = 1
-private const val SIDE_BLUE = 0
-private const val SIDE_RANDOM = 3
-
-/** Player-side preference -> the chart half passed to the core. Red is side 1 (bottom default),
- *  blue is side 0; random picks once per song load. */
-private fun resolvePlayerSide(preference: Int): Int = when (preference) {
-    SIDE_BLUE -> SIDE_BLUE
-    SIDE_RANDOM -> if (java.util.Random().nextBoolean()) SIDE_RED else SIDE_BLUE
-    else -> SIDE_RED
-}
 private const val HUD_POLL_MS = 50L
 
 /** What `nativeLoadSong` reports; the subject line of the play screen. */
@@ -117,6 +106,7 @@ data class HudState(
     val phase: Phase,
     val frame: Int,
     val t: Double,
+    val resultRate: Int,
     val score: Int,
     val combo: Int,
     val maxCombo: Int,
@@ -140,6 +130,7 @@ data class HudState(
                     .getOrDefault(Phase.READY),
                 frame = o.optInt("frame", 0),
                 t = o.optDouble("t", 0.0),
+                resultRate = o.optInt("result_rate"),
                 score = o.optInt("score", 0),
                 combo = o.optInt("combo", 0),
                 maxCombo = o.optInt("max_combo", 0),
@@ -246,10 +237,10 @@ fun PlayScreen(
                     RbPlayer.nativeLoadSong(
                         songDir,
                         difficulty,
-                        if (settings.dualPlay) DUAL_PLAYER_SIDE else resolvePlayerSide(settings.playerSide),
+                        if (settings.dualPlay) DUAL_PLAYER_SIDE else settings.playColor.chartSide(),
                         if (settings.dualPlay) 1.0f else settings.hiSpeed,
                         context.filesDir.resolve("just_collection").path,
-                        false,
+                        settings.justCollection,
                     )
                 }
                     .getOrElse { "{\"ok\":false,\"error\":\"${it.message}\"}" }
@@ -736,14 +727,14 @@ private fun ReadyPanel(
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.weight(1f),
                 )
-                ColorOrb("粉", Color(0xFFFF5FA2), settings.playerSide == SIDE_RED) {
-                    onSettings(settings.copy(playerSide = SIDE_RED)); onReload()
+                ColorOrb("粉", Color(0xFFFF5FA2), settings.playColor == PlayColor.Red) {
+                    onSettings(settings.copy(playColor = PlayColor.Red)); onReload()
                 }
-                ColorOrb("RND", Color(0xFF9A9A9A), settings.playerSide == SIDE_RANDOM) {
-                    onSettings(settings.copy(playerSide = SIDE_RANDOM)); onReload()
+                ColorOrb("RND", Color(0xFF9A9A9A), settings.playColor == PlayColor.Random) {
+                    onSettings(settings.copy(playColor = PlayColor.Random)); onReload()
                 }
-                ColorOrb("蓝", Color(0xFF53A8FF), settings.playerSide == SIDE_BLUE) {
-                    onSettings(settings.copy(playerSide = SIDE_BLUE)); onReload()
+                ColorOrb("蓝", Color(0xFF53A8FF), settings.playColor == PlayColor.Blue) {
+                    onSettings(settings.copy(playColor = PlayColor.Blue)); onReload()
                 }
             }
         }
@@ -853,7 +844,7 @@ private fun ResultCard(
     val context = LocalContext.current
     // Submit once per card display; `remember` keeps it stable across recomposition.
     val newRecord = remember(state.score) {
-        if (songId.isNotBlank()) Records.submit(context, songId, difficulty, state.score) else false
+        if (songId.isNotBlank()) Records.submit(context, songId, difficulty, state.score, state.resultRate) else false
     }
     val total = state.total.coerceAtLeast(0)
     // Self-devised approximation: the arcade achievement formula is unknown. Weight successful

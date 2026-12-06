@@ -21,11 +21,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.basicMarquee
@@ -77,25 +78,33 @@ import org.json.JSONObject
 
 private const val TAG = "RecollectBeat"
 
-/** Small in-memory cache for the skin bitmaps in `assets/ui/`; they never change at runtime. */
+/** Cache shared chrome across the visible cards, including imported bitmap bindings. */
 private object UiBitmaps {
     private val cache = HashMap<String, ImageBitmap?>()
+    var revision by mutableStateOf(0)
+        private set
 
     /** Drops every cached chrome bitmap so a freshly imported skin is picked up. */
-    fun clear() = cache.clear()
+    fun clear() {
+        cache.clear()
+        revision++
+    }
 
     /** Two-tier chrome lookup, same rule as the playfield atlas: the arcade export at
      * `files/skin/ui/<name>.png` (device-local, never bundled) wins over the committed
      * self-drawn `assets/ui/<name>.png`; a missing file falls through to the next tier. */
-    fun load(context: Context, name: String): ImageBitmap? =
-        cache.getOrPut(name) {
-            val export = java.io.File(skinDir(context), "ui/$name.png")
-            if (export.isFile) {
-                runCatching { BitmapFactory.decodeFile(export.absolutePath)?.asImageBitmap() }.getOrNull()
-                    ?: loadBundled(context, name)
-            } else {
-                loadBundled(context, name)
-            }
+    fun load(context: Context, name: String, archive: String?): ImageBitmap? =
+        cache.getOrPut("${archive.orEmpty()}/$name") {
+            val skin = skinDir(context)
+            val images = listOfNotNull(
+                archive?.let { File(skin, "anim/textures/$it/$name.png") },
+                File(skin, "ui/$name.png"),
+            )
+            images.firstNotNullOfOrNull { file ->
+                if (!file.isFile) null else runCatching {
+                    BitmapFactory.decodeFile(file.path)?.asImageBitmap()
+                }.getOrNull()
+            } ?: loadBundled(context, name)
         }
 
     private fun loadBundled(context: Context, name: String): ImageBitmap? =
@@ -106,13 +115,13 @@ private object UiBitmaps {
 }
 
 @Composable
-internal fun uiBitmap(name: String): ImageBitmap? {
+internal fun uiBitmap(name: String, archive: String? = null): ImageBitmap? {
     val context = LocalContext.current
-    return remember(name) { UiBitmaps.load(context, name) }
+    return remember(name, archive, UiBitmaps.revision) { UiBitmaps.load(context, name, archive) }
 }
 
 /** Decodes a cover bitmap downsampled to ~256 px on the long edge. */
-private fun decodeCover(file: File): ImageBitmap? = runCatching {
+internal fun decodeCover(file: File): ImageBitmap? = runCatching {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.absolutePath, bounds)
     val longEdge = maxOf(bounds.outWidth, bounds.outHeight)
@@ -572,26 +581,49 @@ fun SelectScreen(
                         }
                     },
                 )
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(list, key = { it.dir.absolutePath }) { song ->
-                        SongCard(
-                            song = song,
-                            selected = browse?.first == song.id,
-                            browseDiff = if (browse?.first == song.id) browseDiff else null,
-                            onClick = {
-                                val next = cycleBrowseDiff(song, browse, lastDecidedDiff)
-                                if (next != null) {
-                                    sfx?.play("select")
-                                    browse = song.id to next
-                                }
-                            },
-                            modifier = Modifier.aspectRatio(322f / 152f),
-                        )
+                val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+                BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 12.dp).clipToBounds()) {
+                    val (columnPitch, rowPitch) = MenuMovies.cardPitch
+                    val cardScale = minOf(maxWidth / 744f, maxHeight / (160f + 2 * rowPitch))
+                    val width = cardScale * 322
+                    val columnGap = cardScale * (columnPitch - 322f)
+                    val density = androidx.compose.ui.platform.LocalDensity.current
+                    val pitchPx = with(density) { (width.roundToPx() + columnGap.roundToPx()).coerceAtLeast(1).toFloat() }
+                    val fling = remember(gridState, pitchPx) { CardColumnFling(gridState, pitchPx) }
+                    val cardOrigin = remember { System.nanoTime() }
+                    if (MenuMovies.cardMovies.any { it }) CardMovie(-1, false, cardOrigin, Modifier.requiredSize(1.dp))
+                    CardSelectionFrame(gridState, browseSong?.dir?.absolutePath, cardOrigin)
+                    LazyHorizontalGrid(
+                        rows = GridCells.Fixed(3),
+                        state = gridState,
+                        flingBehavior = fling,
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(top = cardScale * 2, bottom = cardScale * 6),
+                        modifier = Modifier.fillMaxWidth().height(cardScale * (160f + 2 * rowPitch)),
+                        horizontalArrangement = Arrangement.spacedBy(columnGap),
+                        verticalArrangement = Arrangement.spacedBy(cardScale * (rowPitch - 152f)),
+                    ) {
+                        items(list, key = { it.dir.absolutePath }) { song ->
+                            SongCard(
+                                song = song,
+                                selected = browse?.first == song.id,
+                                dual = settings.dualPlay,
+                                cardOrigin = cardOrigin,
+                                browseDiff = if (browse?.first == song.id) browseDiff else null,
+                                onClick = {
+                                    val next = cycleBrowseDiff(song, browse, lastDecidedDiff)
+                                    if (next != null) {
+                                        sfx?.play("select")
+                                        browse = song.id to next
+                                        val item = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == song.dir.absolutePath }
+                                        if (item != null) scope.launch {
+                                            val offset = item.offset.x + (item.size.width - gridState.layoutInfo.viewportSize.width) / 2f
+                                            gridState.scroll { settleColumn(offset) }
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.width(width),
+                            )
+                        }
                     }
                 }
             }
@@ -740,17 +772,13 @@ private fun SettingsDialog(
                         SettingsLabel("游玩侧（カラーセレクト）", Modifier.weight(1f))
                         SelectMenuButton(
                             label = "",
-                            value = when (settings.playerSide) {
-                                0 -> "蓝侧"
-                                3 -> "随机"
-                                else -> "红侧"
-                            },
-                            options = listOf(1 to "红侧", 0 to "蓝侧", 3 to "随机"),
-                            selected = settings.playerSide,
-                            onSelect = { onChange(settings.copy(playerSide = it)) },
+                            value = settings.playColor.label,
+                            options = PlayColor.entries.map { it to it.label },
+                            selected = settings.playColor,
+                            onSelect = { onChange(settings.copy(playColor = it)) },
                         )
                     }
-                    SettingsHint("原版的第三个 READY 选项：选自己打谱面的红侧（下）还是蓝侧，或随机；note 颜色跟随谱面侧")
+                    SettingsHint("红侧对应谱面 side 0，蓝侧对应 side 1。选择随机时，每次加载曲目会选定一侧。")
                 }
 
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -851,6 +879,40 @@ private fun SettingsDialog(
                     steps = 11,
                 )
 
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    SettingsLabel("Just Collection · 标记未达 JUST 的音符", Modifier.weight(1f))
+                    Switch(
+                        checked = settings.justCollection,
+                        onCheckedChange = { onChange(settings.copy(justCollection = it)) },
+                    )
+                }
+
+                SettingsLabel("场地背景")
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (style in 0..2) {
+                        SettingChoice(
+                            label = "样式 ${style + 1}",
+                            selected = settings.backgroundStyle == style,
+                            onClick = { onChange(settings.copy(backgroundStyle = style)) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+
+                SettingsLabel("场地外框")
+                for (first in listOf(0, 3)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (style in first..first + 2) {
+                            SettingChoice(
+                                label = "样式 ${style + 1}",
+                                selected = settings.frameStyle == style,
+                                onClick = { onChange(settings.copy(frameStyle = style)) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+
                 SettingsLabel("多押特效")
                 Row(
                     Modifier.fillMaxWidth(),
@@ -867,6 +929,21 @@ private fun SettingsDialog(
                         selected = settings.multiFxClassic,
                         onClick = { onChange(settings.copy(multiFxClassic = true)) },
                         modifier = Modifier.weight(1f),
+                    )
+                }
+
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    SettingsLabel("下半场使用第二套击打特效", Modifier.weight(1f))
+                    Switch(
+                        checked = settings.alternateLowerHits,
+                        onCheckedChange = { onChange(settings.copy(alternateLowerHits = it)) },
+                    )
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    SettingsLabel("上半场使用第二套击打特效", Modifier.weight(1f))
+                    Switch(
+                        checked = settings.alternateUpperHits,
+                        onCheckedChange = { onChange(settings.copy(alternateUpperHits = it)) },
                     )
                 }
 
@@ -1334,15 +1411,20 @@ private fun DifficultySlots(song: SongEntry?, diff: String?, modifier: Modifier 
 }
 
 /** One detail orb: banner on top, drawn orb, level digits inside, selection deco when active. */
+/** 0x100c3070 indexes the level glyphs from zero. */
 @Composable
-private fun DifficultySlot(song: SongEntry, occupied: String, active: Boolean, modifier: Modifier = Modifier) {
+private fun levelGlyph(diff: String, level: Int?): ImageBitmap? =
+    level?.takeIf { it in 1..16 }?.let {
+        uiBitmap("main_difas_${difficultyFamily(diff)}_${"%02d".format(it - 1)}", "music")
+    }
+
+@Composable
+internal fun DifficultySlot(song: SongEntry, occupied: String, active: Boolean, modifier: Modifier = Modifier) {
     val family = difficultyFamily(occupied)
     val banner = uiBitmap("main_dif_title_$family")
     val deco = uiBitmap("main_dif_select")
     val level = song.levels[occupied]
-    val digits = level?.takeIf { it in 1..16 }?.let {
-        uiBitmap("main_difas_${family}_${"%02d".format(it)}")
-    }
+    val digits = levelGlyph(occupied, level)
     Box(modifier) {
         if (banner != null) {
             Image(
@@ -1415,21 +1497,27 @@ private fun frameText(size: androidx.compose.ui.unit.TextUnit, weight: androidx.
 private fun SongCard(
     song: SongEntry,
     selected: Boolean,
+    dual: Boolean,
+    cardOrigin: Long,
     browseDiff: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val family = difficultyFamily(browseDiff ?: song.preferredDiff() ?: "b")
-    val base = uiBitmap("card_base_$family")
-    val frame = uiBitmap("card_select")
     val orbDiff = browseDiff ?: song.preferredDiff() ?: "b"
-    val digits = song.levels[orbDiff]?.takeIf { it in 1..16 }?.let {
-        uiBitmap("main_difas_${difficultyFamily(orbDiff)}_${"%02d".format(it)}")
+    val context = LocalContext.current
+    val rank = remember(song.id, orbDiff) {
+        Records.bestRate(context, song.id, orbDiff)?.let(RbPlayer::nativeRankIndex)
     }
+    val digits = levelGlyph(orbDiff, song.levels[orbDiff])
+    var touches by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     BoxWithConstraints(
         modifier
-            .clipToBounds()
-            .clickable(onClick = onClick),
+            .clickable(interactionSource = null, indication = null) {
+                touches++
+                onClick()
+            }
+            .cardTouch(touches),
     ) {
         val w = maxWidth
         val h = maxHeight
@@ -1439,14 +1527,7 @@ private fun SongCard(
         val titleSize = with(androidx.compose.ui.platform.LocalDensity.current) { (h * 0.118f).toSp() }
         val artistSize = with(androidx.compose.ui.platform.LocalDensity.current) { (h * 0.104f).toSp() }
         val bpmSize = with(androidx.compose.ui.platform.LocalDensity.current) { (h * 0.048f).toSp() }
-        if (base != null) {
-            Image(
-                bitmap = base,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.FillBounds,
-            )
-        }
+        CardBase(song, orbDiff, family, dual, cardOrigin, w, h)
         // Jacket inside the bitmap's red frame (measured x 5.1-43.5%, y 10.2-91.4%), inset
         // by the frame stroke so the art does not cover the border.
         Box(
@@ -1513,6 +1594,30 @@ private fun SongCard(
                     .basicMarquee(),
             )
         }
+        if (rank != null) {
+            // K152: the 322x152 card is centred at (170,90) in music/card.
+            // The rank and base keep their template origins after load_bitmap.
+            val backing = uiBitmap("match_card_rank_base", "matching")
+            val grade = uiBitmap("match_card_rank_0$rank", "matching")
+            if (backing != null) {
+                Image(backing, null, Modifier
+                    .offset(w * (143f / 322f), h * (78f / 152f))
+                    .width(w * (backing.width / 322f)).height(h * (backing.height / 152f)),
+                    contentScale = ContentScale.FillBounds)
+            }
+            val label = listOf("C", "B", "A", "AA", "AAA", "AAA+", "S")[rank]
+            val slot = Modifier.offset(w * (179f / 322f), h * (81f / 152f))
+            if (grade != null) {
+                Image(grade, label, slot.width(w * (grade.width / 322f)).height(h * (grade.height / 152f)),
+                    contentScale = ContentScale.FillBounds)
+            } else {
+                Box(slot.width(w * (38f / 322f)).height(h * (20f / 152f)),
+                    contentAlignment = Alignment.Center) {
+                    Text(label, style = frameText(titleSize, androidx.compose.ui.text.font.FontWeight.Bold),
+                        maxLines = 1)
+                }
+            }
+        }
         // Orb: right 9.3%, bottom 15%, width 13%, square; level digits inside.
         // Orb inside the bitmap's dashed square, measured at x 75.6-93.2%, y 59.2-90.8% —
         // inset a touch so the orb graphic does not overlap the dashes.
@@ -1539,13 +1644,6 @@ private fun SongCard(
                 )
             }
         }
-        if (selected && frame != null) {
-            Image(
-                bitmap = frame,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.FillBounds,
-            )
-        }
+
     }
 }

@@ -2,6 +2,16 @@ package io.recollectbeat.player
 
 import android.app.Application
 import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+
+internal object MenuMovies {
+    var cardMovies by androidx.compose.runtime.mutableStateOf(List(5) { false })
+    var cardLight by androidx.compose.runtime.mutableStateOf(emptyList<CardLight>())
+    var cardTouch by androidx.compose.runtime.mutableStateOf(emptyList<CardPose>())
+    var cardPitch by androidx.compose.runtime.mutableStateOf(328f to 154f)
+}
+
 class RbApp : Application() {
     override fun onCreate() {
         super.onCreate()
@@ -28,7 +38,27 @@ fun installSkin(context: android.content.Context): String {
     val directory = java.io.File(skinDir(context), "anim")
     val atlas = installAtlas(context)
     val animation = RbPlayer.nativeLoadAnimations(directory.absolutePath)
-    return listOf(atlas, animation).joinToString(", ")
+    val report = org.json.JSONObject(animation)
+    if (report.optBoolean("ok")) {
+        val cards = report.getJSONArray("card_movies")
+        MenuMovies.cardMovies = List(cards.length()) { cards.getBoolean(it) }
+        val light = report.getJSONArray("card_light")
+        MenuMovies.cardLight = List(light.length()) { i ->
+            val pose = light.getJSONArray(i)
+            CardLight(pose.getDouble(0).toFloat(), pose.getDouble(1).toFloat(), pose.getDouble(2).toFloat())
+        }
+        report.remove("card_light")
+        val pitch = report.getJSONArray("card_pitch")
+        MenuMovies.cardPitch = pitch.getDouble(0).toFloat() to pitch.getDouble(1).toFloat()
+        val frames = report.getJSONArray("card_touch")
+        MenuMovies.cardTouch = List(frames.length()) { i ->
+            val pose = frames.getJSONArray(i)
+            CardPose(pose.getDouble(0).toFloat(), pose.getDouble(1).toFloat(), pose.getDouble(2).toFloat())
+        }
+        report.remove("result_layouts")
+        report.remove("card_touch")
+    }
+    return listOf(atlas, report.toString()).filter { it.isNotEmpty() }.joinToString(", ")
 }
 
 private fun installAtlas(context: android.content.Context): String {

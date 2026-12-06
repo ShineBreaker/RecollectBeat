@@ -9,6 +9,24 @@ import java.io.File
 
 private const val TAG = "RecollectBeat"
 
+/** The existing player_side preference stores a colour choice (1 red, 0 blue, 3 random).
+ *  Keep those values stable across upgrades. Resolve to the arcade chart half at song load. */
+enum class PlayColor(val savedValue: Int, val label: String) {
+    Red(1, "红侧"),
+    Blue(0, "蓝侧"),
+    Random(3, "随机");
+
+    fun chartSide(): Int = when (this) {
+        Red -> 0
+        Blue -> 1
+        Random -> kotlin.random.Random.nextInt(2)
+    }
+
+    companion object {
+        fun fromSaved(value: Int): PlayColor = entries.firstOrNull { it.savedValue == value } ?: Red
+    }
+}
+
 /**
  * Player-facing settings, persisted in SharedPreferences. `hiSpeed` is the runway speed factor
  * validated by the core (1.0..=4.0). Audio offset and the hit/correct sound levels are applied
@@ -18,12 +36,15 @@ private const val TAG = "RecollectBeat"
 data class PlayerSettings(
     val hiSpeed: Float = 1.5f,
     val audioOffsetMs: Int = 0,
-    /** Chart half preference in single play: 1 = red side, 0 = blue side, 3 = random per song
-     *  (2 is reserved: it is the dual-play sentinel of the core, never a preference). */
-    val playerSide: Int = 1,
+    val playColor: PlayColor = PlayColor.Red,
     val uiSounds: Boolean = true,
     val noteSizeSteps: Int = 0,
+    val justCollection: Boolean = false,
     val multiFxClassic: Boolean = false,
+    val alternateLowerHits: Boolean = false,
+    val alternateUpperHits: Boolean = false,
+    val backgroundStyle: Int = 0,
+    val frameStyle: Int = 0,
     val hitSfxEnabled: Boolean = true,
     val hitSfxVolume: Int = 70,
     val correctSfxEnabled: Boolean = true,
@@ -73,11 +94,16 @@ data class PlayerSettings(
             return PlayerSettings(
                 hiSpeed = prefs.getFloat("hi_speed", 1.5f).coerceIn(HI_SPEED_MIN, HI_SPEED_MAX),
                 audioOffsetMs = prefs.getInt("audio_offset_ms", 0),
-                playerSide = prefs.getInt("player_side", 1),
+                playColor = PlayColor.fromSaved(prefs.getInt("player_side", PlayColor.Red.savedValue)),
                 uiSounds = prefs.getBoolean("ui_sounds", true),
                 noteSizeSteps = prefs.getInt("note_size_steps", 0)
                     .coerceIn(NOTE_SIZE_MIN, NOTE_SIZE_MAX),
+                justCollection = prefs.getBoolean("just_collection", false),
                 multiFxClassic = prefs.getBoolean("multi_fx_classic", false),
+                alternateLowerHits = prefs.getBoolean("alternate_lower_hits", false),
+                alternateUpperHits = prefs.getBoolean("alternate_upper_hits", false),
+                backgroundStyle = prefs.getInt("background_style", 0).takeIf { it in 0..2 } ?: 0,
+                frameStyle = prefs.getInt("frame_style", 0).takeIf { it in 0..5 } ?: 0,
                 hitSfxEnabled = prefs.getBoolean("hit_sfx_enabled", true),
                 hitSfxVolume = prefs.getInt("hit_sfx_volume", 70)
                     .coerceIn(SFX_VOLUME_MIN, SFX_VOLUME_MAX),
@@ -107,10 +133,15 @@ data class PlayerSettings(
         prefs(context).edit()
             .putFloat("hi_speed", hiSpeed)
             .putInt("audio_offset_ms", audioOffsetMs)
-            .putInt("player_side", playerSide)
+            .putInt("player_side", playColor.savedValue)
             .putBoolean("ui_sounds", uiSounds)
             .putInt("note_size_steps", noteSizeSteps)
+            .putBoolean("just_collection", justCollection)
             .putBoolean("multi_fx_classic", multiFxClassic)
+            .putBoolean("alternate_lower_hits", alternateLowerHits)
+            .putBoolean("alternate_upper_hits", alternateUpperHits)
+            .putInt("background_style", backgroundStyle)
+            .putInt("frame_style", frameStyle)
             .putBoolean("hit_sfx_enabled", hitSfxEnabled)
             .putInt("hit_sfx_volume", hitSfxVolume)
             .putBoolean("correct_sfx_enabled", correctSfxEnabled)
@@ -267,12 +298,24 @@ object Records {
             if (prefs.contains(key)) prefs.getInt(key, 0) else null
         }
 
-    /** Stores the score when it beats the record; returns true when it is a new record. */
-    fun submit(context: Context, songId: String, diff: String, score: Int): Boolean {
-        val current = bestScore(context, songId, diff)
-        if (current != null && score <= current) return false
-        prefs(context).edit().putInt(key(songId, diff), score).apply()
-        return true
+    fun bestRate(context: Context, songId: String, diff: String): Int? =
+        prefs(context).getInt("${key(songId, diff)}:rate", -1).takeIf { it in 0..10_000 }
+
+    /** 0x1015f3e0 updates the two records independently. Only the score gain
+     * drives NEW RECORD (0x100f6890). Old score-only records acquire a rate on replay. */
+    @Synchronized
+    fun submit(context: Context, songId: String, diff: String, score: Int, rate: Int): Boolean {
+        val key = key(songId, diff)
+        val prefs = prefs(context)
+        val oldScore = prefs.getInt(key, -1)
+        val oldRate = prefs.getInt("$key:rate", -1)
+        if (score > oldScore || rate > oldRate) {
+            prefs.edit()
+                .putInt(key, maxOf(score, oldScore))
+                .putInt("$key:rate", maxOf(rate, oldRate))
+                .apply()
+        }
+        return score > maxOf(0, oldScore)
     }
 }
 
