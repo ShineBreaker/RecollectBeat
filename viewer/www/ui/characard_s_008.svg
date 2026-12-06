@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="230" viewBox="0 0 160 230">
+  <defs>
+    <linearGradient id="sky" x2=".8" y2="1"><stop stop-color="#e8ead6"/><stop offset=".5" stop-color="#b6ccd4"/><stop offset="1" stop-color="#6e7ea3"/></linearGradient>
+    <linearGradient id="cloth" x2="1" y2="1"><stop stop-color="#51445e"/><stop offset=".45" stop-color="#29283a"/><stop offset="1" stop-color="#141a2a"/></linearGradient>
+    <linearGradient id="gold" x2=".2" y2="1"><stop stop-color="#fff9bd"/><stop offset=".5" stop-color="#e5b341"/><stop offset="1" stop-color="#99753d"/></linearGradient>
+  </defs>
+  <rect width="160" height="230" fill="url(#sky)"/>
+  <g fill="none" stroke="#e9e9cf" opacity=".85"><circle cx="80" cy="99" r="60"/><circle cx="80" cy="99" r="55"/><path d="M80 25v149M10 99h141M28 47l107 108M133 45L23 155"/></g>
+  <path d="M21 186Q37 154 44 127Q20 118 26 89Q31 67 60 59Q83 29 136 32Q122 40 127 64Q151 92 133 122Q122 138 102 142L139 197Q107 185 87 209L64 193Q40 202 21 186Z" fill="url(#cloth)" stroke="#24233b" stroke-width="3"/>
+  <path d="M38 104Q71 122 127 87Q126 126 86 137Q55 142 38 117Z" fill="#343a50"/>
+  <path d="M58 115q11 6 14 1-3 15-12 9zM93 107q15-1 20-8-3 16-17 19z" fill="#f3d171"/>
+  <path d="M108 60l3 9 10 1-8 6 2 10-8-6-9 5 4-10-7-7 10 1zM52 150l24-12 29 5-18 17-17-1z" fill="url(#gold)"/>
+  <path d="M72 157l-14 40m27-42 17 42" stroke="#868398" stroke-width="2" fill="none"/>
+  <path d="M6 39V7h36M118 7h36v32M6 191v32h36m76 0h36v-32" fill="none" stroke="#f4e3a8" stroke-width="2"/>
+</svg>

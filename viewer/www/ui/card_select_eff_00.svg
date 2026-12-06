@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="50" height="4">
+  <defs><linearGradient id="trail">
+    <stop stop-color="#ffd1fc" stop-opacity=".025"/><stop offset=".25" stop-color="#ffd1fc" stop-opacity=".43"/>
+    <stop offset=".55" stop-color="#ffd1fc" stop-opacity=".86"/><stop offset="1" stop-color="#ffd1fc"/>
+  </linearGradient></defs>
+  <rect width="50" height="4" fill="url(#trail)"/>
+</svg>

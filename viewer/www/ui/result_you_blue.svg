@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="350" height="39" viewBox="0 0 350 39">
+  <defs>
+    <linearGradient id="metal" x2="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#fff4dd"/><stop offset=".34" stop-color="#968267"/>
+      <stop offset=".52" stop-color="#f8e6bf"/><stop offset=".78" stop-color="#9c876b"/><stop offset="1" stop-color="#5a4538"/>
+    </linearGradient>
+    <linearGradient id="face" x2="0" y2="1">
+      <stop stop-color="#2b425b"/><stop offset=".18" stop-color="#6687a0"/><stop offset=".74" stop-color="#4d708a"/><stop offset="1" stop-color="#2b425b"/>
+    </linearGradient>
+    <pattern id="ornament" width="26" height="22" patternUnits="userSpaceOnUse">
+      <path d="m2 12 3-3 3 3-3 3z M15 5q0 4 4 4-4 0-4 4 0-4-4-4 4 0 4-4" fill="#d2eef4" opacity=".16"/>
+      <circle cx="23" cy="18" r="1" fill="#fff6e2" opacity=".24"/>
+    </pattern>
+    <g id="finial">
+      <path d="M5 5q11 0 16 6l-7 1-3 5-5-3 4-3z M5 34q11 0 16-6l-7-1-3-5-5 3 4 3z" fill="url(#metal)" stroke="#6b5543" stroke-width=".8"/>
+      <circle cx="14" cy="19.5" r="4.3" fill="url(#metal)" stroke="#61483b"/>
+      <circle cx="14" cy="19.5" r="2.2" fill="#2b425b"/><circle cx="13.4" cy="18.8" r=".75" fill="#d2eef4"/>
+    </g>
+  </defs>
+  <rect x="4" y="4" width="342" height="32" rx="5" fill="#604c41" opacity=".55"/>
+  <rect x="4" y="3" width="342" height="31.5" rx="5" fill="url(#metal)" stroke="#a28d6d"/>
+  <rect x="8" y="6" width="334" height="25" rx="5" fill="url(#face)" stroke="#624739"/>
+  <rect x="10" y="7" width="330" height="23" rx="4" fill="url(#ornament)"/>
+  <use href="#finial"/><use href="#finial" transform="translate(350) scale(-1 1)"/>
+  <text x="175" y="26" text-anchor="middle" font-family="DejaVu Serif, serif" font-size="21" font-weight="bold" letter-spacing="1.1" fill="#fff7ec" stroke="#2b425b" stroke-width="2.8" stroke-linejoin="round" paint-order="stroke">YOU</text>
+</svg>

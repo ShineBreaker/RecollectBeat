@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="230" height="94" viewBox="0 0 230 94">
+  <defs>
+    <linearGradient id="enamel" gradientUnits="userSpaceOnUse" x1="25" y1="16" x2="178" y2="92">
+      <stop offset="0" stop-color="#a88af5"/>
+      <stop offset=".32" stop-color="#6a58cc"/>
+      <stop offset=".48" stop-color="#c9deff"/>
+      <stop offset=".58" stop-color="#427bac"/>
+      <stop offset="1" stop-color="#45c4ce"/>
+    </linearGradient>
+  </defs>
+  <g font-family="DejaVu Serif, serif" font-weight="normal" transform="translate(2 2) scale(.98 1)" fill="#211e29" stroke="#211e29" stroke-width="2.1" stroke-linejoin="round">
+    <text x="5" y="78" font-size="89" font-style="italic">F</text>
+    <text x="61" y="78" font-size="52" letter-spacing="-2.5">AILED</text>
+  </g>
+  <g font-family="DejaVu Serif, serif" font-weight="normal" transform="scale(.98 1)" fill="url(#enamel)" stroke="#fff1d2" stroke-width=".85" stroke-linejoin="round">
+    <text x="5" y="78" font-size="89" font-style="italic">F</text>
+    <text x="61" y="78" font-size="52" letter-spacing="-2.5">AILED</text>
+  </g>
+</svg>

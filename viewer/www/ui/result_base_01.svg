@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="376" height="248" viewBox="0 0 376 248">
+  <defs>
+    <linearGradient id="page" x2=".82" y2="1">
+      <stop stop-color="#f8eaca"/><stop offset=".46" stop-color="#fff5df"/><stop offset="1" stop-color="#debf92"/>
+    </linearGradient>
+    <linearGradient id="gold" x2="0" y2="1">
+      <stop stop-color="#735332"/><stop offset=".22" stop-color="#f4e3b4"/><stop offset=".49" stop-color="#a68152"/>
+      <stop offset=".72" stop-color="#faecc9"/><stop offset="1" stop-color="#705033"/>
+    </linearGradient>
+    <linearGradient id="inlay" x2="0" y2="1">
+      <stop stop-color="#452813"/><stop offset=".48" stop-color="#8f693c"/><stop offset="1" stop-color="#4f2e18"/>
+    </linearGradient>
+    <radialGradient id="pink" cx=".35" cy=".28"><stop stop-color="#fff5fb"/><stop offset=".52" stop-color="#ee7fae"/><stop offset="1" stop-color="#993557"/></radialGradient>
+    <radialGradient id="blue" cx=".35" cy=".28"><stop stop-color="#eefcff"/><stop offset=".52" stop-color="#70bfe8"/><stop offset="1" stop-color="#28578b"/></radialGradient>
+    <path id="scroll" d="M5 42 Q15 31 9 19 Q4 9 15 7 Q22 7 19 13 Q15 17 12 12 M17 9 Q30 17 48 7 Q56 2 62 8" fill="none" stroke="url(#gold)" stroke-width="3"/>
+  </defs>
+  <rect x="6" y="6" width="364" height="236" rx="14" fill="url(#page)" stroke="#654c34" stroke-width="3"/>
+  <rect x="10" y="10" width="356" height="228" rx="11" fill="none" stroke="url(#gold)" stroke-width="4"/>
+  <g fill="url(#inlay)" stroke="url(#gold)" stroke-width="2">
+    <rect x="21" y="20" width="334" height="29" rx="10"/><rect x="21" y="51" width="334" height="25" rx="8"/>
+    <rect x="21" y="158" width="334" height="32" rx="8"/><rect x="21" y="191" width="334" height="32" rx="8"/>
+  </g>
+  <g fill="none" stroke="#997a56" stroke-width="1">
+    <rect x="32" y="81" width="162" height="63" rx="4"/><path d="M33 112.5H193"/>
+    <rect x="198" y="102" width="146" height="42" rx="4"/>
+  </g>
+  <g stroke="url(#gold)" stroke-width="3"><circle cx="50" cy="98" r="11" fill="url(#pink)"/><circle cx="50" cy="127" r="11" fill="url(#blue)"/></g>
+  <g font-family="serif" font-weight="bold" fill="#fff2cf">
+    <text x="188" y="41" text-anchor="middle" font-size="21">JUST COLLECTION</text>
+    <text x="188" y="68" text-anchor="middle" font-size="14">Aim for JUST on every object!</text>
+    <text x="29" y="181" font-size="19">SKILL POINTS</text><text x="29" y="212" font-size="16">TOTAL SKILL POINTS</text>
+  </g>
+  <g fill="#62432f" font-family="serif"><text x="206" y="97" font-size="14">TOTAL</text>
+    <path d="m136 90-7 17m7 13-7 17m157-15-7 17" stroke="#6b4c37" stroke-width="1.8"/></g>
+  <use href="#scroll"/><use href="#scroll" transform="translate(376) scale(-1 1)"/>
+  <use href="#scroll" transform="translate(0 248) scale(1 -1)"/><use href="#scroll" transform="translate(376 248) scale(-1)"/>
+</svg>

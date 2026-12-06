@@ -19,9 +19,9 @@
   <rect x="143" y="24" width="147" height="19" rx="1.5" fill="rgba(120,90,40,.06)" stroke="#9c7c46" stroke-width="1.2" stroke-dasharray="4 2.6"/>
   <text x="143" y="51" font-family="Georgia,serif" font-size="10" font-style="italic" fill="#8a6a30">ARTIST</text>
   <rect x="143" y="55" width="147" height="19" rx="1.5" fill="rgba(120,90,40,.06)" stroke="#9c7c46" stroke-width="1.2" stroke-dasharray="4 2.6"/>
-  <text x="143" y="97" font-family="Georgia,serif" font-size="10" font-style="italic" fill="#8a6a30">DIFFICULTY</text>
-  <line x1="147" y1="113" x2="237" y2="113" stroke="#9c7c46" stroke-width="1.2" stroke-dasharray="4 2.6"/>
-  <text x="143" y="108" font-family="Georgia,serif" font-size="15" font-weight="bold" fill="#c21f14">HARD</text>
+  <text x="145" y="119" font-family="Georgia,serif" font-size="10" font-style="italic" fill="#8a6a30">DIFFICULTY</text>
+  <line x1="143" y1="122" x2="237" y2="122" stroke="#9c7c46" stroke-width="1.2" stroke-dasharray="4 2.6"/>
+  <text x="145" y="135" font-family="Georgia,serif" font-size="15" font-weight="bold" fill="#c21f14">HARD</text>
   <rect x="237" y="86" width="53" height="51" rx="3" fill="rgba(255,250,230,.35)" stroke="#9c7c46" stroke-width="1.1" stroke-dasharray="4 2.6"/>
   <g transform="translate(6 6) scale(1.05 1.05)" fill="none" stroke="#7a5c1e" stroke-width="1.4" stroke-linecap="round" opacity="0.95"><path d="M1 1 C 8 0.5, 14.5 3.5, 16.5 9.5 C 17.8 13.5, 15 16.8, 11.8 15.8 C 9.5 15, 8.9 12, 10.8 10.6 C 12.3 9.6, 14.2 10.3, 14.4 11.8"/><path d="M18.5 8 C 23 9, 26.5 7.6, 28.8 4.6" stroke-width="1"/><path d="M3.5 2.5 C 6.5 1.6, 9.6 1.9, 12.2 3.4" stroke-width="1" opacity=".7"/><circle cx="1.6" cy="1.6" r="1.8" fill="#c9a84c" stroke="#7a5c1e" stroke-width=".6"/></g>
   <g transform="translate(316 6) scale(-1.05 1.05)" fill="none" stroke="#7a5c1e" stroke-width="1.4" stroke-linecap="round" opacity="0.95"><path d="M1 1 C 8 0.5, 14.5 3.5, 16.5 9.5 C 17.8 13.5, 15 16.8, 11.8 15.8 C 9.5 15, 8.9 12, 10.8 10.6 C 12.3 9.6, 14.2 10.3, 14.4 11.8"/><path d="M18.5 8 C 23 9, 26.5 7.6, 28.8 4.6" stroke-width="1"/><path d="M3.5 2.5 C 6.5 1.6, 9.6 1.9, 12.2 3.4" stroke-width="1" opacity=".7"/><circle cx="1.6" cy="1.6" r="1.8" fill="#c9a84c" stroke="#7a5c1e" stroke-width=".6"/></g>

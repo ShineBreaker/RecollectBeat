@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="92" height="24" viewBox="0 0 92 24">
+  <defs>
+    <linearGradient id="paper" x1="0" x2="0" y1="0" y2="1">
+      <stop offset="0" stop-color="#efe3ba"/>
+      <stop offset="1" stop-color="#cebb8f"/>
+    </linearGradient>
+  </defs>
+  <path d="M1 4L4 1H88L91 4V20L88 23H4L1 20Z" fill="url(#paper)" fill-opacity=".72" stroke="#996f3e" stroke-width=".9"/>
+  <path d="M4 5V3H15M77 3H88V5M4 18V21H13M79 21H88V18" fill="none" stroke="#f8eabd" stroke-width=".9"/>
+  <text x="5" y="18" font-family="DejaVu Serif, serif" font-size="8" letter-spacing=".6" fill="#624020">RANK</text>
+</svg>

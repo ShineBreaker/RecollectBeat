@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="230" viewBox="0 0 160 230">
+  <defs>
+    <linearGradient id="sky" x2=".8" y2="1"><stop stop-color="#fff6d8"/><stop offset=".52" stop-color="#e4c4a4"/><stop offset="1" stop-color="#943b4b"/></linearGradient>
+    <linearGradient id="ruby" x2=".95" y2="1"><stop stop-color="#f5a380"/><stop offset=".32" stop-color="#bd394d"/><stop offset="1" stop-color="#551c3b"/></linearGradient>
+    <linearGradient id="feather" x2=".3" y2="1"><stop stop-color="#fffaf1"/><stop offset=".6" stop-color="#efd6c3"/><stop offset="1" stop-color="#b99795"/></linearGradient>
+    <g id="wing" stroke-linejoin="round"><path fill="url(#ruby)" stroke="#82364a" d="M80 137Q58 67 5 36Q10 70 27 89L6 76Q21 105 45 119L19 110Q36 135 66 144Z"/>
+      <path fill="url(#feather)" stroke="#a27e75" d="M78 135Q57 94 18 64Q23 77 39 94L30 92L51 116L41 112Q59 132 78 135Z"/></g>
+  </defs>
+  <rect width="160" height="230" fill="url(#sky)"/>
+  <g fill="none" stroke="#fff4c2"><circle cx="80" cy="98" r="52"/><circle cx="80" cy="98" r="46"/><path d="M80 23v150M8 98h144M24 45l111 109M134 45L25 154" opacity=".6"/></g>
+  <use href="#wing"/><use href="#wing" transform="translate(160) scale(-1 1)"/>
+  <path d="M46 224l21-66 13-38 13 38 22 66-34-22z" fill="url(#feather)" stroke="#8f6666"/>
+  <path d="M59 177l21-61 20 61-20-15z" fill="url(#ruby)" stroke="#fff2b0" stroke-width="2"/>
+  <path d="M80 76l16 30-16 30-16-30z" fill="url(#ruby)" stroke="#fcefaa" stroke-width="3"/>
+  <path d="M80 87l5 18-5 17-5-17z" fill="#fff3c4"/>
+  <path d="M6 39V7h36M118 7h36v32M6 191v32h36m76 0h36v-32" fill="none" stroke="#fff2bb" stroke-width="2"/>
+</svg>

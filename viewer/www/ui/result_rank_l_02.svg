@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="140" height="70" viewBox="0 0 140 70">
+  <defs>
+    <linearGradient id="metal" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop stop-color="#fff"/><stop offset=".18" stop-color="#fff3a6"/>
+      <stop offset=".43" stop-color="#f4bd3a"/><stop offset=".66" stop-color="#955b05"/>
+      <stop offset="1" stop-color="#955b05"/>
+    </linearGradient>
+    <filter id="rim" x="-14%" y="-15%" width="129%" height="130%"><feGaussianBlur stdDeviation="1.25"/></filter>
+    <g id="letters" fill-rule="evenodd">
+        <path transform="translate(38 0) scale(1 1)" d="M1 63v-1.6l3.6-1.2L27 3h2.1l22.5 57.3 4.1 1.1V63H36.8v-1.6l5.8-1.4-6.3-16.8H15.9L9.6 60l5.9 1.4V63zm16.2-23.4h17.6L26.3 16z"/>
+    </g>
+  </defs>
+  <use href="#letters" fill="#fcf2fc" stroke="#fff3fb" stroke-width="2.3" opacity=".8" filter="url(#rim)"/>
+  <use href="#letters" fill="url(#metal)" stroke="#fff3a6" stroke-width=".5" stroke-linejoin="round"/>
+</svg>

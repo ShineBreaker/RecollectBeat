@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="316" height="4">
+  <defs><linearGradient id="light">
+    <stop stop-color="#9a037c"/><stop offset=".48" stop-color="#ed22ed"/><stop offset="1" stop-color="#990178"/>
+  </linearGradient></defs>
+  <rect x="1" width="314" height="4" rx="2" fill="url(#light)"/>
+</svg>

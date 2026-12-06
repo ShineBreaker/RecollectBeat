@@ -5,7 +5,7 @@ Canonical replacement for the ad-hoc rasterization behind commit 690c3e0:
 
     guix shell rsvg-convert python-pillow -- python3 player/scripts/rasterize-ui.py
 
-Reads every ``*.svg`` in ``viewer/www/ui/``, rasterizes at 2x with rsvg-convert, writes
+Reads every ``*.svg`` in ``viewer/www/ui/``, rasterizes with rsvg-convert, writes
 ``player/app/src/main/assets/ui/<name>.png`` and refreshes ``assets/ui-select/MANIFEST.json``
 with sizes and SHA-256. The geometry contract with the original arcade textures is documented
 in docs/assets.md: both skins share the same fractional layout, so one set of Compose offsets
@@ -29,8 +29,10 @@ SCALE = 2.0
 
 
 def rasterize(svg: Path, png: Path) -> tuple[int, int]:
+    # The music card uses the replacement bitmap's dimensions as layout units (K152).
+    scale = 1.0 if svg.stem.startswith("match_card_rank_") else SCALE
     result = subprocess.run(
-        ["rsvg-convert", "-z", str(SCALE), "-f", "png", "-o", str(png), str(svg)],
+        ["rsvg-convert", "-z", str(scale), "-f", "png", "-o", str(png), str(svg)],
         capture_output=True,
         text=True,
     )
@@ -67,11 +69,12 @@ def main() -> int:
         "source_dir": "viewer/www/ui",
         "output_dir": "player/app/src/main/assets/ui",
         "scale": SCALE,
+        "scale_overrides": {"match_card_rank_*": 1.0},
         "files": files,
     }
     MANIFEST.parent.mkdir(parents=True, exist_ok=True)
     MANIFEST.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
-    print(f"rasterized {len(files)} ui textures at {SCALE}x -> {OUT_DIR}")
+    print(f"rasterized {len(files)} ui textures -> {OUT_DIR}")
     return 0
 
 
