@@ -97,5 +97,5 @@ viewer/scripts/dev.sh                       # 本地服务 http://127.0.0.1:8787
 
 ## 提交
 
-- 未经用户明确要求不要 `commit`；提交前必须跑 `cargo fmt --check`、`clippy`、`test`。
+- 每完成一个可独立验收的功能板块即单独提交；提交前必须跑 `cargo fmt --check`、`clippy`、`test`。
 - 一个提交只做一件事；`docs/` 与代码同步更新，知识台账留在 `.agents/workfile` 不进提交。

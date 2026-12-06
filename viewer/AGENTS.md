@@ -68,8 +68,8 @@ RB_DATA_DIR=/path/to/recollectbeat RB_FIXTURE_DIR=/path/to/fixtures node tests/b
 - 游玩区默认用仓库内自制 SVG atlas（`viewer/www/ui/atlas.svg`）；note/判定线原版贴图只能从
   仓库外加载，有导出时优先。界面皮肤用仓库内自制 SVG
   （`viewer/www/ui/`），不要把它改回纯色降级。「原版贴图」开关在原版 PNG 与自制 SVG 两个
-  atlas 之间切换，几何色块只是双 atlas 都缺失时的兜底，不要把它做成用户可达的状态。长条 body
-  长度是 viewer 估计值，slide 复用 normal note 贴图，文档已注明；不要把它们说成逐像素还原。
+  atlas 之间切换，几何色块只是双 atlas 都缺失时的兜底，不要把它做成用户可达的状态。
+- 修改普通 hold 的长度、首步或收尾时，按 `docs/hold-rendering.md` 的 run4 和 run1a 样本核对头尾。switch 的分段和可玩侧 slide 的素材也见该文档。
 - 曲库的谱面路径相对 `fumens/`，封面/音频按 `library.json` 的 `dir` 白名单提供；没有索引时由
   `song.json` 生成同样的白名单；不要允许任意 `/library/` 路径读取。音频用 WebAudio `AudioBuffer` +
   `AudioContext.currentTime` 做权威时钟，不要退回 `<audio>.currentTime`（headless/无声设备会停住）。
@@ -80,7 +80,7 @@ RB_DATA_DIR=/path/to/recollectbeat RB_FIXTURE_DIR=/path/to/fixtures node tests/b
   `docs/verification.md` 的接口说明。
 - 浏览器测试用 Node 自带 WebSocket/fetch，不引入 npm 依赖；默认 ANGLE/SwiftShader 跑 WebGL2；
   SwiftShader 拿不到上下文时（本机 Chromium 156 实测）加 `RB_ANGLE=gl`。
-- 提交信息一个提交只做一件事；未经用户明确要求不要提交。
+- 每完成一个可独立验收的功能板块即单独提交，提交前按根目录要求运行检查。
 
 ## 参考
 
