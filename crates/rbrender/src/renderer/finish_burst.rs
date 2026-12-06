@@ -72,7 +72,8 @@ impl Burst<'_> {
         let external = self
             .skin
             .and_then(|sk| Some((sk.role_or(name, name)?, sk.atlas_w, sk.atlas_h)));
-        let (sprite, aw, ah) = external.unwrap_or((&fallback, 1024, 384));
+        let [w_sheet, h_sheet] = super::lettering::SHEET_SIZE;
+        let (sprite, aw, ah) = external.unwrap_or((&fallback, w_sheet, h_sheet));
         let [r, g, b] = if external.is_some() { [1.0; 3] } else { tint };
         let [cx, cy] = self.center(x, y);
         let rotation = if self.mirror == self.rival {

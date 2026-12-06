@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="384" viewBox="0 0 1024 384">
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="432" viewBox="0 0 1024 432">
   <defs>
     <linearGradient id="gold" x2="0" y2="1" gradientUnits="objectBoundingBox">
       <stop stop-color="#fffdf3"/><stop offset=".22" stop-color="#f9edb7"/>
@@ -98,4 +98,40 @@
   <g transform="translate(812 250) scale(.26)">
     <path d="M13 44v405m7-367v367m6-431v431m6-389v389m6-447v447m6-406v406m5-428v428m6-339v339m5-407v407m6-444v444m7-390v390m5-429v429m6-365v365" fill="none" stroke="url(#shaftRise)" stroke-width="4"/>
   </g>
+  <defs>
+    <linearGradient id="clearCharge" x2="0" y2="1">
+      <stop stop-color="#f8a6ff"/><stop offset=".24" stop-color="#cc3dff"/>
+      <stop offset=".55" stop-color="#7717bc"/><stop offset=".72" stop-color="#370a62"/><stop offset="1" stop-color="#cf3bed"/>
+    </linearGradient>
+    <linearGradient id="clearGold" x2="0" y2="1">
+      <stop stop-color="#ffe89b"/><stop offset=".26" stop-color="#ffac40"/>
+      <stop offset=".55" stop-color="#b3550d"/><stop offset=".72" stop-color="#8f400f"/><stop offset="1" stop-color="#ffdb57"/>
+    </linearGradient>
+    <linearGradient id="chargeRose" x2="0" y2="1">
+      <stop stop-color="#c93488"/><stop offset=".22" stop-color="#ff8bc5"/><stop offset=".39" stop-color="#fb45a7"/>
+      <stop offset=".55" stop-color="#8f1058"/><stop offset=".77" stop-color="#ee37ab"/><stop offset="1" stop-color="#ffd1f2"/>
+    </linearGradient>
+    <linearGradient id="chargeAzure" x2="0" y2="1">
+      <stop stop-color="#337db0"/><stop offset=".22" stop-color="#99eaff"/><stop offset=".39" stop-color="#59cbf6"/>
+      <stop offset=".55" stop-color="#20498e"/><stop offset=".77" stop-color="#328dd1"/><stop offset="1" stop-color="#a0ebff"/>
+    </linearGradient>
+    <radialGradient id="chargeShine"><stop stop-color="#fff" stop-opacity=".85"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    <g id="chargeGlints" fill="url(#chargeShine)">
+      <ellipse cx="22" cy="3" rx="14" ry="3"/><ellipse cx="55" cy="2" rx="18" ry="2"/>
+      <ellipse cx="39" cy="14" rx="10" ry="2"/><ellipse cx="81" cy="13" rx="15" ry="3"/>
+    </g>
+  </defs>
+  <g transform="translate(1 386)">
+    <path d="M0 10h151c60 0 87-10 143-10v20H0Z" fill="url(#clearCharge)"/>
+    <path d="M294 0h126v20H294z" fill="url(#clearGold)"/>
+  </g>
+  <g transform="translate(426 386)" fill="none" stroke="#f4eee6" stroke-width=".9">
+    <path d="M3 19.5h417.5v-19H294c-58 0-84 10-144 10H3a2.5 2.5 0 0 0-2.5 2.5v4A2.5 2.5 0 0 0 3 19.5Z M294 1v18"/>
+    <rect x="425.5" y=".5" width="76" height="19" rx="2.5"/>
+    <g font-family="serif" font-size="9" font-weight="bold" fill="#fffdf3" stroke="none">
+      <text x="3" y="8.5">CLEAR GAUGE</text><text x="418" y="17" text-anchor="end">CLEAR ZONE</text>
+    </g>
+  </g>
+  <g transform="translate(1 411)"><rect width="98" height="16" fill="url(#chargeRose)"/><use href="#chargeGlints"/></g>
+  <g transform="translate(102 411)"><rect width="98" height="16" fill="url(#chargeAzure)"/><use href="#chargeGlints"/></g>
 </svg>

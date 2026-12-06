@@ -405,7 +405,7 @@ impl Renderer {
             surface_srgb,
             "gameplay lettering",
             include_bytes!("../assets/lettering.png"),
-            [1024, 384],
+            lettering::SHEET_SIZE,
         );
         let bind_group = create_bind_group(
             &device,

@@ -2,6 +2,8 @@
 use super::primitives::push_sprite_rotated;
 use super::{Instance, Skin, Sprite};
 
+pub(super) const SHEET_SIZE: [u32; 2] = [1024, 432];
+
 pub(super) struct Glyph {
     name: &'static str,
     cell: Sprite,
@@ -31,7 +33,8 @@ impl Glyph {
         }
         let external =
             skin.and_then(|sk| Some((sk.role_or(self.name, self.name)?, sk.atlas_w, sk.atlas_h)));
-        let (sprite, w, h) = external.unwrap_or((&self.cell, 1024, 384));
+        let [w, h] = SHEET_SIZE;
+        let (sprite, w, h) = external.unwrap_or((&self.cell, w, h));
         push_sprite_rotated(
             out,
             center[0],

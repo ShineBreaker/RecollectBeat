@@ -1,4 +1,5 @@
 //! Normal-mode HUD placements from gmbase_00 / cl_gauge_you (K111).
+use super::lettering::{glyph, Glyph};
 use super::note_animation::NoteClips;
 use super::primitives::{push_rect, push_sprite};
 use super::{Instance, Skin};
@@ -30,6 +31,37 @@ const COUNT_LABELS: [&str; 5] = [
     "cl_gauge_judge_miss",
 ];
 const COUNT_DIGITS: [&str; 10] = digits!("cl_gauge_judge_as_");
+const CLEAR_FILL: Glyph = glyph("cl_gauge", 1, 386, 420, 20);
+const CLEAR_OUTLINE: Glyph = glyph("cl_gauge_line", 426, 386, 502, 20);
+const JR_RED: Glyph = glyph("jr_gauge_tubu_red", 1, 411, 98, 16);
+const JR_BLUE: Glyph = glyph("jr_gauge_tubu_blue", 102, 411, 98, 16);
+
+/// Reveal the left portion of the image at its native scale (K193).
+fn draw_fill(
+    out: &mut Vec<Instance>,
+    skin: Option<&Skin>,
+    art: &Glyph,
+    left: f32,
+    y: f32,
+    width: f32,
+) {
+    if width <= 0.0 {
+        return;
+    }
+    art.draw(
+        out,
+        skin,
+        [left + width * 0.5, y],
+        [1.0; 2],
+        191,
+        false,
+        true,
+    );
+    let fill = out.last_mut().unwrap();
+    let fraction = width / (2.0 * fill.half[0]);
+    fill.uv_max[0] = fill.uv_min[0] + (fill.uv_max[0] - fill.uv_min[0]) * fraction;
+    fill.half[0] = width * 0.5;
+}
 
 pub(super) fn has_counter_row(skin: &Skin) -> bool {
     COUNT_LABELS
@@ -68,12 +100,12 @@ impl NoteClips<'_> {
             }
         };
         draw(out, "cl_gauge_base_you", 384.0, 968.0, 1.0);
-        self.jr_gauge(out, charge[0], 947.0, colors.1, srgb);
-        self.clear_gauge(out, scene.clear_display, srgb);
+        self.jr_gauge(out, skin, charge[0], 947.0, colors.1, srgb);
+        self.clear_gauge(out, skin, scene.clear_display);
         if show_rival {
             let y = scene.geo.line_opponent as f32 + 156.0;
             draw(out, "cl_gauge_base_rival", 384.0, y, 1.0);
-            self.jr_gauge(out, charge[1], y - 6.0, colors.0, srgb);
+            self.jr_gauge(out, skin, charge[1], y - 6.0, colors.0, srgb);
         }
         if skin.is_some_and(|sk| sk.has_counter_row) {
             let anchors = [
@@ -127,78 +159,114 @@ impl NoteClips<'_> {
         draw(out, "cl_gauge_ar_per_white", 614.0, 975.0, 1.0);
     }
     /// Normal-mode bar on the cl_gauge anchor of cl_gauge_you (K111).
-    fn clear_gauge(self, out: &mut Vec<Instance>, value: i32, srgb: bool) {
+    fn clear_gauge(self, out: &mut Vec<Instance>, skin: Option<&Skin>, value: i32) {
         let fraction = value as f32 / 1000.0;
         if let Some(layer) = self.layer(Role::ClearGauge) {
             let tick = (f64::from(fraction) * (layer.duration() - 1) as f64) as i32;
             self.sprite(out, Role::ClearGauge, (384.0, 973.0), tick, 1.0, 0.0, 0.75);
         } else {
-            push_rect(
-                out,
-                384.0,
-                973.0,
-                498.0,
-                12.0,
-                0.0,
-                [0.12, 0.10, 0.15, 0.62],
-                srgb,
-            );
-            let width = 498.0 * fraction;
-            if value > 0 {
-                push_rect(
-                    out,
-                    135.0 + width * 0.5,
-                    973.0,
-                    width,
-                    12.0,
-                    0.0,
-                    [0.65, 0.32, 0.88, 0.75],
-                    srgb,
-                );
-            }
-            push_rect(
-                out,
-                135.0 + 498.0 * 0.7,
-                973.0,
-                2.0,
-                12.0,
-                0.0,
-                [0.9, 0.85, 0.7, 0.8],
-                srgb,
-            );
+            // The 502px canvas has a 420px moving mask. Authored placements
+            // are quantized to twentieths of a pixel on these seven frames.
+            let tick = (f64::from(fraction) * 420.0) as i32;
+            let offset = match tick {
+                241 | 243 | 245 | 248 | 250 | 252 | 254 => -0.05,
+                _ => 0.0,
+            };
+            let width = tick as f32
+                + if matches!(tick, 241 | 243 | 245) {
+                    0.05
+                } else {
+                    0.0
+                };
+            draw_fill(out, skin, &CLEAR_FILL, 134.0 + offset, 973.0, width);
+            CLEAR_OUTLINE.draw(out, skin, [384.0, 973.0], [1.0; 2], 191, false, true);
         }
     }
 
     /// K111: five independently frame-selected segments, each with a 100-point target.
-    fn jr_gauge(self, out: &mut Vec<Instance>, charge: i32, y: f32, red: bool, srgb: bool) {
+    fn jr_gauge(
+        self,
+        out: &mut Vec<Instance>,
+        skin: Option<&Skin>,
+        charge: i32,
+        y: f32,
+        red: bool,
+        srgb: bool,
+    ) {
         let role = if red { Role::GaugeRed } else { Role::GaugeBlue };
-        let color = if red {
-            [1.0, 0.21, 0.48, 0.75]
-        } else {
-            [0.20, 0.62, 1.0, 0.75]
-        };
         for i in 0..5 {
             let x = 184.0 + 100.0 * i as f32;
             let value = (charge - 100 * i).clamp(0, 100);
             push_rect(out, x, y, 98.0, 16.0, 0.0, [0.12, 0.10, 0.15, 0.62], srgb);
             // 0x10073e30 selects trunc(106 * ratio) in the authored clip.
+            let tick = ((value as f32 / 100.0) as f64 * 106.0) as i32;
             if let Some(layer) = self.layer(role) {
-                let tick = ((value as f32 / 100.0) as f64 * 106.0) as i32;
                 let tick = tick.min(layer.duration() as i32 - 1);
                 self.sprite(out, role, (x, y), tick, 1.0, 0.0, 0.75);
-            } else if value > 0 {
-                let width = 98.0 * value as f32 / 100.0;
-                push_rect(
-                    out,
-                    x - 49.0 + width * 0.5,
-                    y,
-                    width,
-                    16.0,
-                    0.0,
-                    color,
-                    srgb,
-                );
+            } else {
+                let tick = tick.min(97);
+                let offset = match tick {
+                    48 => 0.05,
+                    62 | 63 => -0.05,
+                    _ => 0.0,
+                };
+                let art = if red { &JR_RED } else { &JR_BLUE };
+                draw_fill(out, skin, art, x - 49.0 + offset, y, tick as f32);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::renderer::Sprite;
+
+    #[test]
+    fn clear_mask_clips_the_texture_and_keeps_the_outline_fixed() {
+        let mut skin = Skin::builtin();
+        skin.sprites.insert(
+            "cl_gauge".into(),
+            Sprite {
+                x: 25,
+                y: 30,
+                w: 840,
+                h: 40,
+            },
+        );
+        for (value, width) in [(0, 0.0), (500, 210.0), (1000, 420.0), (500, 210.0)] {
+            let mut out = vec![];
+            NoteClips(None).clear_gauge(&mut out, Some(&skin), value);
+            let outline = out.pop().unwrap();
+            assert_eq!(outline.center, [384., 973.]);
+            assert_eq!(outline.half, [251., 10.]);
+            assert_ne!(outline.flags & 512, 0);
+            if width == 0. {
+                assert!(out.is_empty());
+                continue;
+            }
+            let fill = out[0];
+            assert_eq!(fill.center, [134. + width / 2., 973.]);
+            assert_eq!(fill.half, [width / 2., 10.]);
+            assert_eq!(fill.flags & 512, 0);
+            assert_eq!(fill.uv_max[0], (25. + width * 2.) / skin.atlas_w as f32);
+        }
+    }
+
+    #[test]
+    fn jr_segments_reveal_in_order_for_both_colors() {
+        for red in [false, true] {
+            let mut out = vec![];
+            NoteClips(None).jr_gauge(&mut out, None, 150, 947., red, false);
+            let fills: Vec<_> = out.iter().filter(|part| part.flags & 1 != 0).collect();
+            assert_eq!(fills.len(), 2);
+            assert_eq!(fills[0].center, [135. + 48.5, 947.]);
+            assert_eq!(fills[0].half, [48.5, 8.]);
+            assert_eq!(fills[1].center, [235. + 26.5, 947.]);
+            assert_eq!(fills[1].half, [26.5, 8.]);
+            let x = if red { 1. } else { 102. };
+            assert_eq!(fills[1].uv_min[0], x / 1024.);
+            assert_eq!(fills[1].uv_max[0], (x + 53.) / 1024.);
         }
     }
 }
