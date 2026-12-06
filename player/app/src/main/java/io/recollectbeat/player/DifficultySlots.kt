@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
@@ -31,27 +32,48 @@ internal fun DifficultySlots(song: SongEntry?, diff: String?, unit: Dp, onSelect
     val track = MenuMovies.resultLayouts["main"]
     val frame by rememberPanelFrame(track, start)
     val order = if (diff == "w") listOf("b", "m", "h", "w") else listOf("b", "m", "w", "h")
-    for (key in order) {
-        if (!song.charts.containsKey(key)) continue
-        val family = difficultyFamily(key)
-        val x = when (key) { "b" -> 306; "m" -> 375; "h" -> 444; else -> 453 }
-        ResultPlacement(track, frame, "main_dif_$family", unit, x, 215, 80, 80) {
-            DifficultySlot(song, key, key == diff, start, "music", unit)
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Box(Modifier.size(unit * 58).clickable(
-                    onClickLabel = DIFF_NAMES[key], interactionSource = null, indication = null,
-                ) {
-                    val other = if (key == "w") "h" else "w"
-                    onSelect(if (key == diff && key in listOf("h", "w") && song.charts.containsKey(other)) other else key)
-                })
+    for (difficulty in order) {
+        if (!song.charts.containsKey(difficulty)) continue
+        key(difficulty) {
+            val family = difficultyFamily(difficulty)
+            val x = when (difficulty) { "b" -> 306; "m" -> 375; "h" -> 444; else -> 453 }
+            val level = browseLevel(song.levels[difficulty])
+            ResultPlacement(track, frame, "main_dif_$family", unit, x, 215, 80, 80) {
+                DifficultySlot(song, difficulty, difficulty == diff, start, "music", unit, level)
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(unit * 58).clickable(
+                        onClickLabel = DIFF_NAMES[difficulty], interactionSource = null, indication = null,
+                    ) {
+                        val other = when (difficulty) { "h" -> "w"; "w" -> "h"; else -> null }
+                        onSelect(if (difficulty == diff && other != null && other in song.charts) other else difficulty)
+                    })
+                }
             }
         }
     }
 }
 
+/** K190. Each available family owns its counter across song changes. For levels
+ * the distance is below 20, so the cabinet's integer stride is always one. */
+@Composable
+private fun browseLevel(target: Int?): Int? {
+    if (target == null || target !in 1..16) return null
+    val shown = remember { mutableIntStateOf(1) }
+    LaunchedEffect(target) {
+        val from = shown.intValue
+        val start = System.nanoTime()
+        while (shown.intValue != target) withFrameNanos { time ->
+            val steps = (((time - start).coerceAtLeast(0L) * 60) / 1_000_000_000L).coerceAtMost(15).toInt()
+            shown.intValue = target.coerceIn(from - steps, from + steps)
+        }
+    }
+    return shown.intValue
+}
+
 /** Use the named parent placements with the cabinet's base, additive light, rim, level and title order. */
 @Composable
-internal fun DifficultySlot(song: SongEntry, occupied: String, active: Boolean, start: Long, archive: String, unit: Dp) {
+internal fun DifficultySlot(song: SongEntry, occupied: String, active: Boolean, start: Long, archive: String,
+    unit: Dp, shownLevel: Int? = song.levels[occupied]) {
     val result = archive == "result"
     val family = difficultyFamily(occupied)
     val track = MenuMovies.resultLayouts[if (result) "music_main_dif" else "main_dif"]
@@ -88,7 +110,7 @@ internal fun DifficultySlot(song: SongEntry, occupied: String, active: Boolean, 
         }
         val level = song.levels[occupied]
         At("main_difas", 41, 36, 32) {
-            levelGlyph(occupied, level, archive)?.let {
+            levelGlyph(occupied, shownLevel, archive)?.let {
                 Image(it, "${DIFF_NAMES[occupied]} Lv.$level", Modifier.fillMaxSize(),
                     contentScale = ContentScale.FillBounds, colorFilter = if (special) digitTint(occupied) else null)
             }
