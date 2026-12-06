@@ -27,6 +27,7 @@ struct VertexOut {
     @location(3) color: vec4<f32>,
     @location(4) uv: vec2<f32>,
     @location(5) @interpolate(flat) flags: u32,
+    @location(6) @interpolate(flat) sprite_bounds: vec4<f32>,
 };
 
 @vertex
@@ -73,6 +74,7 @@ fn vs_main(
     out.color = color;
     out.uv = mix(uv_min, uv_max, (corner + vec2<f32>(1.0, 1.0)) * 0.5);
     out.flags = flags;
+    out.sprite_bounds = vec4<f32>(uv_min, uv_max);
     return out;
 }
 
@@ -143,6 +145,11 @@ fn quad_color(in: VertexOut) -> vec4<f32> {
     // Explicit LOD keeps this sample legal in non-uniform control flow while preserving the
     // atlas's level-0 filtering for textured instances.
     var uv = in.uv;
+    if ((in.flags & 4096u) != 0u) {
+        // Match a standalone AFP texture's clamp-to-edge inside a packed sprite.
+        let half_texel = vec2<f32>(0.5) / vec2<f32>(textureDimensions(atlas, 0));
+        uv = clamp(uv, in.sprite_bounds.xy + half_texel, in.sprite_bounds.zw - half_texel);
+    }
     if ((in.flags & 32u) != 0u) {
         let size = vec2<f32>(select(textureDimensions(atlas, 0), textureDimensions(lettering, 0), (in.flags & 512u) != 0u));
         uv = (floor(uv * size) + 0.5) / size;

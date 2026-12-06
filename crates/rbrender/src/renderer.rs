@@ -54,6 +54,8 @@ use primitives::clear_color;
 use scene_instances::SceneInstanceBuilder;
 use skin::{Skin, SkinManifest, Sprite};
 
+const CLAMP_SPRITE_EDGES: u32 = 4096;
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 struct Globals {

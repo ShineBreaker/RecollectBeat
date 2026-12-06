@@ -4,6 +4,7 @@
 //! instances. GPU resource creation and background construction stay in the parent renderer.
 
 use std::collections::HashMap;
+use std::sync::LazyLock;
 
 use rbviewer_core::{scene::Kind, Scene, SceneNote};
 
@@ -395,6 +396,7 @@ fn draw_slide(
         return false;
     };
     let tint = [1.0, 1.0, 1.0, alpha];
+    let first = out.len();
     push_sprite(
         out,
         x,
@@ -407,28 +409,26 @@ fn draw_slide(
         tint,
         srgb,
     );
+    static SPARK_FRAMES: LazyLock<[String; 60]> =
+        LazyLock::new(|| std::array::from_fn(|i| format!("eff_bt_{i:02}")));
     let pose = note.age.rem_euclid(120) as u32 / 2;
-    if let Some(glow) = sk
-        .role("slide_sparks")
-        .and_then(|sprite| sprite.cell(pose, 10, 6))
-    {
-        // The child's (46,15) registration point is scaled with its 92 x 30 canvas.
+    let name = &SPARK_FRAMES[pose as usize];
+    let glow = sk.role_or(name, name).copied().or_else(|| {
+        sk.role("slide_sparks")
+            .and_then(|sheet| sheet.cell(pose, 10, 6))
+    });
+    if let Some(glow) = glow {
+        // K192: the parent places (46,15) at the head. Inside it, the 92x30
+        // bitmap has a zero pivot, so its centre is already at that point.
         let w = 92.0 * glow_x_scale * scale;
         let h = 30.0 * 1.3994141 * scale;
         push_sprite_rotated(
-            out,
-            x - w * 0.5,
-            y - h * 0.5,
-            w,
-            h,
-            &glow,
-            sk.atlas_w,
-            sk.atlas_h,
-            tint,
-            srgb,
-            0.0,
-            true,
+            out, x, y, w, h, &glow, sk.atlas_w, sk.atlas_h, tint, srgb, 0.0, true,
         );
+    }
+    // Both AFP images clamp independently at the outermost texel (K192).
+    for part in &mut out[first..] {
+        part.flags |= super::CLAMP_SPRITE_EDGES;
     }
     true
 }
@@ -571,6 +571,7 @@ mod tests {
                 ("obj_bigbang_small_blue".into(), rect(360, 240, 72)),
                 ("obj_normal_blue".into(), rect(600, 72, 72)),
                 ("spark".into(), rect(0, 640, 144)),
+                ("eff_bt_59".into(), rect(800, 92, 30)),
             ]),
             atlas_w: 1024,
             atlas_h: 256,
@@ -591,12 +592,17 @@ mod tests {
                 assert_eq!(out.len(), 2);
                 assert_eq!(out[0].half, [w * 0.5, 36.0]);
                 assert_eq!(out[0].rotation_cos, 1.0);
-                assert_eq!(out[1].flags, 9);
+                assert_eq!(out[1].center, out[0].center);
+                assert_eq!(out[0].flags, 1 | super::super::CLAMP_SPRITE_EDGES);
+                assert_eq!(out[1].flags, 9 | super::super::CLAMP_SPRITE_EDGES);
                 let uv = [
                     ((pose % 10) * 64) as f32 / 1024.0,
                     ((pose / 10) * 24) as f32 / 256.0,
                 ];
-                assert_eq!(out[1].uv_min, uv);
+                assert_eq!(
+                    out[1].uv_min,
+                    if pose == 59 { [800. / 1024., 0.] } else { uv }
+                );
             }
         }
         note.local = false;

@@ -50,6 +50,7 @@ GM_OBJECT_TEXTURES = [
     "obj_normal_red", "obj_normal_blue", "obj_gold_red", "obj_gold_blue",
     "obj_top_red", "obj_top_blue",
     "obj_bigbang_small_red", "obj_bigbang_small_blue", "obj_bigbang_big_red", "obj_bigbang_big_blue",
+    *[f"eff_bt_{pose:02}" for pose in range(60)],
     "long_head_red", "long_head_blue", "long_head_top_red", "long_head_top_blue",
     "long_head_bg_red", "long_head_bg_blue", "long_head_bg_top",
     "long_body_red", "long_body_blue", "long_body_top",
