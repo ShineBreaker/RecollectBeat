@@ -87,7 +87,8 @@ impl Playback {
             }
             // The arcade route tables show the normal reflection template head is the source
             // object's *target point* (467 of 468 reflection tables in run1a; K81). The two
-            // remaining notes are in-place route rebuilds that this model does not implement:
+            // remaining notes are Just Reflec activations. CaptureObs omits the gesture and
+            // rival decision; the run1a test independently replays both routes (K110):
             //
             // * note 883: the template head is its first observed pixel (666,209) instead of the
             //   source target (672,204), with two mid slots 17 and 6 from the hit-rewrite formula

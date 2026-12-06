@@ -156,13 +156,12 @@ fn web_viewer_core_matches_the_arcade_run4_capture() {
     assert_eq!(report.route_waiting_ok, 6_860);
     assert_eq!(report.route_waiting_bad, 0);
     assert_eq!(report.route_unexplained, 0);
-    // Long-note pinning (the head freezes at the target once c0 <= 0, hit or not; ledger
-    // K62⑤) moved ten hold-phase rows from unexplained/late into exact: 31,850 vs the
-    // 31,840 of the unpinned model. The improvement is the point of the rule change.
-    assert_eq!(report.exact, 31_850);
-    assert_eq!(report.late_one, 441);
+    // Source longs take one step after the waiting beat (K106). The two captured
+    // halves now agree throughout the approach, including the last step before pinning.
+    assert_eq!(report.exact, 32_073);
+    assert_eq!(report.late_one, 220);
     assert_eq!(report.early_one, 14);
     assert_eq!(report.subpixel, 61);
     assert_eq!(report.missing, 198);
-    assert_eq!(report.unexplained, 132);
+    assert_eq!(report.unexplained, 130);
 }

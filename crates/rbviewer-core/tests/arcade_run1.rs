@@ -61,6 +61,26 @@ fn route_model_covers_the_uncapped_run1a_capture() {
         },
     )
     .expect("playback");
+    // K114: the child of a reflection takes two route steps on its first
+    // movement update even with no inherited touch. The uncapped capture can
+    // contain that update on the same counter frame as the spawn.
+    for (id, spawn, first_frame) in [(25, 80, 80), (37, 133, 134)] {
+        let note = playback.runtime().note(id);
+        let first = observations
+            .iter()
+            .find(|o| o.note == id as u32 && o.frame == first_frame)
+            .expect("first movement of reflected tap");
+        let mut actor = rbsim::Actor::spawn(note, spawn);
+        assert_eq!(actor.c0, first.c0m as i32);
+        actor.advance(
+            spawn + 1,
+            playback.runtime().bpm_at(note.arrival()),
+            note.is_source,
+        );
+        assert_eq!((actor.x, actor.y), (first.x, first.y));
+        assert_eq!(actor.route_counter(), first.counter);
+    }
+    check_just_reflec_routes(&playback, &observations);
     let report = playback.compare_route_float(&observations);
     println!(
         "run1a route(float): rows {} judged {} lag {:?} resting {} route-rewrite {} {:?} waiting {}/{} unexplained {}",
@@ -106,4 +126,61 @@ fn route_model_covers_the_uncapped_run1a_capture() {
     assert_eq!(report.route_waiting_ok, 9_950);
     assert_eq!(report.route_waiting_bad, 0);
     assert_eq!(report.route_unexplained, 0);
+}
+
+/// K110: replay the two measured activations with each route's own budget and
+/// counter. The capture stores the rounded template head and float accumulator
+/// separately. Actor and route pages can be sampled one update apart.
+fn check_just_reflec_routes(playback: &Playback, observations: &[rbviewer_core::CaptureObs]) {
+    use rbsim::route::{build_route, segments, ReflecRoute, Route};
+    for (id, frame, gesture, expected_slots, count, lagged) in [
+        (200, 1203, ReflecRoute::Straight, [None, None], 125, 6),
+        (883, 5948, ReflecRoute::Side, [Some(17), Some(6)], 153, 2),
+    ] {
+        let mut rows = observations
+            .iter()
+            .filter(|o| o.note == id && o.frame >= frame);
+        let start = rows.next().expect("activation");
+        assert_eq!((start.frame, start.counter), (frame, 0));
+        let note = playback.runtime().note(id as usize);
+        let slots = gesture.slots(note.final_slot, start.x, note.route_side, true);
+        assert_eq!(slots, expected_slots);
+        let (points, cmds) = build_route(
+            (start.x, start.y),
+            note.final_slot,
+            slots.into_iter().flatten(),
+            note.route_side,
+            note.kind,
+            note.top,
+            note.t190,
+            &note.geo,
+        );
+        let mut route = Route::new(segments(&points, &cmds, start.c0m as i32));
+        let (mut x, mut y) = (start.ax, start.ay);
+        let mut previous = (x, y);
+        let mut one_step_late = 0;
+        let mut max_error = 0.0f32;
+        let mut samples = 1;
+        for row in rows {
+            assert_eq!(row.c0m, start.c0m);
+            while route.counter() < row.counter {
+                let (vx, vy) = route.step();
+                previous = (x, y);
+                x += vx;
+                y += vy;
+            }
+            let error = |(px, py): (f32, f32)| (px - row.ax).abs().max((py - row.ay).abs());
+            let current_error = error((x, y));
+            let prior_error = error(previous);
+            if prior_error < current_error {
+                one_step_late += 1;
+            }
+            max_error = max_error.max(current_error.min(prior_error));
+            samples += 1;
+        }
+        println!("Just Reflec {id}: {samples} samples, {one_step_late} one step late, max error {max_error:.6} px");
+        assert_eq!(samples, count);
+        assert_eq!(one_step_late, lagged);
+        assert!(max_error < 0.001);
+    }
 }

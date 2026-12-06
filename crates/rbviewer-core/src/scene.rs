@@ -3,6 +3,12 @@
 use serde::Serialize;
 
 pub use rbchart::Kind;
+pub use rbsim::Grade;
+
+/// K104: record +0x118 indexes the red/blue head sprite table in 0x10155f10.
+pub const fn is_red_chart_side(side: u8) -> bool {
+    side == 0
+}
 
 /// One visible object. Positions are the game's rounded pixel coordinates in the 768x1360
 /// playfield (`x` right, `y` down), exactly the values in the object record's `+0x64/+0x68`.
@@ -12,6 +18,36 @@ pub struct SceneNote {
     pub index: u32,
     /// Chart kind: 0 tap, 1 long, 3 slide, 4 switch long.
     pub kind: u8,
+    /// Artwork selected for the head, independently of the object's judgement kind.
+    #[serde(skip_serializing)]
+    pub head_kind: Kind,
+    /// Fixed steps since the actor spawned, including its wait at entry.
+    #[serde(skip_serializing)]
+    pub age: i32,
+    /// Age of a historical Just Collection marker on the head or a switch boundary.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub collection_head: Option<i32>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub collection_points: Vec<((f32, f32), i32)>,
+    /// Slide size selector from the runtime record (+0x190).
+    #[serde(skip_serializing)]
+    pub slide_variant: i32,
+    #[serde(skip_serializing)]
+    pub simultaneous_ring: bool,
+    #[serde(skip_serializing)]
+    pub diagonal_ring: bool,
+    /// Visible switch action markers with simultaneous-hit artwork (K115).
+    #[serde(skip_serializing)]
+    pub switch_rings: Vec<SwitchRing>,
+    /// Elapsed steps on the current switch light or held-contact timeline.
+    #[serde(skip_serializing)]
+    pub light_age: Option<i32>,
+    /// Last ON command, including after a missed point. An external clip may omit OFF.
+    #[serde(skip_serializing)]
+    pub switch_on_age: Option<i32>,
+    /// Elapsed steps since initialization or the last failed switch action.
+    #[serde(skip_serializing)]
+    pub switch_off_age: i32,
     /// Chart width flag (`isset`): widens the object's judgement rectangle in the arcade. It is
     /// not a sprite selector — wide notes fly as ordinary round notes.
     pub isset: u8,
@@ -23,12 +59,7 @@ pub struct SceneNote {
     /// play; in dual play it is the chart half (0 upper, 1 lower) because every object is
     /// local there.
     pub route_side: u8,
-    /// Presentation colour identity: true for the red chart half (side 1), false for the blue
-    /// half (side 0). Object colour is a property of the chart side in the original game — the
-    /// READY screen's カラーセレクト literally picks which chart half the player plays — so it
-    /// does not depend on the local player's side: reflections keep their own half's colour
-    /// while flying through the other half. In dual play bottom objects (side 1) are red and
-    /// top objects (side 0) blue.
+    /// Palette of the object's chart half, including during reflected flight.
     pub red: bool,
     pub x: f32,
     pub y: f32,
@@ -47,77 +78,90 @@ pub struct SceneNote {
     pub source: i32,
     /// Successor in a chain, or -1 when this object has no successor.
     pub chain_next: i32,
-    /// The opponent's special-note visual is active for this object.
+    /// The ordinary tap's reflection list selects the gold-rimmed head.
     pub gold: bool,
-    /// Opponent special-note speed boost for the renderer.
-    #[serde(skip_serializing)]
-    pub accelerated: bool,
-    /// Route speed used by the renderer for that boost.
-    #[serde(skip_serializing)]
-    pub route_speed: f32,
     /// Switch-long body state. It is on after the head until the first release point, then
     /// alternates at every scheduled switch point.
     #[serde(skip_serializing)]
     pub switch_on: bool,
     /// Hold length in steps (type 1) or the last switch point offset (type 4); 0 for others.
     pub body_steps: i32,
-    /// Maximum one-beat body length in pixels. The native body sprite is 312 pixels tall.
+    /// Full body span in logical pixels; the visible part retracts during a hold.
     #[serde(skip_serializing)]
     pub body_px: f32,
-    /// Current body width in pixels: the tail lags the head by `body_window_steps` logic steps
-    /// along the head's own pixel trail, so the body grows while the head flies and retracts
-    /// while the head is pinned during the hold (the tail chases the head to the line).
-    /// Reflected bodies start at zero here because the trail starts at the entry point.
+    /// Length of the strip drawn between the two endpoints.
     #[serde(skip_serializing)]
     pub body_visible_px: f32,
-    /// Pixel position of the body's tail end at this frame (`(x, y)`), or `None` when the body
-    /// is not visible yet. The tail follows the head's exact trail; the tail-end sprite and the
-    /// body quad attach here.
+    /// Tail-end sprite anchor, when the endpoints are apart.
     #[serde(skip_serializing)]
     pub tail_pos: Option<(f32, f32)>,
-    /// Number of logic steps represented by the visible one-beat body window.
+    /// Rotation of the ordinary hold end cap and its attached particles (K118).
+    #[serde(skip_serializing)]
+    pub tail_angle: f32,
+    /// Type 1 growth timer from the live route, or full switch duration.
     #[serde(skip_serializing)]
     pub body_window_steps: f32,
     /// Switch point offsets from the head arrival, in logic steps.
     #[serde(skip_serializing)]
     pub switch_points: Vec<i32>,
-    /// Trail positions of every switch boundary point and the tail end, in point order. They
-    /// form the body's milestone chain: body segments run between consecutive chain positions
-    /// and alternate on/off starting from on at the head. Before a point's own spawn the trail
-    /// lookup pins it at the entry, which is exactly where the body grows from.
+    /// Positions of the switch segment ends, projected from the live head and
+    /// velocity and clipped to the growth origin and judgement line (K116).
     #[serde(skip_serializing)]
     pub switch_chain: Vec<(f32, f32)>,
-    /// Draw positions of the boundary circles, or `None` where the circle is not visible: it
-    /// has not spawned yet (its own start time is the head start plus its offset) or it has
-    /// been consumed past the judgement line. The circle at switch point `i` displays the
-    /// state of the segment it *enters*: off (X) for even indices, on for odd ones.
+    /// Visible endpoint artwork. Even indices carry an X, odd indices carry ON.
+    /// The final even index uses a semicircle. Its visibility follows the same clipping.
     #[serde(skip_serializing)]
     pub switch_marks: Vec<Option<(f32, f32)>>,
     /// Per-switch-point judgement state: `None` while the action is still undecided,
-    /// `Some(true)` once kept, `Some(false)` once missed. The renderer uses it to choose the
-    /// segment alpha — unjudged segments draw translucent, kept ones brighten, missed ones
-    /// stay dark. In preview there is no judgement log, so points count as kept once their
-    /// crossing time has passed; game mode reads the real log, including opponent play.
+    /// `Some(true)` once kept, `Some(false)` once missed. Preview reports scheduled outcomes.
+    /// Body illumination is shared across all segments and uses the label ages below.
     #[serde(skip_serializing)]
     pub switch_point_kept: Vec<Option<bool>>,
     /// Whether the head judgement is decided, and how. Same tri-state as the points:
     /// `None` undecided, `Some(true)` hit, `Some(false)` missed.
     #[serde(skip_serializing)]
     pub head_kept: Option<bool>,
-    /// One-beat length in steps at the head arrival: the type 1 body window caps at this width
-    /// and longer holds slow the tail down proportionally. 0 when the chart has no BPM.
+    /// One beat in steps at head arrival, used for the source object's entry animation.
     #[serde(skip_serializing)]
     pub hold_beat_steps: f32,
     /// True after a switch head, point, or tail judgement has missed.
     #[serde(skip_serializing)]
     pub body_failed: bool,
-    /// Angle in radians for the body sprite. The sprite's local long axis points down, so this
-    /// aligns it with the final route segment while retaining the game's screen coordinates.
+    /// Sprite angle from +Y: velocity for TOP and long artwork, fixed by participant for
+    /// ordinary and gold orbs (0x10155800).
     #[serde(skip_serializing)]
     pub body_angle: f32,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct SwitchRing {
+    pub position: (f32, f32),
+    pub diagonal: bool,
+}
+
 impl SceneNote {
+    /// Entry opacity over the source object's waiting beat (0x1015b590).
+    pub fn entry_alpha(&self) -> f32 {
+        if self.waiting && self.hold_beat_steps > 0.0 {
+            (self.age as f32 / self.hold_beat_steps).clamp(0.0, 1.0)
+        } else {
+            1.0
+        }
+    }
+
+    /// The ordinary hold stays bright while its tail approaches the pinned head.
+    /// The terminal state reduces actor alpha by 0.15 per step (0x10159b30/0x10159af0).
+    pub fn opacity(&self) -> f32 {
+        if self.semantic_kind() == Some(Kind::Long) && self.body_steps > 0 {
+            // The cabinet subtracts 0.15f at each update. Its rounded alpha
+            // also applies to the cap throughout all seven terminal steps.
+            let steps = (1 - self.body_steps - self.c0).clamp(0, 7);
+            let alpha = (0..steps).fold(1.0_f32, |v, _| (v - 0.15).max(0.0));
+            return self.entry_alpha() * alpha;
+        }
+        self.entry_alpha()
+    }
+
     /// The validated note kind used by core consumers. The serialized `kind` field stays a raw
     /// code because it is part of the viewer's JSON contract.
     pub fn semantic_kind(&self) -> Option<Kind> {
@@ -187,22 +231,190 @@ impl Default for SceneGeo {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImpactKind {
+    Hit,
+    Slide,
+    Keep,
+    Damage,
+}
+
+/// A judgement effect persists independently of the actor that triggered it.
+#[derive(Debug, Clone, Copy)]
+pub struct SceneImpact {
+    pub kind: ImpactKind,
+    pub age: i32,
+    pub x: i32,
+    pub y: i32,
+    pub upper: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StageDamage {
+    pub age: i32,
+    pub red: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WallReflection {
+    pub x: i32,
+    pub y: i32,
+    pub red: bool,
+    pub age: i32,
+}
+
+/// One local TOP assist beam. 0x1014fc10 scrubs a 60-step cycle and sets
+/// opacity in integer percent in the 90 steps before the object's arrival.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TopAssist {
+    pub x: i32,
+    pub upper: bool,
+    pub tick: i32,
+    pub alpha_percent: i32,
+}
+
+impl TopAssist {
+    pub fn from_countdown(remaining: i32, column: usize, upper: bool) -> Option<Self> {
+        if !(1..=90).contains(&remaining) {
+            return None;
+        }
+        let elapsed = 90 - remaining;
+        Some(Self {
+            x: [128, 384, 640][column],
+            upper,
+            tick: elapsed % 60,
+            alpha_percent: (remaining.min(elapsed) * 100 / 15).min(100),
+        })
+    }
+}
+
+/// One of the six caption actors on a screen half (0x101539e0).
+#[derive(Debug, Clone, Copy)]
+pub struct SceneCaption {
+    pub grade: Grade,
+    pub note: usize,
+    pub frame: i32,
+    pub column: usize,
+    pub upper: bool,
+    pub top: bool,
+}
+
+impl SceneCaption {
+    pub fn ring_x(&self) -> i32 {
+        [128, 384, 640][self.column]
+    }
+
+    pub fn arcade_position(&self, geo: SceneGeo) -> (f32, f32) {
+        // 0x100a51b0/0x100a5140: quarters of the screen width for the
+        // ordinary slots, TOP ring centres for the other three.
+        let x = if self.top {
+            self.ring_x()
+        } else {
+            [192, 384, 576][self.column]
+        };
+        let y = match (self.upper, self.top) {
+            (true, true) => geo.aux_opponent + 80,
+            (true, false) => geo.line_opponent + 80,
+            (false, true) => geo.aux_local - 70,
+            (false, false) => geo.line_local - 70,
+        };
+        (x as f32, y as f32)
+    }
+}
+
+/// One side's no-miss effect (K108). Beam origins are the terminal chart slots.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoMissEffect {
+    pub age: i32,
+    pub excellent: bool,
+    pub beams: [(i32, i32); 5],
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ReflecFlight {
+    pub x: i32,
+    pub y: i32,
+    pub angle: f32,
+    pub age: i32,
+    pub red: bool,
+    pub top: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ReflecParticle {
+    pub x: i32,
+    pub y: i32,
+    pub start: i32,
+    pub variant: usize,
+    pub red: bool,
+}
+
+/// One player’s ordinary-mode HUD counters (K119).
+#[derive(Debug, Clone, Copy)]
+pub struct ScoreReadout {
+    pub score: u32,
+    pub combo: u32,
+    pub unbroken: bool,
+}
+
 /// Everything a renderer needs for one frame.
 #[derive(Debug, Clone, Serialize)]
 pub struct Scene {
     pub frame: i32,
+    #[serde(skip_serializing)]
+    pub difficulty: rbchart::Difficulty,
+    #[serde(skip_serializing)]
+    pub stage_tick: i32,
+    #[serde(skip_serializing)]
+    pub background_alpha_percent: u8,
+    /// Age of the second background movie, starting on the update after crossing 70%.
+    #[serde(skip_serializing)]
+    pub background_change_tick: Option<i32>,
+    #[serde(skip_serializing)]
+    pub ready_tick: Option<i32>,
     /// Continuous play time supplied by the caller, seconds.
     pub time_s: f64,
     pub bpm: f64,
+    #[serde(skip_serializing)]
+    pub beat_pulse: f32,
+    #[serde(skip_serializing)]
+    pub judge_line_center_percent: u8,
+    #[serde(skip_serializing)]
+    pub judge_line_glow_percent: u8,
     /// Viewer transport multiplier. The core default is one and the caller may change it.
     pub speed: f32,
     /// HI-SPEED geometry the runtime table was built with.
     pub geo: SceneGeo,
-    /// Current opponent gauge, exposed for the special-note and HUD renderers.
+    /// Current opponent gauge.
     pub opponent_gauge: i32,
-    /// Whether the opponent has an armed special note in this frame.
+    /// Local and rival Just Reflec charge after the fixed-step display update (K111).
+    pub display_gauges: Option<[i32; 2]>,
+    #[serde(skip_serializing)]
+    pub score_readouts: [Option<ScoreReadout>; 2],
+    pub clear_display: i32,
+    #[serde(skip_serializing)]
+    pub judge_counts: [u32; 5],
+    pub achievement_tenths: u32,
+    /// Legacy viewer diagnostic indicating a full opponent gauge (500).
     pub opponent_reflect_active: bool,
     pub notes: Vec<SceneNote>,
+    #[serde(skip_serializing)]
+    pub reflec_flights: Vec<ReflecFlight>,
+    #[serde(skip_serializing)]
+    pub reflec_particles: Vec<ReflecParticle>,
+    #[serde(skip_serializing)]
+    pub impacts: Vec<SceneImpact>,
+    /// Last visible damage on the upper and lower borders, independent of the hit pool.
+    #[serde(skip_serializing)]
+    pub stage_damage: [Option<StageDamage>; 2],
+    #[serde(skip_serializing)]
+    pub no_miss: [Option<NoMissEffect>; 2],
+    #[serde(skip_serializing)]
+    pub wall_reflections: Vec<WallReflection>,
+    #[serde(skip_serializing)]
+    pub top_assists: Vec<TopAssist>,
+    #[serde(skip_serializing)]
+    pub captions: Vec<SceneCaption>,
 }
 
 #[cfg(test)]
@@ -212,8 +424,19 @@ mod tests {
 
     fn note(kind: u8) -> SceneNote {
         SceneNote {
+            collection_head: None,
+            collection_points: Vec::new(),
             index: 0,
             kind,
+            head_kind: Kind::from_code(kind).unwrap_or(Kind::Tap),
+            age: 0,
+            slide_variant: -1,
+            simultaneous_ring: false,
+            diagonal_ring: false,
+            switch_rings: Vec::new(),
+            light_age: None,
+            switch_on_age: None,
+            switch_off_age: 0,
             isset: 0,
             top: false,
             local: true,
@@ -229,13 +452,12 @@ mod tests {
             source: -1,
             chain_next: -1,
             gold: false,
-            accelerated: false,
-            route_speed: 0.0,
             switch_on: false,
             body_steps: 0,
             body_px: 0.0,
             body_visible_px: 0.0,
             tail_pos: None,
+            tail_angle: 0.0,
             body_window_steps: 0.0,
             switch_points: Vec::new(),
             switch_chain: Vec::new(),

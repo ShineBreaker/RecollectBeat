@@ -31,9 +31,10 @@ pub mod scene;
 
 pub use info::{ChartInfo, KindCounts};
 pub use playback::{
-    CaptureObs, CaptureReport, Mode, Options, OptionsSnapshot, Playback, PointerAction,
-    PointerEvent, PointerTracker, DEFAULT_SEED,
+    CaptureObs, CaptureReport, CollectionRecord, Mode, Options, OptionsSnapshot, Playback,
+    PointerAction, PointerEvent, PointerTracker, DEFAULT_SEED,
 };
+pub use rbchart::Difficulty;
 pub use scene::{Scene, SceneGeo, SceneNote};
 
 /// The arcade game's logic rate. Every step is 1/60 s of chart time.

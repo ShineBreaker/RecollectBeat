@@ -56,7 +56,7 @@ impl PointerEvent {
 #[derive(Debug, Default)]
 pub struct PointerTracker {
     pending: Vec<PointerEvent>,
-    contacts: BTreeMap<u32, (i32, i32)>,
+    contacts: BTreeMap<u32, Touch>,
 }
 
 impl PointerTracker {
@@ -101,17 +101,22 @@ impl PointerTracker {
         for event in due {
             match event.action {
                 PointerAction::Down => {
-                    self.contacts.insert(event.pointer, (event.x, event.y));
+                    let mut touch = Touch::new_press(event.x, event.y);
+                    // Hardware pointer ids may be recycled immediately after UP.
+                    // An earlier same-step tap is emitted without a continuing contact.
+                    let lifetime = (u64::from(event.pointer) << 32) | u64::from(frame as u32);
+                    touch.contact = Some((lifetime, event.x, event.y));
+                    self.contacts.insert(event.pointer, touch);
                     pressed_this_step.insert(event.pointer);
                 }
                 PointerAction::Move => {
-                    if let Some(position) = self.contacts.get_mut(&event.pointer) {
-                        *position = (event.x, event.y);
+                    if let Some(touch) = self.contacts.get_mut(&event.pointer) {
+                        (touch.x, touch.y) = (event.x, event.y);
                     }
                 }
                 PointerAction::Up => {
                     self.contacts.remove(&event.pointer);
-                    if pressed_this_step.contains(&event.pointer) {
+                    if pressed_this_step.remove(&event.pointer) {
                         taps.push(Touch::new_press(event.x, event.y));
                     }
                 }
@@ -121,12 +126,9 @@ impl PointerTracker {
         let mut touches: Vec<Touch> = self
             .contacts
             .iter()
-            .map(|(pointer, (x, y))| {
-                if pressed_this_step.contains(pointer) {
-                    Touch::new_press(*x, *y)
-                } else {
-                    Touch::hold(*x, *y)
-                }
+            .map(|(pointer, touch)| Touch {
+                is_new: pressed_this_step.contains(pointer),
+                ..*touch
             })
             .collect();
         touches.extend(taps);

@@ -78,6 +78,148 @@ fn local_grade(playback: &Playback, note_index: usize) -> Option<Grade> {
         .map(|event| event.grade)
 }
 
+#[test]
+fn just_reflec_samples_the_claimed_contact_three_steps_after_a_just() {
+    let mut chart = tap_chart();
+    chart.notes = (0..20)
+        .map(|id| note(id, 0, i32::from(id) * 1000, 1000, 0x10))
+        .collect();
+    chart.notes[19].reflectnotes = vec![20];
+    chart.notes[19].magicnumber |= 0x20;
+    chart.notes[19].numreflectnotes = 1;
+    let mut child = note(20, 1, 20000, 1200, 0);
+    child.source = 19;
+    chart.notes.push(child);
+    chart.numnotes = 21;
+    chart.numgeneratednotes = 20;
+    for (reuse_pointer, should_launch) in [(false, true), (true, false)] {
+        let mut playback = Playback::new(chart.clone(), game(0)).unwrap();
+        let mut input = PointerTracker::new();
+        let last = 1200;
+        for id in 0..20 {
+            let n = playback.runtime().note(id);
+            let (x, y) = n.target_point();
+            let press = PointerEvent {
+                pointer: 7,
+                action: PointerAction::Down,
+                x,
+                y,
+                time_s: time_at_frame(n.arrival()),
+            };
+            input.push(press);
+            if id < 19 || reuse_pointer {
+                input.push(PointerEvent {
+                    action: PointerAction::Up,
+                    time_s: time_at_frame(n.arrival() + 1),
+                    ..press
+                });
+            }
+            if id == 19 {
+                if reuse_pointer {
+                    input.push(PointerEvent {
+                        time_s: time_at_frame(last + 2),
+                        ..press
+                    });
+                }
+                input.push(PointerEvent {
+                    action: PointerAction::Move,
+                    y: y - 80,
+                    time_s: time_at_frame(last + 3),
+                    ..press
+                });
+            }
+        }
+        playback.advance_to_with_input(time_at_frame(last), Some(&mut input));
+        assert_eq!(playback.scene().display_gauges, Some([97, 0]));
+        playback.advance_to_with_input(time_at_frame(last + 2), Some(&mut input));
+        assert_eq!(playback.scene().display_gauges, Some([100, 0]));
+        assert_eq!(playback.game_state().unwrap().gauge[0], 100);
+        assert!(playback.scene().reflec_flights.is_empty());
+        playback.advance_to_with_input(time_at_frame(last + 3), Some(&mut input));
+        let game = playback.game_state().unwrap();
+        assert_eq!(game.judgement_units, [20, 1]);
+        assert_eq!(game.reflec_limit, [1, 0]);
+        assert_eq!(game.reflec_launches, [u32::from(should_launch), 0]);
+        assert_eq!(
+            playback.scene().display_gauges.unwrap()[0],
+            if should_launch { 90 } else { 100 }
+        );
+        assert_eq!(
+            (game.gauge[0], game.score[0]),
+            if should_launch { (0, 130) } else { (100, 120) }
+        );
+        assert_eq!(
+            playback.scene().reflec_flights.len(),
+            usize::from(should_launch)
+        );
+        playback.advance_to(time_at_frame(last + 4));
+        assert_eq!(
+            playback.scene().reflec_particles.len(),
+            usize::from(should_launch)
+        );
+        playback.advance_to(time_at_frame(last + 72));
+        assert!(playback.scene().reflec_flights.is_empty());
+        assert_eq!(!playback.scene().reflec_particles.is_empty(), should_launch);
+        playback.advance_to(time_at_frame(last + 100));
+        assert!(playback.scene().reflec_particles.is_empty());
+        playback.restart();
+        assert!(playback.scene().reflec_flights.is_empty());
+    }
+}
+
+#[test]
+fn finish_effect_uses_each_players_last_unit_and_normal_clear_lamp() {
+    let mut chart = tap_chart();
+    chart.notes[1].starttime += 1000;
+    let options = Options {
+        show_opponent: true,
+        ..game(0)
+    };
+    let mut playback = Playback::new(chart, options).unwrap();
+    let mut input = PointerTracker::new();
+    let press = time_at_frame(ARRIVAL_FRAME - 3);
+    input.push(press_at_local_target(&playback, press));
+    playback.advance_to_with_input(press, Some(&mut input));
+    assert_eq!(local_grade(&playback, 0), Some(Grade::Great));
+    let [local, rival] = playback.scene().no_miss;
+    assert!(!local.unwrap().excellent);
+    let hud = playback.scene().score_readouts;
+    assert_eq!((hud[0].unwrap().score, hud[0].unwrap().combo), (1, 1));
+    assert_eq!(playback.game_state().unwrap().score_target[0], 54);
+    assert!(hud[0].unwrap().unbroken);
+    assert_eq!(hud[1].unwrap().score, 0);
+    assert_eq!(local.unwrap().age, 0);
+    assert_eq!(
+        local.unwrap().beams[0],
+        playback.runtime().note(0).target_point()
+    );
+    assert!(rival.is_none());
+    playback.set_difficulty(rbchart::Difficulty::Hard);
+    assert!(
+        playback.scene().no_miss[0].is_none(),
+        "one GREAT falls below HARD clear"
+    );
+    playback.advance_to(time_at_frame(ARRIVAL_FRAME - 3 + 52));
+    assert_eq!(playback.game_state().unwrap().display_score[0], 53);
+    playback.advance_to(time_at_frame(ARRIVAL_FRAME - 3 + 53));
+    assert_eq!(playback.game_state().unwrap().display_score[0], 54);
+    playback.advance_to(time_at_frame(ARRIVAL_FRAME + 70));
+    assert!(playback.scene().no_miss[1].unwrap().excellent);
+    playback.restart();
+    assert_eq!(playback.game_state().unwrap().score_target, [0; 2]);
+    assert_eq!(playback.game_state().unwrap().display_score, [0; 2]);
+    assert_eq!(playback.scene().no_miss, [None; 2]);
+    playback.advance_to(time_at_frame(ARRIVAL_FRAME + 70));
+    assert!(playback.scene().no_miss[0].is_none(), "missed on replay");
+    playback
+        .rebuild(Options {
+            mode: Mode::Preview,
+            ..options
+        })
+        .unwrap();
+    assert_eq!(playback.scene().no_miss, [None; 2]);
+}
+
 fn run_with_press(chunk: f64, time_s: f64) -> (u64, Option<Grade>, u64) {
     let mut playback = Playback::new(tap_chart(), game(0)).unwrap();
     let mut tracker = PointerTracker::new();
@@ -96,6 +238,270 @@ fn run_with_press(chunk: f64, time_s: f64) -> (u64, Option<Grade>, u64) {
 }
 
 #[test]
+fn gold_rims_follow_each_ordinary_taps_reflection_list_in_all_modes() {
+    let mut chart = tap_chart();
+    for index in 0..2 {
+        let target = (index + 2) as u16;
+        chart.notes[index].reflectnotes.push(target);
+        chart.notes[index].numreflectnotes = 1;
+        let mut child = note(target, 1 - index as u8, 2000, 1000, 0);
+        child.source = index as i32;
+        chart.notes.push(child);
+    }
+    chart.notes.push(note(4, 0, 1000, 1000, 0x10));
+    chart.numnotes = 5;
+    chart.numgeneratednotes = 3;
+    for mode in [Mode::Game, Mode::Auto, Mode::Preview] {
+        for player_side in [0, 1, 2] {
+            let options = Options {
+                mode,
+                player_side,
+                show_opponent: true,
+                ..Options::default()
+            };
+            let mut playback = Playback::new(chart.clone(), options).unwrap();
+            for frame in [70, 107, 70] {
+                playback.advance_to(time_at_frame(frame));
+                let scene = playback.scene();
+                assert_eq!(scene.opponent_gauge, 0);
+                for (id, gold) in [(0, true), (1, true), (4, false)] {
+                    let head = scene.notes.iter().find(|n| n.index == id).unwrap();
+                    // The fixture uses side 0 for notes 0 and 4 and side 1 for note 1.
+                    assert_eq!(head.red, id != 1);
+                    assert_eq!(
+                        head.gold, gold,
+                        "{mode:?} side {player_side} frame {frame} note {id}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn long_slide_switch_and_top_select_their_own_artwork_before_gold() {
+    let mut chart = Chart::from_json(include_str!(
+        "../../../viewer/tests/fixtures/synthetic.json"
+    ))
+    .unwrap();
+    for index in [2, 3, 4, 5] {
+        chart.notes[index].reflectnotes = vec![1];
+        chart.notes[index].numreflectnotes = 1;
+    }
+    chart.notes[5].istop = 1;
+    for mode in [Mode::Auto, Mode::Preview, Mode::Game] {
+        for player_side in [0, 1] {
+            let options = Options {
+                mode,
+                player_side,
+                show_opponent: true,
+                ..Options::default()
+            };
+            let mut playback = Playback::new(chart.clone(), options).unwrap();
+            for index in [2, 3, 4, 5] {
+                let note = playback.runtime().note(index);
+                let frame = note.arrival() - 2;
+                let kind = note.kind;
+                playback.advance_to(time_at_frame(frame));
+                let scene = playback.scene();
+                let head = scene
+                    .notes
+                    .iter()
+                    .find(|n| n.index == index as u32)
+                    .unwrap();
+                assert!(!head.gold);
+                if mode != Mode::Preview && !head.local {
+                    assert!(head.tail_pos.is_none() && head.switch_chain.is_empty());
+                    let artwork = if kind == rbchart::Kind::SwitchLong && !head.top {
+                        kind
+                    } else {
+                        rbchart::Kind::Tap
+                    };
+                    assert_eq!(head.head_kind, artwork);
+                } else if kind == rbchart::Kind::Long {
+                    assert!(head.body_visible_px > 0.0);
+                    assert_eq!(head.head_kind, kind);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn switch_simultaneous_rings_follow_the_flags_of_each_action_point() {
+    let mut chart = tap_chart();
+    chart.notes[0].kind = 4;
+    chart.notes[0].magicnumber |= 3;
+    chart.notes[0].flytime = 2000;
+    chart.sopoints = [(0, 1), (1, 3), (2, 3)]
+        .map(|(id, flags)| rbchart::SoPoint {
+            id,
+            flags,
+            noteid: 0,
+            starttime: 1300 + i32::from(id) * 300,
+            flytime: 2000,
+        })
+        .into();
+    chart.numsopoints = 3;
+    let mut playback = Playback::new(chart, game(0)).unwrap();
+    // K116. The original coordinate routine, evaluated with this flight's
+    // rebuilt velocity (822 / 90), gives these three integer endpoints.
+    for (frame, ends, visible, rings) in [
+        (91, [276, 276, 276], [true, false, false], 2),
+        (128, [458, 294, 276], [true, true, true], 2),
+        (161, [759, 595, 430], [true, true, true], 2),
+        (180, [933, 769, 604], [true, true, true], 2),
+        (193, [1052, 887, 723], [true, true, true], 2),
+        (198, [1098, 933, 769], [false, true, true], 1),
+        (216, [1098, 1098, 933], [false, false, true], 0),
+    ] {
+        playback.advance_to(time_at_frame(frame));
+        let scene = playback.scene();
+        let s = scene.notes.iter().find(|n| n.index == 0).unwrap();
+        assert_eq!(
+            s.switch_chain,
+            ends.map(|y| (96.0, y as f32)),
+            "frame {frame}"
+        );
+        assert_eq!(
+            s.switch_marks
+                .iter()
+                .map(Option::is_some)
+                .collect::<Vec<_>>(),
+            visible
+        );
+        assert_eq!(s.switch_rings.len(), rings);
+        assert_eq!(s.body_visible_px, s.y - ends[2] as f32);
+    }
+    playback.advance_to(time_at_frame(161));
+    let scene = playback.scene();
+    let switch = scene.notes.iter().find(|n| n.index == 0).unwrap();
+    assert!(switch.simultaneous_ring && switch.diagonal_ring);
+    assert_eq!(switch.switch_rings.len(), 2);
+    for (index, ring) in switch.switch_rings.iter().enumerate() {
+        assert_eq!(Some(ring.position), switch.switch_marks[index]);
+        assert_eq!(ring.diagonal, index == 1);
+    }
+    playback.advance_to(time_at_frame(193));
+    let scene = playback.scene();
+    let switch = scene.notes.iter().find(|n| n.index == 0).unwrap();
+    assert!(!switch.simultaneous_ring);
+}
+
+#[test]
+fn stage_impact_uses_truncated_motion_coordinates_while_wall_slots_restart_on_seek() {
+    let chart = include_str!("../../../viewer/tests/fixtures/synthetic.json");
+    let mut playback = Playback::from_json(
+        chart,
+        Options {
+            mode: Mode::Auto,
+            show_opponent: true,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    // The local tap arrives at (384,1098) after moving 137 logical pixels per step.
+    playback.advance_to(time_at_frame(36));
+    let event = playback
+        .judgement_events()
+        .iter()
+        .find(|e| e.note_index == 0)
+        .unwrap();
+    assert_eq!((event.x, event.y), (384, 1098));
+    assert_eq!(event.impact_position, (384, 961));
+    assert!(playback
+        .scene()
+        .impacts
+        .iter()
+        .any(|e| e.age == 0 && (e.x, e.y) == (384, 961)));
+    // The reflection's left sway slot lies at y=651. The wall actor sits at the screen
+    // edge, 36 px outside the route corner. Skipping and rewinding give the same flash.
+    // Its first moving update takes route steps 1 and 2, reaching the wall on frame 54.
+    for (frame, age) in [(58, Some(4)), (53, None), (54, Some(0)), (65, Some(11))] {
+        playback.advance_to(time_at_frame(frame));
+        let scene = playback.scene();
+        let wall = scene
+            .wall_reflections
+            .iter()
+            .find(|e| (e.x, e.y) == (0, 651));
+        assert_eq!(wall.map(|e| (e.age, e.red)), age.map(|n| (n, false)));
+    }
+    playback.advance_to(time_at_frame(66));
+    let long = playback
+        .judgement_events()
+        .iter()
+        .find(|e| e.note_index == 2)
+        .unwrap();
+    // At c0=1 the hold is one step above its target. Its impact uses the
+    // current coordinates without subtracting the velocity (K101/K106).
+    assert_eq!((long.c0, long.x, long.y), (1, 192, 961));
+    assert_eq!(long.impact_position, (long.x, long.y));
+}
+
+#[test]
+fn top_assist_counts_down_each_playable_ring_in_fixed_steps() {
+    let mut chart = tap_chart();
+    for note in &mut chart.notes {
+        note.istop = 1;
+        note.flytime = 2000;
+    }
+    let mut following = chart.notes[0].clone();
+    following.starttime += 500;
+    following.id = 2;
+    chart.notes.push(following);
+    chart.numnotes += 1;
+    chart.numgeneratednotes += 1;
+    let mut playback = Playback::new(chart.clone(), game(0)).unwrap();
+    for (frame, expected) in [
+        (89, None),
+        (90, Some((0, 0))),
+        (91, Some((1, 6))),
+        (105, Some((15, 100))),
+        (150, Some((0, 100))),
+        (179, Some((29, 6))),
+        (181, Some((1, 100))),
+        (211, None),
+        (105, Some((15, 100))),
+    ] {
+        playback.advance_to(time_at_frame(frame));
+        let guides = playback.scene().top_assists;
+        assert_eq!(
+            guides.len(),
+            usize::from(expected.is_some()),
+            "frame {frame}"
+        );
+        assert_eq!(
+            guides.first().map(|g| (g.tick, g.alpha_percent)),
+            expected,
+            "frame {frame}"
+        );
+        assert!(guides.iter().all(|g| !g.upper));
+    }
+    let mut dual = Playback::new(chart, game(2)).unwrap();
+    dual.advance_to(time_at_frame(105));
+    let guides = dual.scene().top_assists;
+    assert_eq!(guides.len(), 2);
+    assert!(guides[0].upper && !guides[1].upper);
+
+    let mut single = tap_chart();
+    single.notes[0].istop = 1;
+    let mut early = Playback::new(single, game(0)).unwrap();
+    let mut tracker = PointerTracker::new();
+    tracker.push(press_at_local_target(
+        &early,
+        time_at_frame(ARRIVAL_FRAME - 2),
+    ));
+    early.advance_to_with_input(time_at_frame(ARRIVAL_FRAME - 1), Some(&mut tracker));
+    assert!(matches!(
+        local_grade(&early, 0),
+        Some(Grade::Just | Grade::Great | Grade::Good)
+    ));
+    let guides = early.scene().top_assists;
+    assert_eq!(guides.len(), 1);
+    assert_eq!(guides[0].alpha_percent, 6);
+}
+
+#[test]
 fn without_input_the_local_object_misses() {
     let mut playback = Playback::new(tap_chart(), game(0)).unwrap();
     let hash = playback.run_to_end().unwrap();
@@ -109,6 +515,307 @@ fn without_input_the_local_object_misses() {
     );
     assert!(playback.judgement_events().iter().any(|e| e.player == 1));
     assert_ne!(hash, 0);
+}
+
+#[test]
+fn miss_flashes_follow_the_field_edges_on_both_halves() {
+    use rbviewer_core::scene::ImpactKind;
+    for (side, expected) in [(0, vec![1222]), (1, vec![1222]), (2, vec![80, 1222])] {
+        let mut playback = Playback::new(tap_chart(), game(side)).unwrap();
+        playback.advance_to(2.5);
+        let mut rows: Vec<_> = playback
+            .scene()
+            .impacts
+            .into_iter()
+            .filter(|impact| impact.kind == ImpactKind::Damage)
+            .map(|impact| impact.y)
+            .collect();
+        rows.sort_unstable();
+        assert_eq!(rows, expected);
+    }
+}
+
+#[test]
+fn two_player_holds_shrink_on_both_lines_and_recover_independently() {
+    let mut chart = tap_chart();
+    for note in &mut chart.notes {
+        note.kind = 1;
+        note.lolength = 1600;
+    }
+    for pressed in 0..2 {
+        let missed = 1 - pressed;
+        let mut playback = Playback::new(chart.clone(), game(2)).unwrap();
+        let mut tracker = PointerTracker::new();
+        for (index, frame) in [(pressed, ARRIVAL_FRAME), (missed, 142)] {
+            let (x, y) = playback.runtime().note(index).target_point();
+            tracker.push(PointerEvent {
+                pointer: index as u32 + 1,
+                action: PointerAction::Down,
+                x,
+                y,
+                time_s: time_at_frame(frame),
+            });
+        }
+        let mut previous = [f32::INFINITY; 2];
+        for frame in [135, 140, 150, 180, 208] {
+            playback.advance_to_with_input(time_at_frame(frame), Some(&mut tracker));
+            let scene = playback.scene();
+            for note in &scene.notes {
+                let i = note.index as usize;
+                let (_, y) = playback.runtime().note(i).target_point();
+                assert_eq!((note.y, note.red), (y as f32, i == 0));
+                assert!(note.body_visible_px > 0. && note.body_visible_px < previous[i]);
+                previous[i] = note.body_visible_px;
+                let contact = i == pressed || frame >= 142;
+                assert_eq!(note.light_age.is_some(), contact);
+            }
+            assert_eq!(scene.notes.len(), 2);
+            assert!(scene.stage_damage[pressed].is_none());
+            if frame <= 150 {
+                assert_eq!(scene.stage_damage[missed].unwrap().red, missed == 0);
+            }
+            assert_eq!(
+                playback.held_longs().count(),
+                if frame < 142 { 1 } else { 2 }
+            );
+        }
+        assert_eq!(local_grade(&playback, pressed), Some(Grade::Just));
+        assert_eq!(local_grade(&playback, missed), Some(Grade::Miss));
+        playback.advance_to_with_input(time_at_frame(225), Some(&mut tracker));
+        assert!(playback.scene().notes.is_empty());
+        assert_eq!(playback.held_longs().count(), 0);
+    }
+}
+
+#[test]
+fn source_appearance_and_hold_light_follow_the_chart_clock() {
+    let mut chart = tap_chart();
+    chart.notes[0].kind = 1;
+    chart.notes[0].lolength = 1200;
+    let mut playback = Playback::new(chart, game(0)).unwrap();
+    let head = |p: &Playback| p.scene().notes.into_iter().find(|n| n.index == 0).unwrap();
+    for (frame, alpha) in [(60, 0.0), (75, 0.5), (90, 1.0), (75, 0.5)] {
+        playback.advance_to(time_at_frame(frame));
+        assert_eq!(head(&playback).entry_alpha(), alpha);
+    }
+    let mut tracker = PointerTracker::new();
+    let press = press_at_local_target(&playback, time_at_frame(ARRIVAL_FRAME));
+    for (frame, action) in [
+        (120, PointerAction::Down),
+        (140, PointerAction::Up),
+        (149, PointerAction::Down),
+    ] {
+        tracker.push(PointerEvent {
+            action,
+            time_s: time_at_frame(frame),
+            ..press
+        });
+    }
+    for (frame, age) in [
+        (120, Some(0)),
+        (139, Some(19)),
+        (140, Some(20)),
+        (144, Some(24)),
+        (145, None),
+        (149, Some(0)),
+        (150, Some(1)),
+    ] {
+        playback.advance_to_with_input(time_at_frame(frame), Some(&mut tracker));
+        assert_eq!(head(&playback).light_age, age, "frame {frame}");
+        assert_eq!(playback.scene().stage_damage, [None; 2]);
+    }
+}
+
+#[test]
+fn ordinary_miss_caption_leaves_its_slot_after_thirty_steps_and_rewinds() {
+    let mut playback = Playback::new(tap_chart(), game(0)).unwrap();
+    playback.advance_to(time_at_frame(140));
+    let first = playback.captions(false).find(|c| c.note == 0).unwrap();
+    assert_eq!(first.grade, Grade::Miss);
+    for (age, visible) in [(29, true), (30, false), (0, true), (-1, false)] {
+        playback.advance_to(time_at_frame(first.frame + age));
+        for merged in [false, true] {
+            assert_eq!(playback.captions(merged).any(|c| c.note == 0), visible);
+        }
+    }
+}
+
+#[test]
+fn ordinary_hold_misses_restart_the_border_while_the_head_stays_on_the_line() {
+    let mut chart = tap_chart();
+    chart.notes[0].kind = 1;
+    chart.notes[0].lolength = 1600;
+    let mut playback = Playback::new(chart, game(0)).unwrap();
+    for (frame, age) in [(135, 4), (136, 0), (139, 3), (146, 0), (215, 19)] {
+        playback.advance_to(time_at_frame(frame));
+        let scene = playback.scene();
+        let hold = scene.notes.iter().find(|note| note.index == 0).unwrap();
+        assert_eq!(
+            (hold.y, hold.opacity(), hold.light_age),
+            (1098.0, 1.0, None)
+        );
+        assert!(scene.stage_damage[0].is_none());
+        let border = scene.stage_damage[1].unwrap();
+        assert_eq!((border.age, border.red), (age, true));
+        assert_eq!(scene.captions.len(), 1);
+        assert_eq!(scene.captions[0].grade, Grade::Miss);
+        assert_eq!(frame - scene.captions[0].frame, age);
+    }
+
+    playback.advance_to(time_at_frame(220));
+    let head = playback
+        .scene()
+        .notes
+        .into_iter()
+        .find(|note| note.index == 0)
+        .unwrap();
+    assert_eq!(head.y, 1098.0);
+    assert_eq!(head.body_visible_px, 0.0);
+    assert!((0.0..0.5).contains(&head.opacity()));
+    playback.advance_to(time_at_frame(223));
+    assert!(playback.scene().notes.iter().all(|note| note.index != 0));
+    assert_eq!(playback.scene().stage_damage[1].unwrap().age, 0);
+    playback.advance_to(time_at_frame(125));
+    assert_eq!(playback.scene().stage_damage, [None; 2]);
+
+    let mut tracker = PointerTracker::new();
+    tracker.push(press_at_local_target(&playback, time_at_frame(142)));
+    playback.advance_to_with_input(time_at_frame(150), Some(&mut tracker));
+    assert_eq!(playback.held_longs().count(), 1);
+    assert_eq!(playback.scene().stage_damage[1].unwrap().age, 14);
+}
+
+#[test]
+fn top_hold_misses_show_text_without_flashing_the_border() {
+    let mut chart = tap_chart();
+    chart.notes[0].kind = 1;
+    chart.notes[0].istop = 1;
+    chart.notes[0].lolength = 1600;
+    let mut playback = Playback::new(chart, game(0)).unwrap();
+    playback.advance_to(time_at_frame(140));
+    let scene = playback.scene();
+    assert_eq!(scene.stage_damage, [None; 2]);
+    assert!(scene.impacts.is_empty());
+    assert_eq!(scene.captions.len(), 1);
+    let caption = scene.captions[0];
+    assert_eq!(caption.grade, Grade::Miss);
+    assert!(!caption.top);
+    assert_eq!(caption.arcade_position(scene.geo).1, 1028.0);
+}
+
+#[test]
+fn switch_light_restarts_on_a_kept_point_and_extinguishes_on_a_miss() {
+    let mut chart = tap_chart();
+    chart.notes[0].kind = 4;
+    chart.sopoints = [1500, 2000, 2500]
+        .into_iter()
+        .enumerate()
+        .map(|(i, starttime)| rbchart::SoPoint {
+            noteid: 0,
+            id: i as u16,
+            flags: 0,
+            starttime,
+            flytime: 1000,
+        })
+        .collect();
+    chart.numsopoints = chart.sopoints.len() as u32;
+    let mut playback = Playback::new(chart, game(0)).unwrap();
+    let mut tracker = PointerTracker::new();
+    let press = press_at_local_target(&playback, time_at_frame(ARRIVAL_FRAME));
+    tracker.push(press);
+    tracker.push(PointerEvent {
+        action: PointerAction::Up,
+        time_s: time_at_frame(150),
+        ..press
+    });
+    for (frame, age, on) in [
+        (120, Some(0), true),
+        (149, Some(29), true),
+        (150, Some(0), false),
+        (165, Some(15), false),
+        (180, Some(30), false),
+        (192, None, true),
+        (193, None, true),
+    ] {
+        playback.advance_to_with_input(time_at_frame(frame), Some(&mut tracker));
+        let head = playback
+            .scene()
+            .notes
+            .into_iter()
+            .find(|n| n.index == 0)
+            .unwrap();
+        assert_eq!(head.light_age, age, "frame {frame}");
+        assert_eq!(head.switch_on, on, "head artwork at frame {frame}");
+        if age.is_none() {
+            assert_eq!(head.switch_off_age, frame - 192, "OFF at frame {frame}");
+            assert_eq!(head.switch_on_age, Some(frame - 150));
+        }
+    }
+}
+
+#[test]
+fn background_changes_one_step_after_local_seventy_percent() {
+    let mut chart = tap_chart();
+    chart.notes = (0..10)
+        .map(|id| note(id, 1, i32::from(id) * 1000, 1000, 0x10))
+        .collect();
+    chart.numnotes = 10;
+    chart.numgeneratednotes = 10;
+    let mut playback = Playback::new(
+        chart.clone(),
+        Options {
+            mode: Mode::Auto,
+            ..game(1)
+        },
+    )
+    .unwrap();
+    let crossing = playback.runtime().note(6).arrival();
+    for (offset, expected) in [
+        (0, None),
+        (1, Some(0)),
+        (40, Some(39)),
+        (-1, None),
+        (2, Some(1)),
+    ] {
+        playback.advance_to(time_at_frame(crossing + offset));
+        assert_eq!(playback.scene().background_change_tick, expected);
+    }
+    // The automatic opponent reaches 100% while the local player has no notes.
+    let mut opponent_only = Playback::new(chart, game(0)).unwrap();
+    opponent_only.run_to_end();
+    assert_eq!(opponent_only.scene().background_change_tick, None);
+}
+
+#[test]
+fn normal_clear_uses_the_whole_chart_and_redraws_at_logic_steps() {
+    let mut chart = tap_chart();
+    chart.notes = vec![note(0, 0, 1000, 1000, 0x10), note(1, 0, 2000, 1000, 0x10)];
+    chart.numnotes = 2;
+    chart.numgeneratednotes = 2;
+    let mut playback = Playback::new(
+        chart,
+        Options {
+            mode: Mode::Auto,
+            ..game(0)
+        },
+    )
+    .unwrap();
+    playback.set_difficulty(rbchart::Difficulty::Hard);
+    for (frame, clear, jr) in [
+        (119, 0, 0),
+        (120, 100, 2),
+        (121, 200, 4),
+        (122, 300, 5),
+        (124, 466, 5),
+        (180, 566, 7),
+        (185, 1000, 10),
+        (121, 200, 4),
+    ] {
+        playback.advance_to(time_at_frame(frame));
+        assert_eq!(playback.scene().clear_display, clear, "clear at {frame}");
+        assert_eq!(playback.scene().display_gauges, Some([jr, 0]));
+        assert_eq!(playback.game_state().unwrap().normal_clear, frame >= 180);
+    }
 }
 
 #[test]

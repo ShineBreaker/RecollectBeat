@@ -171,6 +171,105 @@ fn bounds_cover_the_pre_roll_and_the_tail() {
 }
 
 #[test]
+fn judge_line_fades_before_ready_then_displays_the_completed_clock_step() {
+    let mut chart = chart();
+    chart.startbpm = 112.5;
+    chart.bpmchanges = vec![rbchart::BpmChange {
+        kind: 3,
+        id: 0,
+        time: 1067,
+        event: 225.0,
+    }];
+    chart.numbpmchanges = 1;
+    let mut p = Playback::new(chart, options(Mode::Game, false)).unwrap();
+    p.set_ready_frames(2);
+    for (time, frame, ready, center, band) in [
+        (-226, -150, None, 2, 2),
+        (-202, -150, None, 50, 50),
+        (-177, -150, None, 100, 100),
+        (-152, -150, Some(0), 100, 100),
+        (-151, -150, Some(1), 100, 100),
+        (1, 1, None, 100, 100),
+        (64, 64, None, 100, 100),
+        (65, 65, None, 100, 32),
+        (66, 66, None, 100, 93),
+        (-202, -150, None, 50, 50),
+    ] {
+        p.advance_to(time_at_frame(time));
+        let s = p.scene();
+        assert_eq!(s.stage_tick, time + 226);
+        assert_eq!(s.background_alpha_percent, (time + 227).min(100) as u8);
+        assert_eq!(
+            (
+                s.frame,
+                s.ready_tick,
+                s.judge_line_center_percent,
+                s.judge_line_glow_percent
+            ),
+            (frame, ready, center, band),
+            "transport step {time}"
+        );
+    }
+}
+
+#[test]
+fn judge_line_preserves_the_layer_percent_after_a_pre_roll_slowdown() {
+    let mut chart = chart();
+    chart.startbpm = 180.0;
+    chart.bpmchanges = vec![rbchart::BpmChange {
+        kind: 3,
+        id: 0,
+        time: -1000,
+        event: 90.0,
+    }];
+    chart.numbpmchanges = 1;
+    let mut p = Playback::new(chart, options(Mode::Game, false)).unwrap();
+    p.set_ready_frames(2);
+    // The line updates before the clock, so clock step 1 is displayed at 2.
+    for (frame, expected) in [(1, 100), (2, 135), (17, 108), (64, 96), (2, 135)] {
+        p.advance_to(time_at_frame(frame));
+        let scene = p.scene();
+        assert_eq!(scene.judge_line_center_percent, 100);
+        assert_eq!(scene.judge_line_glow_percent, expected, "frame {frame}");
+    }
+}
+
+#[test]
+fn source_hold_starts_moving_after_the_rounded_entry_beat() {
+    let mut chart = chart();
+    chart.notes.truncate(1);
+    let note = &mut chart.notes[0];
+    note.starttime = 100_000;
+    note.flytime = 1_000;
+    note.kind = 1;
+    note.lolength = 500;
+    note.numreflectnotes = 0;
+    note.reflectnotes.clear();
+    chart.length = 104_000;
+    chart.startbpm = 179.99998;
+    chart.numnotes = 1;
+    chart.numgeneratednotes = 1;
+    chart.sopoints.clear();
+    chart.numsopoints = 0;
+    chart.bpmchanges.clear();
+    chart.numbpmchanges = 0;
+    for mode in [Mode::Game, Mode::Preview] {
+        let mut play = Playback::new(chart.clone(), options(mode, true)).unwrap();
+        play.advance_to(time_at_frame(6019));
+        let waiting = play.scene().notes.remove(0);
+        assert!(waiting.waiting);
+        assert_eq!(waiting.entry_alpha(), 0.95);
+        play.advance_to(time_at_frame(6020));
+        let ready = play.scene().notes.remove(0);
+        assert!(!ready.waiting);
+        assert_eq!((ready.x, ready.y), (waiting.x, waiting.y));
+        play.advance_to(time_at_frame(6021));
+        let moving = play.scene().notes.remove(0);
+        assert_ne!((moving.x, moving.y), (waiting.x, waiting.y));
+    }
+}
+
+#[test]
 fn judgement_events_are_exposed_for_sound() {
     let mut playback = Playback::new(chart(), options(Mode::Auto, true)).unwrap();
     playback.run_to_end();
@@ -286,17 +385,9 @@ fn preview_shows_both_halves_and_game_hides_the_opponent() {
 }
 
 #[test]
-fn long_body_follows_the_tail_lag_and_retracts_during_the_hold() {
-    // The reference implementation holds the long-note body back in time: the tail lags the
-    // head by the hold length along the head's own trail, so the body grows out of the entry
-    // point during the flight, keeps its width while the head flies, and retracts while the
-    // head is pinned at the line for the hold (the tail chases the head).
+fn ordinary_hold_retracts_towards_the_pinned_head() {
     let mut playback = Playback::new(chart(), options(Mode::Preview, true)).unwrap();
-    // Note 19: 18-step hold with a 150 BPM arrival (one beat = 24 steps, so the window is the
-    // full hold), 12 steps of actual movement after the waiting phase. The tail takes
-    // 12 - 18 < 0, i.e. it never leaves the entry point before the head arrives: the body
-    // keeps growing during the flight, then retracts over the first 12 hold steps and is
-    // fully gone 6 steps before the hold ends.
+    // A short source hold in the synthetic chart.
     let note = playback.runtime().note(19).clone();
     assert_eq!(note.kind, rbchart::Kind::Long);
     let arrival = note.arrival();
@@ -321,9 +412,7 @@ fn long_body_follows_the_tail_lag_and_retracts_during_the_hold() {
         "head pinned at the target"
     );
 
-    // The hold: the tail chases the pinned head. The visible width is capped at the body
-    // sprite's height (312 px), so the retraction only shows once the chord drops below the
-    // cap — in the last third of this note's hold.
+    // The measured head-to-tail vector shrinks as the remaining duration falls.
     let mut widths = Vec::new();
     for step in [(lol * 3) / 4, lol - 3, lol - 1] {
         let (w, _, x, y) = at(&mut playback, arrival + step).expect("note 19 during hold");
@@ -348,10 +437,7 @@ fn long_body_follows_the_tail_lag_and_retracts_during_the_hold() {
 
 #[test]
 fn long_body_grows_out_of_the_entry_point_during_the_flight() {
-    // Note 2 waits at its entry point for most of its flight (120 BPM start: one beat = 30
-    // steps, 36-step flight) and only moves for the last 6 steps. The tail lags by the hold
-    // length, so it is still pinned at the head's first position when the head arrives: the
-    // body grows out of the entry point instead of appearing at full width.
+    // Note 2 waits for 30 of its 36 flight steps before its short growth phase.
     let mut playback = Playback::new(chart(), options(Mode::Preview, true)).unwrap();
     let note = playback.runtime().note(2).clone();
     assert_eq!(note.kind, rbchart::Kind::Long);
@@ -393,9 +479,9 @@ fn long_body_grows_out_of_the_entry_point_during_the_flight() {
 }
 
 #[test]
-fn long_body_never_exceeds_its_cap_and_the_tail_follows_the_trail() {
+fn long_body_joins_its_endpoints_on_both_halves() {
     // Sweep the whole lifetime of the four long notes in preview mode: the visible width never
-    // exceeds the 312 px sprite cap, the tail never overtakes the head along the fall direction,
+    // exceeds the full span, the tail never overtakes the head along the fall direction,
     // and the width is non-increasing once the head is pinned at the line.
     let mut playback = Playback::new(chart(), options(Mode::Preview, true)).unwrap();
     let longs: Vec<usize> = (0..playback.runtime().len())
@@ -552,4 +638,76 @@ fn real_charts_load_and_finish() {
             hash.unwrap()
         );
     }
+}
+
+#[test]
+fn collection_record_follows_local_grades_and_switch_boundary_visibility() {
+    use rbviewer_core::CollectionRecord;
+    let mut play = Playback::from_json(
+        FIXTURE,
+        Options {
+            show_opponent: true,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    let mut record = CollectionRecord::default();
+    assert!(!record.merge_play(&play));
+    play.run_to_end();
+    assert!(record.merge_play(&play));
+    play.restart();
+    play.set_collection_record(&record, true);
+    play.advance_to(time_at_frame(18));
+    let note = play
+        .scene()
+        .notes
+        .into_iter()
+        .find(|n| n.index == 0)
+        .unwrap();
+    assert_eq!(note.collection_head, Some(18));
+    let previous: CollectionRecord =
+        serde_json::from_str(r#"{"0":[1],"4":[1,4,5,6,1],"6":[6]}"#).unwrap();
+    play.set_collection_record(&previous, true);
+    let mut seen = Vec::new();
+    for frame in 18..=180 {
+        play.advance_to(time_at_frame(frame));
+        for n in play.scene().notes {
+            if n.index == 0 || !n.local {
+                assert!(n.collection_head.is_none());
+            }
+            if n.index == 4 && !n.collection_points.is_empty() {
+                assert_eq!(n.collection_points.len(), 1);
+                assert_eq!(Some(n.collection_points[0].0), n.switch_marks[0]);
+                seen.push((frame, n.collection_points[0].1));
+            }
+        }
+    }
+    let first = *seen.first().unwrap();
+    assert_eq!(first.1, 0);
+    assert!(seen.len() > 5);
+    assert!(seen.iter().all(|(f, age)| f - first.0 == *age));
+    let (frame, age) = seen[seen.len() / 2];
+    play.advance_to(time_at_frame(frame));
+    let switch = play
+        .scene()
+        .notes
+        .into_iter()
+        .find(|n| n.index == 4)
+        .unwrap();
+    assert_eq!(switch.collection_points[0].1, age);
+    record.merge(&previous);
+    // Merging a later miss still preserves the collected head.
+    play.run_to_end();
+    record.merge_play(&play);
+    play.restart();
+    play.set_collection_record(&record, true);
+    play.advance_to(time_at_frame(18));
+    assert!(play
+        .scene()
+        .notes
+        .iter()
+        .find(|n| n.index == 0)
+        .unwrap()
+        .collection_head
+        .is_none());
 }

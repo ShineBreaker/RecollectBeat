@@ -6,7 +6,7 @@
 use rbsim::{Actor, JudgementEvent, OnTimeOpponent, PlayerState, Runtime, Sim};
 
 use super::input::PointerTracker;
-use super::{Mode, TrailStore};
+use super::{Mode, MotionHistory};
 
 pub(super) enum Engine {
     Game(Box<Sim>),
@@ -68,7 +68,7 @@ impl Engine {
         &mut self,
         target: i32,
         runtime: &Runtime,
-        trails: &mut TrailStore,
+        trails: &mut MotionHistory,
         mut input: Option<&mut PointerTracker>,
     ) {
         match self {
@@ -81,14 +81,15 @@ impl Engine {
                         _ => Vec::new(),
                     };
                     sim.step(&touches);
-                    trails.record(sim.frame(), sim.actors());
+                    trails.record(sim.frame(), sim.actors(), runtime);
                     sim.compact_dead_actors();
                 }
             }
             Engine::Preview(preview) => {
                 while preview.frame < target {
                     preview.step(runtime);
-                    trails.record(preview.frame, &preview.actors);
+                    trails.record(preview.frame, &preview.actors, runtime);
+                    preview.actors.retain(|actor| actor.alive);
                 }
             }
         }
@@ -108,7 +109,7 @@ impl PreviewEngine {
     fn new(runtime: &Runtime, first_frame: i32) -> PreviewEngine {
         let spawn_order = runtime.spawn_order();
         PreviewEngine {
-            actors: Vec::with_capacity(runtime.len()),
+            actors: Vec::new(),
             spawn_order,
             cursor: 0,
             frame: first_frame - 1,
@@ -121,6 +122,7 @@ impl PreviewEngine {
         for actor in &mut self.actors {
             let note = runtime.note(actor.note_index);
             actor.advance(frame, runtime.bpm_at(note.arrival()), note.is_source);
+            actor.alive = !super::scene_render::preview_finished(actor, note);
         }
         while self.cursor < self.spawn_order.len() {
             let index = self.spawn_order[self.cursor];

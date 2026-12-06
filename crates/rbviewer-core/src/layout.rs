@@ -74,6 +74,15 @@ pub fn playfield_rect_fit(width: u32, height: u32, fit: Fit) -> (u32, u32, u32, 
     (x0, y0, (x1 - x0).max(1), (y1 - y0).max(1))
 }
 
+/// Visible rows between the cabinet borders, excluding the HUD above and below.
+pub fn field_effect_rect_fit(width: u32, height: u32, fit: Fit) -> (u32, u32, u32, u32) {
+    let (x, _, w, _) = playfield_rect_fit(width, height, fit);
+    let (scale, _, oy) = fit_scale_offsets(width, height, fit);
+    let row = |y: f32| (oy + y * scale).round().clamp(0.0, height as f32) as u32;
+    let top = row(BORDER_TOP);
+    (x, top, w, row(BORDER_BOTTOM) - top)
+}
+
 /// [`playfield_rect_fit`] with the default letterbox fit.
 pub fn playfield_rect(width: u32, height: u32) -> (u32, u32, u32, u32) {
     playfield_rect_fit(width, height, Fit::Letterbox)

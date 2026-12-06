@@ -364,15 +364,7 @@ fn body_axis(note: &SceneNote) -> (f32, f32) {
 }
 
 pub(super) fn note_position(note: &SceneNote) -> (f32, f32) {
-    if note.accelerated && !note.waiting {
-        let extra = note.route_speed * 0.75;
-        (
-            note.x + note.body_angle.sin() * extra,
-            note.y + note.body_angle.cos() * extra,
-        )
-    } else {
-        (note.x, note.y)
-    }
+    (note.x, note.y)
 }
 
 /// The body chord: unit vector pointing from the tail end to the head and its angle, falling

@@ -1,15 +1,15 @@
 //! Internal scene projection helpers for playback.
 //!
-//! This module keeps renderer-facing calculations beside the trail history they consume while
+//! This module keeps renderer-facing calculations beside the fixed-step state they consume while
 //! leaving the public playback cursor and scene API in `playback.rs`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use rbchart::Kind;
 use rbsim::Actor;
 
 use crate::layout::{PLAY_H, PLAY_W};
-use crate::scene::SceneNote;
+use crate::scene::{is_red_chart_side, SceneNote};
 
 /// Per-note values the renderer needs but the runtime record does not carry directly.
 #[derive(Debug, Clone)]
@@ -18,187 +18,251 @@ pub(super) struct NoteVisual {
     pub(super) top: bool,
     pub(super) local: bool,
     pub(super) body_steps: i32,
-    pub(super) body_px: f32,
-    pub(super) body_window_steps: f32,
-    pub(super) body_angle: f32,
-    pub(super) route_speed: f32,
+    pub(super) collection_mask: u32,
     /// One-beat length in logic steps at the head arrival.
     pub(super) beat_steps: f32,
-    /// Route step at which the head first reaches a side wall before the target, or -1 when the
-    /// entry-to-target path never touches one. The arcade does not grow a hold body behind a
-    /// note that is still travelling towards a wall: the body appears only once the head has
-    /// turned the wall corner.
-    pub(super) wall_step: i32,
 }
 
 impl NoteVisual {
     pub(super) fn new(note: &rbsim::RuntimeNote, bpm: f64) -> NoteVisual {
         let body_steps = note.body_frames();
-        let body_angle = route_body_angle(note);
-        let speed = route_target_speed(note);
         let beat_steps = if bpm.is_finite() && bpm > 0.0 {
-            3600.0 / bpm
+            rbsim::runtime::source_entry_steps(note.start_frames, bpm)
         } else {
             0.0
-        };
-        // Type 1 holds show at most one beat of body: longer holds express their length by
-        // slowing the tail down (see `scene_note`), so the visual width stays one beat.
-        // Type 4 switch longs render at their full original length with no cap.
-        let window_steps = match note.kind {
-            Kind::Long => f64::from(body_steps).min(beat_steps.max(0.0)),
-            Kind::SwitchLong => f64::from(body_steps),
-            _ => 0.0,
         };
         NoteVisual {
             kind: note.kind,
             top: note.top,
             local: note.is_local(),
             body_steps,
-            body_px: (window_steps * speed).max(0.0) as f32,
-            body_window_steps: window_steps as f32,
-            body_angle,
-            route_speed: speed as f32,
-            beat_steps: beat_steps as f32,
-            wall_step: wall_contact_step(note),
+            collection_mask: 0,
+            beat_steps,
         }
     }
 }
 
-/// Route step at which the head first reaches a side wall before the target point, or -1 when
-/// the pre-target path never touches one. Detection is structural, not positional: sway slots
-/// (1..=3) are generated on the wall lines themselves, so a template whose pre-target chain
-/// passes a point sitting on a side wall is a wall-corner route. The head reaches that point on
-/// the step whose counter crosses the segment's end time — `ceil(t1)` in the velocity table —
-/// because the boundary blend step is the first one past the corner. Scanning the integrated
-/// trajectory instead would miss the contact: the blend rounds the corner by up to a pixel or
-/// two, so the head's x never quite reaches the wall line.
-fn wall_contact_step(note: &rbsim::RuntimeNote) -> i32 {
-    let on_side_wall = |x: i32| {
-        (x - rbsim::geometry::X_LEFT).abs() <= 2 || (x - rbsim::geometry::X_RIGHT).abs() <= 2
+/// Type 1 body states in 0x1015a5e0, 0x1015a540 and 0x10159b30. Offsets
+/// are stored in whole pixels, independently of the rounded head trajectory.
+#[derive(Default)]
+struct OrdinaryHold {
+    previous_head: (i32, i32),
+    previous_velocity: (f32, f32),
+    grown: i32,
+    window: i32,
+    offset: (i32, i32),
+}
+
+impl OrdinaryHold {
+    fn record(&mut self, actor: &Actor, note: &rbsim::RuntimeNote) {
+        let head = (actor.x, actor.y);
+        let previous = std::mem::replace(&mut self.previous_head, head);
+        let (vx, vy) = std::mem::replace(&mut self.previous_velocity, actor.velocity());
+        if actor.waiting || actor.pinned || (self.grown > 0 && self.grown == self.window) {
+            return;
+        }
+        let Some(approach) = actor.approach_segment() else {
+            return;
+        };
+        // 0x1015b250 moves the reflected head before queuing the growth state.
+        // Even a direct TOP route has a bodyless first flight step (K106).
+        let start = if note.is_source {
+            0
+        } else {
+            ((approach.t0 + 0.5) as i32).max(1)
+        };
+        if actor.route_counter() <= start {
+            return;
+        }
+        if self.grown == 0 {
+            // 0x1015a619 converts 380 / route speed to an integer, then limits
+            // growth to the hold duration. Even a zero timer runs the first step.
+            let speed = approach.vx.hypot(approach.vy);
+            if speed == 0.0 {
+                return;
+            }
+            self.window = ((380.0 / f64::from(speed)) as i32)
+                .min(note.body_frames())
+                .max(1);
+        }
+        // K106, run1a note 509: -3.5789473 * 19 rounds to -68 in the
+        // cabinet before integer conversion. This displacement is then locked.
+        let age = self.grown as f32;
+        self.offset = (
+            previous.0 - (age * vx) as i32 - head.0,
+            previous.1 - (age * vy) as i32 - head.1,
+        );
+        self.grown += 1;
+    }
+
+    fn tail_offset(&self, c0: i32, duration: i32) -> (i32, i32) {
+        if c0 >= 0 {
+            return self.offset;
+        }
+        if duration == 0 {
+            return (0, 0);
+        }
+        // 0x10159b3f initializes the remaining counter on entry, then 0x10159b51
+        // decrements it before drawing, including on the very first pinned update.
+        let fraction = (duration + c0 - 1).max(0) as f32 / duration as f32;
+        (
+            (self.offset.0 as f32 * fraction) as i32,
+            (self.offset.1 as f32 * fraction) as i32,
+        )
+    }
+}
+
+/// 0x1015a470 saves the rounded head before its first growing step.
+struct SwitchBody {
+    previous_head: (i32, i32),
+    origin: Option<(i32, i32)>,
+    marker_since: [Option<i32>; 16],
+}
+
+impl SwitchBody {
+    fn record(&mut self, actor: &Actor, note: &rbsim::RuntimeNote) {
+        let previous = std::mem::replace(&mut self.previous_head, (actor.x, actor.y));
+        if self.origin.is_some() || actor.waiting {
+            return;
+        }
+        // A source enters growth directly after its waiting beat. 0x1015b0d0
+        // tests the last sway time before moving, then queues growth for the next step.
+        let start = if note.is_source {
+            0
+        } else {
+            actor.approach_segment().map_or(0, |s| (s.t0 + 0.5) as i32) + 1
+        };
+        if actor.route_counter() > start {
+            self.origin = Some(previous);
+        }
+    }
+}
+
+/// 0x10157250 converts each coordinate only after subtracting the full
+/// displacement. Rounding the velocity product separately moves some joints by a pixel.
+fn switch_point(head: (i32, i32), velocity: (f32, f32), steps: i32) -> (i32, i32) {
+    let steps = f64::from(steps);
+    (
+        (f64::from(head.0) - f64::from(velocity.0) * steps) as i32,
+        (f64::from(head.1) - f64::from(velocity.1) * steps) as i32,
+    )
+}
+
+fn switch_geometry<'a>(
+    actor: &Actor,
+    note: &'a rbsim::RuntimeNote,
+    origin: (i32, i32),
+) -> impl Iterator<Item = ((f32, f32), bool, bool)> + 'a {
+    let head = (actor.x, actor.y);
+    let velocity = actor.velocity();
+    let shrink = (-actor.c0).max(0);
+    let line = note.geo.judge_line(note.route_side);
+    // 0x10156d40 draws the lower playfield. Mirror its inequalities for
+    // the upper playable half in dual play and chart preview.
+    let ahead = move |y, other| {
+        if note.route_side == 1 {
+            y > other
+        } else {
+            y < other
+        }
     };
-    let (points, cmds) = rbsim::actor::note_route_points(note);
-    let segments = rbsim::route::segments(&points, &cmds, note.fly_frames);
-    for (index, &command) in cmds.iter().enumerate().skip(1) {
-        if !(1..=4).contains(&command) {
-            break;
-        }
-        let end = index.saturating_sub(1);
-        if let (Some(point), Some(segment)) = (points[command as usize], segments.get(end)) {
-            if on_side_wall(point.0) {
-                return f64::from(segment.t1).ceil() as i32;
-            }
-        }
-    }
-    -1
+
+    let mut previous_y = head.1;
+    let mut exposed = true;
+    note.switch_markers.iter().map(move |marker| {
+        let raw = switch_point(head, velocity, (marker.offset - shrink).max(0));
+        exposed &= ahead(previous_y, origin.1);
+        previous_y = raw.1;
+        let before_line = ahead(line, raw.1);
+        let clipped = if !before_line {
+            (head.0, line)
+        } else if ahead(raw.1, origin.1) {
+            raw
+        } else {
+            origin
+        };
+        ((clipped.0 as f32, clipped.1 as f32), exposed, before_line)
+    })
 }
 
-/// Return the orientation of the final route segment before the target. Long-note sprites have
-/// their long axis on local +Y, therefore `atan2(dx, dy)` rotates that axis onto the route's
-/// direction. The body is placed behind the head by the renderer using the opposite direction.
-pub(super) fn route_body_angle(note: &rbsim::RuntimeNote) -> f32 {
-    let (points, cmds) = rbsim::actor::note_route_points(note);
-    let mut previous = note.entry;
-    for &command in &cmds {
-        if command == 4 {
-            let target = points[4].unwrap_or(previous);
-            let dx = (target.0 - previous.0) as f32;
-            let dy = (target.1 - previous.1) as f32;
-            if dx != 0.0 || dy != 0.0 {
-                return dx.atan2(dy);
-            }
-            break;
-        }
-        if command != 0 {
-            if let Some(point) = points[command as usize] {
-                previous = point;
-            }
-        }
-    }
-    0.0
-}
-
-/// Return the route's average speed up to point 4, the target point. The arcade builds the
-/// velocity table from the complete polyline, including sway points, before it draws a long-note
-/// body. Using the straight-line entry-to-target distance underestimates bodies on those routes.
-pub(super) fn route_target_speed(note: &rbsim::RuntimeNote) -> f64 {
-    if note.fly_frames <= 0 {
-        return 0.0;
-    }
-    let (points, cmds) = rbsim::actor::note_route_points(note);
-    let segments = rbsim::route::segments(&points, &cmds, note.fly_frames);
-    let target_time = f64::from(rbsim::route::target_time(&segments, &cmds));
-    if target_time <= 0.0 {
-        return 0.0;
-    }
-    let path_length = segments.iter().fold(0.0, |length, segment| {
-        let duration = (f64::from(segment.t1).min(target_time) - f64::from(segment.t0)).max(0.0);
-        let speed = f64::from(segment.vx).hypot(f64::from(segment.vy));
-        length + speed * duration
-    });
-    path_length / f64::from(note.fly_frames)
-}
-
-/// Position history of the visible objects, one rounded pixel entry per logic step.
-///
-/// The long-note tail lags the head by a fixed number of steps along the head's *own* path
-/// (the reference implementation holds the body back in time the same way), so the renderer
-/// needs the exact positions the head already visited — including the ones before a route
-/// rebuild, which cannot be recomputed from the current segment table.
+/// Fixed-step long-note geometry and stage effects.
 #[derive(Default)]
-pub(super) struct TrailStore {
-    /// note index -> per-step entries, ordered by frame.
-    pub(super) trails: HashMap<usize, Trail>,
+pub(super) struct MotionHistory {
+    pub(super) reflec: super::reflec::ReflecPool,
+    holds: HashMap<usize, OrdinaryHold>,
+    switches: HashMap<usize, SwitchBody>,
+    /// Each half and route slot owns a restartable reflection actor (0x10153980).
+    pub(super) reflections: BTreeMap<(usize, i32), (i32, usize)>,
+    /// Arrival frame of the TOP object counting down at each local ring (0x1014f860).
+    pub(super) assist_due: [[Option<i32>; 3]; 2],
 }
 
-#[derive(Default)]
-pub(super) struct Trail {
-    pub(super) entries: Vec<(i32, i32, i32)>,
-    start: usize,
-}
-
-impl TrailStore {
-    /// Capacity reserved per note: the longest possible lag plus a small margin.
-    pub(super) const MAX_ENTRIES: usize = 720;
-
-    pub(super) fn record(&mut self, frame: i32, actors: &[Actor]) {
+impl MotionHistory {
+    pub(super) fn record(&mut self, frame: i32, actors: &[Actor], runtime: &rbsim::Runtime) {
+        self.reflec.record(frame, actors, runtime);
         for actor in actors {
-            if !actor.alive {
-                // Drop the dead object's trail: it is never rendered again.
-                self.trails.remove(&actor.note_index);
+            let note = runtime.note(actor.note_index);
+            if actor.alive && note.top && note.is_local() && actor.c0 >= 0 {
+                let column = (note.target_point().0 / (rbsim::SCREEN_W / 3)) as usize;
+                let due = &mut self.assist_due[note.route_side][column];
+                let arrival = frame + actor.c0;
+                if due.is_none_or(|old| old <= frame || arrival < old) {
+                    *due = Some(arrival);
+                }
+            }
+            if let Some(slot) = actor.wall_reflection_slot(note) {
+                self.reflections
+                    .insert((note.route_side, slot), (frame, note.index));
+            }
+            if note.kind == Kind::Long {
+                if actor.alive {
+                    self.holds
+                        .entry(note.index)
+                        .or_default()
+                        .record(actor, note);
+                } else {
+                    self.holds.remove(&note.index);
+                }
                 continue;
             }
-            let trail = self.trails.entry(actor.note_index).or_default();
-            trail.entries.push((frame, actor.x, actor.y));
-            if trail.entries.len() - trail.start > Self::MAX_ENTRIES {
-                trail.start += 1;
+            if note.kind != Kind::SwitchLong {
+                continue;
             }
-            // Keep the retained window contiguous often enough to bound storage, but avoid
-            // moving the retained entries on every frame once the window is full.
-            if trail.start >= Self::MAX_ENTRIES {
-                trail.entries.drain(..trail.start);
-                trail.start = 0;
+            if actor.alive {
+                let body = self
+                    .switches
+                    .entry(note.index)
+                    .or_insert_with(|| SwitchBody {
+                        previous_head: actor.entry_point(),
+                        origin: None,
+                        marker_since: [None; 16],
+                    });
+                body.record(actor, note);
+                if let Some(origin) = body.origin {
+                    for (since, (_, exposed, before_line)) in body
+                        .marker_since
+                        .iter_mut()
+                        .zip(switch_geometry(actor, note, origin))
+                    {
+                        if exposed && before_line {
+                            since.get_or_insert(frame);
+                        } else {
+                            *since = None;
+                        }
+                    }
+                }
+            } else {
+                self.switches.remove(&note.index);
             }
         }
     }
 
     pub(super) fn clear(&mut self) {
-        self.trails.clear();
-    }
-
-    /// The recorded position at the latest entry on or before `frame`. Before the first entry
-    /// the head had not spawned, so the tail waits at the head's first recorded position —
-    /// which is how the body grows out of the entry point.
-    pub(super) fn at(&self, note_index: usize, frame: i32) -> Option<(i32, i32)> {
-        let trail = self.trails.get(&note_index)?;
-        let entries = &trail.entries[trail.start..];
-        if entries.is_empty() {
-            return None;
-        }
-        match entries.binary_search_by_key(&frame, |e| e.0) {
-            Ok(i) => Some((entries[i].1, entries[i].2)),
-            Err(0) => Some((entries[0].1, entries[0].2)),
-            Err(i) => Some((entries[i - 1].1, entries[i - 1].2)),
-        }
+        self.reflec = Default::default();
+        self.switches.clear();
+        self.holds.clear();
+        self.reflections.clear();
+        self.assist_due = Default::default();
     }
 }
 
@@ -206,84 +270,72 @@ pub(super) fn scene_note(
     actor: &Actor,
     visual: &NoteVisual,
     note: &rbsim::RuntimeNote,
-    gold: bool,
-    trails: &TrailStore,
+    motion: &MotionHistory,
     frame: i32,
-    point_events: Option<&[bool]>,
+    point_events: Option<&[(bool, i32)]>,
 ) -> SceneNote {
-    // The tail rides the head's own pixel trail, delayed in time:
-    //
-    // * Type 4 switch longs render at their full original length: the delay is constant,
-    //   the whole note length in steps, during flight and hold alike.
-    // * Type 1 holds cap the body window at one beat. While the head flies the tail lags by
-    //   `min(lol, beat)` steps; once the head pins at the line, a hold longer than one beat
-    //   slows the tail down by `beat / lol`, so the visual width stays one beat while the
-    //   retraction stretches over the hold's full length (the tail arrives exactly when the
-    //   hold ends). This is the arcade's "one-beat body" rule.
-    //
-    // Before the head's trail starts the tail waits at its first recorded position, so a
-    // reflected body grows out of the entry point. A note whose route passes a side wall shows
-    // no body until the head has turned the wall corner (`wall_step`); while pinned to the wall
-    // the trail lookup is clamped to the corner frame, so the tail sits exactly at the wall
-    // point — the body materialises as a zero-width capsule at the wall the moment the head
-    // turns and grows out of the wall afterwards, instead of stretching back along the
-    // pre-corner flight path. The corner frame is the head's spawn frame plus the wall step:
-    // because the route counter advances once per frame, `frame - counter` is that spawn frame,
-    // which keeps the pin deterministic even when the rounded corner stays a pixel inside the
-    // wall line and a pixel scan of the trail would never fire.
+    // 0x10158f20 only allocates bodies for playable records. Preview exposes
+    // both complete chart parts.
+    let playable_art = visual.local || point_events.is_none();
     let mut tail_pos = None;
+    let mut tail_angle = 0.0;
     let mut body_visible_px = 0.0;
-    if visual.body_px > 0.0 && (visual.wall_step < 0 || actor.route_counter() >= visual.wall_step) {
-        let window = visual.body_window_steps.max(1.0);
-        let lag = if visual.kind == Kind::SwitchLong {
-            window as i32
-        } else {
-            let lol = f64::from(visual.body_steps).max(1.0);
-            let beat = f64::from(visual.beat_steps);
-            let elapsed = f64::from(-actor.c0).max(0.0);
-            let slow = (beat / lol).min(1.0);
-            (f64::from(window) + elapsed * (1.0 - slow)) as i32
-        };
-        let mut tail_frame = frame - lag;
-        if visual.wall_step >= 0 {
-            let wall_frame = frame - actor.route_counter() + visual.wall_step;
-            tail_frame = tail_frame.max(wall_frame);
-        }
-        if let Some(tail) = trails.at(actor.note_index, tail_frame) {
-            let dx = actor.x - tail.0;
-            let dy = actor.y - tail.1;
-            let width = ((dx * dx + dy * dy) as f32).sqrt().min(visual.body_px);
-            if width > 0.5 {
-                tail_pos = Some((tail.0 as f32, tail.1 as f32));
-                body_visible_px = width;
+    let mut body_px = 0.0;
+    let mut body_window_steps = 0.0;
+    if playable_art && visual.kind == Kind::Long {
+        if let Some(body) = motion.holds.get(&note.index) {
+            let (dx, dy) = body.tail_offset(actor.c0, visual.body_steps);
+            body_window_steps = body.window as f32;
+            body_px = (body.offset.0 as f32).hypot(body.offset.1 as f32);
+            body_visible_px = (dx as f32).hypot(dy as f32);
+            // 0x1015c400 uses the incoming velocity before growth. 0x1015c2d0
+            // switches to the integer chord and keeps drawing the cap at zero length.
+            let (ax, ay) = if body.grown == 0 {
+                actor.velocity()
+            } else {
+                (-dx as f32, -dy as f32)
+            };
+            tail_angle = if ax == 0.0 && ay == 0.0 {
+                -std::f32::consts::FRAC_PI_2
+            } else {
+                ax.atan2(ay)
+            };
+            if dx != 0 || dy != 0 {
+                tail_pos = Some(((actor.x + dx) as f32, (actor.y + dy) as f32));
             }
         }
     }
-    // Switch boundary circles ride the same trail delayed by their own offset. The milestone
-    // chain always carries every point's trail position (the pre-spawn lookup pins it at the
-    // entry, where the body grows from); the circle sprite itself only appears at the point's
-    // own spawn time and disappears when its arrival passes the judgement line by the
-    // late-miss window.
     let mut switch_chain = Vec::new();
     let mut switch_marks = Vec::new();
+    let mut switch_rings = Vec::new();
     let mut switch_point_kept = Vec::new();
-    if visual.kind == Kind::SwitchLong {
-        const CONSUME_LAG: i32 = 8;
-        for (index, point) in note.switch_points.iter().enumerate() {
-            let lag = (*point).max(0);
-            // Wall-corner switch longs pin the pre-corner milestone trail to the wall the same
-            // way the body tail is pinned, so no striped segment stretches across the
-            // pre-corner flight path.
-            let mut point_frame = frame - lag;
-            if visual.wall_step >= 0 {
-                let wall_frame = frame - actor.route_counter() + visual.wall_step;
-                point_frame = point_frame.max(wall_frame);
-            }
-            if let Some((x, y)) = trails.at(actor.note_index, point_frame) {
-                switch_chain.push((x as f32, y as f32));
-                let spawned = frame - lag >= note.start_frames;
-                let consumed = frame >= note.arrival() + lag + CONSUME_LAG;
-                switch_marks.push((spawned && !consumed).then_some((x as f32, y as f32)));
+    let mut collection_points = Vec::new();
+    if playable_art && visual.kind == Kind::SwitchLong {
+        let origin = motion.switches.get(&note.index).and_then(|b| b.origin);
+        let head = (actor.x, actor.y);
+        let velocity = actor.velocity();
+        let display_steps = note.switch_markers.last().map_or(0, |p| p.offset.max(0));
+        body_window_steps = display_steps as f32;
+        let mut points = origin.map(|origin| switch_geometry(actor, note, origin));
+        for (index, marker) in note.switch_markers.iter().enumerate() {
+            if let Some((position, exposed, before_line)) = points.as_mut().and_then(Iterator::next)
+            {
+                switch_chain.push(position);
+                switch_marks.push((exposed && before_line).then_some(position));
+                if visual.collection_mask & (2 << index) != 0 {
+                    if let Some(start) = motion.switches[&note.index].marker_since[index] {
+                        collection_points.push((position, frame - start));
+                    }
+                }
+                // 0x1015710c draws flagged rings even when several unrevealed
+                // points coincide at the origin. A closing semicircle has no ring.
+                let tail_cap = index + 1 == note.switch_markers.len() && index.is_multiple_of(2);
+                if before_line && !tail_cap && marker.flags & 1 != 0 {
+                    switch_rings.push(crate::scene::SwitchRing {
+                        position,
+                        diagonal: marker.flags & 2 != 0,
+                    });
+                }
             } else {
                 switch_marks.push(None);
             }
@@ -291,11 +343,17 @@ pub(super) fn scene_note(
             // (preview) the schedule is perfect, so a point counts as kept the moment its
             // crossing time has passed.
             let kept = match point_events {
-                Some(events) => events.get(index).copied(),
-                None if frame >= note.arrival() + lag => Some(true),
+                Some(events) => events.get(index).map(|&(kept, _)| kept),
+                None if frame >= note.arrival() + note.switch_points[index] => Some(true),
                 None => None,
             };
             switch_point_kept.push(kept);
+        }
+        if let Some(&(tx, ty)) = switch_chain.last() {
+            body_visible_px = (head.0 as f32 - tx).hypot(head.1 as f32 - ty);
+            let full = switch_point(head, velocity, display_steps);
+            body_px = (head.0 as f32 - full.0 as f32).hypot(head.1 as f32 - full.1 as f32);
+            tail_pos = (body_visible_px > 0.0).then_some((tx, ty));
         }
     }
     // The head tri-state: game mode reads the actor's real judgement, preview falls back to
@@ -311,14 +369,67 @@ pub(super) fn scene_note(
     } else {
         None
     };
+    // 0x10155f10 gives rival long/slide heads the regular or TOP orb.
+    // A non-TOP rival switch keeps its switch artwork without a body.
+    let head_kind = if !playable_art && (visual.top || visual.kind != Kind::SwitchLong) {
+        Kind::Tap
+    } else {
+        visual.kind
+    };
+    // 0x10159e10 hands the preceding point's flag to the pinned head.
+    // The head keeps playing through consecutive marked points.
+    let mut head_since = (visual.collection_mask & 1 != 0).then_some(actor.spawn_frame);
+    if visual.collection_mask != 0 {
+        for (i, &(_, at)) in point_events.unwrap_or_default().iter().take(16).enumerate() {
+            if i + 1 == note.switch_points.len() {
+                break;
+            }
+            if visual.collection_mask & (2 << i) == 0 {
+                head_since = None;
+            } else {
+                head_since.get_or_insert(at);
+            }
+        }
+    }
+    let switch_on_frame = if point_events.is_none() && note.is_switch_long() && actor.c0 <= 0 {
+        let last_point = note
+            .switch_points
+            .iter()
+            .copied()
+            .filter(|&p| p <= -actor.c0)
+            .max();
+        Some(note.arrival() + last_point.unwrap_or(0))
+    } else {
+        actor.long.switch_light_frame
+    };
     SceneNote {
+        collection_head: head_since.map(|at| frame - at),
+        collection_points,
         index: actor.note_index as u32,
         kind: visual.kind.code(),
+        head_kind,
+        age: frame - actor.spawn_frame,
+        slide_variant: note.t190,
+        simultaneous_ring: !note.kind.is_slide()
+            && note.magic & 1 != 0
+            && !(note.is_switch_long() && head_kept.is_some()),
+        diagonal_ring: note.magic & 2 != 0,
+        switch_rings,
+        light_age: if visual.kind == Kind::SwitchLong {
+            switch_on_frame.filter(|&on| actor.long.switch_off_frame.is_none_or(|off| on > off))
+        } else if playable_art {
+            actor.long.contact_frame
+        } else {
+            None
+        }
+        .map(|start| frame - start),
+        switch_on_age: switch_on_frame.map(|on| frame - on),
+        switch_off_age: frame - actor.long.switch_off_frame.unwrap_or(actor.spawn_frame),
         isset: note.isset,
         top: visual.top,
         local: visual.local,
         route_side: note.route_side as u8,
-        red: note.side == 1,
+        red: is_red_chart_side(note.side),
         x: actor.x as f32,
         y: actor.y as f32,
         target_x: note.target_point().0,
@@ -327,16 +438,25 @@ pub(super) fn scene_note(
         waiting: actor.waiting,
         head_done: actor.head_done,
         source: note.source,
-        chain_next: note.chain_next,
-        gold,
-        accelerated: gold && !actor.waiting,
-        route_speed: visual.route_speed,
-        switch_on: switch_body_on(actor, note),
+        chain_next: if note.is_chained() {
+            note.chain_next
+        } else {
+            -1
+        },
+        // K104 / 0x10155f10 selects this head independently for each record.
+        gold: visual.kind == Kind::Tap && !visual.top && !note.reflect_notes.is_empty(),
+        // 0x10159e10 advances the head artwork on a judged transition, including a
+        // missed transition. Preview has no judgement stream and uses each due step.
+        switch_on: point_events.map_or_else(
+            || note.switch_segment_on((-actor.c0).max(0)),
+            |events| events.len().is_multiple_of(2),
+        ),
         body_steps: visual.body_steps,
-        body_px: visual.body_px,
+        body_px,
         body_visible_px,
         tail_pos,
-        body_window_steps: visual.body_window_steps,
+        tail_angle,
+        body_window_steps,
         switch_points: note.switch_points.clone(),
         switch_chain,
         switch_marks,
@@ -344,22 +464,31 @@ pub(super) fn scene_note(
         head_kept,
         hold_beat_steps: visual.beat_steps,
         body_failed: actor.long.head_missed || actor.long.body_missed,
-        body_angle: visual.body_angle,
+        // 0x10155800 fixes normal/gold/slide sprites to their participant's
+        // orientation. TOP and long heads use the live velocity (0x1015a100).
+        body_angle: if visual.top || matches!(head_kind, Kind::Long | Kind::SwitchLong) {
+            let (vx, vy) = actor.velocity();
+            vx.atan2(vy)
+        } else if visual.local {
+            0.0
+        } else {
+            std::f32::consts::PI
+        },
     }
 }
 
-pub(super) fn switch_body_on(actor: &Actor, note: &rbsim::RuntimeNote) -> bool {
-    if actor.long.head_missed {
-        return false;
+pub(super) fn preview_finished(actor: &Actor, note: &rbsim::RuntimeNote) -> bool {
+    let linger = note.body_frames();
+    if linger > 0 {
+        return actor.c0 < -(linger + 6);
     }
-    let elapsed = (-actor.c0).max(0);
-    note.switch_segment_on(elapsed)
+    let total = actor.segments().last().map_or(0.0, |segment| segment.t1);
+    actor.route_counter() as f32 > total + 2.0
 }
 
 pub(super) fn preview_visible(actor: &Actor, note: &rbsim::RuntimeNote) -> bool {
-    let linger = note.body_frames();
-    if linger > 0 {
-        return actor.c0 >= -(linger + 6);
+    if note.body_frames() > 0 {
+        return true;
     }
     // The margin grows with the HI-SPEED factor: entries/exits beyond the arcade runway can
     // still be in flight while the geometry recedes the opponent half.
@@ -367,17 +496,24 @@ pub(super) fn preview_visible(actor: &Actor, note: &rbsim::RuntimeNote) -> bool 
     let margin = 300 + extra_runway.ceil() as i32;
     let playfield_w = PLAY_W as i32;
     let playfield_h = PLAY_H as i32;
-    if actor.x < -margin
-        || actor.x > playfield_w + margin
-        || actor.y < -margin
-        || actor.y > playfield_h + margin
-    {
-        return false;
+    (-margin..=playfield_w + margin).contains(&actor.x)
+        && (-margin..=playfield_h + margin).contains(&actor.y)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pinned_tail_matches_the_run1a_short_hold() {
+        // K106, note 497. Multiplying the remaining fraction in f64 would
+        // move the tail one pixel on each of these sampled steps.
+        let hold = OrdinaryHold {
+            offset: (-43, -80),
+            ..Default::default()
+        };
+        for (c0, expected) in [(-1, (-38, -72)), (-6, (-27, -52)), (-12, (-15, -28))] {
+            assert_eq!(hold.tail_offset(c0, 20), expected);
+        }
     }
-    let total = actor
-        .segments()
-        .last()
-        .map(|segment| segment.t1)
-        .unwrap_or(0.0);
-    actor.route_counter() as f32 <= total + 2.0
 }
