@@ -120,6 +120,20 @@ internal fun uiBitmap(name: String, archive: String? = null): ImageBitmap? {
     return remember(name, archive, UiBitmaps.revision) { UiBitmaps.load(context, name, archive) }
 }
 
+/** Look up only the supplied poses. A skin can override any subset of a bundled flipbook. */
+@Composable
+internal fun uiFrameOverrides(archive: String, names: List<String>): List<ImageBitmap?> {
+    val context = LocalContext.current
+    return remember(context, archive, names, UiBitmaps.revision) {
+        val skin = skinDir(context)
+        val files = buildSet {
+            File(skin, "anim/textures/$archive").list()?.let { addAll(it) }
+            File(skin, "ui").list()?.let { addAll(it) }
+        }
+        names.map { name -> if ("$name.png" in files) UiBitmaps.load(context, name, archive) else null }
+    }
+}
+
 /** Decodes a cover bitmap downsampled to ~256 px on the long edge. */
 internal fun decodeCover(file: File): ImageBitmap? = runCatching {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

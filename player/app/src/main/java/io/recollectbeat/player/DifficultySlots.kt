@@ -119,13 +119,12 @@ internal fun DifficultySlot(song: SongEntry, occupied: String, active: Boolean, 
     }
 }
 
+private val lightFrames = List(56) { "time_eff_" + it.toString().padStart(2, '0') }
+
 @Composable
 private fun DifficultyLight(start: Long, archive: String, modifier: Modifier) {
     val sheet = uiBitmap("difficulty_light")
-    val first = uiBitmap("time_eff_00", archive)
-    val images = if (first != null) List(56) {
-        uiBitmap("time_eff_%02d".format(java.util.Locale.ROOT, it), archive)
-    } else emptyList()
+    val images = uiFrameOverrides(archive, lightFrames)
     val frame = remember(start) { mutableIntStateOf(0) }
     LaunchedEffect(start) {
         while (true) withFrameNanos {
@@ -135,7 +134,7 @@ private fun DifficultyLight(start: Long, archive: String, modifier: Modifier) {
     Canvas(modifier) {
         val i = frame.intValue
         val dst = IntSize(size.width.roundToInt(), size.height.roundToInt())
-        val external = images.getOrNull(i)
+        val external = images[i]
         if (external != null) drawImage(external, dstSize = dst)
         else if (sheet != null) drawImage(sheet, srcOffset = IntOffset(i % 8 * 46, i / 8 * 46),
             srcSize = IntSize(46, 46), dstSize = dst)

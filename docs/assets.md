@@ -180,6 +180,8 @@ Android 普通选曲还可按难度替换 `music/card_base_{b,m,h,wh}`。静态�
 
 难度球在选曲和结算分别从 `anim/textures/music/` 与 `anim/textures/result/` 读取底图 `main_dif_base_*`、标题 `main_dif_title_*` 和每个难度的 16 张等级图。导出器在两包中各补齐这 72 张程序换绑的纹理。静态皮肤可提供 `time_eff_00.png` 至 `time_eff_55.png`。应用自带的 `difficulty_light.png` 由 `player/scripts/difficulty-light.py` 独立绘制，以同样的帧长和混合方式近似原版光纹。完整片段的定位和层序见[动画格式](anim-format.md)。
 
+单张静态光效帧也可独立替换。例如，只在 `ui/` 放入 `time_eff_43.png`，选曲和结算都会在每个周期的第 86、87 步使用它。某个界面的动画纹理目录有同名图片时优先使用该目录的版本。其余步数继续播放内置光纹，或皮肤提供的整张 `ui/difficulty_light.png`。
+
 结算素材包含 `result_base`、`result_base_01` 两种面板，以及 `result_{you,rival}_{red,blue}`、`friend_card_waku_00` 和 `result_rank_l_00…06`。外部可单独替换 PNG，或同时导入带命名槽位的 `result.anim.json`。内置面板、铭牌、相框和等级均在 `viewer/www/ui` 有自绘源文件。布局槽位、遮罩和 60 Hz 时间线的格式见 [动画格式](anim-format.md)。
 
 曲卡的虚线框、封面框、宝珠框位置在两套皮肤里逐像素一致（SVG 几何已按原版实测对齐：
