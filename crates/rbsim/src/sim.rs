@@ -61,6 +61,7 @@ pub struct Sim {
     spawn_cursor: usize,
     frame: i32,
     units: [u32; 2],
+    difficulty: rbchart::Difficulty,
     tiers: [usize; 2],
     finalized: bool,
 }
@@ -93,19 +94,32 @@ impl Sim {
     ) -> Sim {
         let n = runtime.len();
         let mut units = [0u32; 2];
+        let mut players = [PlayerState::default(), PlayerState::default()];
         for note in runtime.notes() {
-            units[note.chart_side_index()] += note.judgement_units() as u32;
+            let count = note.judgement_units() as u32;
+            units[note.chart_side_index()] += count;
+            // 0x10149e90 counts each head and SO point at weight six. A hold
+            // tail and all periodic ticks count at weight one.
+            let full_weight = 1 + note.switch_points.len() as u32;
+            players[note.player_index()].max_weight += count + 5 * full_weight;
         }
         let tiers = [
             gauge_tier(runtime.base_object_count(0)),
             gauge_tier(runtime.base_object_count(1)),
         ];
+        let side = usize::from(runtime.player_side());
+        if side == 2 {
+            players[0].reflec_limit = runtime.reflec_limits.iter().sum();
+        } else {
+            players[0].reflec_limit = runtime.reflec_limits[side];
+            players[1].reflec_limit = runtime.reflec_limits[side ^ 1];
+        }
         let spawn_order = runtime.spawn_order();
         Sim {
             runtime,
             actors: Vec::new(),
             spawned: vec![false; n],
-            players: [PlayerState::default(), PlayerState::default()],
+            players,
             log: JudgementLog::default(),
             opponent,
             schedule: JudgementSchedule::default(),
@@ -114,6 +128,7 @@ impl Sim {
             spawn_cursor: 0,
             frame: first_frame - 1,
             units,
+            difficulty: rbchart::Difficulty::Basic,
             tiers,
             finalized: false,
         }
@@ -136,6 +151,10 @@ impl Sim {
         &self.players
     }
 
+    pub fn set_difficulty(&mut self, difficulty: rbchart::Difficulty) {
+        self.difficulty = difficulty;
+    }
+
     pub fn log(&self) -> &JudgementLog {
         &self.log
     }
@@ -155,6 +174,20 @@ impl Sim {
     /// The judgement units of one chart side (used by the end bonus).
     pub fn units(&self, chart_side: usize) -> u32 {
         self.units[chart_side]
+    }
+
+    pub fn player_units(&self, player: usize) -> u32 {
+        let side = usize::from(self.runtime.player_side());
+        if side == 2 {
+            // Both halves feed player 0's counters in dual play.
+            if player == 0 {
+                self.units.iter().sum()
+            } else {
+                0
+            }
+        } else {
+            self.units[side ^ player]
+        }
     }
 
     /// One logic step. `touches` is the complete set of contacts during this step.
@@ -190,11 +223,7 @@ impl Sim {
 
         // Long-note bodies. In AutoPlay every body of both halves is kept; in normal play only
         // the opponent's bodies are driven here (the local body needs touch contact).
-        if self.autoplay {
-            report.events += self.autoplay_bodies();
-        } else {
-            report.events += self.judge_opponent_bodies();
-        }
+        report.events += self.judge_automatic_bodies();
 
         // --- 2. advance -----------------------------------------------------------------
         for i in 0..count {
@@ -203,6 +232,15 @@ impl Sim {
                 continue;
             }
             let note = &self.runtime.notes()[actor.note_index];
+            if self.players[0].gauge >= 100 {
+                if let Some((route, right)) = actor.reflec_swipe(frame, touches) {
+                    actor.start_reflec(note, frame, route, right);
+                    self.players[0].gauge -= 100;
+                    self.players[0].reflec_launches += 1;
+                    self.players[0].score = (self.players[0].score + 10).min(9999);
+                    continue;
+                }
+            }
             let wait_bpm = self.runtime.bpm_at(note.arrival());
             actor.advance(frame, wait_bpm, note.is_source);
         }
@@ -222,41 +260,63 @@ impl Sim {
             self.spawn_cursor += 1;
         }
 
+        // K111, 0x10164fc0: both display counters follow the charge after gameplay.
+        for player in &mut self.players {
+            // 0x10155460 copies the target, or moves one point while rolling.
+            let target = player.score_target();
+            if player.score_rolling {
+                player.display_score += (target - player.display_score).signum();
+                player.score_rolling = player.display_score != target;
+            } else {
+                player.display_score = target;
+            }
+            player.display_gauge += (player.gauge - player.display_gauge).clamp(-10, 2);
+            let clear = player.clear_basis_points(self.difficulty) / 10;
+            player.clear_display += (clear - player.clear_display).clamp(-100, 100);
+        }
         report
     }
 
     /// Spawn the actor of `note_index` now, and schedule the automatic judgement if this is an
     /// AutoPlay run (both halves) or an opponent object in normal play.
     fn spawn_note(&mut self, note_index: usize, frame: i32) {
-        let note = self.runtime.note(note_index).clone();
-        let actor = Actor::spawn(&note, frame);
+        let note = self.runtime.note(note_index);
+        let actor = Actor::spawn(note, frame);
+        let arrival = frame + actor.c0;
         self.spawned[note_index] = true;
         self.actors.push(actor);
-        if self.autoplay {
-            // The effective arrival of a late-spawned reflection is the spawn frame plus its
-            // remaining steps, not the chart arrival.
-            let remaining = self.actors.last().map(|a| a.c0).unwrap_or(note.fly_frames);
-            self.schedule
-                .push((frame + remaining).max(frame), note_index, Grade::Just);
-        } else if !note.is_local() {
-            let outcome = self.opponent.decide(&note);
-            if let OpponentOutcome::Hit { grade, offset } = outcome {
-                // The effective arrival of a late-spawned reflection is the spawn frame plus its
-                // remaining steps, not the chart arrival.
-                let remaining = self.actors.last().map(|a| a.c0).unwrap_or(note.fly_frames);
-                self.schedule
-                    .push((frame + remaining + offset).max(frame), note_index, grade);
+        let outcome = if self.autoplay {
+            OpponentOutcome::Hit {
+                grade: Grade::Just,
+                offset: 0,
             }
+        } else if !note.is_local() {
+            self.opponent.decide(note)
+        } else {
+            return;
+        };
+        if let OpponentOutcome::Hit { grade, offset } = outcome {
+            self.schedule
+                .push((arrival + offset).max(frame), note_index, grade);
         }
     }
 
     /// Spawn the reflection targets of a judged object.
-    fn spawn_reflections(&mut self, note_index: usize, frame: i32) {
+    fn spawn_reflections(&mut self, note_index: usize, frame: i32, contact: Option<u64>) {
         let targets = self.runtime.note(note_index).reflect_notes.clone();
         for target in targets {
             let t = target as usize;
             if t < self.spawned.len() && !self.spawned[t] {
                 self.spawn_note(t, frame);
+                let note = self.runtime.note(t);
+                if let Some(id) = contact.filter(|_| {
+                    !note.is_local() && note.also_reflected == 0 && !note.is_chain_member()
+                }) {
+                    self.actors
+                        .last_mut()
+                        .expect("just spawned")
+                        .track_reflec_press(id);
+                }
                 // Reflections are not spawned by the spawn loop, so the hint may have passed
                 // their chart start already; that is fine, `spawn_note` uses `frame`.
             }
@@ -271,9 +331,10 @@ impl Sim {
         self.finalized = true;
         let mut bonus = [0, 0];
         for (side, slot) in bonus.iter_mut().enumerate() {
-            let b = end_bonus(&self.players[side], self.units[side]);
+            let b = end_bonus(&self.players[side], self.player_units(side));
             *slot = b;
             self.players[side].score = (self.players[side].score + b).min(9999);
+            self.players[side].display_bonus = 0;
         }
         bonus
     }

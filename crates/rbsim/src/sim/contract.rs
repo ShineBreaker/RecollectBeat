@@ -3,6 +3,7 @@
 use super::Grade;
 use crate::runtime::RuntimeNote;
 use crate::score::JudgementKind;
+use std::fmt::{self, Write};
 
 /// A touch state for one logic step.
 ///
@@ -14,11 +15,18 @@ pub struct Touch {
     pub x: i32,
     pub y: i32,
     pub is_new: bool,
+    /// Unique for one down-to-up lifetime, with its initial playfield position (K110).
+    pub contact: Option<(u64, i32, i32)>,
 }
 
 impl Touch {
     pub fn new_press(x: i32, y: i32) -> Touch {
-        Touch { x, y, is_new: true }
+        Touch {
+            x,
+            y,
+            is_new: true,
+            contact: None,
+        }
     }
 
     pub fn hold(x: i32, y: i32) -> Touch {
@@ -26,6 +34,7 @@ impl Touch {
             x,
             y,
             is_new: false,
+            contact: None,
         }
     }
 }
@@ -126,12 +135,52 @@ pub struct JudgementEvent {
     pub c0: i32,
     pub x: i32,
     pub y: i32,
+    /// Independent anchor sampled at judgement time for the stage impact actor (0x1015ecd0).
+    pub impact_position: (i32, i32),
 }
 
 /// Append-only judgement log with a deterministic text form and a stable hash.
 #[derive(Debug, Clone, Default)]
 pub struct JudgementLog {
     events: Vec<JudgementEvent>,
+    hash: LogHash,
+}
+
+#[derive(Debug, Clone)]
+struct LogHash(u64);
+
+impl Default for LogHash {
+    fn default() -> Self {
+        Self(0xcbf2_9ce4_8422_2325)
+    }
+}
+
+impl Write for LogHash {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        for byte in text.bytes() {
+            self.0 = (self.0 ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        Ok(())
+    }
+}
+
+impl JudgementEvent {
+    fn write_line(&self, out: &mut impl Write) {
+        writeln!(
+            out,
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{},{}",
+            self.frame,
+            self.player,
+            self.note_index,
+            self.note_id,
+            self.kind.as_str(),
+            self.grade.as_str(),
+            self.c0,
+            self.x,
+            self.y
+        )
+        .expect("in-memory log writer");
+    }
 }
 
 impl JudgementLog {
@@ -141,43 +190,27 @@ impl JudgementLog {
 
     pub fn clear(&mut self) {
         self.events.clear();
+        self.hash = LogHash::default();
     }
 
     pub(super) fn push(&mut self, event: JudgementEvent) {
+        event.write_line(&mut self.hash);
         self.events.push(event);
     }
 
     /// One line per event, tab separated. The format is part of the test contract: the same
     /// inputs must produce byte-identical text on every platform.
     pub fn to_text(&self) -> String {
-        use std::fmt::Write;
         let mut out = String::with_capacity(self.events.len() * 40);
         for e in &self.events {
-            let _ = writeln!(
-                out,
-                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{},{}",
-                e.frame,
-                e.player,
-                e.note_index,
-                e.note_id,
-                e.kind.as_str(),
-                e.grade.as_str(),
-                e.c0,
-                e.x,
-                e.y
-            );
+            e.write_line(&mut out);
         }
         out
     }
 
     /// FNV-1a 64 of the text form.
     pub fn hash(&self) -> u64 {
-        let mut hash = 0xcbf2_9ce4_8422_2325u64;
-        for byte in self.to_text().bytes() {
-            hash ^= u64::from(byte);
-            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-        }
-        hash
+        self.hash.0
     }
 }
 

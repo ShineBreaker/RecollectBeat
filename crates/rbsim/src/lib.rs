@@ -23,13 +23,11 @@
 //!
 //! Explicitly not implemented:
 //!
-//! * Just Reflec: the gesture condition is unresolved (ledger K64); no gauge is spent and no
-//!   bonus points are granted;
+//! * the arcade CPU's choice to send Just Reflec and propagation to chained actors. The local
+//!   JUST swipe, its gauge cost, bonus and rebuilt flight are implemented (K110);
 //! * the request's top-position randomisation options 1/2/3 (`request+0x430`); the verified runs
 //!   use option 0;
-//! * the second sway point that some reflected objects carry (ledger K44); the fields that
-//!   select it are not decoded;
-//! * the post-hit bounce route of a judged object (the route rewrite at `FUN_1015a970`); the
+//! * the post-hit bounce route of a judged object; the
 //!   simulation removes a judged object, which is all a play simulation needs. Long bodies are
 //!   the exception that matters for play: their head pins at the target point on the step its
 //!   `c0` reaches 0 and stays there — hit or not — for the rest of the hold (ledger K62⑤,

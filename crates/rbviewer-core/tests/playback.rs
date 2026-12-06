@@ -202,7 +202,9 @@ fn preview_object_reaches_its_target_pixel() {
     let mut playback = Playback::new(chart(), options(Mode::Preview, true)).unwrap();
     let note = playback.runtime().note(1).clone();
     let (tx, ty) = note.target_point();
-    playback.advance_to(time_at_frame(note.arrival()));
+    // The arcade tests input before advancing the actor. A reflected tap
+    // reaches its target at c0=1 and moves past it on the next step (K114).
+    playback.advance_to(time_at_frame(note.arrival() - 1));
     let scene = playback.scene();
     let seen = scene
         .notes

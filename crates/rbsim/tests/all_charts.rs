@@ -25,6 +25,30 @@ fn json_files(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 #[test]
+fn original_tempo_change_matches_the_sampled_ring_pulse() {
+    let Some(dir) = std::env::var_os("RB_CHART_DIR") else {
+        return;
+    };
+    let path = PathBuf::from(dir).join("2l01_zankokunatenshi_b.json");
+    if !path.is_file() {
+        return;
+    }
+    let chart = Chart::from_json(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let runtime = Runtime::build(&chart, 7, 0);
+    // K103. Each frame and value were read from the same clock structure.
+    for (frame, expected) in [
+        (2825, 0.9772186),
+        (-60, 1.0),
+        (888, 0.5133343),
+        (1373, 0.60388947),
+        (393, 0.3758335),
+    ] {
+        assert_eq!(runtime.beat_pulse(frame), expected);
+    }
+    assert_eq!(runtime.beat_pulse(910), runtime.beat_pulse(911));
+}
+
+#[test]
 fn every_converted_chart_loads() {
     let dir = match std::env::var("RB_CHART_DIR") {
         Ok(d) => PathBuf::from(d),

@@ -5,6 +5,14 @@ use rbchart::Kind;
 use super::hold_tick_count;
 use crate::geometry::Geo;
 
+/// One boundary as loaded by the switch renderer (0x101569e0).
+#[derive(Debug, Clone, Copy)]
+pub struct SwitchMarker {
+    /// Steps from the head, using the separately converted start and flight fields.
+    pub offset: i32,
+    pub flags: u16,
+}
+
 /// One note as the game stores it after chart load (`CNoteData`, 0x194 bytes in the game).
 ///
 /// Field names in the comments are the game's offsets; the values are what the simulation
@@ -18,6 +26,8 @@ pub struct RuntimeNote {
     pub source: i32,
     /// Targets of this object's reflection list.
     pub reflect_notes: Vec<u16>,
+    /// Additional sources of a reflected object (+0x114, Just Reflec eligibility).
+    pub also_reflected: i32,
     /// Chart half, 0 or 1 (`+0x118`).
     pub side: u8,
     pub kind: Kind,
@@ -67,6 +77,8 @@ pub struct RuntimeNote {
     /// Switch long note points: offsets in steps from the head arrival, in point order.
     /// Empty for every other kind.
     pub switch_points: Vec<i32>,
+    /// Display positions and artwork for the first 16 points, in point ID order.
+    pub switch_markers: Vec<SwitchMarker>,
 }
 
 impl RuntimeNote {
@@ -163,16 +175,33 @@ impl RuntimeNote {
             == 0
     }
 
-    /// Number of judgement units this object contributes, excluding the tail event. Long notes
-    /// include their periodic hold ticks. Switch-long notes include their periodic ticks and SO
-    /// points (ledger K49/K51).
+    /// Chart units at 0x10149e90/0x10149aa0. Each switch point bounds a fresh tick sequence.
     pub fn judgement_units(&self) -> i32 {
-        let ticks = hold_tick_count(self.body_frames());
         match self.kind {
-            Kind::Long => 1 + ticks,
-            Kind::SwitchLong => 1 + ticks + self.switch_points.len() as i32,
+            Kind::Long => 2 + hold_tick_count(self.body_frames()),
+            Kind::SwitchLong => {
+                let mut start = 0;
+                let mut units = 1;
+                for &end in &self.switch_points {
+                    units += 1 + hold_tick_count(end - start);
+                    start = end;
+                }
+                units
+            }
             _ => 1,
         }
+    }
+
+    /// End used to select the five finish-effect slots (0x1014a130).
+    /// For switches this query truncates the millisecond difference, as does
+    /// the conflict window; the judgement scheduler truncates absolute times.
+    pub fn finish_slot_frame(&self) -> i32 {
+        let duration = if self.is_switch_long() {
+            self.dur154 - super::loader::conflict_tail_offset(self.top)
+        } else {
+            self.body_frames()
+        };
+        self.arrival() + duration
     }
 }
 

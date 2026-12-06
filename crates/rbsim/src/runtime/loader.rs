@@ -5,7 +5,7 @@
 
 use rbchart::{Chart, Kind};
 
-use super::{frames_from_millis, BpmPoint, Runtime, RuntimeNote};
+use super::{frames_from_millis, BpmPoint, Runtime, RuntimeNote, SwitchMarker, TempoSegment};
 use crate::geometry::Geo;
 use crate::rng::{AreaMaker, Rng};
 
@@ -79,6 +79,7 @@ impl Runtime {
                 id: chart_note.id,
                 source: chart_note.source,
                 reflect_notes: chart_note.reflectnotes.clone(),
+                also_reflected: chart_note.numalsoreflectednotes,
                 side: chart_note.side,
                 kind,
                 top,
@@ -108,6 +109,7 @@ impl Runtime {
                 geo,
                 is_source: chart_note.is_source(),
                 switch_points: Vec::new(),
+                switch_markers: Vec::new(),
             });
         }
 
@@ -173,76 +175,61 @@ impl Runtime {
         }
 
         // ---- +0x184 and the lane masks ---------------------------------------------------------------
-        for note in notes.iter_mut() {
-            if note.top {
-                let mut p = note.position as i32;
-                if !(0..=2).contains(&p) {
-                    p = 0;
-                }
-                let v = TOP_LANE184[p as usize];
-                note.lane184 = v;
-                note.mask[if v > 9 { 0 } else { v as usize }] = true;
+        let mut conflicts: [[Vec<(i32, i32)>; 7]; 2] = Default::default();
+        for note in &mut notes {
+            let top_pos = match note.position {
+                1 => 1,
+                2 => 2,
+                _ => 0,
+            };
+            let lane = if note.top {
+                TOP_LANE184[top_pos]
             } else {
-                let v = note.lane160 as u32;
-                if v < 10 {
-                    note.lane184 = v as i32;
-                    note.mask[v as usize] = true;
-                }
+                note.lane160
+            };
+            if (0..10).contains(&lane) {
+                note.lane184 = lane;
+                note.mask[lane as usize] = true;
+            }
+            // Only bottom lanes 0..7 are candidates in a random object's initial mask.
+            let blocked = if note.top && note.kind == Kind::Long {
+                TOP_LONG_MASK[top_pos]
+            } else {
+                lane
+            };
+            if (0..7).contains(&blocked) {
+                let start = note.arrival();
+                conflicts[note.player_index()][blocked as usize].push((start, start + note.dur154));
             }
         }
-        // Second pass: bottom random-lane objects clear lanes of same-side, time-overlapping
-        // objects.
+        // For each lane, store the latest end among all intervals starting at or before
+        // each entry. An overlap requires start < query_end and end > query_start.
+        for lane in conflicts.iter_mut().flatten() {
+            lane.sort_unstable_by_key(|&(start, _)| start);
+            let mut latest = i32::MIN;
+            for (_, end) in lane {
+                latest = latest.max(*end);
+                *end = latest;
+            }
+        }
+        let has_markers = notes.iter().any(|note| matches!(note.lane160, -3 | -4));
         for i in 0..n {
-            if notes[i].top {
-                continue;
-            }
-            if (notes[i].lane160 as u32) <= 9 {
-                continue;
-            }
-            if notes[i].is_chain_member() {
+            if notes[i].top || (notes[i].lane160 as u32) <= 9 || notes[i].is_chain_member() {
                 continue;
             }
             let arrival = notes[i].arrival();
             let end = arrival + notes[i].dur154;
             let side = notes[i].player_index();
-            notes[i].mask = [
-                true, true, true, true, true, true, true, false, false, false,
-            ];
-            for o in 0..n {
-                if o == i || notes[o].player_index() != side {
-                    continue;
-                }
-                let oa = notes[o].arrival();
-                let oe = oa + notes[o].dur154;
-                if !(arrival < oe && oa < end) {
-                    continue;
-                }
-                let v = notes[o].lane184;
-                if v != -1 {
-                    notes[i].mask[if v > 9 { 0 } else { v as usize }] = false;
-                }
-                if notes[o].kind == Kind::Long && notes[o].top {
-                    let mut p = notes[o].position as i32;
-                    if !(0..=2).contains(&p) {
-                        p = 0;
-                    }
-                    let v2 = TOP_LONG_MASK[p as usize];
-                    notes[i].mask[if v2 > 9 { 0 } else { v2 as usize }] = false;
-                }
+            for (mask, lane) in notes[i].mask.iter_mut().zip(&conflicts[side]) {
+                let before_end = lane.partition_point(|&(start, _)| start < end);
+                *mask = before_end == 0 || lane[before_end - 1].1 <= arrival;
             }
-            // The -3/-4 marker branch is dead in the shipped data (the parser never produces
-            // those slots), but the loader still runs it: count same-side objects whose arrival
-            // differs and whose slot equals the marker, then clear the outer lanes.
-            let c3 = count_marker_objects(&notes, i, arrival, -3);
-            let c4 = count_marker_objects(&notes, i, arrival, -4);
-            for masked in notes[i].mask.iter_mut().take(c3.min(7) as usize) {
-                *masked = false;
-            }
-            for k in 0..(c4.min(7) as usize) {
-                let j = 6 - k as i32;
-                if (0..10).contains(&j) {
-                    notes[i].mask[j as usize] = false;
-                }
+            // The marker walk depends on file order; custom charts can use either marker.
+            if has_markers {
+                let left = count_marker_objects(&notes, i, arrival, -3).min(7) as usize;
+                let right = count_marker_objects(&notes, i, arrival, -4).min(7) as usize;
+                notes[i].mask[..left].fill(false);
+                notes[i].mask[7 - right..7].fill(false);
             }
         }
 
@@ -251,19 +238,25 @@ impl Runtime {
             if notes[i].kind != Kind::SwitchLong {
                 continue;
             }
-            let note_arrival_ms = chart.notes[i].starttime + chart.notes[i].flytime;
-            let mut points: Vec<(u16, i32)> = so_by_note[i]
-                .iter()
-                .map(|&k| {
-                    let p = &chart.sopoints[k];
-                    (
-                        p.id,
-                        frames_from_millis(i64::from((p.starttime + p.flytime) - note_arrival_ms)),
-                    )
-                })
-                .collect();
-            points.sort_by_key(|p| p.0);
-            notes[i].switch_points = points.into_iter().map(|p| p.1).collect();
+            let arrival = notes[i].arrival();
+            let mut points: Vec<_> = so_by_note[i].iter().map(|&k| &chart.sopoints[k]).collect();
+            points.sort_by_key(|p| p.id);
+            for p in points {
+                let start = i64::from(p.starttime);
+                let flight = i64::from(p.flytime);
+                // 0x10149390/0x101497d0 judge the combined absolute time.
+                notes[i]
+                    .switch_points
+                    .push(frames_from_millis(start + flight) - arrival);
+                // 0x1014a86b/886 truncate the two fields independently. The
+                // renderer sums these loaded integers and allocates up to 16 segments.
+                if notes[i].switch_markers.len() < 16 {
+                    notes[i].switch_markers.push(SwitchMarker {
+                        offset: frames_from_millis(start) + frames_from_millis(flight) - arrival,
+                        flags: p.flags,
+                    });
+                }
+            }
         }
 
         // ---- loop 1: +0x168 ---------------------------------------------------------------------------
@@ -426,28 +419,96 @@ impl Runtime {
         }
 
         // ---- BPM timeline --------------------------------------------------------------------------------
-        let mut bpm = vec![BpmPoint {
-            frame: i32::MIN,
-            bpm: chart.startbpm,
-        }];
-        for change in &chart.bpmchanges {
-            if change.is_bpm_change() {
-                bpm.push(BpmPoint {
-                    frame: frames_from_millis(i64::from(change.time)),
-                    bpm: change.event,
-                });
-            }
-        }
-        bpm.sort_by_key(|p| p.frame);
+        let (note_tempos, field_tempos) = load_tempos(chart);
+        let (base_objects, reflec_limits) = result_counts(&notes, chart);
 
         Runtime {
             notes,
+            base_objects,
+            reflec_limits,
             seed,
             player_side,
-            bpm,
+            note_tempos,
+            field_tempos,
             geo,
         }
     }
+}
+
+// 0x10149670 picks the last bit-5 head in file order on each chart half.
+// 0x101554c0 counts heads and switch actions for the gauge tier, and only
+// those through that cutoff for the result's Just Reflec denominator.
+fn result_counts(notes: &[RuntimeNote], chart: &Chart) -> ([usize; 2], [u32; 2]) {
+    let mut cutoff = [0; 2];
+    for note in notes.iter().filter(|n| n.magic & 0x20 != 0) {
+        cutoff[note.chart_side_index()] = note.arrival();
+    }
+    let mut base = [0; 2];
+    let mut eligible = [0u32; 2];
+    let heads = notes.iter().map(|n| (n.chart_side_index(), n.arrival()));
+    let actions = chart.sopoints.iter().filter_map(|p| {
+        let side = notes.get(usize::from(p.noteid))?.chart_side_index();
+        let arrival =
+            frames_from_millis(i64::from(p.starttime)) + frames_from_millis(i64::from(p.flytime));
+        Some((side, arrival))
+    });
+    for (side, arrival) in heads.chain(actions) {
+        base[side] += 1;
+        eligible[side] += u32::from(arrival <= cutoff[side]);
+    }
+    let limits = std::array::from_fn(|side| crate::score::reflec_limit(eligible[side], base[side]));
+    (base, limits)
+}
+
+fn load_tempos(chart: &Chart) -> (Vec<BpmPoint>, Vec<TempoSegment>) {
+    let header = BpmPoint {
+        frame: 0,
+        bpm: chart.startbpm,
+    };
+    let mut previous = TempoSegment {
+        point: header,
+        beat: 0.0,
+    };
+    let mut field = vec![previous];
+    let mut lookup = vec![header];
+    let mut lookup_frame = 0;
+    // At initialization the clock reads -150 and its stored beat is zero.
+    // Each update increments the step before inspecting just the next record.
+    let mut last_consumed = -150;
+    let mut cursor_blocked = false;
+    for event in chart
+        .bpmchanges
+        .iter()
+        .filter(|event| event.is_bpm_change())
+    {
+        let frame = frames_from_millis(i64::from(event.time));
+        // 0x10148e80 stops at the first future record, including the header.
+        // Prefix maxima index that file-order scan even for an unsorted custom chart.
+        lookup_frame = lookup_frame.max(frame);
+        lookup.push(BpmPoint {
+            frame: lookup_frame,
+            bpm: event.event,
+        });
+        // 0x10148e20 tests equality. Once a record's step has passed the
+        // cursor remains there, so subsequent changes never reach the field (K141).
+        cursor_blocked |= frame <= last_consumed;
+        if !cursor_blocked {
+            previous = TempoSegment {
+                point: BpmPoint {
+                    frame,
+                    bpm: event.event,
+                },
+                beat: if frame == -149 {
+                    0.0
+                } else {
+                    previous.beat_at(frame - 1)
+                },
+            };
+            field.push(previous);
+            last_consumed = frame;
+        }
+    }
+    (lookup, field)
 }
 
 /// Convert the chart's signed bottom position to the parser slot while preserving the four
@@ -457,7 +518,7 @@ fn normalized_slot(position: i16) -> i32 {
 }
 
 /// Tail offset included in the conflict window (`+0x154`) for the two route families.
-fn conflict_tail_offset(top: bool) -> i32 {
+pub(super) fn conflict_tail_offset(top: bool) -> i32 {
     if top {
         7
     } else {

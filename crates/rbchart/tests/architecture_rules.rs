@@ -7,111 +7,31 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-struct Rule {
-    label: &'static str,
-    needle: &'static str,
-    allowed_files: &'static [&'static str],
-}
+const CHART: &str = "crates/rbchart/src/chart.rs";
+const CONTRACT: &str = "crates/rbsim/src/runtime/contract.rs";
+const RUNTIME: &str = "crates/rbsim/src/runtime.rs";
 
-const RULES: &[Rule] = &[
-    Rule {
-        label: "chart top marker",
-        needle: "istop == 1",
-        allowed_files: &["crates/rbchart/src/chart.rs"],
-    },
-    Rule {
-        label: "chart source magic bit",
-        needle: "magicnumber & 0x10",
-        allowed_files: &["crates/rbchart/src/chart.rs"],
-    },
-    Rule {
-        label: "chart chain magic bit",
-        needle: "magicnumber & 0x08",
-        allowed_files: &["crates/rbchart/src/chart.rs", "crates/rbtools/src/ply.rs"],
-    },
-    Rule {
-        label: "chart source sentinel",
-        needle: "source >= 0",
-        allowed_files: &[
-            "crates/rbchart/src/chart.rs",
-            "crates/rbsim/src/runtime/contract.rs",
-        ],
-    },
-    Rule {
-        label: "chart chain successor sentinel",
-        needle: "chainnextid >= 0",
-        allowed_files: &["crates/rbchart/src/chart.rs"],
-    },
-    Rule {
-        label: "runtime chain predecessor sentinel",
-        needle: "chain_last != -1",
-        allowed_files: &["crates/rbsim/src/runtime/contract.rs"],
-    },
-    Rule {
-        label: "runtime chain successor sentinel",
-        needle: "chain_next != -1",
-        allowed_files: &["crates/rbsim/src/runtime/contract.rs"],
-    },
-    Rule {
-        label: "player identity index",
-        needle: "player_index() == 1",
-        allowed_files: &[],
-    },
-    Rule {
-        label: "player identity index",
-        needle: "player_index() != 1",
-        allowed_files: &[],
-    },
-    Rule {
-        label: "scene chain sentinel",
-        needle: "chain_next < 0",
-        allowed_files: &[],
-    },
-    Rule {
-        label: "hold tick timing",
-        needle: "-15 - 10 *",
-        allowed_files: &["crates/rbsim/src/runtime.rs"],
-    },
-    Rule {
-        label: "long tail keep timing",
-        needle: "-(body_frames + 1)",
-        allowed_files: &["crates/rbsim/src/runtime.rs"],
-    },
-    Rule {
-        label: "long tail miss timing",
-        needle: "-(body_frames + 6)",
-        allowed_files: &["crates/rbsim/src/runtime.rs"],
-    },
-    Rule {
-        label: "arcade runway literal",
-        needle: "822.0",
-        allowed_files: &[],
-    },
-    Rule {
-        label: "switch point B upper bound",
-        needle: "point_c0 > 5",
-        allowed_files: &[],
-    },
-    Rule {
-        label: "switch point timing range",
-        needle: "(-9..=9)",
-        allowed_files: &[],
-    },
-    Rule {
-        label: "long head miss threshold",
-        needle: "c0 <= -10",
-        allowed_files: &[],
-    },
-    Rule {
-        label: "switch tail miss timing",
-        needle: "-(last + 6)",
-        allowed_files: &[],
-    },
-    Rule {
-        label: "runtime conflict tail offset",
-        needle: "if top { 7 } else { 9 }",
-        allowed_files: &[],
-    },
+// Source expression and the files that own it. An empty list forbids all raw uses.
+const RULES: &[(&str, &[&str])] = &[
+    ("istop == 1", &[CHART]),
+    ("magicnumber & 0x10", &[CHART]),
+    ("magicnumber & 0x08", &[CHART, "crates/rbtools/src/ply.rs"]),
+    ("source >= 0", &[CHART, CONTRACT]),
+    ("chainnextid >= 0", &[CHART]),
+    ("chain_last != -1", &[CONTRACT]),
+    ("chain_next != -1", &[CONTRACT]),
+    ("player_index() == 1", &[]),
+    ("player_index() != 1", &[]),
+    ("chain_next < 0", &[]),
+    ("-15 - 10 *", &[RUNTIME]),
+    ("-(body_frames + 1)", &[RUNTIME]),
+    ("-(body_frames + 6)", &[RUNTIME]),
+    ("822.0", &[]),
+    ("point_c0 > 5", &[]),
+    ("(-9..=9)", &[]),
+    ("c0 <= -10", &[]),
+    ("-(last + 6)", &[]),
+    ("if top { 7 } else { 9 }", &[]),
 ];
 
 #[test]
@@ -137,13 +57,10 @@ fn canonical_semantics_do_not_leak_into_production_consumers() {
             .filter(|line| !line.trim_start().starts_with("//"))
             .collect::<Vec<_>>()
             .join("\n");
-        for rule in RULES {
-            if source.contains(rule.needle)
-                && !rule.allowed_files.iter().any(|file| *file == relative)
-            {
+        for &(needle, owners) in RULES {
+            if source.contains(needle) && !owners.contains(&relative.as_str()) {
                 violations.push(format!(
-                    "{} uses `{}` in {}",
-                    relative, rule.needle, rule.label
+                    "{relative} uses `{needle}` (allowed in {owners:?})"
                 ));
             }
         }

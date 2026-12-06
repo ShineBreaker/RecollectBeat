@@ -8,15 +8,15 @@
 //! * a chart-source object (`magic & 0x10`) first *waits*: its update computes
 //!   `progress = (frame - start) * bpm / 3600` and only when `progress >= 1` does it rebuild its
 //!   route with the current `c0` and start moving (no movement on the rebuild step either);
-//! * a moving object advances its route counter by one and adds the output velocity; the pixel
-//!   position is the rounded float position.
+//! * taps and slides integrate twice on their first moving update and once thereafter;
+//!   long and switch-long objects integrate once. Pixel positions use the rounded float sum.
 //!
 //! The game's own runner occasionally did two route steps inside one counter frame (measured:
 //! 1.000 object steps per counter frame on 99.84 % of the frames of the verified run). The
 //! simulation has a single step clock, so those six frames are the only source of one-step
 //! position differences against that run (see the crate tests).
 
-use crate::route::{build_route, segments, sway_slot, Route, RoutePoints, Segment};
+use crate::route::{build_route, segments, sway_slot, ReflecRoute, Route, RoutePoints, Segment};
 use crate::runtime::RuntimeNote;
 
 /// Judgement state of a long note / switch long note body.
@@ -26,6 +26,14 @@ pub struct LongState {
     pub head: Option<u8>,
     /// The head was missed at `c0 <= -10`.
     pub head_missed: bool,
+    /// Start of the current held-contact animation (0x10159e10).
+    pub contact_frame: Option<i32>,
+    /// Consecutive steps outside the hold contact area (0x10158ba0).
+    pub(crate) contact_gap: u8,
+    /// Last ON broadcast to the switch body and tail (0x10159e10).
+    pub switch_light_frame: Option<i32>,
+    /// Last OFF broadcast to the switch body and tail (0x10159e10).
+    pub switch_off_frame: Option<i32>,
     /// Number of hold ticks already processed.
     pub ticks_done: i32,
     /// The body has ended.
@@ -41,6 +49,14 @@ pub struct LongState {
     /// Chart frame at which the current switch segment began (head frame or the point's due
     /// frame). Segment-relative tick cadence is derived from it.
     pub seg_start_frame: i32,
+}
+
+impl LongState {
+    /// Start of the currently lit switch label, shared by input and rendering (K146).
+    pub fn switch_lit_since(&self) -> Option<i32> {
+        self.switch_light_frame
+            .filter(|&on| self.switch_off_frame.is_none_or(|off| on > off))
+    }
 }
 
 /// One object in flight.
@@ -62,6 +78,11 @@ pub struct Actor {
     /// True for tap/slide objects once judged, and for long heads once their head is judged.
     pub head_done: bool,
     pub long: LongState,
+    /// Originating press inherited by a JUST reflection (0x100a3380).
+    reflec_contact: Option<u64>,
+    /// First step of the successful Just Reflec flight.
+    pub reflec_frame: Option<i32>,
+    reflec_slots: [Option<i32>; 2],
     /// Pinned at the target point: the head of a long / switch-long object stops moving on the
     /// step its `c0` reaches 0 and stays there for the rest of its life, hit or missed
     /// (ledger K62⑤ and the run1 sampler: the untouched long note 253 stays at y = 1098 for the
@@ -72,10 +93,8 @@ pub struct Actor {
     /// Route template, rebuilt only when the loader would rebuild it.
     points: RoutePoints,
     cmds: Vec<u8>,
-    /// The game integrates one extra route step on the step after a source object's route
-    /// rebuild (measured: the route counter jumps from 0 at the rebuild frame to 2 on the next
-    /// frame, with `c0` decreasing only once). Reproducing it makes positions a function of `c0`
-    /// identical to the game's.
+    /// 0x1015b3f0 integrates twice on its first update, both after the source
+    /// waiting beat and on reflected taps/slides. Long states integrate once (K106/K114).
     extra_step_pending: bool,
     /// Precomputed: no sway point, target slot, etc.
     entry: (i32, i32),
@@ -114,9 +133,12 @@ impl Actor {
             alive: true,
             head_done: false,
             long: LongState::default(),
+            reflec_contact: None,
+            reflec_frame: None,
+            reflec_slots: [None; 2],
             points,
             cmds,
-            extra_step_pending: false,
+            extra_step_pending: !note.is_long(),
             entry: note.entry,
             pinned: false,
             pins_at_target: note.is_long(),
@@ -141,11 +163,11 @@ impl Actor {
         }
         self.c0 -= 1;
         if self.waiting && is_source {
-            let progress = f64::from(frame - self.spawn_frame) * bpm / 3600.0;
-            if progress >= 1.0 {
+            let window = crate::runtime::source_entry_steps(self.spawn_frame, bpm);
+            let elapsed = frame as f32 - self.spawn_frame as f32;
+            if elapsed >= window {
                 self.rebuild();
                 self.waiting = false;
-                self.extra_step_pending = true;
             }
             return;
         }
@@ -183,6 +205,54 @@ impl Actor {
         self.points[4].unwrap_or(self.entry)
     }
 
+    pub(crate) fn track_reflec_press(&mut self, id: u64) {
+        self.reflec_contact = Some(id);
+    }
+
+    /// 0x1015b3f0/0x1015b250 inspect the inherited touch only at age three.
+    pub(crate) fn reflec_swipe(
+        &self,
+        frame: i32,
+        touches: &[crate::Touch],
+    ) -> Option<(ReflecRoute, bool)> {
+        let id = self.reflec_contact?;
+        if frame - self.spawn_frame != 3 {
+            return None;
+        }
+        touches.iter().find_map(|touch| {
+            let (contact, x, y) = touch.contact?;
+            if id != contact {
+                return None;
+            }
+            ReflecRoute::from_swipe(touch.x as f32 - x as f32, touch.y as f32 - y as f32)
+        })
+    }
+
+    /// Rebase on the rounded head, retaining the fractional accumulator. The
+    /// activation step skips integration (0x1015a970/0x1015a240).
+    pub(crate) fn start_reflec(
+        &mut self,
+        note: &RuntimeNote,
+        frame: i32,
+        route: ReflecRoute,
+        right: bool,
+    ) {
+        self.c0 -= 1;
+        self.reflec_slots = route.slots(note.final_slot, self.x, note.route_side, right);
+        (self.points, self.cmds) = build_route(
+            (self.x, self.y),
+            note.final_slot,
+            self.reflec_slots.into_iter().flatten(),
+            note.route_side,
+            note.kind,
+            note.top,
+            note.t190,
+            &note.geo,
+        );
+        self.rebuild();
+        self.reflec_frame = Some(frame);
+    }
+
     /// Entry point of this actor.
     pub fn entry_point(&self) -> (i32, i32) {
         self.entry
@@ -193,9 +263,53 @@ impl Actor {
         self.route.segments()
     }
 
+    /// Flight velocity at the most recent route step, including a blend at a corner.
+    pub fn velocity(&self) -> (f32, f32) {
+        self.route.velocity
+    }
+
+    /// The last segment before the target in the live (possibly rebuilt) route.
+    pub fn approach_segment(&self) -> Option<&Segment> {
+        let index = self.cmds.iter().skip(1).position(|&point| point == 4)?;
+        self.segments().get(index)
+    }
+
     /// Counter value of the route (number of route steps taken).
     pub fn route_counter(&self) -> i32 {
         self.route.counter()
+    }
+
+    /// 0x101588a0 subtracts the last integrated velocity except for type 1, then
+    /// truncates both floats. The rounded actor coordinates still drive judgement.
+    pub fn impact_position(&self, kind: rbchart::Kind) -> (i32, i32) {
+        let (vx, vy) = if kind == rbchart::Kind::Long {
+            (0.0, 0.0)
+        } else {
+            self.route.velocity
+        };
+        ((self.x_f - vx) as i32, (self.y_f - vy) as i32)
+    }
+
+    /// The route stepper signals a sway-slot reflection at the nearest step to the
+    /// segment end (0x100a3c90, 0x10159ca0).
+    pub fn wall_reflection_slot(&self, note: &RuntimeNote) -> Option<i32> {
+        if !self.alive || self.waiting || self.pinned || self.cmds.get(1) != Some(&1) {
+            return None;
+        }
+        if self.reflec_frame.is_some() {
+            return self
+                .reflec_slots
+                .iter()
+                .zip(self.segments())
+                .find_map(|(&slot, seg)| {
+                    slot.filter(|_| self.route_counter() == (seg.t1 + 0.5) as i32)
+                });
+        }
+        let step = (f64::from(self.segments().first()?.t1) + 0.5) as i32;
+        if self.route_counter() != step {
+            return None;
+        }
+        sway_slot(note.final_slot, note.entry.0, note.route_side, note.rnd16c)
     }
 }
 

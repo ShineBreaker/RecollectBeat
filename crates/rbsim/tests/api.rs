@@ -57,6 +57,140 @@ fn chart(notes: Vec<Note>) -> Chart {
     }
 }
 
+#[test]
+fn beat_pulse_preserves_the_preceding_step_across_tempo_changes() {
+    let mut chart = chart(Vec::new());
+    chart.startbpm = 112.5;
+    chart.bpmchanges.push(BpmChange {
+        kind: 3,
+        id: 0,
+        time: 1067,
+        event: 225.0,
+    });
+    chart.numbpmchanges = 1;
+    let runtime = Runtime::build(&chart, 7, 0);
+    for (frame, expected) in [
+        (65, 0.96875),
+        (-1, 1.0),
+        (16, 0.5),
+        (32, 1.0),
+        (63, 0.03125),
+        (64, 0.03125),
+    ] {
+        assert_eq!(runtime.beat_pulse(frame), expected);
+    }
+    assert_eq!(runtime.bpm_at(64), 225.0);
+    // The main line predicts one step ahead. At the change the clock holds
+    // its previous beat, giving a zero delta for the prediction (K107).
+    for (frame, percent) in [
+        (-1, 100),
+        (0, 100),
+        (15, 65),
+        (30, 32),
+        (31, 100),
+        (63, 100),
+        (64, 32),
+        (65, 93),
+    ] {
+        assert_eq!(
+            runtime.judge_line_glow_percent(frame),
+            percent,
+            "frame {frame}"
+        );
+    }
+}
+
+#[test]
+fn coincident_tempo_events_separate_the_field_clock_from_note_bpm_lookup() {
+    let mut chart = chart(Vec::new());
+    chart.startbpm = 112.5;
+    for (id, (time, event)) in [(1067, 225.0), (1070, 450.0), (1334, 90.0)]
+        .into_iter()
+        .enumerate()
+    {
+        chart.bpmchanges.push(BpmChange {
+            kind: 3,
+            id: id as u16,
+            time,
+            event,
+        });
+    }
+    chart.numbpmchanges = 3;
+    let runtime = Runtime::build(&chart, 7, 0);
+    // Sampled from 0x10148fb0 and 0x1014f400 on the same initial clock (K141).
+    for (frame, pulse, percent) in [
+        (63, 0.03125, 100),
+        (64, 0.03125, 32),
+        (65, 0.96875, 93),
+        (66, 0.90625, 89),
+        (80, 0.03125, 97),
+        (90, 0.40625, 54),
+    ] {
+        assert_eq!(runtime.beat_pulse(frame), pulse, "ring at {frame}");
+        assert_eq!(
+            runtime.judge_line_glow_percent(frame),
+            percent,
+            "line at {frame}"
+        );
+    }
+    assert_eq!(runtime.bpm_at(64), 450.0);
+    assert_eq!(runtime.bpm_at(80), 90.0);
+}
+
+#[test]
+fn field_tempo_at_the_first_preroll_update_inherits_the_initial_zero_beat() {
+    let mut chart = chart(Vec::new());
+    chart.startbpm = 112.5;
+    chart.bpmchanges.push(BpmChange {
+        kind: 3,
+        id: 0,
+        time: -2484,
+        event: 225.0,
+    });
+    chart.numbpmchanges = 1;
+    let runtime = Runtime::build(&chart, 7, 0);
+    assert_eq!(runtime.beat_pulse(1), 0.625);
+    assert_eq!(runtime.judge_line_glow_percent(1), 69);
+    // The absolute lookup visits the chart header at step zero first (0x10148e80).
+    assert_eq!(runtime.bpm_at(-1), 112.5);
+    assert_eq!(runtime.bpm_at(0), 225.0);
+}
+
+#[test]
+fn random_lane_conflicts_use_strict_overlap_and_player_identity() {
+    // The random tap spans frames [60, 67). File order differs from arrival order.
+    let chart = chart(vec![
+        note(0, 0, 1000, 0, 0, -1, 0x10, 0),
+        note(1, 0, 500, 0, 0, 6, 0x10, 0),
+        note(2, 0, 0, 0, 1, 6, 0x10, 2000), // lane 0 outlasts note 1
+        note(3, 0, 884, 0, 0, 5, 0x10, 0),  // lane 1 ends at 60
+        note(4, 0, 1117, 0, 0, 4, 0x10, 0), // lane 2 starts at 67
+        note(5, 1, 1000, 0, 0, 3, 0x10, 0), // lane 3 on the other chart half
+        Note {
+            istop: 1,
+            ..note(6, 0, 1000, 0, 1, 2, 0x10, 1000)
+        }, // top hold blocks lane 6
+    ]);
+    for side in [0, 1, 2] {
+        let runtime = Runtime::build(&chart, 7, side);
+        assert_eq!(
+            runtime.note(0).mask,
+            [
+                false,
+                true,
+                true,
+                side != 2,
+                true,
+                true,
+                false,
+                false,
+                false,
+                false
+            ]
+        );
+    }
+}
+
 fn tap_chart() -> Chart {
     chart(vec![
         note(0, 0, 1000, 1000, 0, 0, 0x10, 0),
@@ -183,6 +317,30 @@ fn runtime_note_body_frames_use_the_canonical_end_rule() {
     assert_eq!(runtime.note(1).body_frames(), 30);
     assert!(runtime.note(1).switch_segment_on(0));
     assert!(!runtime.note(1).switch_segment_on(30));
+}
+
+#[test]
+fn switch_point_rounding_keeps_the_tick_at_the_thirty_step_boundary() {
+    let mut c = chart(vec![note(0, 0, 1010, 1010, 4, 0, 0x10, 0)]);
+    c.sopoints.push(rbchart::SoPoint {
+        noteid: 0,
+        id: 0,
+        flags: 0,
+        starttime: 1533,
+        flytime: 983,
+    });
+    c.numsopoints = 1;
+    let runtime = Runtime::build(&c, 8, 0);
+    let switch = runtime.note(0);
+    assert_eq!(switch.switch_points, [30]);
+    assert_eq!(switch.switch_markers[0].offset, 29);
+    assert_eq!(switch.finish_slot_frame(), 149);
+    assert_eq!(switch.judgement_units(), 3);
+    let mut sim = Sim::new_autoplay(runtime, 0);
+    for _ in 0..151 {
+        sim.step(&[]);
+    }
+    assert_eq!(sim.players()[0].no_miss_frame, Some(150));
 }
 
 fn switch_sim() -> (Sim, i32, [i32; 2]) {
@@ -400,7 +558,7 @@ fn untouched_long_note_records_head_ticks_and_tail() {
     // head turns every body tick and the tail into a MISS).
     let c = chart(vec![note(0, 0, 1000, 1000, 1, 0, 0x10, 1000)]);
     let runtime = Runtime::build(&c, 6, 0);
-    assert_eq!(runtime.note(0).judgement_units(), 5);
+    assert_eq!(runtime.note(0).judgement_units(), 6);
     let mut sim = Sim::new(runtime, -10, Box::new(OnTimeOpponent));
     for _ in 0..300 {
         sim.step(&[]);
@@ -548,6 +706,7 @@ fn end_bonus_is_added_once() {
     }
     let before = sim.players()[0].score;
     assert_eq!(before, 6, "one JUST");
+    assert_eq!(sim.players()[0].score_target(), 56);
     assert_eq!(sim.units(0), 1);
     let bonus = sim.finalize();
     assert_eq!(bonus[0], 50, "min(50, max_combo * 50 / units)");
@@ -555,6 +714,7 @@ fn end_bonus_is_added_once() {
     // Finalizing twice does not pay twice.
     assert_eq!(sim.finalize(), [0, 0]);
     assert_eq!(sim.players()[0].score, 56);
+    assert_eq!(sim.players()[0].score_target(), 56);
 }
 
 #[test]
@@ -626,7 +786,7 @@ fn autoplay_judges_everything_perfectly() {
     c.numsopoints = 2;
 
     let runtime = Runtime::build(&c, 11, 0);
-    assert_eq!(runtime.note(3).judgement_units(), 10);
+    assert_eq!(runtime.note(3).judgement_units(), 8);
     let mut sim = Sim::new_autoplay(runtime, -10);
     for _ in 0..600 {
         sim.step(&[]);
@@ -638,13 +798,14 @@ fn autoplay_judges_everything_perfectly() {
     assert_eq!(opponent.counters[4], 0, "the opponent never misses");
     assert_eq!(opponent.counters[0], 1, "the opponent tap is JUST");
     // Local JUSTs: tap + long head + switch head + 2 graded switch points = 5. KEEPs: 4 long
-    // ticks + long tail + 7 segment-relative switch ticks (2 + 5 across the two segments).
+    // ticks + long tail + 5 segment-relative switch ticks (1 + 4 across the two segments).
     assert_eq!(
         local.counters[0], 5,
         "three local heads and two points, all JUST"
     );
-    assert_eq!(local.counters[3], 12, "every hold body event is kept");
-    assert_eq!(local.score, 5 * 6 + 12, "JUST = 6, KEEP = 1");
+    assert_eq!(local.counters[3], 10, "every hold body event is kept");
+    assert_eq!(local.score, 5 * 6 + 10, "JUST = 6, KEEP = 1");
+    assert_eq!(local.no_miss_frame, Some(210), "final switch point");
     assert!(sim
         .log()
         .events()
@@ -656,7 +817,7 @@ fn autoplay_judges_everything_perfectly() {
         *kinds.entry(e.kind.as_str()).or_default() += 1;
     }
     assert_eq!(kinds.get("hit"), Some(&4));
-    assert_eq!(kinds.get("tick-keep"), Some(&11));
+    assert_eq!(kinds.get("tick-keep"), Some(&9));
     assert_eq!(kinds.get("point-keep"), Some(&2));
     assert_eq!(
         kinds.get("tail-keep"),
@@ -664,6 +825,174 @@ fn autoplay_judges_everything_perfectly() {
         "only the ordinary long has a tail"
     );
     assert!(!kinds.contains_key("tail-miss"));
+}
+
+#[test]
+fn missed_switch_head_needs_contact_before_a_release_can_light_it() {
+    let (mut sim, arrival, points) = switch_sim();
+    while sim.frame() < arrival + points[0] + 12 {
+        sim.step(&[]);
+    }
+    let state = &sim
+        .actors()
+        .iter()
+        .find(|a| a.note_index == 0)
+        .unwrap()
+        .long;
+    assert_eq!(state.switch_light_frame, None);
+    assert_eq!(state.switch_off_frame, Some(arrival + points[0] + 12));
+    while sim.frame() < arrival + points[1] - 1 {
+        sim.step(&[]);
+    }
+    step_switch(&mut sim, Some(true));
+    let points: Vec<_> = sim
+        .log()
+        .events()
+        .iter()
+        .filter_map(|e| match e.kind {
+            EventKind::PointKeep | EventKind::PointMiss => Some(e.kind),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(points, [EventKind::PointMiss, EventKind::PointKeep]);
+}
+
+#[test]
+fn untouched_switch_records_both_missed_points_through_the_last_timeout() {
+    let (mut sim, arrival, points) = switch_sim();
+    while sim.frame() < arrival + points[1] + 20 {
+        sim.step(&[]);
+    }
+    let missed: Vec<_> = sim
+        .log()
+        .events()
+        .iter()
+        .filter(|e| e.kind == EventKind::PointMiss)
+        .map(|e| e.frame)
+        .collect();
+    assert_eq!(missed, points.map(|offset| arrival + offset + 12));
+    assert!(sim.log().events().iter().all(|e| e.grade == Grade::Miss));
+    assert!(!sim.actors().iter().any(|a| a.alive));
+}
+
+#[test]
+fn missed_switch_head_stays_dark_when_a_held_finger_slides_in() {
+    let (mut sim, arrival, points) = switch_sim();
+    while sim.frame() < arrival + 12 {
+        sim.step(&[]);
+    }
+    while sim.frame() < arrival + points[0] - 1 {
+        step_switch(&mut sim, Some(false));
+    }
+    assert_eq!(sim.actors()[0].long.switch_light_frame, None);
+    while sim.frame() < arrival + points[0] + 12 {
+        sim.step(&[]);
+    }
+    assert_eq!(
+        sim.log().events().last().unwrap().kind,
+        EventKind::PointMiss
+    );
+}
+
+#[test]
+fn overlapping_switches_claim_a_new_press_only_once() {
+    let mut chart = switch_chart();
+    let mut other = chart.notes[0].clone();
+    other.id = 1;
+    chart.notes.push(other);
+    chart.numnotes += 1;
+    for mut point in chart.sopoints.clone() {
+        point.noteid = 1;
+        chart.sopoints.push(point);
+    }
+    chart.numsopoints = chart.sopoints.len() as u32;
+    let runtime = Runtime::build(&chart, 8, 0);
+    let arrival = runtime.note(0).arrival();
+    let due = arrival + runtime.note(0).switch_points[1];
+    let mut sim = Sim::new(runtime, -10, Box::new(OnTimeOpponent));
+    while sim.frame() < due - 1 {
+        sim.step(&[]);
+    }
+    let touch = actor_touch(&sim, true);
+    assert!(sim
+        .actors()
+        .iter()
+        .all(|actor| (actor.x, actor.y) == (touch.x, touch.y)));
+    sim.step(&[touch]);
+    while sim.frame() < due + 12 {
+        sim.step(&[]);
+    }
+    let final_points: Vec<_> = sim
+        .log()
+        .events()
+        .iter()
+        .filter(|e| e.frame >= due)
+        .map(|e| (e.frame, e.kind))
+        .collect();
+    assert_eq!(
+        final_points,
+        [
+            (due, EventKind::PointKeep),
+            (due + 12, EventKind::PointMiss)
+        ]
+    );
+}
+
+#[test]
+fn missed_switch_head_can_recover_the_first_hold_tick() {
+    let (mut sim, arrival, _) = switch_sim();
+    while sim.frame() < arrival + 12 {
+        sim.step(&[]);
+    }
+    step_switch(&mut sim, Some(true));
+    while sim.frame() < arrival + 15 {
+        step_switch(&mut sim, Some(false));
+    }
+    let events: Vec<_> = sim
+        .log()
+        .events()
+        .iter()
+        .map(|e| (e.kind, e.grade))
+        .collect();
+    assert_eq!(
+        events,
+        [
+            (EventKind::HeadMiss, Grade::Miss),
+            (EventKind::TickKeep, Grade::Keep)
+        ]
+    );
+}
+
+#[test]
+fn switch_contact_extinguishes_on_the_sixth_absent_step_and_can_restart() {
+    let (mut sim, arrival, points) = switch_sim();
+    hit_switch_head(&mut sim, arrival);
+    for gap in 1..=6 {
+        sim.step(&[]);
+        let state = &sim
+            .actors()
+            .iter()
+            .find(|a| a.note_index == 0)
+            .unwrap()
+            .long;
+        assert_eq!(state.switch_off_frame, (gap == 6).then_some(arrival + 6));
+    }
+    step_switch(&mut sim, Some(true));
+    let state = &sim
+        .actors()
+        .iter()
+        .find(|a| a.note_index == 0)
+        .unwrap()
+        .long;
+    assert_eq!(state.switch_light_frame, Some(arrival + 7));
+    while sim.frame() < arrival + points[0] - 1 {
+        step_switch(&mut sim, Some(false));
+    }
+    sim.step(&[]);
+    assert_eq!(
+        sim.log().events().last().unwrap().kind,
+        EventKind::PointKeep
+    );
 }
 
 #[test]
@@ -693,7 +1022,8 @@ fn switch_continuous_contact_misses_the_first_release_point() {
         .events()
         .iter()
         .any(|event| event.note_index == 0 && event.kind == EventKind::PointKeep));
-    assert!(!sim
+    // The following press phase is dark and its due tick records a miss.
+    assert!(sim
         .log()
         .events()
         .iter()
@@ -791,11 +1121,8 @@ fn mixed_chart() -> Chart {
 
 #[test]
 fn hi_speed_preserves_the_autoplay_log() {
-    // The HI-SPEED model scales only the entry runway: the schedule (frames, grades, c0) is
-    // untouched, and because the local half never moves, every local judgement still happens at
-    // the same screen position. Opponent judgements follow the receded opponent line, so only
-    // their y may differ. The AutoPlay log at k = 2 must therefore equal the k = 1 log event
-    // for event, byte for byte on the local side.
+    // HI-SPEED scales the runway. Timing and the local target stay fixed. A source
+    // hold judged on c0=1 is still one flight step above the line (K106).
     let run = |speed: f32| {
         let runtime = Runtime::build_with_speed(&mixed_chart(), 13, 0, speed);
         let mut sim = Sim::new_autoplay(runtime, -10);
@@ -815,7 +1142,10 @@ fn hi_speed_preserves_the_autoplay_log() {
             (b.frame, b.player, b.note_index, b.kind, b.grade, b.c0, b.x),
             "the schedule and the x geometry must not depend on the speed"
         );
-        if a.player == 0 {
+        if a.player == 0 && a.note_index == 2 && a.kind == EventKind::Hit {
+            assert_eq!(a.c0, 1);
+            assert_eq!((a.y, b.y), (1071, 1043));
+        } else if a.player == 0 {
             assert_eq!(a.y, b.y, "the local half never moves");
         } else if a.y != b.y {
             opponent_y_moved += 1;
@@ -888,5 +1218,76 @@ fn opponent_hit_scheduled_past_the_pass_line_is_cancelled() {
         assert_eq!(events.len(), 1, "speed {speed}");
         assert_eq!(events[0].kind, EventKind::Hit);
         assert_eq!(events[0].grade, Grade::Just);
+    }
+}
+
+#[test]
+fn result_reflec_limits_count_switch_actions_through_each_sides_file_order_cutoff() {
+    // At base counts 200 and 400 the increment still belongs to the lower tier.
+    // The extra switch action crosses the tier and lands exactly on the bit-5 cutoff.
+    for (heads, below, above) in [(200, 10, 8), (400, 16, 12)] {
+        let mut notes = Vec::new();
+        for side in 0..2 {
+            for i in 0..heads {
+                let last = i == heads - 1;
+                let flags = if last { 0x30 } else { 0x10 };
+                notes.push(note(
+                    notes.len() as u16,
+                    side,
+                    if last { 1500 } else { 500 },
+                    500,
+                    if i == 0 { 4 } else { 0 },
+                    0,
+                    flags,
+                    0,
+                ));
+            }
+        }
+        let mut c = chart(notes);
+        c.sopoints.push(rbchart::SoPoint {
+            noteid: heads as u16,
+            id: 0,
+            flags: 0,
+            starttime: 1500,
+            flytime: 500,
+        });
+        c.numsopoints = 1;
+        for side in 0..2 {
+            let sim = Sim::new_autoplay(Runtime::build(&c, 1, side), 0);
+            let limits = sim.players().each_ref().map(|p| p.reflec_limit);
+            assert_eq!(
+                limits,
+                if side == 0 {
+                    [below, above]
+                } else {
+                    [above, below]
+                }
+            );
+        }
+    }
+
+    // One exact-time action brings the eligible count to 20 on this side. The
+    // earlier file entry at a later time must not extend the cutoff to include itself.
+    let mut notes: Vec<_> = (0..20)
+        .map(|i| note(i, 0, 500, 500, 0, 0, 0x10, 0))
+        .collect();
+    notes[0].kind = 4;
+    notes[18].starttime = 3000;
+    notes[18].magicnumber = 0x30;
+    notes[19].starttime = 1500;
+    notes[19].magicnumber = 0x30;
+    let mut c = chart(notes);
+    c.sopoints.push(rbchart::SoPoint {
+        noteid: 0,
+        id: 0,
+        flags: 0,
+        starttime: 1500,
+        flytime: 500,
+    });
+    c.numsopoints = 1;
+    for (time, expected) in [(1500, 1), (1600, 0)] {
+        c.sopoints[0].starttime = time;
+        let sim = Sim::new_autoplay(Runtime::build(&c, 1, 0), 0);
+        assert_eq!(sim.players()[0].reflec_limit, expected);
     }
 }

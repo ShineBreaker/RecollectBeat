@@ -13,14 +13,14 @@
 //! the two neighbouring velocities (weight = end time - (counter - 1)) and moves to the next
 //! segment. The pixel position is the rounded sum of the outputs.
 //!
-//! The template's two-sway-point variant exists in the captured data (ledger K44 mentions
-//! `[0,1,2,4,5,6]` route tables for some reflected objects); the fields that select the second
-//! sway point are not decoded, so this implementation reproduces the single-sway-point templates
-//! that the verified runs contain and documents the gap.
+//! A successful Just Reflec replaces the approach while the actor is in flight (K110).
 
 use rbchart::Kind;
 
 use crate::geometry::{lane_slot_from_x, Geo, X_LEFT, X_RIGHT, Y_BOTTOM, Y_TOP};
+
+mod just_reflec;
+pub use just_reflec::ReflecRoute;
 
 /// Slot difference table used by the sway-point selector (`0x10292708`).
 const SWAY_TABLE: [i32; 7] = [-2, -2, -1, 0, 1, 2, 2];
@@ -88,7 +88,7 @@ fn boundary_hit(p: (i32, i32), d: (f64, f64)) -> Option<(i32, i32)> {
 pub fn build_route(
     entry: (i32, i32),
     final_slot: i32,
-    sway: Option<i32>,
+    sway: impl IntoIterator<Item = i32>,
     route_side: usize,
     kind: Kind,
     top: bool,
@@ -97,19 +97,16 @@ pub fn build_route(
 ) -> (RoutePoints, Vec<u8>) {
     let mut pts: RoutePoints = [None; 7];
     pts[0] = Some(entry);
-    let sway_point = sway.map(|slot| geo.slot_point(slot, route_side, t190));
-    if let Some(p) = sway_point {
-        pts[1] = Some(p);
+    let mut cmds = vec![0];
+    let mut last = entry;
+    for (index, slot) in sway.into_iter().take(3).enumerate() {
+        last = geo.slot_point(slot, route_side, t190);
+        pts[index + 1] = Some(last);
+        cmds.push((index + 1) as u8);
     }
     let target = geo.slot_point(final_slot, route_side, t190);
     pts[4] = Some(target);
 
-    let last = sway_point.unwrap_or(entry);
-    let mut cmds: Vec<u8> = Vec::with_capacity(6);
-    cmds.push(0);
-    if sway_point.is_some() {
-        cmds.push(1);
-    }
     cmds.push(4);
 
     let dx = f64::from(target.0 - last.0);
@@ -214,11 +211,14 @@ pub struct Route {
     segments: Vec<Segment>,
     counter: i32,
     current: usize,
+    /// Last output of the stepper, initialized by the route rebuild (0x100a42d0).
+    pub(crate) velocity: (f32, f32),
 }
 
 impl Route {
     pub fn new(segments: Vec<Segment>) -> Route {
         Route {
+            velocity: segments.first().map_or((0.0, 0.0), |s| (s.vx, s.vy)),
             segments,
             counter: 0,
             current: 0,
@@ -242,7 +242,7 @@ impl Route {
             return (0.0, 0.0);
         }
         let cur = self.segments[self.current];
-        if counter > f64::from(cur.t1) && self.current + 1 < self.segments.len() {
+        self.velocity = if counter > f64::from(cur.t1) && self.current + 1 < self.segments.len() {
             let frac = f64::from(cur.t1) - (counter - 1.0);
             let next = self.segments[self.current + 1];
             let vx = f64::from(cur.vx) * frac + f64::from(next.vx) * (1.0 - frac);
@@ -251,7 +251,8 @@ impl Route {
             (vx as f32, vy as f32)
         } else {
             (cur.vx, cur.vy)
-        }
+        };
+        self.velocity
     }
 }
 

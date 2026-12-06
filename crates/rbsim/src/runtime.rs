@@ -21,8 +21,23 @@
 
 use crate::geometry::Geo;
 mod contract;
-pub use contract::{BpmPoint, RuntimeNote};
+pub use contract::{BpmPoint, RuntimeNote, SwitchMarker};
 mod loader;
+
+#[derive(Debug, Clone, Copy)]
+struct TempoSegment {
+    point: BpmPoint,
+    beat: f32,
+}
+
+impl TempoSegment {
+    fn beat_at(self, frame: i32) -> f32 {
+        // 0x10148b60 rounds the period, elapsed beats and sum to f32 separately.
+        let period = 3600.0 / self.point.bpm as f32;
+        let elapsed = i64::from(frame) - i64::from(self.point.frame);
+        self.beat + elapsed as f32 / period
+    }
+}
 
 /// Convert chart milliseconds to logic steps using the arcade loader's truncation rule.
 ///
@@ -32,16 +47,19 @@ pub fn frames_from_millis(ms: i64) -> i32 {
     (ms as f64 * 60.0 / 1000.0) as i32
 }
 
+/// Length of the source object's waiting beat (K139, 0x1015b5f1..0x1015b609).
+/// The cabinet stores the absolute end step as a float before subtracting the start.
+pub fn source_entry_steps(start_frame: i32, arrival_bpm: f64) -> f32 {
+    let start = start_frame as f32;
+    (start + 3600.0 / arrival_bpm as f32) - start
+}
+
 /// Number of periodic hold ticks for a body with this many logic frames.
 ///
 /// The first tick is due 15 frames after the head and later ticks are spaced by 10 frames. The
 /// final 15 frames are reserved for the tail event, so a body shorter than 30 frames has no tick.
 pub(crate) fn hold_tick_count(body_frames: i32) -> i32 {
-    let mut count = 0;
-    while body_frames + hold_tick_c0(count) > 14 {
-        count += 1;
-    }
-    count
+    body_frames.saturating_sub(20).max(0) / 10
 }
 
 /// C0 value at which the periodic hold tick with this zero-based index is due.
@@ -63,9 +81,12 @@ pub(crate) fn tail_miss_c0(body_frames: i32) -> i32 {
 #[derive(Debug, Clone)]
 pub struct Runtime {
     notes: Vec<RuntimeNote>,
+    base_objects: [usize; 2],
+    pub(crate) reflec_limits: [u32; 2],
     seed: u32,
     player_side: u8,
-    bpm: Vec<BpmPoint>,
+    note_tempos: Vec<BpmPoint>,
+    field_tempos: Vec<TempoSegment>,
     geo: Geo,
 }
 
@@ -107,27 +128,51 @@ impl Runtime {
         self.geo
     }
 
-    /// BPM at a logic step (the game looks the current BPM up by frame counter; ledger K44/K45
-    /// source-object waiting uses `3600 / bpm`).
+    /// Arrival BPM queried by a note (0x10148e80). This lookup scans all
+    /// consecutive due records, independently of the field's clock cursor.
     pub fn bpm_at(&self, frame: i32) -> f64 {
-        let mut value = self.bpm[0].bpm;
-        for point in &self.bpm[1..] {
-            if point.frame <= frame {
-                value = point.bpm;
-            } else {
-                break;
-            }
+        let index = self.note_tempos[1..].partition_point(|point| point.frame <= frame);
+        self.note_tempos[index].bpm
+    }
+
+    /// BPM applied by the field clock on this step (0x10148e20).
+    pub fn field_bpm_at(&self, frame: i32) -> f64 {
+        self.tempo_at(frame).point.bpm
+    }
+
+    fn tempo_at(&self, frame: i32) -> TempoSegment {
+        let index = self.field_tempos[1..].partition_point(|segment| segment.point.frame <= frame);
+        self.field_tempos[index]
+    }
+
+    /// Beat envelope used by the judgement circles (0x10148fb0, K103).
+    pub fn beat_pulse(&self, frame: i32) -> f32 {
+        if frame <= 0 {
+            return 1.0;
         }
-        value
+        1.0 - self.tempo_at(frame).beat_at(frame).fract()
+    }
+
+    /// Outer judgement-line bands, in integer percent (0x1014f400, K107).
+    /// The line extrapolates one step from the two clock readings. At a BPM
+    /// change those readings coincide for one step.
+    pub fn judge_line_glow_percent(&self, frame: i32) -> u8 {
+        if frame <= 0 {
+            return 100;
+        }
+        let current = self.tempo_at(frame).beat_at(frame);
+        let previous = self.tempo_at(frame - 1).beat_at(frame - 1);
+        let predicted = current + (current - previous);
+        30 + ((1.0 - predicted.fract()) * 70.0) as u8
     }
 
     /// Base object count of one chart side, which selects the gauge increment tier
     /// (ledger K64: the tier is chosen by the base object count of the side).
     pub fn base_object_count(&self, player_side: u8) -> usize {
-        self.notes
-            .iter()
-            .filter(|n| n.chart_side_index() == usize::from(player_side))
-            .count()
+        self.base_objects
+            .get(usize::from(player_side))
+            .copied()
+            .unwrap_or(0)
     }
 }
 
