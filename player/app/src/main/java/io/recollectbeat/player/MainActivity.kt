@@ -19,7 +19,7 @@ import io.recollectbeat.player.ui.RecollectBeatTheme
 private sealed interface Screen {
     data object Select : Screen
 
-    data class Play(val songDir: String, val difficulty: String, val songId: String, val title: String) : Screen
+    data class Play(val song: SongEntry, val difficulty: String) : Screen
 }
 
 class MainActivity : ComponentActivity() {
@@ -59,7 +59,7 @@ fun RecollectBeatApp() {
             },
             sfx = sfx,
             onDecide = { song, diff ->
-                screen = Screen.Play(song.dir.absolutePath, diff, song.id, song.title)
+                screen = Screen.Play(song, diff)
             },
         )
 
@@ -72,9 +72,8 @@ fun RecollectBeatApp() {
                     settings = next
                     next.save(context)
                 },
-                songDir = current.songDir,
+                entry = current.song,
                 difficulty = current.difficulty,
-                songId = current.songId,
                 sfx = sfx,
                 onExit = { screen = Screen.Select },
             )

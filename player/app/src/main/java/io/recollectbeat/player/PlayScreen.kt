@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -30,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -38,6 +40,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.graphicsLayer
@@ -58,6 +63,9 @@ import org.json.JSONObject
 private const val TAG = "RecollectBeat"
 private const val DUAL_PLAYER_SIDE = 2
 private const val HUD_POLL_MS = 50L
+// Native decoding posts the new session before returning. Serialize these
+// calls across READY changes and screen recreation so the latest request wins.
+private val songLoadDispatcher = Dispatchers.IO.limitedParallelism(1)
 
 /** What `nativeLoadSong` reports; the subject line of the play screen. */
 data class SongInfo(
@@ -67,6 +75,7 @@ data class SongInfo(
     val level: Int?,
     val notes: Int,
     val durationS: Double,
+    val bpm: String,
 )
 
 sealed interface LoadState {
@@ -102,16 +111,33 @@ data class KeepCaption(
 )
 
 /** Latest `nativeState` snapshot; fields default when the native side omits them. */
-data class HudState(
+internal data class HudState(
     val phase: Phase,
     val frame: Int,
     val t: Double,
-    val resultRate: Int,
     val score: Int,
     val combo: Int,
     val maxCombo: Int,
-    val gauge: Int,
-    val gaugeMax: Int,
+    val judgementUnits: Int,
+    val reflecLaunches: Int,
+    val reflecLimit: Int,
+    val resultRate: Int,
+    val resultRank: String,
+    val resultRankArt: Boolean,
+    val resultSide: Int,
+    val collection: ResultCollection?,
+    val rival: ResultValues?,
+    val resultRecordArt: Boolean,
+    val resultTitleArt: Boolean,
+    val resultStartNs: Long,
+    val entranceFrames: Int,
+    val entranceLead: Int,
+    val entranceSkipped: Boolean,
+    val normalClear: Boolean,
+    val countsInField: Boolean,
+    val scoreInField: Boolean,
+    val comboInField: Boolean,
+    val displayScore: Int,
     val just: Int,
     val great: Int,
     val good: Int,
@@ -130,12 +156,29 @@ data class HudState(
                     .getOrDefault(Phase.READY),
                 frame = o.optInt("frame", 0),
                 t = o.optDouble("t", 0.0),
-                resultRate = o.optInt("result_rate"),
                 score = o.optInt("score", 0),
                 combo = o.optInt("combo", 0),
                 maxCombo = o.optInt("max_combo", 0),
-                gauge = o.optInt("gauge", 0),
-                gaugeMax = o.optInt("gauge_max", 1).coerceAtLeast(1),
+                judgementUnits = o.optInt("judgement_units"),
+                reflecLaunches = o.optInt("reflec_launches"),
+                reflecLimit = o.optInt("reflec_limit"),
+                resultRate = o.optInt("result_rate", 0),
+                resultRank = o.optString("result_rank", "C"),
+                resultSide = o.optInt("result_side"),
+                collection = o.optJSONObject("collection")?.let(ResultCollection::parse),
+                rival = o.optJSONObject("rival")?.let(ResultValues::parse),
+                resultRankArt = o.optBoolean("result_rank_art", false),
+                resultRecordArt = o.optBoolean("result_record_art", false),
+                resultTitleArt = o.optBoolean("result_title_art", false),
+                resultStartNs = o.optLong("result_start_ns", 0L),
+                entranceFrames = o.optInt("result_entrance_frames"),
+                entranceLead = o.optInt("result_entrance_lead"),
+                entranceSkipped = o.optBoolean("result_entrance_skipped"),
+                normalClear = o.optBoolean("normal_clear", false),
+                countsInField = o.optBoolean("counts_in_field", false),
+                scoreInField = o.optBoolean("score_in_field", false),
+                comboInField = o.optBoolean("combo_in_field", false),
+                displayScore = o.optInt("display_score", o.optInt("score", 0)),
                 just = o.optInt("just", 0),
                 great = o.optInt("great", 0),
                 good = o.optInt("good", 0),
@@ -188,6 +231,7 @@ private fun parseLoadReply(json: String): LoadState = runCatching {
                 difficulty = o.optString("difficulty", ""),
                 level = if (o.isNull("level")) null else o.optInt("level", 0),
                 notes = o.optInt("notes", 0),
+                bpm = listOf(o.getInt("min_bpm"), o.getInt("max_bpm")).distinct().joinToString("–"),
                 durationS = o.optDouble("duration_s", 0.0),
             ),
         )
@@ -203,54 +247,42 @@ private fun parseLoadReply(json: String): LoadState = runCatching {
 fun PlayScreen(
     settings: PlayerSettings,
     onSettings: (PlayerSettings) -> Unit,
-    songDir: String,
+    entry: SongEntry,
     difficulty: String,
-    songId: String,
     sfx: SfxPlayer?,
     onExit: () -> Unit,
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val songDir = entry.dir.absolutePath
     var load by remember { mutableStateOf<LoadState>(LoadState.Loading) }
     var hud by remember { mutableStateOf<HudState?>(null) }
     var surfaceView by remember { mutableStateOf<RbSurfaceView?>(null) }
-    // Judgement-text flashes (JUST/GREAT/GOOD/MISS at the three judgement-line slots). The HUD
-    // JSON replays a 30-frame window of events, so a consumed-key set deduplicates across polls.
-    val consumedFlashes = remember { mutableSetOf<String>() }
-    var flashes by remember { mutableStateOf<List<JudgementFlash>>(emptyList()) }
     var pausedByLifecycle by remember { mutableStateOf(false) }
     // Retrying from the pause menu reloads the chart and starts it straight away, skipping
     // the READY panel regardless of the "don't remind" setting.
     var retryAutoPlay by remember { mutableStateOf(false) }
 
-    fun loadSong() {
+    var reloadId by remember { mutableIntStateOf(0) }
+    // Read the same settings that Compose displays. A READY button can change
+    // them and request another load in the same UI event.
+    LaunchedEffect(songDir, difficulty, settings.playColor, settings.hiSpeed, settings.dualPlay, settings.justCollection, reloadId) {
         load = LoadState.Loading
-        // A fresh chart restarts the frame counter at zero, so flash keys from the previous
-        // song would shadow real events; drop them together with any on-screen leftovers.
-        consumedFlashes.clear()
-        flashes = emptyList()
-        scope.launch {
-            val reply = withContext(Dispatchers.IO) {
-                runCatching {
-                    // Dual play: both halves are touch-driven (side 2) and HI-SPEED is locked
-                    // to 1x by the arcade rule; the Rust side re-enforces both.
-                    RbPlayer.nativeLoadSong(
-                        songDir,
-                        difficulty,
-                        if (settings.dualPlay) DUAL_PLAYER_SIDE else settings.playColor.chartSide(),
-                        if (settings.dualPlay) 1.0f else settings.hiSpeed,
-                        context.filesDir.resolve("just_collection").path,
-                        settings.justCollection,
-                    )
-                }
-                    .getOrElse { "{\"ok\":false,\"error\":\"${it.message}\"}" }
-            }
-            Log.i(TAG, "loadSong: $reply")
-            load = parseLoadReply(reply)
+        hud = null
+        val reply = withContext(songLoadDispatcher) {
+            runCatching {
+                RbPlayer.nativeLoadSong(
+                    songDir,
+                    difficulty,
+                    if (settings.dualPlay) DUAL_PLAYER_SIDE else settings.playColor.chartSide(),
+                    if (settings.dualPlay) 1.0f else settings.hiSpeed,
+                    context.filesDir.resolve("just_collection").path,
+                    settings.justCollection,
+                )
+            }.getOrElse { "{\"ok\":false,\"error\":\"${it.message}\"}" }
         }
+        Log.i(TAG, "loadSong: $reply")
+        load = parseLoadReply(reply)
     }
-
-    LaunchedEffect(songDir, difficulty) { loadSong() }
 
     // Native hit-sound decoding is not free; unpack/install on IO before the chart can start.
     LaunchedEffect(settings.hitSound) {
@@ -284,8 +316,20 @@ fun PlayScreen(
     LaunchedEffect(songReady, settings.noteSizeSteps) {
         if (songReady) RbPlayer.nativeSetObjectScale(settings.noteScale)
     }
+    LaunchedEffect(songReady, settings.judgeTextSize, settings.judgeTextPos) {
+        if (songReady) RbPlayer.nativeSetCaptionLayout(settings.judgeTextSize / 100f, settings.judgeTextPos / 100f)
+    }
     LaunchedEffect(songReady, settings.multiFxClassic) {
         if (songReady) RbPlayer.nativeSetMultiFxClassic(settings.multiFxClassic)
+    }
+    LaunchedEffect(songReady, settings.alternateLowerHits, settings.alternateUpperHits) {
+        if (songReady) RbPlayer.nativeSetHitStyles(settings.alternateLowerHits, settings.alternateUpperHits)
+    }
+    LaunchedEffect(songReady, settings.backgroundStyle) {
+        if (songReady) RbPlayer.nativeSetBackgroundStyle(settings.backgroundStyle)
+    }
+    LaunchedEffect(songReady, settings.frameStyle) {
+        if (songReady) RbPlayer.nativeSetFrameStyle(settings.frameStyle)
     }
     LaunchedEffect(songReady, settings.laneGuide) {
         if (songReady) RbPlayer.nativeSetLaneGuide(settings.laneGuide)
@@ -310,24 +354,7 @@ fun PlayScreen(
     LaunchedEffect(Unit) {
         while (true) {
             val next = withContext(Dispatchers.Default) { HudState.parse(RbPlayer.nativeState()) }
-            if (next != null) {
-                hud = next
-                val fresh = next.judgements.filter { it.key !in consumedFlashes }
-                if (fresh.isNotEmpty()) {
-                    consumedFlashes += fresh.map { it.key }
-                    // A new song resets the frame counter; keys from an earlier song could
-                    // shadow real events. Pruning the trailing end is cheaper than tracking
-                    // song identity and correct in practice: flashes older than 60 frames
-                    // (one second) are long gone from the screen.
-                    if (consumedFlashes.size > 400) {
-                        val cutoff = next.frame - 60
-                        consumedFlashes.removeAll { key ->
-                            key.substringBefore(':').toIntOrNull()?.let { it < cutoff } == true
-                        }
-                    }
-                    flashes = flashes + fresh
-                }
-            }
+            if (next != null) hud = next
             delay(HUD_POLL_MS)
         }
     }
@@ -446,11 +473,11 @@ fun PlayScreen(
         }
         if (hud?.phase == Phase.PLAYING || hud?.phase == Phase.PAUSED) {
             JudgementOverlay(
-                flashes = flashes,
+                flashes = hud?.judgements.orEmpty(),
+                frame = hud?.frame ?: 0,
                 keeps = hud?.keeps.orEmpty(),
                 sizePercent = settings.judgeTextSize,
                 posPercent = settings.judgeTextPos,
-                onDone = { done -> flashes = flashes.filterNot { it.key == done.key } },
             )
         }
         if (settings.debugMode && hud != null) {
@@ -460,24 +487,28 @@ fun PlayScreen(
         // bottom judgement-counter strip, both translucent so the field reads through.
         if (hud?.phase == Phase.PLAYING || hud?.phase == Phase.PAUSED) {
             hud?.let {
-                ScoreBlock(it, Modifier.align(Alignment.Center).padding(bottom = 260.dp))
-                Hud(it, Modifier.align(Alignment.BottomCenter))
+                if (!it.scoreInField || !it.comboInField) {
+                    ScoreBlock(it, Modifier.align(Alignment.Center).padding(bottom = 260.dp))
+                }
+                if (!it.countsInField) Hud(it, Modifier.align(Alignment.BottomCenter))
             }
         }
         when (val state = load) {
             is LoadState.Loading -> LoadingIndicator(Modifier.align(Alignment.Center))
-            is LoadState.Failed -> FailureCard(state.message, Modifier.align(Alignment.Center).padding(24.dp), onRetry = { loadSong() })
+            is LoadState.Failed -> FailureCard(state.message, Modifier.align(Alignment.Center).padding(24.dp), onRetry = { reloadId++ })
             is LoadState.Ready -> when (hud?.phase ?: Phase.READY) {
                 Phase.READY -> ReadyPanel(
                     song = song,
                     settings = settings,
                     onSettings = onSettings,
-                    onReload = { loadSong() },
+                    onReload = { reloadId++ },
                     onPlay = { sfx?.play("countdown"); RbPlayer.nativePlay() },
                     modifier = Modifier.align(Alignment.Center).padding(horizontal = 24.dp),
                 )
                 Phase.ENDED -> hud?.let {
-                    ResultCard(it, Modifier.align(Alignment.Center).padding(24.dp), songId, difficulty, sfx, onExit)
+                    ResultEntrance(it) { numberTick ->
+                        ResultBoard(it, numberTick, entry, state.song, sfx, onExit)
+                    }
                 }
                 Phase.PLAYING, Phase.PAUSED -> Unit
             }
@@ -487,7 +518,7 @@ fun PlayScreen(
                 onResume = { RbPlayer.nativeResume() },
                 onRetry = {
                     retryAutoPlay = true
-                    loadSong()
+                    reloadId++
                 },
                 onExit = {
                     sfx?.play("back")
@@ -548,8 +579,7 @@ private fun FailureCard(message: String, modifier: Modifier = Modifier, onRetry:
 
 @Composable
 private fun Hud(state: HudState, modifier: Modifier = Modifier) {
-    // Bottom strip mirroring the original's HUD band (docs/ui-design.md section C): the CLEAR
-    // GAUGE bar with its percentage and the five judgement counters, compact and translucent.
+    // Both gauges are drawn by the shared renderer at simulation cadence.
     val mono = GameSerif
     Column(
         modifier
@@ -557,78 +587,51 @@ private fun Hud(state: HudState, modifier: Modifier = Modifier) {
             .background(Color(0xB01A1410))
             .padding(horizontal = 12.dp, vertical = 4.dp),
     ) {
-        val fraction = (state.gauge.toFloat() / state.gaugeMax.coerceAtLeast(1)).coerceIn(0f, 1f)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "CLEAR GAUGE",
-                fontFamily = GameSerif,
-                color = GameTheme.InkMuted,
-                style = MaterialTheme.typography.labelSmall,
-            )
-            Box(
-                Modifier
-                    .padding(start = 8.dp)
-                    .weight(1f)
-                    .height(6.dp)
-                    .background(Color(0xFF2A2118), androidx.compose.foundation.shape.RoundedCornerShape(3.dp)),
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth(fraction)
-                        .height(6.dp)
-                        .background(GameTheme.Gold, androidx.compose.foundation.shape.RoundedCornerShape(3.dp)),
-                )
-            }
-            Text(
-                "  %.1f%%".format(fraction * 100f),
-                fontFamily = mono,
-                color = GameTheme.GoldBright,
-                style = MaterialTheme.typography.labelSmall,
-            )
-        }
         Row(
             Modifier.fillMaxWidth().padding(top = 2.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text("SCORE %08d".format(state.score), fontFamily = mono, color = GameTheme.GoldBright, style = MaterialTheme.typography.bodySmall)
             Text("JUST ${state.just}", fontFamily = mono, color = GameTheme.GoldBright, style = MaterialTheme.typography.bodySmall)
             Text("GREAT ${state.great}", fontFamily = mono, color = GameTheme.InkLight, style = MaterialTheme.typography.bodySmall)
             Text("GOOD ${state.good}", fontFamily = mono, color = GameTheme.InkMuted, style = MaterialTheme.typography.bodySmall)
+            Text("KEEP ${state.keep}", fontFamily = mono, color = GameTheme.InkLight, style = MaterialTheme.typography.bodySmall)
             Text("MISS ${state.miss}", fontFamily = mono, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
 
-/** Centre-of-field score block in the original's layout (section C): YOUR SCORE large in pink
- *  with the combo beneath it. The rival line only exists in dual play, where the upper half's
- *  judgements merge into the same score — so it is omitted entirely (documented simplification). */
+/** Text rows for skins without the corresponding score or combo artwork. */
 @Composable
 private fun ScoreBlock(state: HudState, modifier: Modifier = Modifier) {
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            "%d".format(state.score),
-            style = MaterialTheme.typography.displayMedium,
-            fontFamily = GameSerif,
-            color = Color(0xFFFF6FA8),
-        )
-        Text(
-            "YOUR SCORE",
-            style = MaterialTheme.typography.labelSmall,
-            fontFamily = GameSerif,
-            color = Color(0xCCA04070),
-        )
-        Text(
-            "${state.combo}",
-            style = MaterialTheme.typography.headlineMedium,
-            fontFamily = GameSerif,
-            color = GameTheme.InkLight,
-        )
-        Text(
-            "COMBO",
-            style = MaterialTheme.typography.labelSmall,
-            fontFamily = GameSerif,
-            color = GameTheme.InkMuted,
-        )
+        if (!state.scoreInField) {
+            Text(
+                state.displayScore.toString(),
+                style = MaterialTheme.typography.displayMedium,
+                fontFamily = GameSerif,
+                color = Color(0xFFFF6FA8),
+            )
+            Text(
+                "YOUR SCORE",
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = GameSerif,
+                color = Color(0xCCA04070),
+            )
+        }
+        if (!state.comboInField) {
+            Text(
+                "${state.combo}",
+                style = MaterialTheme.typography.headlineMedium,
+                fontFamily = GameSerif,
+                color = GameTheme.InkLight,
+            )
+            Text(
+                "COMBO",
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = GameSerif,
+                color = GameTheme.InkMuted,
+            )
+        }
     }
 }
 
@@ -636,7 +639,7 @@ private fun ScoreBlock(state: HudState, modifier: Modifier = Modifier) {
  * READY panel in the original's layout (docs/ui-design.md section D): song info plus the
  * per-song options — HI-SPEED stepper and the カラーセレクト (red / random / blue) — with the
  * start button below. Changing an option rewrites the preference and reloads the chart, exactly
- * like the arcade's per-round choice; random resolves once per load inside `resolvePlayerSide`.
+ * like the arcade's per-round choice. PlayColor resolves random once per load.
  */
 @Composable
 private fun ReadyPanel(
@@ -791,7 +794,8 @@ private fun HiSpeedButton(label: String, onStep: (coarse: Boolean) -> Unit) {
 private fun ColorOrb(label: String, color: Color, selected: Boolean, onClick: () -> Unit) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(horizontal = 8.dp),
+        modifier = Modifier.selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 8.dp),
     ) {
         Box(
             Modifier
@@ -817,8 +821,7 @@ private fun ColorOrb(label: String, color: Color, selected: Boolean, onClick: ()
                             androidx.compose.foundation.shape.CircleShape,
                         )
                     }
-                )
-                .clickableOnce(onClick),
+                ),
         )
         Text(
             label,
@@ -828,143 +831,15 @@ private fun ColorOrb(label: String, color: Color, selected: Boolean, onClick: ()
     }
 }
 
-/** Plain clickable without extra ripple config. */
-private fun Modifier.clickableOnce(onClick: () -> Unit): Modifier =
-    this.clickable(onClick = onClick)
-
-@Composable
-private fun ResultCard(
-    state: HudState,
-    modifier: Modifier = Modifier,
-    songId: String = "",
-    difficulty: String = "",
-    sfx: SfxPlayer? = null,
-    onExit: () -> Unit = {},
-) {
-    val context = LocalContext.current
-    // Submit once per card display; `remember` keeps it stable across recomposition.
-    val newRecord = remember(state.score) {
-        if (songId.isNotBlank()) Records.submit(context, songId, difficulty, state.score, state.resultRate) else false
-    }
-    val total = state.total.coerceAtLeast(0)
-    // Self-devised approximation: the arcade achievement formula is unknown. Weight successful
-    // judgements as JUST=3, GREAT=2, GOOD=1, MISS=0 over every object's maximum of 3.
-    val achievement = if (total > 0) {
-        (state.just * 3 + state.great * 2 + state.good).toDouble() / (total * 3) * 100.0
-    } else {
-        0.0
-    }
-    // Self-devised RANK thresholds; the arcade mapping is unknown.
-    val rank = when {
-        achievement >= 95.0 -> "S"
-        achievement >= 80.0 -> "A"
-        achievement >= 60.0 -> "B"
-        else -> "C"
-    }
-    Column(
-        modifier
-            .fillMaxWidth()
-            .goldFrame(corner = 14.dp)
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                // The current gauge never empties, so every run shows CLEAR. FAILED would need
-                // the arcade hard-gauge mode, which is not implemented.
-                Text(
-                    "CLEAR",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontFamily = GameSerif,
-                    color = GameTheme.GoldBright,
-                )
-                if (newRecord) {
-                    Text(
-                        "NEW RECORD",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-            Text(
-                rank,
-                style = MaterialTheme.typography.displayMedium,
-                fontFamily = GameSerif,
-                color = GameTheme.GoldBright,
-            )
-        }
-        OrnamentDivider(Modifier.padding(vertical = 6.dp))
-        ResultRow("SCORE", "%08d".format(state.score))
-        ResultRow("JUST", "${state.just}")
-        ResultRow("GREAT", "${state.great}")
-        ResultRow("GOOD", "${state.good}")
-        ResultRow("KEEP", "${state.keep}")
-        ResultRow("MISS", "${state.miss}", valueColor = MaterialTheme.colorScheme.error)
-        ResultRow("JUST REFLEC", "${state.just}/$total")
-        ResultRow("MAX COMBO", "${state.maxCombo}/$total")
-        ResultRow("ACHIEVEMENT RATE", "%.1f%%".format(achievement))
-        Row(
-            Modifier.padding(top = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            GameSkinButton(
-                label = "Retry",
-                onClick = { sfx?.play("confirm"); RbPlayer.nativeStop(); RbPlayer.nativePlay() },
-                base = uiBitmap("main_decide_bt_base"),
-            )
-            GameSkinButton(
-                label = "Back",
-                onClick = { sfx?.play("back"); RbPlayer.nativeStop(); onExit() },
-                base = uiBitmap("main_decide_bt_base"),
-                emphasized = false,
-            )
-        }
-    }
-}
-
-/** One arcade-style result row: label left, monospace value right, thin gold rule below. */
-@Composable
-private fun ResultRow(label: String, value: String, valueColor: Color = GameTheme.InkLight) {
-    Column {
-        Row(
-            Modifier.fillMaxWidth().padding(vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                label,
-                style = MaterialTheme.typography.bodySmall,
-                fontFamily = GameSerif,
-                color = GameTheme.InkMuted,
-            )
-            Text(
-                value,
-                modifier = Modifier.weight(1f),
-                textAlign = TextAlign.End,
-                style = MaterialTheme.typography.bodyMedium,
-                fontFamily = GameSerif,
-                color = valueColor,
-            )
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(GameTheme.LineGold.copy(alpha = 0.45f)))
-    }
-}
-
-
-
 // ---- judgement text overlay ----
 
-// Playfield logical geometry mirrored from rbviewer-core (`layout.rs` PLAY_W/PLAY_H, arcade
-// judgement line at scene constants). The overlay repeats the renderer's letterbox transform
-// (scale = min(w/PLAY_W, h/PLAY_H), centred) so text lands exactly on the judgement slots.
+// The overlay uses the width-first playfield transform from rbviewer-core/layout.rs.
 private const val PLAY_W = 768f
 private const val PLAY_H = 1360f
-private const val LINE_LOCAL_Y = 1098f
-private const val FLASH_MS = 460
 
 /**
- * Flashes the judgement grade text at the three slots of the local judgement line, plus the
- * persistent KEEP captions of active holds. Colours/animation are hand-authored approximations
- * in the parchment-gold visual language — the original's exact text sprites are not reproduced.
+ * Draws the text fallback for grades missing from the imported animation pack, plus the
+ * persistent KEEP captions of active holds. The native snapshot supplies the live slots.
  *
  * User-tuned geometry: captions sit inside the zone between the judgement line and the
  * judgement-point rings, centred at `posPercent` of the way from the line toward the ring line
@@ -976,7 +851,7 @@ private fun JudgementOverlay(
     keeps: List<KeepCaption>,
     sizePercent: Int,
     posPercent: Int,
-    onDone: (JudgementFlash) -> Unit,
+    frame: Int,
 ) {
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         val w = constraints.maxWidth.toFloat()
@@ -1070,25 +945,15 @@ private fun JudgementOverlay(
             }
             flashes.forEach { flash ->
                 key(flash.key) {
-                    val anim = remember { androidx.compose.animation.core.Animatable(0f) }
-                    LaunchedEffect(Unit) {
-                        anim.animateTo(
-                            targetValue = 1f,
-                            animationSpec = androidx.compose.animation.core.tween(
-                                durationMillis = FLASH_MS,
-                                easing = androidx.compose.animation.core.LinearOutSlowInEasing,
-                            ),
-                        )
-                        onDone(flash)
-                    }
-                    val progress = anim.value
-                    // Pop alpha in fast, hold, fade out in the last third. No upward drift:
-                    // a moving caption cannot keep equal margins inside the zone.
+                    val age = (frame - flash.frame).coerceIn(0, 29)
+                    val progress = age / 30f
                     val alpha = when {
+                        // gmparts/judge_miss reaches full opacity on the fifth displayed frame.
+                        flash.grade == "MISS" -> (0.1f + age * 0.225f).coerceAtMost(1f)
                         progress < 0.15f -> progress / 0.15f
                         progress < 0.66f -> 1f
-                        else -> 1f - (progress - 0.66f) / 0.34f
-                    }.coerceIn(0f, 1f)
+                        else -> (1f - progress) / 0.34f
+                    }
                     caption(
                         text = flash.grade,
                         color = judgementColor(flash.grade),
@@ -1110,6 +975,7 @@ private fun judgementColor(grade: String): Color = when (grade) {
     // Approximation: the arcade's KEEP reads yellow-green on video captures; tuned into the
     // parchment palette here.
     "KEEP" -> Color(0xFFB8E36B)
+    "MISS" -> Color(0xFFE5B5FF)
     else -> Color(0xFFE35B5B)
 }
 

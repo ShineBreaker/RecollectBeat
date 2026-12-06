@@ -301,6 +301,37 @@ object Records {
     fun bestRate(context: Context, songId: String, diff: String): Int? =
         prefs(context).getInt("${key(songId, diff)}:rate", -1).takeIf { it in 0..10_000 }
 
+    internal data class Skill(val chart: Int?, val total: Int, val chartUp: Boolean, val totalUp: Boolean)
+
+    /** 0x1008c840 retains twenty Reflesia and thirty legacy chart results. */
+    @Synchronized
+    internal fun skill(context: Context, song: SongEntry, diff: String, state: HudState): Skill {
+        val skillPrefs = context.getSharedPreferences("skill_points", Context.MODE_PRIVATE)
+        val current = song.version == 6
+        val key = "${if (current) "current" else "legacy"}:${key(song.id, diff)}"
+        val recordPrefs = prefs(context)
+        val comboKey = "${key(song.id, diff)}:combo"
+        val combo = maxOf(state.maxCombo, recordPrefs.getInt(comboKey, 0))
+        recordPrefs.edit().putInt(comboKey, combo).apply()
+        val before = skillPrefs.all.mapNotNull { (k, v) -> (v as? Int)?.let { k to it } }.toMap()
+        fun total(values: Map<String, Int>): Int {
+            val (new, old) = values.entries.partition { it.key.startsWith("current:") }
+            return new.map { it.value }.sortedDescending().take(20).sum() +
+                old.map { it.value }.sortedDescending().take(30).sum()
+        }
+        val previous = total(before)
+        val coefficient = song.skillCoefficients[diff]?.takeIf { it in 1..65535 }
+        val targets = state.collection?.total?.let { it.getOrNull(state.resultSide) ?: it.sum() }
+        if (coefficient == null || targets == null) return Skill(null, previous, false, false)
+        val value = RbPlayer.nativeSkillTenths(coefficient, maxOf(state.score, bestScore(context, song.id, diff) ?: 0),
+            combo, state.judgementUnits, targets, state.reflecLimit)
+        val prior = before[key] ?: 0
+        val best = maxOf(prior, value)
+        val sum = total(before + (key to best))
+        if (best > prior) skillPrefs.edit().putInt(key, best).apply()
+        return Skill(best, sum, best > prior, sum > previous)
+    }
+
     /** 0x1015f3e0 updates the two records independently. Only the score gain
      * drives NEW RECORD (0x100f6890). Old score-only records acquire a rate on replay. */
     @Synchronized

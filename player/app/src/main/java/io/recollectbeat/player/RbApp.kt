@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
 internal object MenuMovies {
+    var resultLayouts by androidx.compose.runtime.mutableStateOf(emptyMap<String, ScorePanelTrack>())
     var cardMovies by androidx.compose.runtime.mutableStateOf(List(5) { false })
     var cardLight by androidx.compose.runtime.mutableStateOf(emptyList<CardLight>())
     var cardTouch by androidx.compose.runtime.mutableStateOf(emptyList<CardPose>())
@@ -55,6 +56,8 @@ fun installSkin(context: android.content.Context): String {
             val pose = frames.getJSONArray(i)
             CardPose(pose.getDouble(0).toFloat(), pose.getDouble(1).toFloat(), pose.getDouble(2).toFloat())
         }
+        val layouts = report.getJSONObject("result_layouts")
+        MenuMovies.resultLayouts = layouts.keys().asSequence().associateWith { ScorePanelTrack(layouts.getJSONObject(it)) }
         report.remove("result_layouts")
         report.remove("card_touch")
     }
