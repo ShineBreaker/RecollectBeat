@@ -178,6 +178,8 @@ Android 皮肤 ZIP 可放入 `anim/music.anim.json` 和 `anim/textures/music/*.p
 
 Android 普通选曲还可按难度替换 `music/card_base_{b,m,h,wh}`。静态皮肤的 `card_base_light` 为 326×156，内置金边以自绘 SVG 生成。等级贴图 `main_difas_*_00` 对应 Lv.1，后续顺序递增。
 
+技能率显示（K194）额外使用两组字形与两张按钮牌：`main_skillas_a_{b,m,h,wh}_00…09`（36×32，系数小于 10 的整幅字形）、`main_skillas_b_{b,m,h,wh}_00…09`（20×32，两位数拆位用）以及 `main_change_bt_00`（紫，等级模式下显示）/`main_change_bt_01`（绿，系数模式下显示）。曲卡数字在原版里绑定 `matching` 档案的 `match_card_difas_*`/`match_skillas_*`，导出档案只有占位字形；皮肤可提供真替换，缺图时客户端回落到 `main_*` 字形。内置 SVG 按原版纹理重测绘制：细衬线斜体白填充加家族色描边，等级字填充高约 24px、描边后总高约 28–30px；描边色 BASIC `#005000`、MEDIUM `#804000`、HARD `#501000`、WHITE HARD `#800090`。
+
 难度球在选曲和结算分别从 `anim/textures/music/` 与 `anim/textures/result/` 读取底图 `main_dif_base_*`、标题 `main_dif_title_*` 和每个难度的 16 张等级图。导出器在两包中各补齐这 72 张程序换绑的纹理。静态皮肤可提供 `time_eff_00.png` 至 `time_eff_55.png`。应用自带的 `difficulty_light.png` 由 `player/scripts/difficulty-light.py` 独立绘制，以同样的帧长和混合方式近似原版光纹。完整片段的定位和层序见[动画格式](anim-format.md)。
 
 单张静态光效帧也可独立替换。例如，只在 `ui/` 放入 `time_eff_43.png`，选曲和结算都会在每个周期的第 86、87 步使用它。某个界面的动画纹理目录有同名图片时优先使用该目录的版本。其余步数继续播放内置光纹，或皮肤提供的整张 `ui/difficulty_light.png`。

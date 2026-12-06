@@ -448,6 +448,8 @@ fun SelectScreen(
 
     var detailBpm by remember { mutableStateOf<Int?>(null) }
     var bpmLoading by remember { mutableStateOf(false) }
+    // K194. The detail panel's coefficient/level toggle is a browse-time display mode.
+    var skillRateMode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(browseSong?.dir?.absolutePath, browseDiff) {
         detailBpm = null
         val song = browseSong
@@ -574,6 +576,8 @@ fun SelectScreen(
                     song = browseSong,
                     diff = browseDiff,
                     bpmText = bpmText,
+                    skillRateMode = skillRateMode,
+                    onToggleSkillRate = { sfx?.play("cycle"); skillRateMode = !skillRateMode },
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
@@ -624,6 +628,7 @@ fun SelectScreen(
                                 dual = settings.dualPlay,
                                 cardOrigin = cardOrigin,
                                 browseDiff = if (browse?.first == song.id) browseDiff else null,
+                                skillMode = skillRateMode,
                                 onClick = {
                                     val next = cycleBrowseDiff(song, browse, lastDecidedDiff)
                                     if (next != null) {
@@ -1217,6 +1222,8 @@ private fun DetailPanel(
     song: SongEntry?,
     diff: String?,
     bpmText: String,
+    skillRateMode: Boolean = false,
+    onToggleSkillRate: () -> Unit = {},
     modifier: Modifier = Modifier,
     onSelect: (String) -> Unit,
     onCycle: () -> Unit,
@@ -1346,7 +1353,7 @@ private fun DetailPanel(
         Box(Modifier.offset(x = w * 0.352f, y = h * 0.596f)
             .width(w * 0.296f).height(h * 0.36f)
             .clickable(enabled = song != null, onClick = onCycle))
-        DifficultySlots(song, diff, w / 752, onSelect)
+        DifficultySlots(song, diff, w / 752, skillRateMode, onToggleSkillRate, onSelect)
         // DECIDE: right 2%, bottom 5%, width 28.5%, height 29.6%.
         Box(
             Modifier
@@ -1388,6 +1395,17 @@ internal fun levelGlyph(diff: String, level: Int?, archive: String = "music"): I
         uiBitmap("main_difas_${difficultyFamily(diff)}_${"%02d".format(java.util.Locale.ROOT, it - 1)}", archive)
     }
 
+/** K194, 0x101212c0/0x1010e130. Coefficient digits bind `main_skillas_<a|b>_<family>_<digit>`
+ * on the panel and `match_skillas_*` on the cards; the exported archives only carry the
+ * placeholder glyphs, so a missing match texture falls back to the main one either way.
+ * `a` is the wide single-digit sprite of main_difas, `b` the narrow pair digit. */
+@Composable
+internal fun skillGlyph(diff: String, wide: Char, digit: Int, archive: String = "music"): ImageBitmap? =
+    digit.takeIf { it in 0..9 }?.let {
+        val suffix = "${wide}_${difficultyFamily(diff)}_${"%02d".format(java.util.Locale.ROOT, it)}"
+        uiBitmap("match_skillas_$suffix", "matching") ?: uiBitmap("main_skillas_$suffix", archive)
+    }
+
 /** Line style for text inside the bitmap frames: CJK fonts carry ascent/descent padding far
  * taller than the glyphs, so a frame-height box centers the padded line and the visible ink
  * slides to the bottom edge. Removing font padding and pinning the line height makes
@@ -1415,6 +1433,7 @@ private fun SongCard(
     dual: Boolean,
     cardOrigin: Long,
     browseDiff: String?,
+    skillMode: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1424,7 +1443,20 @@ private fun SongCard(
     val rank = remember(song.id, orbDiff) {
         Records.bestRate(context, song.id, orbDiff)?.let(RbPlayer::nativeRankIndex)
     }
-    val digits = levelGlyph(orbDiff, song.levels[orbDiff])
+    // K194 / FUN_1010e130: unlike the panel orbs the card digits do not roll — the toggle
+    // instantly rebinds level glyphs to coefficient glyphs. A song without a valid
+    // coefficient hides the digits exactly like a negative counter target.
+    val coefficient = if (skillMode) song.skillCoefficients[orbDiff]?.coerceIn(1, 99) else null
+    val singleDigit = when {
+        skillMode -> if (coefficient != null && coefficient < 10) skillGlyph(orbDiff, 'a', coefficient) else null
+        else -> levelGlyph(orbDiff, song.levels[orbDiff])
+    }
+    val tensDigit = if (skillMode && coefficient != null && coefficient >= 10) {
+        skillGlyph(orbDiff, 'b', coefficient / 10 % 10)
+    } else null
+    val unitsDigit = if (skillMode && coefficient != null && coefficient >= 10) {
+        skillGlyph(orbDiff, 'b', coefficient % 10)
+    } else null
     var touches by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     BoxWithConstraints(
         modifier
@@ -1549,14 +1581,43 @@ private fun SongCard(
                 modifier = Modifier.fillMaxSize(),
                 dimWhenInactive = false,
             )
-            if (digits != null) {
+            // music/card keeps the 36x32 main_difas quad centred in the 52px orb base; the
+            // two-digit coefficient pair shifts 9px left and 8px right of centre (K194).
+            if (singleDigit != null) {
                 Image(
-                    bitmap = digits,
+                    bitmap = singleDigit,
                     contentDescription = null,
-                    modifier = Modifier.fillMaxHeight(0.4f).aspectRatio(36f / 32f),
+                    modifier = Modifier.fillMaxHeight(32f / 52f).aspectRatio(36f / 32f),
                     contentScale = ContentScale.Fit,
                     colorFilter = digitTint(orbDiff),
                 )
+            }
+            if (tensDigit != null && unitsDigit != null) {
+                // Digit quads are 20x32 like the panel pair; inside the orb the tens glyph
+                // centre sits 9/52 of the orb width left of centre, the units 8/52 right.
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val orbW = maxWidth
+                    Image(
+                        bitmap = tensDigit,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .offset(x = -orbW * (9f / 52f))
+                            .fillMaxHeight(32f / 52f)
+                            .aspectRatio(20f / 32f),
+                        contentScale = ContentScale.Fit,
+                    )
+                    Image(
+                        bitmap = unitsDigit,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .offset(x = orbW * (8f / 52f))
+                            .fillMaxHeight(32f / 52f)
+                            .aspectRatio(20f / 32f),
+                        contentScale = ContentScale.Fit,
+                    )
+                }
             }
         }
 

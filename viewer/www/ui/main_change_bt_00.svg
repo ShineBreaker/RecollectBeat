@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="102" height="20" viewBox="0 0 102 20">
+  <defs>
+    <linearGradient id="plate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f8e8c8"/><stop offset=".5" stop-color="#eed9ac"/>
+      <stop offset="1" stop-color="#d9bd83"/></linearGradient>
+  </defs>
+  <rect x="0.6" y="0.6" width="100.8" height="18.8" rx="3.4" fill="url(#plate)" stroke="#7a5c1e" stroke-width="1.2"/>
+  <rect x="2.2" y="2.2" width="97.6" height="15.6" rx="2.2" fill="none" stroke="#fff5dd" stroke-width="0.7" opacity="0.9"/>
+  <g transform="translate(51,10.2) scale(0.72,1) translate(-51,-10.2)">
+    <text x="51" y="10.2" text-anchor="middle" dominant-baseline="central"
+      font-family="'Noto Serif CJK JP','Noto Serif JP',serif" font-weight="bold" font-size="12"
+      fill="#b028c8" stroke="#ffffff" stroke-width="2.4" paint-order="stroke">スキルレート表示へ切替</text>
+    <text x="51" y="10.2" text-anchor="middle" dominant-baseline="central"
+      font-family="'Noto Serif CJK JP','Noto Serif JP',serif" font-weight="bold" font-size="12"
+      fill="#b028c8">スキルレート表示へ切替</text>
+  </g>
+</svg>

@@ -169,6 +169,22 @@
       "bytes": 51571
     },
     {
+      "source_svg": "viewer/www/ui/main_change_bt_00.svg",
+      "output": "player/app/src/main/assets/ui/main_change_bt_00.png",
+      "raster_width": 204,
+      "raster_height": 40,
+      "sha256": "76ff93dd9fc95cd189cfa6a3d038bdfde9f6eb75b25cc338b285986f1c2195e6",
+      "bytes": 10341
+    },
+    {
+      "source_svg": "viewer/www/ui/main_change_bt_01.svg",
+      "output": "player/app/src/main/assets/ui/main_change_bt_01.png",
+      "raster_width": 204,
+      "raster_height": 40,
+      "sha256": "12bc25da184852271d064c812c1c7ad023cf5e1091a7a4217c1b9825b41f6f31",
+      "bytes": 8613
+    },
+    {
       "source_svg": "viewer/www/ui/main_decide_bt_base.svg",
       "output": "player/app/src/main/assets/ui/main_decide_bt_base.png",
       "raster_width": 460,
@@ -285,512 +301,512 @@
       "output": "player/app/src/main/assets/ui/main_difas_b_00.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "256a9a3306f6f43e8f409b5cf540a99451a050c31d64fdcf8e9dab26bd2e7d7c",
-      "bytes": 1262
+      "sha256": "e16bec51480365aae7a04cdd68a831f19ab72fc49bd4d3f1ae289a52201de64a",
+      "bytes": 1521
     },
     {
       "source_svg": "viewer/www/ui/main_difas_b_01.svg",
       "output": "player/app/src/main/assets/ui/main_difas_b_01.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "61b1673a22a26be3328214154b68f23fa2061e77a9ffb4300f7ec5dd5c650ea8",
-      "bytes": 2123
+      "sha256": "c380543e3c1628ba156d467f9baf26bc039b46b85f6a19205715dfdc4822f34f",
+      "bytes": 2911
     },
     {
       "source_svg": "viewer/www/ui/main_difas_b_02.svg",
       "output": "player/app/src/main/assets/ui/main_difas_b_02.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "1d2b06be8f6614c93fe6585e134d2dc083a009d6099eda49d0773931b95bc93e",
-      "bytes": 2335
+      "sha256": "57085bff16bc13aff7d45add611162aeea8274eda04beb7fc79e0075840c15d4",
+      "bytes": 3203
     },
     {
       "source_svg": "viewer/www/ui/main_difas_b_03.svg",
       "output": "player/app/src/main/assets/ui/main_difas_b_03.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "7ec0f4fcb1f61732fdfc28f326043f3fe78c4916623a2f4b0c6f38e4407bb36f",
-      "bytes": 1747
+      "sha256": "09bcbcf0fe51b97b4142f29f3ba5eedd3081d1fa18f758e689847096ce78d330",
+      "bytes": 2341
     },
     {
       "source_svg": "viewer/www/ui/main_difas_b_04.svg",
       "output": "player/app/src/main/assets/ui/main_difas_b_04.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "8e840fe57cdbc11a09494ef79306212d10430a58627bee44b112930e7e7b8729",
-      "bytes": 2105
+      "sha256": "477a3ac84b6e142fd8ef6be614448e679be1dfcd20a35ed5666b83eb929c91f6",
+      "bytes": 2718
     },
     {
       "source_svg": "viewer/www/ui/main_difas_b_05.svg",
       "output": "player/app/src/main/assets/ui/main_difas_b_05.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "21400a002aa113d02eca8f5a43d6bbbdab7523f2959b7a73fd48128fef4c31c5",
-      "bytes": 2468
+      "sha256": "01bd3bbacba319abf92dba92ad9b0ab90b6f178a0d285929d56c54ca206ceee5",
+      "bytes": 3270
     },
     {
       "source_svg": "viewer/www/ui/main_difas_b_06.svg",
       "output": "player/app/src/main/assets/ui/main_difas_b_06.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "115ce4241fbcb8a1b07bf7526ee79e3ce2eeaad5f1314f90ebf40a44a81bd9f4",
-      "bytes": 1605
+      "sha256": "1562354c3b33ee1049ea7b50b7a34288056ebfe62daa52bec14e0dd4cb71d71e",
+      "bytes": 2134
     },
     {
       "source_svg": "viewer/www/ui/main_difas_b_07.svg",
       "output": "player/app/src/main/assets/ui/main_difas_b_07.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "6a8f932bab0de80ebcbda609369736ffdf4c820d54cce30bbf5232a38fc079a9",
-      "bytes": 2371
+      "sha256": "745fdc49d153d9012d4c7eda17d934752ec0aa6f7892e708c880c405aca3d936",
+      "bytes": 3506
     },
     {
       "source_svg": "viewer/www/ui/main_difas_b_08.svg",
       "output": "player/app/src/main/assets/ui/main_difas_b_08.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "f57bf9b8d0b57f543d764dd234a5abd309f40702f7ca35a214e7fd77adf505f7",
-      "bytes": 2453
+      "sha256": "d82a1f72c24c1a219d265556603d804f798fe97cdd10bfe173eda6f6dcf56ece",
+      "bytes": 3324
     },
     {
       "source_svg": "viewer/www/ui/main_difas_b_09.svg",
       "output": "player/app/src/main/assets/ui/main_difas_b_09.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "d16517315720890a0ab2107ebc80e3bddafc9b4994b9d38af33e97320b0708b2",
-      "bytes": 3178
+      "sha256": "95734a00bb92940fc31f14211556ab4fbd32646ba2751fdc495eb427dba3fd53",
+      "bytes": 3836
     },
     {
       "source_svg": "viewer/www/ui/main_difas_b_10.svg",
       "output": "player/app/src/main/assets/ui/main_difas_b_10.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "8f0f31847e7eafd29552ff8da72de1d01470c721f592828a06881a653933baa8",
-      "bytes": 2181
+      "sha256": "df3b1366d753ce50d0a2bfe6ac8fc09973f1ef27eae61187f71ecf24ea4ffb60",
+      "bytes": 2657
     },
     {
       "source_svg": "viewer/www/ui/main_difas_b_11.svg",
       "output": "player/app/src/main/assets/ui/main_difas_b_11.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "0b8f09dfc1a299c08f58d2139c7ac20a74be95b22721040c7608c1c200bdeaec",
-      "bytes": 3195
+      "sha256": "671d8bc7623a5b1e04afbc72cbde2cc946de564d8c8c4c33f61fa042d35a4e80",
+      "bytes": 3809
     },
     {
       "source_svg": "viewer/www/ui/main_difas_b_12.svg",
       "output": "player/app/src/main/assets/ui/main_difas_b_12.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "153fa179041f942fc516c2390dd843cf427aefa42637da66bb04cdfa6d88967b",
-      "bytes": 3359
+      "sha256": "f061bb993fc904f2a1fdbabf99946cd0070b911361d76caed973065bbdd8a756",
+      "bytes": 4142
     },
     {
       "source_svg": "viewer/www/ui/main_difas_b_13.svg",
       "output": "player/app/src/main/assets/ui/main_difas_b_13.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "8e06c752ec17dbdb57cc3fee9d0788241874b80ebda6c9379fe5022c18bfc3d7",
-      "bytes": 2602
+      "sha256": "f94df852a9dd06b57c89e7e2ea8f214c2bd346392177df0516e1fb2aab54d81d",
+      "bytes": 3249
     },
     {
       "source_svg": "viewer/www/ui/main_difas_b_14.svg",
       "output": "player/app/src/main/assets/ui/main_difas_b_14.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "d10855561065abaf080ba1a7d30634ffdd9192314c766e38961950c647d12ea3",
-      "bytes": 2995
+      "sha256": "52a60995412b09a83906c357a128d64395d688a2f57ddb98da147f5fca0276a3",
+      "bytes": 3710
     },
     {
       "source_svg": "viewer/www/ui/main_difas_b_15.svg",
       "output": "player/app/src/main/assets/ui/main_difas_b_15.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "1b0bf858992cfee04fd3fd17f05c7af39ab9e7e5d34906cde546903bbb6cc63c",
-      "bytes": 3400
+      "sha256": "3d163984820163ed4f51ea38b4cc6d17dd57596c7df0ec61549a59ac8c23bcbb",
+      "bytes": 4166
     },
     {
       "source_svg": "viewer/www/ui/main_difas_h_00.svg",
       "output": "player/app/src/main/assets/ui/main_difas_h_00.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "c782401ce451b4f043e75be3400afc761ce57f8e407bae0788b52e16e89187f7",
-      "bytes": 1240
+      "sha256": "6a1e853ab8f5a731321f45cc2352b9889b5ca6c0c33ecad110ed07135caf8fc7",
+      "bytes": 1660
     },
     {
       "source_svg": "viewer/www/ui/main_difas_h_01.svg",
       "output": "player/app/src/main/assets/ui/main_difas_h_01.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "f49643ca19d60f8f7e57e8d131dc563e1ae15ac201753f7beeac36568017cf9d",
-      "bytes": 2032
+      "sha256": "685dab7e3caca21f63320779f7fc2f2c938d952c538459162fd7e4a72eeda663",
+      "bytes": 3096
     },
     {
       "source_svg": "viewer/www/ui/main_difas_h_02.svg",
       "output": "player/app/src/main/assets/ui/main_difas_h_02.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "b477e62da254e69c18bc620153742d29ef0ffb9161c2c998feb687bbdb5ced87",
-      "bytes": 2228
+      "sha256": "82e2eb30719bba3436bdbd0035b0374daae3dbbaff522a51fd4b78d759c4f69b",
+      "bytes": 3438
     },
     {
       "source_svg": "viewer/www/ui/main_difas_h_03.svg",
       "output": "player/app/src/main/assets/ui/main_difas_h_03.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "cae6d4bc30ce5fad5c075feed14bed465eed993de394369108d602b266b73231",
-      "bytes": 1689
+      "sha256": "5c875f4488f63d4a40e83e455e44eaf0917fa60634036346fed42a0a61ffb007",
+      "bytes": 2460
     },
     {
       "source_svg": "viewer/www/ui/main_difas_h_04.svg",
       "output": "player/app/src/main/assets/ui/main_difas_h_04.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "c69e66909b4756e7ad33739784166abd14d6fc23c60ad262aef458954c12e771",
-      "bytes": 2040
+      "sha256": "7aa90b0f792ec3da287dcec0abe61747cb8514c085edbe070eb8e0ea6a126fec",
+      "bytes": 2918
     },
     {
       "source_svg": "viewer/www/ui/main_difas_h_05.svg",
       "output": "player/app/src/main/assets/ui/main_difas_h_05.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "ad134f6fd0abae44bab1d99219e05e39fe24a893f31165b6783f1ef7b1446a53",
-      "bytes": 2301
+      "sha256": "2c2c886e0ab6cac031957f252e1b1e8929adb967f746d70b717e95c9bd2caf4c",
+      "bytes": 3524
     },
     {
       "source_svg": "viewer/www/ui/main_difas_h_06.svg",
       "output": "player/app/src/main/assets/ui/main_difas_h_06.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "4d3df1cc669146e6b27f69bd637722d6b978c2bda496e0a27ae916ec01f90ad7",
-      "bytes": 1545
+      "sha256": "50f665096cf92fc1f8dc7e2ddc5bcb9f3af7219fcac62fe5897bc871c56b2376",
+      "bytes": 2279
     },
     {
       "source_svg": "viewer/www/ui/main_difas_h_07.svg",
       "output": "player/app/src/main/assets/ui/main_difas_h_07.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "a548e191ca4fb1b635361b25339dc1052e779f745949c96d9518478c9790d302",
-      "bytes": 2271
+      "sha256": "b9e94f4fa5c7a5b96cd79081304d4ae070d04282233edc1bee4a5285bbdbd2fe",
+      "bytes": 3770
     },
     {
       "source_svg": "viewer/www/ui/main_difas_h_08.svg",
       "output": "player/app/src/main/assets/ui/main_difas_h_08.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "2f810fc54aca4e644ca1a00d84f52ea6f4e02c8b98422a1ce2e69e217a66b286",
-      "bytes": 2329
+      "sha256": "0f76660133ca1f4493a3f93a4b697597af075ffe7db047d0ad15a5b74146c652",
+      "bytes": 3565
     },
     {
       "source_svg": "viewer/www/ui/main_difas_h_09.svg",
       "output": "player/app/src/main/assets/ui/main_difas_h_09.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "7a93ba2a959143d038bbf003a209ba502127f705f6c81ef32dc7214e053a8b0a",
-      "bytes": 3088
+      "sha256": "8e2523c1d0b590dfc6fe5df42d857953a60b691dc08a6ded0668f89e16d7a71f",
+      "bytes": 4136
     },
     {
       "source_svg": "viewer/www/ui/main_difas_h_10.svg",
       "output": "player/app/src/main/assets/ui/main_difas_h_10.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "fc21d68610693bf7c3a88e622cef61616e9f74faee1841fe27cc1fa424bcfd0a",
-      "bytes": 2162
+      "sha256": "bb90ee101792bae88d4ee9eb9ae53f5d69025903344efcb6e00e3a48fdba387e",
+      "bytes": 2936
     },
     {
       "source_svg": "viewer/www/ui/main_difas_h_11.svg",
       "output": "player/app/src/main/assets/ui/main_difas_h_11.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "aae8746f4aeada64e0a5497b80eddceeff1236de0f922141b9e73e8802e08420",
-      "bytes": 3147
+      "sha256": "2e8fb2a1bec9ec797e8bdf0455cb56fdd5ee878a75fc264755d04b4450d2fe12",
+      "bytes": 4084
     },
     {
       "source_svg": "viewer/www/ui/main_difas_h_12.svg",
       "output": "player/app/src/main/assets/ui/main_difas_h_12.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "847ad15307ddd306e5fba2f0ebe3006ca3fe80eccfa2b745d7fd3a7a2c050bde",
-      "bytes": 3311
+      "sha256": "368566c6ba9ae191f0b74269af638eb6791884bae6add320b3a200d229d3993d",
+      "bytes": 4464
     },
     {
       "source_svg": "viewer/www/ui/main_difas_h_13.svg",
       "output": "player/app/src/main/assets/ui/main_difas_h_13.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "3919ff9e1b742751f1c1e2ce6a67c71003d20a53da52ee83364a7e632287f531",
-      "bytes": 2521
+      "sha256": "5d207c369753277d7d829f2a3b4f40c2454b2dd8f3471dd4ce57aa1ef497af5e",
+      "bytes": 3514
     },
     {
       "source_svg": "viewer/www/ui/main_difas_h_14.svg",
       "output": "player/app/src/main/assets/ui/main_difas_h_14.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "c2ee8588244342a94c88249f4af77f6d681df8a26b14508b710aac9c17c5bc1a",
-      "bytes": 2924
+      "sha256": "c57179633c4b560494d9236e9e2054dc62aac34d58b1f58745f382263ad3f9fb",
+      "bytes": 3980
     },
     {
       "source_svg": "viewer/www/ui/main_difas_h_15.svg",
       "output": "player/app/src/main/assets/ui/main_difas_h_15.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "0dd356cd35caf71307fd5c6f46998bebef916d1966cc84aa0e9dd7e363751246",
-      "bytes": 3320
+      "sha256": "eb5af53b29eccdddb16d41af670f39be219893d602943c86a5e634501c4433d8",
+      "bytes": 4442
     },
     {
       "source_svg": "viewer/www/ui/main_difas_m_00.svg",
       "output": "player/app/src/main/assets/ui/main_difas_m_00.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "c99f234180ba0a9100d5d03cff1b13733c317c38a76d17b0a10bddecc556f1a3",
-      "bytes": 1253
+      "sha256": "c6acf7b3bc5a53a1cb75ec4ce5c6956595d4c0e46588027c68062ca0e65c2dcb",
+      "bytes": 1551
     },
     {
       "source_svg": "viewer/www/ui/main_difas_m_01.svg",
       "output": "player/app/src/main/assets/ui/main_difas_m_01.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "004f3b60216e7955a1d0816e12e6b6a2d8831f58a99691f893160d7aad927bcb",
-      "bytes": 2157
+      "sha256": "793fe38066283cdec4c6c45c32abc8aec2207dc26cedc391f61e3a849e472b37",
+      "bytes": 3075
     },
     {
       "source_svg": "viewer/www/ui/main_difas_m_02.svg",
       "output": "player/app/src/main/assets/ui/main_difas_m_02.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "6ff67fcca56d60ca9343e7f6a71ea24d94561d07b70f32a5b36d36842ef05202",
-      "bytes": 2348
+      "sha256": "dd3f68bd20ba365949b8069db540ffe421f1446f2ae8ef9d793ec8e5a6156830",
+      "bytes": 3405
     },
     {
       "source_svg": "viewer/www/ui/main_difas_m_03.svg",
       "output": "player/app/src/main/assets/ui/main_difas_m_03.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "46e6215165e7f5d5a3575260e972aba29892aa4f021524439253a4347372a0b2",
-      "bytes": 1713
+      "sha256": "790f20d2924b910c352c4f2fe3819aa7bc67a56708a64643e449724803cd63c6",
+      "bytes": 2372
     },
     {
       "source_svg": "viewer/www/ui/main_difas_m_04.svg",
       "output": "player/app/src/main/assets/ui/main_difas_m_04.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "15b5616b1a550d60ededb957f3329d972fb412741b078aede12181a031c287da",
-      "bytes": 2110
+      "sha256": "f6c1f8039e3f36331cb96ec33492bedf972a4ce68a9737ef0ebbc9b7aaf653f1",
+      "bytes": 2893
     },
     {
       "source_svg": "viewer/www/ui/main_difas_m_05.svg",
       "output": "player/app/src/main/assets/ui/main_difas_m_05.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "baa0be1772ebc7c65a8a0e5c9be4c21019ee5f25879e8fd5008950079beaee83",
-      "bytes": 2427
+      "sha256": "7ee588369674ab834cfa7a2cd94524fd6e4607b1a8b17f0fe3c105e881fb31bf",
+      "bytes": 3453
     },
     {
       "source_svg": "viewer/www/ui/main_difas_m_06.svg",
       "output": "player/app/src/main/assets/ui/main_difas_m_06.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "aa07392ea05c0bbfd79fbdde577ef0f6479bbc8d1842212a36ac68e6457c7f16",
-      "bytes": 1625
+      "sha256": "4b0cb0e9d9b1a18be70c8c4fe3808234a30219ba2514b5bbde104c629fe1d6a7",
+      "bytes": 2236
     },
     {
       "source_svg": "viewer/www/ui/main_difas_m_07.svg",
       "output": "player/app/src/main/assets/ui/main_difas_m_07.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "fccc39408efccbcfc0ea68fc988635beab6a955696308c9eaa11df170b152c43",
-      "bytes": 2405
+      "sha256": "0ab378d17b2bef58b30f677116a62dd0c311b01ee1ad28b80da2c14e13ff3d5f",
+      "bytes": 3729
     },
     {
       "source_svg": "viewer/www/ui/main_difas_m_08.svg",
       "output": "player/app/src/main/assets/ui/main_difas_m_08.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "aa81a91f55305be45a0ad99f655e1cad65e70bbc02bd0cc63d602e26e0578505",
-      "bytes": 2436
+      "sha256": "a40395689628f15bb39582da0ee636aa5f21d3e135e6b830487f71de3a0caeab",
+      "bytes": 3498
     },
     {
       "source_svg": "viewer/www/ui/main_difas_m_09.svg",
       "output": "player/app/src/main/assets/ui/main_difas_m_09.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "40d615e35bc175820688676bff3758c09bd5bb99c610c358b904c6d31c12c207",
-      "bytes": 3200
+      "sha256": "83b13a3457f1c41dcfc5758d3a39db9f836c86c4d3a8de7423eb3dd649240200",
+      "bytes": 4051
     },
     {
       "source_svg": "viewer/www/ui/main_difas_m_10.svg",
       "output": "player/app/src/main/assets/ui/main_difas_m_10.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "dee7d056bceca55f2527f96f541200724b70c054ea4924739933595fce3882c0",
-      "bytes": 2169
+      "sha256": "36bb2e84c368865f2c0eb3f96a34e553dcfd4454d16a6fba049bf22c969fe2b7",
+      "bytes": 2823
     },
     {
       "source_svg": "viewer/www/ui/main_difas_m_11.svg",
       "output": "player/app/src/main/assets/ui/main_difas_m_11.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "433d484a842c092c5f12bc177bbf45255e651a0ecf3fc6d0e9f788c76a483d72",
-      "bytes": 3173
+      "sha256": "72e8f447739e590006b9b9094c37498df5faefb042589ebdc5f0e10dc1bb650d",
+      "bytes": 3986
     },
     {
       "source_svg": "viewer/www/ui/main_difas_m_12.svg",
       "output": "player/app/src/main/assets/ui/main_difas_m_12.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "1e1abe524d36096d6ec4466da4b3933e332ec92390f8355e352ee0b8a70df432",
-      "bytes": 3357
+      "sha256": "59105977ed2a0933c2b450564075008800003d2922ab438ff7268e36984c6284",
+      "bytes": 4332
     },
     {
       "source_svg": "viewer/www/ui/main_difas_m_13.svg",
       "output": "player/app/src/main/assets/ui/main_difas_m_13.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "da7499186d48f4c4192cd31285cfcc4f0bda3cc524381dadfed41399b5e1565d",
-      "bytes": 2592
+      "sha256": "912d611700a78466df8438cf9768f3d87b5acf85f52d4ee8c12e6a7563574d79",
+      "bytes": 3434
     },
     {
       "source_svg": "viewer/www/ui/main_difas_m_14.svg",
       "output": "player/app/src/main/assets/ui/main_difas_m_14.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "f5acd02a9dd131e50c66b82169c9f7e7431403ab9591971766af7e5160f50541",
-      "bytes": 2961
+      "sha256": "c7fcb424fd8ee768505457c327935460a1a8e77dd55b816f92103bdb2ffea7b8",
+      "bytes": 3902
     },
     {
       "source_svg": "viewer/www/ui/main_difas_m_15.svg",
       "output": "player/app/src/main/assets/ui/main_difas_m_15.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "93839b19d098c21bbcff8c04004ce5ea89b574cf26c3341eee204ff130ff975d",
-      "bytes": 3402
+      "sha256": "0c416fcac23eab30371ddd9bad2e565b41c238ab8de6afb0305f035cddf812ff",
+      "bytes": 4354
     },
     {
       "source_svg": "viewer/www/ui/main_difas_wh_00.svg",
       "output": "player/app/src/main/assets/ui/main_difas_wh_00.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "f41c8f0ee640d0822ffc814e0acbcf00926db9fcf4e4e7aad8667294831aa68d",
-      "bytes": 1245
+      "sha256": "53a24432a68bc93dd68295cb600095734c3b4d7befbecb261aeca425fde10ce8",
+      "bytes": 1579
     },
     {
       "source_svg": "viewer/www/ui/main_difas_wh_01.svg",
       "output": "player/app/src/main/assets/ui/main_difas_wh_01.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "d4b3e4ea24376d7b7d7935968c43b858914496c9c46a06ba383baa2769f2cef7",
-      "bytes": 2195
+      "sha256": "1f6d2049c64ccad31d282ac21b8b86dd1b18f8746c259dc8c9ed1c4cac2e804c",
+      "bytes": 3055
     },
     {
       "source_svg": "viewer/www/ui/main_difas_wh_02.svg",
       "output": "player/app/src/main/assets/ui/main_difas_wh_02.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "59937c9a02f1e6d5814a1e84e3e820d392db6e2484a38cea2b0bb38bd30721b2",
-      "bytes": 2324
+      "sha256": "716801d4b5f49abddc1f597e8a4418c1cef3565bde60fdd4409cbe3cefd83c9a",
+      "bytes": 3341
     },
     {
       "source_svg": "viewer/www/ui/main_difas_wh_03.svg",
       "output": "player/app/src/main/assets/ui/main_difas_wh_03.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "1ad75b02525139e31ec8af3296c7243791d40c198b4abe27bc8df7ff572258b4",
-      "bytes": 1684
+      "sha256": "e01494c5332feffa9ed99a79ea692368235d7aca742bd5290edafe5dc97aa8f0",
+      "bytes": 2401
     },
     {
       "source_svg": "viewer/www/ui/main_difas_wh_04.svg",
       "output": "player/app/src/main/assets/ui/main_difas_wh_04.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "f257115114c621cf43629dadff460330c9b44e34c45e3066128f8aa5e904cb16",
-      "bytes": 2098
+      "sha256": "9546d1327cb0844fb105233f1ae10f430ed61d809c1d78cd8332c63e7964af1d",
+      "bytes": 2843
     },
     {
       "source_svg": "viewer/www/ui/main_difas_wh_05.svg",
       "output": "player/app/src/main/assets/ui/main_difas_wh_05.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "8417d9bdebc51d88b48530041fb936b77ca72d6a690246e641beda5239242af0",
-      "bytes": 2433
+      "sha256": "2ccb79957fe9e43ece2b84e1518217c2c5100acb8b7e4215b23c020236056cfb",
+      "bytes": 3435
     },
     {
       "source_svg": "viewer/www/ui/main_difas_wh_06.svg",
       "output": "player/app/src/main/assets/ui/main_difas_wh_06.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "4d5b5681a23e747562427218797dadcd7d296af5fb45bea945340738a2cacc14",
-      "bytes": 1628
+      "sha256": "81c3ac4bbd9141f623eaec52b649888bbb3f448c9180d7beaf184506c645de21",
+      "bytes": 2227
     },
     {
       "source_svg": "viewer/www/ui/main_difas_wh_07.svg",
       "output": "player/app/src/main/assets/ui/main_difas_wh_07.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "a819b1622f2a880799538be6fa9895e54cbc12b00bb47cd6ec3eb31f39c8a445",
-      "bytes": 2420
+      "sha256": "4d0ba99c306922eb69735df0b88a7e225c0d33c106350e6263a68a4d6a75fa2f",
+      "bytes": 3614
     },
     {
       "source_svg": "viewer/www/ui/main_difas_wh_08.svg",
       "output": "player/app/src/main/assets/ui/main_difas_wh_08.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "de8b0e78f3beaf495404e2a16191670c79af909e1fc5e47db79e4636035a0aff",
-      "bytes": 2455
+      "sha256": "1d6feef4dcd8d97cb2f701a1b0a0d55fbb7f414572eec243da8bbecc983f51ed",
+      "bytes": 3444
     },
     {
       "source_svg": "viewer/www/ui/main_difas_wh_09.svg",
       "output": "player/app/src/main/assets/ui/main_difas_wh_09.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "023df89e537c2a34915ad6cc5fc852828405477470a70f8c721b8872703f1aa7",
-      "bytes": 3195
+      "sha256": "3343b428afe87a3f006f0df4c4876267d8864a4f1ff094e8d15acfe098cd1ae4",
+      "bytes": 4030
     },
     {
       "source_svg": "viewer/www/ui/main_difas_wh_10.svg",
       "output": "player/app/src/main/assets/ui/main_difas_wh_10.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "6f6073bcb3a0ff3faa35c6d0e420a2782bd5288d436ffce77c637cd1d46223bb",
-      "bytes": 2164
+      "sha256": "8e1a286b493978310092af337927a1a75fdbb2d51889efd61ad8d553f4bc32c6",
+      "bytes": 2841
     },
     {
       "source_svg": "viewer/www/ui/main_difas_wh_11.svg",
       "output": "player/app/src/main/assets/ui/main_difas_wh_11.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "7b99fe6bbde48802f7cc49020832fbe88195d4d6a875aebc059a49fd0ab754a8",
-      "bytes": 3157
+      "sha256": "8dbca466a0a6330bad290de8b107027fbfe0fc1e71f3c9002ce487ff8b0733ec",
+      "bytes": 3979
     },
     {
       "source_svg": "viewer/www/ui/main_difas_wh_12.svg",
       "output": "player/app/src/main/assets/ui/main_difas_wh_12.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "8d4d478f546010aac9a64e50ef07d78482f35ba0bd1474f0a687b0d137f47f81",
-      "bytes": 3365
+      "sha256": "077656ee32e26fefcee1006ca9de61235290337fcccb2a6ff646bb179948d57f",
+      "bytes": 4285
     },
     {
       "source_svg": "viewer/www/ui/main_difas_wh_13.svg",
       "output": "player/app/src/main/assets/ui/main_difas_wh_13.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "5bc399d290de5194b511c719cbf05dc8595466c6eb399a1914b4a6afe42a7716",
-      "bytes": 2560
+      "sha256": "32369227f4ed4683112d892237f171818e5a7422806244f94d85c125864d0958",
+      "bytes": 3442
     },
     {
       "source_svg": "viewer/www/ui/main_difas_wh_14.svg",
       "output": "player/app/src/main/assets/ui/main_difas_wh_14.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "c05e2c755575e8ac10ddbd2e35aca6ad7e1f7c41deea3a873fe80ac4712c637c",
-      "bytes": 2989
+      "sha256": "c1f7f008d03ac518f465b97b6e9b5d8925d8b99d7da5e3cb4a61dd544cb4a7bc",
+      "bytes": 3878
     },
     {
       "source_svg": "viewer/www/ui/main_difas_wh_15.svg",
       "output": "player/app/src/main/assets/ui/main_difas_wh_15.png",
       "raster_width": 72,
       "raster_height": 64,
-      "sha256": "8f3ff072ae295ce4a14536b608626e17fa733dc7883b3423d4f126a871eb32f3",
-      "bytes": 3393
+      "sha256": "ad3896e4ce564f34d518e149dfd418522d7ccc8e7708f902c8f22c081ff364cd",
+      "bytes": 4310
     },
     {
       "source_svg": "viewer/www/ui/main_mj_base_b.svg",
@@ -823,6 +839,646 @@
       "raster_height": 436,
       "sha256": "1a5ba55488371ab45831f807e1aa7de89d613998d1197593b0faba9e9fb4c886",
       "bytes": 1856
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_b_00.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_b_00.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "d376f7597739310baaa4c550a52291c952c7bd06f8eebff4789c63a06a453861",
+      "bytes": 3210
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_b_01.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_b_01.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "9576bfadb86001fe869756adef349ce8b577296d66c4331f22c72c7fec78b0e7",
+      "bytes": 1437
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_b_02.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_b_02.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "e2998f90a3ed46cc12c99c9f558e499c69c9794b1648cc525216a728ca051cdb",
+      "bytes": 3189
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_b_03.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_b_03.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "4961989ca9830b23186b2f37faf6c4d1606ad6edade48e871f714a0cdf110625",
+      "bytes": 3381
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_b_04.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_b_04.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "46870ff93f8587c72cf57567f631fadfa7b8f029873e7f5fe6eb4f86c2a2569a",
+      "bytes": 2473
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_b_05.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_b_05.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "fa70c74c8646ad0bfc875f82b89e3ea9d2ead06b296c4dd2433ba81a8924f272",
+      "bytes": 3002
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_b_06.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_b_06.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "70fe753eaaf5fcaf2e9ab2666beb79595c7cd7c6445220ecab947133cae1015f",
+      "bytes": 3614
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_b_07.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_b_07.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "a407f02ee9d7eb163d0e96ad2f806df03d3bc593f92a357bdb9ac7e72813822f",
+      "bytes": 2324
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_b_08.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_b_08.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "6e90525e77695d3ed7c9add0793660578facbe9162bfca37b02dc73dcd596b2b",
+      "bytes": 3838
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_b_09.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_b_09.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "52dc41a1af0f4e957b0661b1c2a9912ce4f907a7825a48cf6cee01c581f99bb1",
+      "bytes": 3647
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_h_00.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_h_00.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "aeddb133e20ec3169458653319087f548bd405f99cf85baf6848c1bb0a965be9",
+      "bytes": 3446
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_h_01.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_h_01.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "a27f0957796ad474d267657ca9fc5e1f31da326f836393641c378899a333764b",
+      "bytes": 1545
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_h_02.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_h_02.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "4571f0d375ab05652a90bba59479baeb67c314b55892a09d8211aa3d0c7121d7",
+      "bytes": 3390
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_h_03.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_h_03.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "14b48e643f1bff6d326ac0b38cf02dd1f0952b24ff197dabdf3e92c5fb945f01",
+      "bytes": 3623
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_h_04.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_h_04.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "9bf05ce5900dbe906d52ad0f433e0bf0e3619aaf6c890c04c256f9c93cd469ca",
+      "bytes": 2627
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_h_05.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_h_05.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "6ba69aa2fda8b182e4c64dc7fce35904fee31539fc5ad9c32b5feab5286cb3a5",
+      "bytes": 3194
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_h_06.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_h_06.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "be41998b95e2467f55033a4abeb926ae79d2f0d3137cf7ae41693febe6a1da7a",
+      "bytes": 3824
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_h_07.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_h_07.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "60c71ef63261c466635f5f5b7626bb94d97b453d3769a57d91a086d06600c2d5",
+      "bytes": 2460
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_h_08.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_h_08.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "b3a65dc800bee94c70e8dbd7f3f3a66de0c6ca835499c6a583976e0d63a96549",
+      "bytes": 4075
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_h_09.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_h_09.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "f47043febc830d88fb2e477024c996cd5d156f8f76a3794e6a0f87db7922e9c6",
+      "bytes": 3845
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_m_00.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_m_00.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "4927ff95bd0386fd2936eb66b12973f6ec78a45384a8a845a19594eb0afb41e4",
+      "bytes": 3373
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_m_01.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_m_01.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "c0378d11955d1ff02c275a9034a83523bf191c064ead690742f352df4afb024c",
+      "bytes": 1578
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_m_02.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_m_02.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "94be0184dbf3c1da3427a1c576f84ef1ed8425ede0c41254a82e919cc62e66a0",
+      "bytes": 3341
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_m_03.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_m_03.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "583fa64d99c105f02308b9ba3eea4476d4f6191ad5c7d3e73ed548f177fd5be0",
+      "bytes": 3562
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_m_04.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_m_04.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "5af4367e8f4961f8326095e25a7bf1dee54d7e0379a3cd380c707e90f1c1f4d4",
+      "bytes": 2589
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_m_05.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_m_05.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "49045fbb53941bea6a7cc3cc6a181eac1404025a7fb13f6061dc63a65007b0ff",
+      "bytes": 3160
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_m_06.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_m_06.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "91e3ba1992fd4bfacd4aa33e1cec25a7ec1bfbb93cecd10fbc93a69f0c64498f",
+      "bytes": 3761
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_m_07.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_m_07.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "8ce708b29608235362de66c0da5156b512c3125f52063d8083ad22a30b16407a",
+      "bytes": 2408
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_m_08.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_m_08.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "6087757bf1195e50078ef169f4b4f1f6e24e760c1f3220c0e82e27ba9338b5b3",
+      "bytes": 4033
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_m_09.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_m_09.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "36b6458ef0e3ebb6c526d6d03ae0145853dbca7a087482c7a76faa7c8f4a001a",
+      "bytes": 3823
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_wh_00.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_wh_00.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "4a3033c661fe5075576adda2c5b7d21f485733e292c1dbecc80f88c80813f851",
+      "bytes": 3330
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_wh_01.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_wh_01.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "a329b4327237726761cbc4f3a4b639252caaeaa7a705483fd324a8a83b621d25",
+      "bytes": 1568
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_wh_02.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_wh_02.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "63f34fcffb3af5e26c0c5c47a598beb3f5eeeac1707da9532f64102bc9946b62",
+      "bytes": 3297
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_wh_03.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_wh_03.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "360db335cca56d4d4502cfe20089e7e6889daffd59cd2cfd3e6c42ad0f25b886",
+      "bytes": 3530
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_wh_04.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_wh_04.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "32f3b0ba0348924b8f5c0f8af9c23e04458ffc21c2476648c75973b6170df594",
+      "bytes": 2571
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_wh_05.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_wh_05.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "b940b1ddfe8553e503abbcf17f2f3bbd6ac3fbf56cb369e3e5c81e050a95ed28",
+      "bytes": 3150
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_wh_06.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_wh_06.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "d9da36bd4381e77e66813503832050783b4010e2f77f1ff511a10a870e09293a",
+      "bytes": 3745
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_wh_07.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_wh_07.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "b1d11e66f1b23269f7aed195ce858571cf827019d4dd0ba9a78a5aa66b36c5db",
+      "bytes": 2393
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_wh_08.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_wh_08.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "ca040aadbd4de71482637579e0d6c3a16eff6818a88738e0404da863aae05dbd",
+      "bytes": 3944
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_a_wh_09.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_a_wh_09.png",
+      "raster_width": 72,
+      "raster_height": 64,
+      "sha256": "f831ee9a91e9894285172a0f1a813586f7ae3d7b7d02c765d6fafb43a94d7b7f",
+      "bytes": 3767
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_b_00.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_b_00.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "773ea7f72cacb4d9a0f69fec759abe5db7770251a4caaf7ada830871b705e61c",
+      "bytes": 2518
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_b_01.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_b_01.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "e82f905f6423f80c6e0c2e6c4b2da91799f4ca7126a00dd9420014733b05ebcc",
+      "bytes": 1333
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_b_02.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_b_02.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "95f78ae0614a2b924e134dfc0b770b2fb8cc82ff538d37db8fdf5390f4f5a785",
+      "bytes": 2460
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_b_03.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_b_03.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "b30fdbf9c539ce2f34a9f6a8a1afb19f9f5f6066e32030b4960238a386d1e56f",
+      "bytes": 2616
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_b_04.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_b_04.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "cf2c7194c4467dcf2c7f84e06242c676d44c1d80c8e4f4afcff670e6bdafb20a",
+      "bytes": 1911
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_b_05.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_b_05.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "9997cf7c7aa58e376c358ea4f39c6fb627a46103493e98abc37c214e85430f7a",
+      "bytes": 2329
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_b_06.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_b_06.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "a90ff12261a0151420f5aa81c779856ec6bd270e0038c98080f77f28c332925c",
+      "bytes": 2751
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_b_07.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_b_07.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "800805460d1e63575183ee17b23103fb16fe793364069fadbda3b52eb7efbaf0",
+      "bytes": 1769
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_b_08.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_b_08.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "58295206ed97577eb8a25d1ba7e4f321a0046e1bad877a48aa245d28a7c881f1",
+      "bytes": 2896
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_b_09.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_b_09.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "7be132162f4da97d76916cadcbc0428606ba3e2b1c521486c1f4c385355c06cb",
+      "bytes": 2797
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_h_00.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_h_00.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "aae7da99271ed29dcbb50cf86fe0799cd9da508bc8417b0ba9e8520ba95431d1",
+      "bytes": 2702
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_h_01.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_h_01.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "8f9963c5869114295ecde5dc8f97a3bb9d7a82d11b0f462fa7c18c005f2ac66f",
+      "bytes": 1393
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_h_02.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_h_02.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "e3d0f7ad4d5ad9fb3585208a0a7b2bfede11403ec1f6954b991189ea4cf24a90",
+      "bytes": 2654
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_h_03.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_h_03.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "0255d0d64cbea5d337230456fe18547c7373c099330b79f435c27ab5c2d6178a",
+      "bytes": 2890
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_h_04.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_h_04.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "043ce048d10bede46f6e9d70a8ce02a7132bd9ed073ee4032c1e9f635e5e60f0",
+      "bytes": 2052
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_h_05.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_h_05.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "8da680bea9fbd9b70557a656add4b75327a75213444c24240624df8091d385c7",
+      "bytes": 2488
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_h_06.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_h_06.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "cb544752902b6b5294c8b4fb02420568ce707c911fcad77c659f16d812acbf5a",
+      "bytes": 2934
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_h_07.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_h_07.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "758168be29fb6011dd5ff34adfdd4c60a069409138ebbbafe95174e104457115",
+      "bytes": 1872
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_h_08.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_h_08.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "8f9f52872cdfc8f741afcad7e5bf40cff389902f34586a05e6437563f2458d71",
+      "bytes": 3132
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_h_09.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_h_09.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "71681200b786a9f951117a484d2056a115dea1b638a5815929c626085b8b80b8",
+      "bytes": 2999
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_m_00.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_m_00.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "62c94184766afd708b3a6a6aa0adc653b2bee1506876a34ef861105cdab67b1d",
+      "bytes": 2678
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_m_01.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_m_01.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "6f028630a8562d226ab2f76455c5fb377265f95d32a86233c6d226c603dbead5",
+      "bytes": 1399
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_m_02.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_m_02.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "38dbc97b8046d5736fbf5b6a5e0ae3a583aad738e75f138f7beb9208421b43d0",
+      "bytes": 2641
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_m_03.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_m_03.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "5683d16be79cd270a99abe5215172be90861eec13e3f710e6a6dcea9efa6f111",
+      "bytes": 2847
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_m_04.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_m_04.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "0d018674dc846deb5021e5fce8428e30aca9afd2e343dbe5ce0b4edc071865d3",
+      "bytes": 2014
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_m_05.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_m_05.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "297ddc26f57ee89702ce238b1b6d46a93bf6eb7d3b74a86029e91572201fbcb1",
+      "bytes": 2412
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_m_06.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_m_06.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "20b1f19fdf6ced619c392362e579e561ca96815069a1964f5a4a8c3480e14f3b",
+      "bytes": 2951
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_m_07.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_m_07.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "e8302181deb554e2527cf6e1540e98d54ff628e6ae649bd433a5cdc286c470f2",
+      "bytes": 1860
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_m_08.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_m_08.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "80829cf661213baf103beec4cd53009939d1e5e4a0e34a32f2e0f2ecba37ddfb",
+      "bytes": 3131
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_m_09.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_m_09.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "34fe5cb1be5241a7db40606965fe7bbff7485fe63a92469e09d8b8d5ab3bc507",
+      "bytes": 2925
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_wh_00.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_wh_00.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "5efced6a21184198412ef225b4124e24d39705fbfd7d86741d2eee47a3b15191",
+      "bytes": 2622
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_wh_01.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_wh_01.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "0422658f06bd61aab330ba49f567fdc921c246a56013f0c4cb894a4ddd8b3cf1",
+      "bytes": 1395
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_wh_02.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_wh_02.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "904665bb133888644e5ca8faf8ceae1b7bef26353e98fec9adece8b42987d219",
+      "bytes": 2624
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_wh_03.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_wh_03.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "2a862000029e9b25efa19c75d07ca4ec91ecd818ba4da2cb8eea0d73ee81af81",
+      "bytes": 2808
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_wh_04.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_wh_04.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "46e62e41ba3a1ca9479b8c4c7813541b74d939b16f9e158e9108db91c1e79cc8",
+      "bytes": 1996
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_wh_05.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_wh_05.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "c4b6cbaee05bcfe91456d60718ff8bb6df6fe4d15c9fd722d33e60a388e80195",
+      "bytes": 2379
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_wh_06.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_wh_06.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "3bd7e0409a4e5506a3da9ad5e51251a166491689146e4f553758b56750fbd500",
+      "bytes": 2892
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_wh_07.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_wh_07.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "a5aa241fa3c1ce3ce8e29f7bfc6e3fb2d574acc9c5eafc9d06342d95f468625e",
+      "bytes": 1824
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_wh_08.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_wh_08.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "a5f20ecc529474cb4dcf87d3d5a3b92a4a7f8798614ef72c4c4d6ba7fbccfb30",
+      "bytes": 3032
+    },
+    {
+      "source_svg": "viewer/www/ui/main_skillas_b_wh_09.svg",
+      "output": "player/app/src/main/assets/ui/main_skillas_b_wh_09.png",
+      "raster_width": 40,
+      "raster_height": 64,
+      "sha256": "e862186732ac4a53335118909e761417bfcbb521b522033c66f89925c8b63e22",
+      "bytes": 2911
     },
     {
       "source_svg": "viewer/www/ui/match_card_rank_00.svg",

@@ -68,9 +68,17 @@ impl ScorePanel {
                 "main_dif_select_eff",
                 "main_dif_select",
                 "main_difas",
+                "main_skillas_01",
+                "main_skillas_10",
                 "main_dif_title",
             ],
-            "main" => &["main_dif_b", "main_dif_m", "main_dif_h", "main_dif_wh"],
+            "main" => &[
+                "main_dif_b",
+                "main_dif_m",
+                "main_dif_h",
+                "main_dif_wh",
+                "main_change_bt",
+            ],
             "music_main" => &[
                 "clear",
                 "result_next_bt",
@@ -116,7 +124,11 @@ impl ScorePanel {
                     "main_dif_base" => Some([29., 29.]),
                     "main_dif_title" => Some([25., 12.]),
                     "main_difas" => Some([18., 16.]),
+                    "main_skillas_01" | "main_skillas_10" => Some([10., 16.]),
                     "main_dif_select" => Some([39., 31.]),
+                    // K194. The button plate is the 102 x 20 textured quad of
+                    // main_change_bt_00/_01, centred in the 106 x 24 scene.
+                    "main_change_bt" => Some([51., 10.]),
                     _ => None,
                 };
                 if let (Some([cx, cy]), Some([x, y, ..])) =
