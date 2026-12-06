@@ -563,12 +563,14 @@ function stepFrame(now) {
     }
   }
 
-  const frame = frameAtTime(state.time);
   const renderRetry = state.viewer.needsRender();
-  if (frame !== state.lastRenderedTime || renderRetry) {
+  // The scene interpolates object motion inside a logic step; rendering only at
+  // step crossings would freeze that interpolation two frames out of three on a
+  // display faster than 60 Hz. The wasm side no-ops when the time did not move.
+  if (state.time !== state.lastRenderedTime || renderRetry) {
     state.viewer.advance(state.time);
     pollJudgements();
-    state.lastRenderedTime = frame;
+    state.lastRenderedTime = state.time;
   }
   if (finished) state.viewer.finishCollection();
   const timelineFrame = frameAtTime(state.time);
@@ -637,7 +639,7 @@ function synchronizeViewerAt(time) {
   state.lastTimelineTime = null;
   state.viewer.advance(time);
   state.eventCursor = state.viewer.events(0).total;
-  state.lastRenderedTime = frameAtTime(time);
+  state.lastRenderedTime = time;
 }
 
 function seekTo(time, keepPlaying = false) {

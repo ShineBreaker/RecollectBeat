@@ -336,9 +336,13 @@ impl Viewer {
     /// Set the authoritative play time and draw. The caller may pass the same time while paused.
     pub fn advance(&mut self, time_s: f64) {
         if let Some(playback) = &mut self.playback {
-            let previous = rbviewer_core::frame_at_time(playback.time_s());
+            let previous = playback.time_s();
             playback.advance_to_with_input(time_s, Some(&mut self.input));
-            self.render_dirty |= previous != rbviewer_core::frame_at_time(playback.time_s());
+            // The scene interpolates object positions inside a logic step, so any
+            // clock movement is visible on a display faster than 60 Hz. Rendering
+            // only at step crossings would freeze the interpolation two frames
+            // out of three at 165 Hz.
+            self.render_dirty |= playback.time_s() != previous;
         }
         if self.render_dirty {
             self.render();
