@@ -167,6 +167,7 @@ pub struct Renderer {
     config: wgpu::SurfaceConfiguration,
     pipeline: wgpu::RenderPipeline,
     animations: std::collections::BTreeMap<u32, animation::AnimationLayer>,
+    hud_swing: crate::animation::HudSwing,
     preview: Option<result::PreviewLayer>,
     animation_pipelines: Option<animation::Pipelines>,
     animations_enabled: bool,
@@ -442,6 +443,7 @@ impl Renderer {
             config,
             pipeline,
             animations: Default::default(),
+            hud_swing: crate::animation::HudSwing::builtin(),
             preview: None,
             animation_pipelines: None,
             animations_enabled: true,
@@ -705,6 +707,9 @@ impl Renderer {
         include: impl Fn(crate::animation::Role) -> bool,
     ) -> Result<(), String> {
         let layers = animation::upload_layers(self, assets, include)?;
+        if let Some(swing) = &assets.hud_swing {
+            self.hud_swing = swing.clone();
+        }
         if !layers.is_empty() && self.animation_pipelines.is_none() {
             self.animation_pipelines = Some(animation::pipelines(self));
         }
@@ -808,10 +813,17 @@ impl Renderer {
             );
             // K128: the six glows advance with the stage background even during READY.
             let tick = scene.map_or(0, |s| s.stage_tick);
+            let hud_x = self.hud_swing.at(tick);
             if let Some(scene) = scene {
                 if let Some(sk) = skin {
-                    sk.score_panel
-                        .draw(instances, scene, sk, self.half_red, self.surface_srgb);
+                    sk.score_panel.draw(
+                        instances,
+                        scene,
+                        sk,
+                        self.half_red,
+                        hud_x,
+                        self.surface_srgb,
+                    );
                 }
                 clips.gauges(
                     instances,
@@ -819,6 +831,7 @@ impl Renderer {
                     skin,
                     self.half_red,
                     show_opponent,
+                    hud_x,
                     self.surface_srgb,
                 );
             }

@@ -71,6 +71,7 @@ pub(super) fn has_counter_row(skin: &Skin) -> bool {
 }
 
 impl NoteClips<'_> {
+    #[allow(clippy::too_many_arguments)]
     pub fn gauges(
         self,
         out: &mut Vec<Instance>,
@@ -78,6 +79,7 @@ impl NoteClips<'_> {
         skin: Option<&Skin>,
         colors: (bool, bool),
         show_rival: bool,
+        hud_x: f32,
         srgb: bool,
     ) {
         let Some(charge) = scene.display_gauges else {
@@ -99,13 +101,13 @@ impl NoteClips<'_> {
                 );
             }
         };
-        draw(out, "cl_gauge_base_you", 384.0, 968.0, 1.0);
-        self.jr_gauge(out, skin, charge[0], 947.0, colors.1, srgb);
-        self.clear_gauge(out, skin, scene.clear_display);
+        draw(out, "cl_gauge_base_you", hud_x, 968.0, 1.0);
+        self.jr_gauge(out, skin, charge[0], hud_x, 947.0, colors.1, srgb);
+        self.clear_gauge(out, skin, hud_x, scene.clear_display);
         if show_rival {
             let y = scene.geo.line_opponent as f32 + 156.0;
-            draw(out, "cl_gauge_base_rival", 384.0, y, 1.0);
-            self.jr_gauge(out, skin, charge[1], y - 6.0, colors.0, srgb);
+            draw(out, "cl_gauge_base_rival", hud_x, y, 1.0);
+            self.jr_gauge(out, skin, charge[1], hud_x, y - 6.0, colors.0, srgb);
         }
         if skin.is_some_and(|sk| sk.has_counter_row) {
             let anchors = [
@@ -121,12 +123,18 @@ impl NoteClips<'_> {
                 .zip(scene.judge_counts)
             {
                 let alpha = if value == 0 { 0.5 } else { 1.0 };
-                draw(out, label, (127 + x) as f32, (924 + y) as f32, alpha);
+                draw(
+                    out,
+                    label,
+                    hud_x - 257.0 + x as f32,
+                    (924 + y) as f32,
+                    alpha,
+                );
                 for digit in 0..4 {
                     draw(
                         out,
                         COUNT_DIGITS[(value % 10) as usize],
-                        (127 + right - 9 * digit) as f32,
+                        hud_x - 257.0 + (right - 9 * digit) as f32,
                         996.0,
                         alpha,
                     );
@@ -150,20 +158,28 @@ impl NoteClips<'_> {
             draw(
                 out,
                 table[(rate % 10) as usize],
-                (127 + x) as f32,
+                hud_x - 257.0 + x as f32,
                 (924 + y) as f32,
                 1.0,
             );
             rate /= 10;
         }
-        draw(out, "cl_gauge_ar_per_white", 614.0, 975.0, 1.0);
+        draw(out, "cl_gauge_ar_per_white", hud_x + 230.0, 975.0, 1.0);
     }
     /// Normal-mode bar on the cl_gauge anchor of cl_gauge_you (K111).
-    fn clear_gauge(self, out: &mut Vec<Instance>, skin: Option<&Skin>, value: i32) {
+    fn clear_gauge(self, out: &mut Vec<Instance>, skin: Option<&Skin>, center_x: f32, value: i32) {
         let fraction = value as f32 / 1000.0;
         if let Some(layer) = self.layer(Role::ClearGauge) {
             let tick = (f64::from(fraction) * (layer.duration() - 1) as f64) as i32;
-            self.sprite(out, Role::ClearGauge, (384.0, 973.0), tick, 1.0, 0.0, 0.75);
+            self.sprite(
+                out,
+                Role::ClearGauge,
+                (center_x, 973.0),
+                tick,
+                1.0,
+                0.0,
+                0.75,
+            );
         } else {
             // The 502px canvas has a 420px moving mask. Authored placements
             // are quantized to twentieths of a pixel on these seven frames.
@@ -178,24 +194,33 @@ impl NoteClips<'_> {
                 } else {
                     0.0
                 };
-            draw_fill(out, skin, &CLEAR_FILL, 134.0 + offset, 973.0, width);
-            CLEAR_OUTLINE.draw(out, skin, [384.0, 973.0], [1.0; 2], 191, false, true);
+            draw_fill(
+                out,
+                skin,
+                &CLEAR_FILL,
+                center_x - 250.0 + offset,
+                973.0,
+                width,
+            );
+            CLEAR_OUTLINE.draw(out, skin, [center_x, 973.0], [1.0; 2], 191, false, true);
         }
     }
 
     /// K111: five independently frame-selected segments, each with a 100-point target.
+    #[allow(clippy::too_many_arguments)]
     fn jr_gauge(
         self,
         out: &mut Vec<Instance>,
         skin: Option<&Skin>,
         charge: i32,
+        center_x: f32,
         y: f32,
         red: bool,
         srgb: bool,
     ) {
         let role = if red { Role::GaugeRed } else { Role::GaugeBlue };
         for i in 0..5 {
-            let x = 184.0 + 100.0 * i as f32;
+            let x = center_x - 200.0 + 100.0 * i as f32;
             let value = (charge - 100 * i).clamp(0, 100);
             push_rect(out, x, y, 98.0, 16.0, 0.0, [0.12, 0.10, 0.15, 0.62], srgb);
             // 0x10073e30 selects trunc(106 * ratio) in the authored clip.
@@ -236,7 +261,7 @@ mod tests {
         );
         for (value, width) in [(0, 0.0), (500, 210.0), (1000, 420.0), (500, 210.0)] {
             let mut out = vec![];
-            NoteClips(None).clear_gauge(&mut out, Some(&skin), value);
+            NoteClips(None).clear_gauge(&mut out, Some(&skin), 384., value);
             let outline = out.pop().unwrap();
             assert_eq!(outline.center, [384., 973.]);
             assert_eq!(outline.half, [251., 10.]);
@@ -257,7 +282,7 @@ mod tests {
     fn jr_segments_reveal_in_order_for_both_colors() {
         for red in [false, true] {
             let mut out = vec![];
-            NoteClips(None).jr_gauge(&mut out, None, 150, 947., red, false);
+            NoteClips(None).jr_gauge(&mut out, None, 150, 384., 947., red, false);
             let fills: Vec<_> = out.iter().filter(|part| part.flags & 1 != 0).collect();
             assert_eq!(fills.len(), 2);
             assert_eq!(fills[0].center, [135. + 48.5, 947.]);
@@ -268,5 +293,28 @@ mod tests {
             assert_eq!(fills[1].uv_min[0], x / 1024.);
             assert_eq!(fills[1].uv_max[0], (x + 53.) / 1024.);
         }
+    }
+
+    #[test]
+    fn hud_swing_translates_the_complete_local_gauge() {
+        let mut skin = Skin::builtin();
+        skin.sprites.insert(
+            "cl_gauge".into(),
+            Sprite {
+                x: 25,
+                y: 30,
+                w: 840,
+                h: 40,
+            },
+        );
+        let mut out = vec![];
+        NoteClips(None).clear_gauge(&mut out, Some(&skin), 381.55, 500);
+        assert_eq!(out[0].center, [381.55 - 250. + 105., 973.]);
+        assert_eq!(out[1].center, [381.55, 973.]);
+
+        out.clear();
+        NoteClips(None).jr_gauge(&mut out, None, 150, 381.55, 947., false, false);
+        assert!((out[1].center[0] - 181.05).abs() < 1e-4);
+        assert!((out[3].center[0] - 259.05).abs() < 1e-4);
     }
 }

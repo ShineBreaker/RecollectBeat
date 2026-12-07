@@ -106,6 +106,9 @@ pub fn load_animations(directory: &std::path::Path) -> Result<LoadedAnimations, 
         touch = touch.or(compiled.card_touch);
         pitch = pitch.or(compiled.card_pitch);
         result_layouts.extend(compiled.result_layouts);
+        if compiled.hud_swing.is_some() {
+            assets.hud_swing = compiled.hud_swing;
+        }
         for (role, animation) in compiled.clips {
             let images = animation
                 .textures
@@ -190,6 +193,11 @@ mod tests {
         let loaded = load_animations(std::path::Path::new(&dir)).unwrap();
         assert!(!loaded.touch.is_empty());
         assert!(loaded.pitch[0] > 0.);
+        assert!(loaded
+            .assets
+            .hud_swing
+            .as_ref()
+            .is_some_and(|s| s.len() == 36));
         for panel in loaded.result_layouts.values() {
             assert!(panel.period >= panel.frames.len());
         }

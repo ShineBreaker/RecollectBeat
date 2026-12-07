@@ -63,11 +63,13 @@ impl Digits {
         Some(Self { digits, label })
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn draw(
         &self,
         out: &mut Vec<Instance>,
         skin: &Skin,
         value: u32,
+        center_x: f32,
         [y, label_y]: [f32; 2],
         advance: f32,
         srgb: bool,
@@ -86,9 +88,9 @@ impl Digits {
                 srgb,
             )
         };
-        draw(&self.label, 384.0, label_y);
+        draw(&self.label, center_x, label_y);
         let count = value.checked_ilog10().unwrap_or(0).min(3) + 1;
-        let mut x = 384.0 + (count - 1) as f32 * advance / 2.0;
+        let mut x = center_x + (count - 1) as f32 * advance / 2.0;
         let mut number = value;
         for _ in 0..count {
             draw(&self.digits[(number % 10) as usize], x, y);
@@ -156,6 +158,7 @@ impl ScorePanel {
         scene: &Scene,
         skin: &Skin,
         colors: (bool, bool),
+        hud_x: f32,
         srgb: bool,
     ) {
         for (side, readout) in scene.score_readouts.iter().enumerate() {
@@ -170,6 +173,7 @@ impl ScorePanel {
                     out,
                     skin,
                     values.score,
+                    hud_x,
                     [score_y, score_label_y],
                     44.0,
                     srgb,
@@ -180,6 +184,7 @@ impl ScorePanel {
                     out,
                     skin,
                     values.combo,
+                    hud_x,
                     [combo_y, combo_label_y],
                     width,
                     srgb,
@@ -208,11 +213,11 @@ mod tests {
                     (combo, 2 + variant, combo_width, [106., 36.][side]),
                 ] {
                     let mut out = Vec::new();
-                    digits.draw(&mut out, &skin, 0, [320., 380.], width, false);
+                    digits.draw(&mut out, &skin, 0, 384., [320., 380.], width, false);
                     assert_eq!(out.len(), 2);
                     assert_eq!(out[1].center, [384., 320.]);
                     out.clear();
-                    digits.draw(&mut out, &skin, 1207, [320., 380.], width, false);
+                    digits.draw(&mut out, &skin, 1207, 384., [320., 380.], width, false);
                     assert_eq!(out.len(), 5);
                     for (i, digit) in [7, 0, 2, 1].into_iter().enumerate() {
                         let glyph = &out[i + 1];

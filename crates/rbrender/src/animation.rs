@@ -4,7 +4,7 @@ use bytemuck::{Pod, Zeroable};
 use rbafp::eval::{flatten, Matrix};
 use rbafp::{AnimPackage, Scene, SceneInstance};
 use std::collections::BTreeMap;
-use std::ops::Range;
+use std::ops::{Deref, DerefMut, Range};
 mod stage_frame;
 pub(crate) use stage_frame::FrameSlot;
 
@@ -258,7 +258,103 @@ pub const BINDINGS: &[(Role, &str, &str)] = &[
     (ClearGauge, "gmparts", "cl_gauge"),
 ];
 
-pub type AnimationAssets = BTreeMap<Role, AnimationAsset>;
+#[derive(Default)]
+pub struct AnimationAssets {
+    clips: BTreeMap<Role, AnimationAsset>,
+    pub hud_swing: Option<HudSwing>,
+}
+
+impl AnimationAssets {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl Deref for AnimationAssets {
+    type Target = BTreeMap<Role, AnimationAsset>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.clips
+    }
+}
+
+impl DerefMut for AnimationAssets {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.clips
+    }
+}
+
+impl<'a> IntoIterator for &'a AnimationAssets {
+    type Item = (&'a Role, &'a AnimationAsset);
+    type IntoIter = std::collections::btree_map::Iter<'a, Role, AnimationAsset>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.clips.iter()
+    }
+}
+
+/// Horizontal motion of the ten HUD children placed by `gmparts/gmbase_00`.
+///
+/// CStage creates this layer during stage setup (REA 0x10153e80). The layer is a
+/// normal AFP movie, so its root advances once per display step. The original
+/// has 36 steps: five at x=384, a 31-step entrance swing, then a hold at
+/// 381.55. It must not loop; the last sample is the settled HUD position.
+#[derive(Clone, Debug)]
+pub struct HudSwing {
+    xs: Vec<f32>,
+}
+
+impl HudSwing {
+    const MOVIE: &'static str = "cl_gauge_you";
+    const BUILTIN_X: [f32; 36] = [
+        384.0, 384.0, 384.0, 384.0, 384.0, 373.65, 363.35, 353.05, 344.0, 354.85, 365.7, 376.55,
+        387.4, 398.25, 409.1, 420.0, 411.65, 402.95, 394.2, 385.45, 376.7, 368.0, 372.5, 377.6,
+        382.7, 387.8, 392.9, 398.0, 393.45, 388.85, 384.2, 379.6, 375.0, 376.7, 379.1, 381.55,
+    ];
+
+    pub fn builtin() -> Self {
+        Self {
+            xs: Self::BUILTIN_X.to_vec(),
+        }
+    }
+
+    pub fn compile(scene: &Scene) -> Result<Self, String> {
+        let mut movie = SceneInstance::new(scene).map_err(|error| error.to_string())?;
+        let mut xs = Vec::with_capacity(scene.frames.len());
+        for _ in 0..scene.frames.len() {
+            movie.step().map_err(|error| error.to_string())?;
+            let object = movie
+                .root
+                .placed
+                .iter()
+                .find(|object| object.movie_name.as_deref() == Some(Self::MOVIE))
+                .ok_or_else(|| format!("gmbase_00 lacks {}", Self::MOVIE))?;
+            xs.push(movie.root.placement_matrix(object).tx);
+        }
+        if xs.is_empty() {
+            return Err("gmbase_00 has no frames".into());
+        }
+        Ok(Self { xs })
+    }
+
+    /// HUD centre x for a stage tick. Negative ticks use the first sample and
+    /// ticks beyond the authored entrance hold the last one.
+    pub fn at(&self, tick: i32) -> f32 {
+        let index = tick.max(0) as usize;
+        self.xs
+            .get(index.min(self.xs.len().saturating_sub(1)))
+            .copied()
+            .unwrap_or(384.0)
+    }
+
+    pub fn len(&self) -> usize {
+        self.xs.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.xs.is_empty()
+    }
+}
 
 // Compare complete movie state so a stopped root can still have a running child.
 // Check frame zero for one full root period, then allow an introductory sequence.
@@ -312,6 +408,7 @@ pub struct CompiledArchive {
     pub card_touch: Option<CardTouch>,
     pub card_pitch: Option<[f32; 2]>,
     pub result_layouts: std::collections::BTreeMap<&'static str, ScorePanel>,
+    pub hud_swing: Option<HudSwing>,
 }
 
 pub fn compile_archive(json: &str, archive: &str) -> Result<CompiledArchive, String> {
@@ -359,6 +456,15 @@ pub fn compile_archive(json: &str, archive: &str) -> Result<CompiledArchive, Str
         "music" => &["main", "main_dif"],
         _ => &[],
     };
+    let hud_swing = if archive == "gmparts" {
+        package
+            .scene("gmbase_00")
+            .map(HudSwing::compile)
+            .transpose()
+            .map_err(|error| format!("gmparts/gmbase_00: {error}"))?
+    } else {
+        None
+    };
     Ok(CompiledArchive {
         result_layouts: panels
             .iter()
@@ -377,6 +483,7 @@ pub fn compile_archive(json: &str, archive: &str) -> Result<CompiledArchive, Str
         },
         clips: result,
         card_touch,
+        hud_swing,
     })
 }
 
@@ -871,6 +978,69 @@ pub struct AnimationAsset {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn builtin_hud_swing_matches_the_authored_entrance_and_settles() {
+        let swing = HudSwing::builtin();
+        assert_eq!(swing.len(), 36);
+        for (tick, expected) in [
+            (0, 384.0),
+            (8, 344.0),
+            (15, 420.0),
+            (19, 385.45),
+            (21, 368.0),
+            (35, 381.55),
+            (100, 381.55),
+        ] {
+            assert_eq!(swing.at(tick), expected, "tick {tick}");
+        }
+        assert_eq!(swing.at(-1), 384.0);
+    }
+
+    #[test]
+    fn installed_gmbase_swing_is_shared_by_all_hud_children() {
+        let Some(root) = std::env::var_os("RB_ANIM_DIR") else {
+            return;
+        };
+        let path = std::path::Path::new(&root).join("gmparts.anim.json");
+        let package = AnimPackage::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let scene = package.scene("gmbase_00").unwrap();
+        let swing = HudSwing::compile(scene).unwrap();
+        assert_eq!(swing.len(), 36);
+        const HUD_MOVIES: [&str; 10] = [
+            "jr_gauge_rival",
+            "cl_gauge_you",
+            "score_as_rival",
+            "score_rival",
+            "score_as_you",
+            "score_you",
+            "combo_as_rival",
+            "combo_rival",
+            "combo_as_you",
+            "combo_you",
+        ];
+        let mut movie = SceneInstance::new(scene).unwrap();
+        for tick in 0..swing.len() {
+            movie.step().unwrap();
+            let xs: Vec<_> = HUD_MOVIES
+                .iter()
+                .map(|name| {
+                    let object = movie
+                        .root
+                        .placed
+                        .iter()
+                        .find(|object| object.movie_name.as_deref() == Some(name))
+                        .unwrap_or_else(|| panic!("missing {name}"));
+                    movie.root.placement_matrix(object).tx
+                })
+                .collect();
+            assert_eq!(xs.len(), 10);
+            assert!(
+                xs.iter().all(|x| *x == swing.at(tick as i32)),
+                "tick {tick}: {xs:?}"
+            );
+        }
+    }
 
     fn nested_color_scene() -> Scene {
         let place = |source, index| {

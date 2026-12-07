@@ -22,6 +22,9 @@ impl Import {
             self.card_touch = compiled.card_touch;
             self.card_pitch = compiled.card_pitch;
         }
+        if compiled.hud_swing.is_some() {
+            self.assets.hud_swing = compiled.hud_swing;
+        }
         self.pending = compiled.clips;
         self.images.clear();
         let textures: BTreeSet<_> = self
