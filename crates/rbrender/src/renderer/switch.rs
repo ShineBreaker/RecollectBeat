@@ -134,7 +134,10 @@ fn switch_fill(age: Option<i32>) -> [f32; 2] {
     let Some(age) = age else {
         return [128.0 / 255.0, 0.0];
     };
-    let phase = (age - 1).max(0) % 32;
+    // The exported ON label updates the highlight on the first frame after
+    // the ON command: 5, 11, ..., 89 at age 15, then back down to 0 at age
+    // 32. Starting at age - 1 would put the whole envelope one step late.
+    let phase = age.max(0) % 32;
     let envelope = if phase <= 15 {
         phase as f32 / 15.0
     } else {
@@ -262,9 +265,7 @@ impl SwitchArt<'_> {
         // K144: both head movies keep the base at full object opacity. The
         // ten-step pulse and forty-step rotating glint are separate children.
         if tick >= 0 {
-            let phase = (tick - 1).max(0);
-            let distance = (phase % 10 - 5).unsigned_abs() as f32;
-            let alpha = (256.0 * (0.1 + 0.06 * distance)).trunc() / 255.0;
+            let (alpha, rotation) = switch_head_pulse(tick);
             let highlight = if on {
                 ("switch_head_on_highlight", "swich_eff_on")
             } else {
@@ -274,7 +275,7 @@ impl SwitchArt<'_> {
                 out.last_mut().unwrap().flags |= 8;
             }
             let rotating = Self {
-                angle: self.angle - (phase % 40) as f32 * std::f32::consts::PI / 40.0,
+                angle: self.angle - rotation,
                 ..*self
             };
             if rotating.atlas(out, ("switch_head_glint", "swich_eff"), pos, None, opacity) {
@@ -305,5 +306,49 @@ impl SwitchArt<'_> {
             self.srgb,
             self.angle,
         );
+    }
+}
+
+// The exported head movie places its 0.4 highlight and identity rotation at
+// the ON label's first frame, then updates both on each following step.
+fn switch_head_pulse(tick: i32) -> (f32, f32) {
+    let phase = tick.max(0);
+    let distance = (phase % 10 - 5).unsigned_abs() as f32;
+    let alpha = (256.0 * (0.1 + 0.06 * distance)).trunc() / 255.0;
+    let rotation = (phase % 40) as f32 * std::f32::consts::PI / 40.0;
+    (alpha, rotation)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{switch_fill, switch_head_pulse};
+
+    #[test]
+    fn static_fill_matches_the_exported_switch_highlight_cycle() {
+        let expected = [
+            0, 5, 11, 17, 23, 29, 35, 41, 47, 53, 59, 65, 71, 77, 83, 89, 84, 79, 73, 68, 63, 57,
+            52, 47, 42, 36, 31, 26, 21, 15, 10, 5, 0,
+        ];
+        for (age, &alpha) in expected.iter().enumerate() {
+            let [base, pulse] = switch_fill(Some(age as i32));
+            assert_eq!(base, 1.0);
+            assert_eq!((pulse * 255.0) as u8, alpha, "age {age}");
+        }
+        assert_eq!(switch_fill(None), [128.0 / 255.0, 0.0]);
+    }
+
+    #[test]
+    fn static_head_pulse_matches_the_exported_ten_step_cycle() {
+        let expected = [102, 87, 71, 56, 40, 25, 40, 56, 71, 87];
+        for (tick, &alpha) in expected.iter().enumerate() {
+            let (pulse, rotation) = switch_head_pulse(tick as i32);
+            assert_eq!((pulse * 255.0) as u8, alpha, "tick {tick}");
+            assert!(
+                (rotation - tick as f32 * std::f32::consts::PI / 40.0).abs() < 1e-6,
+                "tick {tick}"
+            );
+        }
+        let (_, rotation) = switch_head_pulse(40);
+        assert_eq!(rotation, 0.0);
     }
 }
