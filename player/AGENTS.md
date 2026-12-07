@@ -7,9 +7,10 @@ Rust（`crates/rbandroid` → `rbrender` → `rbviewer-core` / `rbsim`）做游�
 仓库根的 `AGENTS.md` 与 `viewer/docs/reuse.md` 规定复用边界：壳只负责生命周期、Surface、输入时间戳、
 音频设备与界面，不写业务逻辑。
 
-用户决定（2026-12-01）：Compose 壳；工程放在仓库内 `player/`；minSdk **31**；先在 Waydroid 验证，
-真机（Android 16 / 120 Hz）等软件成形后再测；手机端界面贴图复用 Material 3 Expressive 的设计风格与
-可用素材，选歌界面布局参考 web 端（`viewer/www/`，SVG 可直接用）；音效优先无版权来源。
+用户决定（2026-12-01）：Compose 壳；工程放在仓库内 `player/`；minSdk **31**；开发期在 Waydroid
+持续验证，真机（Android 16 / 120 Hz）是后置验证覆盖面，不作为暂停或开工门禁；手机端界面贴图复用
+Material 3 Expressive 的设计风格与可用素材，选歌界面布局参考 web 端（`viewer/www/`，SVG 可直接用）；
+音效优先无版权来源。
 
 ## 工具链（本机 Guix，与 `~/Projects/apps/android/dakala` 同一配方）
 
