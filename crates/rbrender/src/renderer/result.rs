@@ -1,3 +1,4 @@
+use super::animation::AnimationLayer;
 use super::Instance;
 use crate::animation::Role;
 
@@ -7,6 +8,10 @@ pub struct MovieSurface {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     quad: wgpu::Buffer,
+}
+
+pub(super) struct PreviewLayer {
+    layer: AnimationLayer,
 }
 
 impl MovieSurface {
@@ -108,13 +113,86 @@ impl super::Renderer {
         difficulty: rbviewer_core::Difficulty,
         cover: bool,
     ) -> Result<bool, String> {
-        use bytemuck::Zeroable;
         let (Some(layer), Some(pipelines)) = (
             self.animations.get(&(role as u32)),
             self.animation_pipelines.as_ref(),
         ) else {
             return Ok(false);
         };
+        self.present_layer(
+            surface,
+            config,
+            quad_buffer,
+            layer,
+            pipelines,
+            tick,
+            difficulty,
+            cover,
+            wgpu::Color::TRANSPARENT,
+        )
+    }
+
+    /// Install one arbitrary AFP scene for the animation inspector. Unlike the
+    /// gameplay role table, this path is deliberately scene-agnostic: callers
+    /// provide the compiled clip and its decoded textures.
+    pub fn install_preview(
+        &mut self,
+        animation: crate::animation::Animation,
+        images: Vec<std::sync::Arc<crate::animation::AnimationImage>>,
+        linear: bool,
+    ) -> Result<(usize, [f32; 2], [f32; 2]), String> {
+        let layer = super::animation::upload_preview(self, &animation, &images, linear)?;
+        let frames = layer.duration();
+        let size = animation.size;
+        let origin = animation.origin;
+        if self.animation_pipelines.is_none() {
+            self.animation_pipelines = Some(super::animation::pipelines(self));
+        }
+        self.preview = Some(PreviewLayer { layer });
+        Ok((frames, size, origin))
+    }
+
+    pub fn clear_preview(&mut self) {
+        self.preview = None;
+    }
+
+    /// Draw the installed preview on the viewer's own surface. The scene is
+    /// fitted into the viewport with a fixed 768x1360 inspector aspect.
+    pub fn render_preview(&self, tick: i32) -> Result<(), String> {
+        let Some(preview) = &self.preview else {
+            return Err("no preview animation installed".into());
+        };
+        let Some(pipelines) = &self.animation_pipelines else {
+            return Err("animation pipelines are unavailable".into());
+        };
+        self.present_layer(
+            &self.surface,
+            &self.config,
+            self.instance_buffer.buffer(),
+            &preview.layer,
+            pipelines,
+            tick,
+            rbviewer_core::Difficulty::Basic,
+            false,
+            wgpu::Color::BLACK,
+        )
+        .map(|_| ())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn present_layer(
+        &self,
+        surface: &wgpu::Surface<'_>,
+        config: &wgpu::SurfaceConfiguration,
+        quad_buffer: &wgpu::Buffer,
+        layer: &AnimationLayer,
+        pipelines: &super::animation::Pipelines,
+        tick: i32,
+        difficulty: rbviewer_core::Difficulty,
+        cover: bool,
+        clear: wgpu::Color,
+    ) -> Result<bool, String> {
+        use bytemuck::Zeroable;
         let (w, h) = (config.width, config.height);
         let texture = match surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t)
@@ -162,7 +240,7 @@ impl super::Renderer {
                     resolve_target: None,
                     depth_slice: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        load: wgpu::LoadOp::Clear(clear),
                         store: wgpu::StoreOp::Store,
                     },
                 })],

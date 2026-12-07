@@ -9,6 +9,8 @@
 mod animations;
 #[cfg(target_arch = "wasm32")]
 mod app;
+#[cfg(target_arch = "wasm32")]
+mod preview;
 
 #[cfg(target_arch = "wasm32")]
 pub use app::{builtin_card_touch, create_viewer, Viewer};

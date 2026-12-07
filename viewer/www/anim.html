@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>ReflecBeat Animation Inspector</title>
+  <link rel="stylesheet" href="./anim.css">
+</head>
+<body>
+  <header class="anim-head">
+    <div>
+      <div class="eyebrow">REFLECT BEAT · AFP INSPECTOR</div>
+      <h1>Animation Inspector</h1>
+    </div>
+    <div class="head-actions">
+      <span id="backend" class="badge">renderer…</span>
+      <a class="pill" href="./index.html">← 播放器</a>
+    </div>
+  </header>
+
+  <section class="source-bar" aria-label="动画来源">
+    <label>服务端归档
+      <select id="archive"></select>
+    </label>
+    <button id="refreshArchives" class="pill" type="button">刷新归档</button>
+    <label>场景 A
+      <select id="sceneA"></select>
+    </label>
+    <label>场景 B
+      <select id="sceneB"></select>
+    </label>
+    <button id="syncScene" class="pill" type="button">B = A</button>
+    <button id="loadScenes" class="pill accent" type="button">载入两侧</button>
+    <label class="file-pill">打开 .anim.json
+      <input id="jsonFile" type="file" accept=".json,application/json">
+    </label>
+    <label class="file-pill">纹理 PNG
+      <input id="textureFiles" type="file" accept="image/png" multiple>
+    </label>
+    <label class="file-pill">参考 PNG 序列
+      <input id="referenceFiles" type="file" accept="image/png" multiple>
+    </label>
+    <label class="check"><input id="linear" type="checkbox" checked> 线性采样</label>
+    <label class="check"><input id="compareReference" type="checkbox"> B 使用参考图</label>
+    <span id="sourceStatus" class="status-inline">等待载入</span>
+  </section>
+
+  <main class="anim-main">
+    <section class="panes" aria-label="动画画面">
+      <article class="pane">
+        <header><strong>A</strong><span id="infoA">未载入</span></header>
+        <canvas id="canvasA" width="768" height="1360" aria-label="动画 A"></canvas>
+      </article>
+      <article class="pane">
+        <header><strong>B</strong><span id="infoB">未载入</span></header>
+        <canvas id="canvasB" width="768" height="1360" aria-label="动画 B"></canvas>
+        <img id="referenceB" class="reference-image hidden" alt="参考帧">
+      </article>
+    </section>
+
+    <section class="transport" aria-label="逐帧控制">
+      <button id="play" class="pill accent" type="button">▶ 播放</button>
+      <button id="prev" class="pill" type="button">−1 帧</button>
+      <button id="next" class="pill" type="button">+1 帧</button>
+      <button id="restart" class="pill" type="button">↺ 首帧</button>
+      <input id="tick" class="tick" type="range" min="0" max="0" value="0" aria-label="帧号">
+      <span id="frameLabel" class="mono">0 / 0</span>
+      <label class="check"><input id="loop" type="checkbox" checked> 循环</label>
+      <button id="scan" class="pill" type="button">逐帧差值扫描</button>
+    </section>
+
+    <section id="diffPanel" class="diff-panel" aria-live="polite">
+      <div class="diff-head">
+        <strong>帧差值</strong>
+        <span id="diffSummary" class="muted">载入两侧后自动比较当前帧</span>
+        <span id="scanStatus" class="muted"></span>
+      </div>
+      <div class="diff-metrics">
+        <span>平均 RGB 绝对差 <b id="meanDiff">—</b></span>
+        <span>变化像素 <b id="changedPixels">—</b></span>
+        <span>变化比例 <b id="changedRatio">—</b></span>
+        <span>最大通道差 <b id="maxDiff">—</b></span>
+        <span>变化包围盒 <b id="bbox">—</b></span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>帧</th><th>平均 RGB</th><th>变化像素</th><th>比例</th><th>最大差</th><th>包围盒</th></tr>
+          </thead>
+          <tbody id="scanBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="./anim-preview.mjs"></script>
+</body>
+</html>

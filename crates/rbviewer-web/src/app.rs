@@ -103,6 +103,7 @@ fn parse_capture_rows(
 pub struct Viewer {
     renderer: Renderer,
     animation_import: super::animations::Import,
+    preview_import: super::preview::PreviewImport,
     card_touch: Option<rbrender::animation::CardTouch>,
     card_pitch: Option<[f32; 2]>,
     playback: Option<Playback>,
@@ -129,6 +130,7 @@ pub async fn create_viewer(canvas: HtmlCanvasElement) -> Result<Viewer, JsValue>
     let mut viewer = Viewer {
         renderer,
         animation_import: Default::default(),
+        preview_import: Default::default(),
         card_touch: None,
         card_pitch: None,
         playback: None,
@@ -181,6 +183,36 @@ impl Viewer {
         self.sync_ready_duration();
         self.render();
         Ok(count)
+    }
+
+    /// Compile one arbitrary scene from an exported `.anim.json`. The return
+    /// value lists the texture names that the page must submit as PNGs before
+    /// `preview_install`.
+    pub fn preview_load(&mut self, json: &str, scene: &str) -> Result<String, JsValue> {
+        self.preview_import.load(json, scene)
+    }
+
+    pub fn preview_image(
+        &mut self,
+        name: String,
+        width: u32,
+        height: u32,
+        bytes: Vec<u8>,
+    ) -> Result<(), JsValue> {
+        self.preview_import.image(name, width, height, bytes)
+    }
+
+    pub fn preview_install(&mut self, linear: bool) -> Result<String, JsValue> {
+        self.preview_import.finish(&mut self.renderer, linear)
+    }
+
+    pub fn preview_cancel(&mut self) {
+        self.preview_import.cancel();
+        self.renderer.clear_preview();
+    }
+
+    pub fn preview_draw(&self, tick: i32) -> Result<(), JsValue> {
+        self.renderer.render_preview(tick).map_err(js_error)
     }
     /// Draw on the song browser's dedicated canvas using the menu clock.
     pub fn draw_card_selection(

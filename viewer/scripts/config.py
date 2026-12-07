@@ -59,18 +59,22 @@ def library_manifest(library: Path | None = None) -> Path:
 
 
 def animation_files(library: Path) -> tuple[list[str], dict[str, Path]]:
-    """External files bound by the gameplay and song selection renderers."""
+    """All safe animation archives under the data root.
+
+    The gameplay renderer only binds a subset of these scenes, but the scene
+    inspector deliberately exposes every exported archive so an author can
+    inspect or compare external animation data without editing the role table.
+    """
     root = (env_path("RB_ANIM_DIR") or library / "anim").resolve()
     archives = []
     files = {}
-    for archive in ("gmbg_00", "gmbg_01", "gmbg_02", "gmobject", "gmexp_00", "gmexp_01",
-                    "gmexp_effect", "gmparts", "music", *(f"gmframe_{i:02}" for i in range(6))):
-        scene = root / f"{archive}.anim.json"
+    for scene in sorted(root.glob("*.anim.json")):
         if not scene.is_file() or not scene.resolve().is_relative_to(root):
             continue
+        archive = scene.name.removesuffix(".anim.json")
         archives.append(archive)
         files[scene.name] = scene
-        for image in (root / "textures" / archive).glob("*.png"):
+        for image in sorted((root / "textures" / archive).glob("*.png")):
             if image.is_file() and image.resolve().is_relative_to(root):
                 files[image.relative_to(root).as_posix()] = image
     return archives, files

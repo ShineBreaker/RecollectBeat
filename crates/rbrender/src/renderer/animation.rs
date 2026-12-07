@@ -105,6 +105,54 @@ pub(super) fn upload_layers(
     Ok(layers)
 }
 
+pub(super) fn upload_preview(
+    renderer: &super::Renderer,
+    animation: &crate::animation::Animation,
+    images: &[Arc<AnimationImage>],
+    linear: bool,
+) -> Result<AnimationLayer, String> {
+    if animation.frame_count() == 0 || animation.textures.len() != images.len() {
+        return Err("invalid animation texture or frame count".into());
+    }
+    let device = &renderer.device;
+    let nearest = device.create_sampler(&wgpu::SamplerDescriptor::default());
+    let sampler = if linear { &renderer.sampler } else { &nearest };
+    let bind = |texture: &wgpu::Texture| {
+        super::create_bind_group(
+            device,
+            &renderer.bind_group_layout,
+            &renderer.globals,
+            sampler,
+            &texture.create_view(&Default::default()),
+            &renderer.lettering,
+        )
+    };
+    let mut textures = Vec::with_capacity(images.len() + 1);
+    for image in images {
+        textures.push(bind(&upload_image(renderer, image)?));
+    }
+    textures.push(bind(&super::create_white_texture(device, &renderer.queue)));
+    let contents = bytemuck::cast_slice(&animation.vertices);
+    let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("AFP preview frames"),
+        contents: if contents.is_empty() {
+            &[0; 4]
+        } else {
+            contents
+        },
+        usage: wgpu::BufferUsages::VERTEX,
+    });
+    Ok(AnimationLayer {
+        frame_textures: animation.frame_textures.clone(),
+        origin: animation.origin,
+        textures,
+        vertices,
+        draws: animation.draws.clone(),
+        frames: animation.frames.clone(),
+        size: animation.size,
+    })
+}
+
 fn upload_image(
     renderer: &super::Renderer,
     image: &AnimationImage,

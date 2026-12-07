@@ -51,6 +51,11 @@ python3 -I scripts/export_skin.py
 python3 -I scripts/export_library.py
 scripts/build.sh
 RB_DATA_DIR=/path/to/recollectbeat RB_FIXTURE_DIR=/path/to/fixtures node tests/browser.mjs
+
+# 任意 AFP 场景检查器（服务端归档或本地 .anim.json + PNG）
+scripts/dev.sh
+# 打开 http://127.0.0.1:8787/anim.html
+node tests/anim-preview.mjs
 ```
 
 `docs/verification.md` 钉死了 run4 的路线级/同帧统计和 run1a 的滞后/路线改写 note 统计。修改
