@@ -96,8 +96,8 @@ Waydroid 部署测试曲：`adb push` 在这台 Waydroid 上 `fchown` 必败，�
 - **音效**（`SfxPlayer`）：SoundPool 播 Kenney UI 音（`assets/sfx/ui/`）与合成提示音
   （`assets/sfx/game/`，`synth.py` 确定性合成：hit_just/great/good、long_hold、countdown、
   result_in、decide）。aapt 会压缩 ogg，SoundPool 不能 openFd 直读——首次解压到 cacheDir 再 load。
-  **判定打击音尚未接入播放**——需要在 Rust 混音器侧做 keyed sfx 触发（A5 剩余项，注意
-  原版多数机型实际不开打击音，先确认产品决策）。
+  **判定打击音尚未接入播放**——需要在 Rust 混音器侧做 keyed sfx 触发（A5 剩余项）。
+  原版多数机型实际不开打击音，产品默认关闭；后续作为独立功能评估，不阻塞动画/玩法板块。
 - **结算**：判定分布条、NEW RECORD；`Records` 按 (曲ID,难度) 存最好分。
 
 ## 双人模式与调试链（2026-12-02 起）
