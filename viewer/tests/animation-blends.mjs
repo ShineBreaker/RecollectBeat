@@ -137,6 +137,34 @@ try {
   }
   assert.deepEqual(frames[4], frames[1], 'both judgement lines should replay the same beat');
 
+  // The native multiply is f64 even though the beat envelope is f32 (K107).
+  // At step 23, 23/70 is 0.32857143: the envelope times 70 stays just below
+  // 47, while an f32 multiply rounds to 47 and brightens the band by 1%.
+  // Both charts are sampled at the same step so the background and HUD are
+  // identical; only the glow percentage differs.
+  async function boundaryGlow(event) {
+    const chart = {
+      ...empty,
+      startbpm: 120,
+      numbpmchanges: 1,
+      bpmchanges: [{ type: 3, id: 0, time: 17, event }],
+    };
+    await evaluate(`window.__rbViewer.loadChartText(${JSON.stringify(JSON.stringify(chart))}, 'boundary')`);
+    const state = await evaluate(`window.__rbViewer.setTime(${24}/60)`);
+    assert.equal(state.frame, 24);
+    assert.ok(Math.abs(state.bpm - event) < 1e-9, `boundary BPM ${state.bpm}`);
+    return samplePixels(points);
+  }
+  const trunc76 = await boundaryGlow(3600 / 70);
+  const trunc77 = await boundaryGlow(3600 / 71.875);
+  assert.deepEqual([trunc76[1], trunc76[4]], [trunc77[1], trunc77[4]],
+    'the centre stripe must not follow the band percentage');
+  const boundaryBands = [0, 2, 3, 5];
+  assert.ok(boundaryBands.every((i) => trunc76[i].every((v, ch) => v <= trunc77[i][ch])),
+    'the f64 truncation boundary must remain one percent darker');
+  assert.ok(boundaryBands.some((i) => trunc76[i].some((v, ch) => v < trunc77[i][ch])),
+    'the one-percent boundary must reach the rendered pixels');
+
   // The entire 12 px foreground stays opaque across the width, including its
   // coloured shoulders. Translucent pixels here would expose the pulsing band.
   const shoulders = [204, 1098].flatMap(y =>
