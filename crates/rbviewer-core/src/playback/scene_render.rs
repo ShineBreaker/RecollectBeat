@@ -387,7 +387,11 @@ pub(super) fn scene_note(
                 tx = (actor.x + ix) as f32;
                 ty = (actor.y + iy) as f32;
             }
-            body_visible_px = dx.hypot(dy);
+            // 0x1015c2d0 measures the drawn body from the actual head and tail
+            // endpoints. During growth the tail stays at the origin while the
+            // interpolated head pulls away, so the visible length must follow
+            // that chord rather than the fixed step offset.
+            body_visible_px = (hx - tx).hypot(hy - ty);
             // 0x1015c400 uses the incoming velocity before growth. 0x1015c2d0
             // switches to the integer chord and keeps drawing the cap at zero length.
             let (ax, ay) = if body.grown == 0 {
@@ -400,7 +404,7 @@ pub(super) fn scene_note(
             } else {
                 ax.atan2(ay)
             };
-            if dx != 0.0 || dy != 0.0 {
+            if body_visible_px > 0.0 {
                 tail_pos = Some((tx, ty));
             }
         }

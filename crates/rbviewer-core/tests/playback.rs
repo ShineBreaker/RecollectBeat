@@ -482,7 +482,15 @@ fn long_body_grows_out_of_the_entry_point_during_the_flight() {
 fn growing_hold_tail_stays_anchored_between_logic_steps() {
     // During growth the tail is the fixed origin and the head pulls away. A sub-step sample
     // must therefore keep the same tail pixel; dragging it with the interpolated head creates
-    // a one-step sawtooth on 120/165 Hz displays.
+    // a one-step sawtooth on 120/165 Hz displays. The visible body length must also follow the
+    // actual head-to-tail chord instead of the previous logic step's fixed offset.
+    struct Sample {
+        body_px: f32,
+        visible_px: f32,
+        tail: Option<(f32, f32)>,
+        x: f32,
+        y: f32,
+    }
     let mut playback = Playback::new(chart(), options(Mode::Preview, true)).unwrap();
     let note = playback.runtime().note(19).clone();
     let arrival = note.arrival();
@@ -492,31 +500,52 @@ fn growing_hold_tail_stays_anchored_between_logic_steps() {
             .notes
             .iter()
             .find(|n| n.index == 19)
-            .map(|n| (n.body_px, n.tail_pos))
+            .map(|n| Sample {
+                body_px: n.body_px,
+                visible_px: n.body_visible_px,
+                tail: n.tail_pos,
+                x: n.x,
+                y: n.y,
+            })
     };
 
-    let mut previous: Option<(f32, Option<(f32, f32)>)> = None;
+    let mut previous: Option<Sample> = None;
     let mut checked = false;
     for frame in (arrival - 8)..=arrival {
-        let Some((body, tail)) = sample(&mut playback, time_at_frame(frame)) else {
+        let Some(current) = sample(&mut playback, time_at_frame(frame)) else {
             previous = None;
             continue;
         };
-        if let Some((previous_body, previous_tail)) = previous {
-            if body > previous_body + 0.5 {
+        if let Some(previous) = previous {
+            if current.body_px > previous.body_px + 0.5 {
                 let mid = sample(&mut playback, time_at_frame(frame - 1) + 0.5 / LOGIC_HZ)
                     .expect("growing hold at the sub-step sample");
-                let (_, mid_tail) = mid;
-                let (before, after) = (previous_tail.unwrap(), mid_tail.unwrap());
+                let anchor = previous.tail.unwrap_or((previous.x, previous.y));
+                let after = mid.tail.expect("growing hold exposes its tail mid-step");
                 assert!(
-                    (before.0 - after.0).abs() < 0.01 && (before.1 - after.1).abs() < 0.01,
-                    "growing tail moved inside a step: {before:?} -> {after:?}"
+                    (anchor.0 - after.0).abs() < 0.01 && (anchor.1 - after.1).abs() < 0.01,
+                    "growing tail moved inside a step: {anchor:?} -> {after:?}"
+                );
+                let chord = (mid.x - after.0).hypot(mid.y - after.1);
+                assert!(
+                    (mid.visible_px - chord).abs() < 0.01,
+                    "body length {} is not the head-tail chord {chord}",
+                    mid.visible_px
+                );
+                let step_width = current.visible_px - previous.visible_px;
+                assert!(
+                    mid.visible_px > previous.visible_px + step_width * 0.2
+                        && mid.visible_px < current.visible_px - step_width * 0.2,
+                    "body must stretch inside the growth step: {} -> {} -> {}",
+                    previous.visible_px,
+                    mid.visible_px,
+                    current.visible_px
                 );
                 checked = true;
                 break;
             }
         }
-        previous = Some((body, tail));
+        previous = Some(current);
     }
     assert!(checked, "the synthetic hold never entered a growing step");
 }
