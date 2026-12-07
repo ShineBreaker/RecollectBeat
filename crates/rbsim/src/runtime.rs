@@ -163,7 +163,7 @@ impl Runtime {
         let current = self.tempo_at(frame).beat_at(frame);
         let previous = self.tempo_at(frame - 1).beat_at(frame - 1);
         let predicted = current + (current - previous);
-        30 + ((1.0 - predicted.fract()) * 70.0) as u8
+        judge_line_glow_from_predicted(predicted)
     }
 
     /// Base object count of one chart side, which selects the gauge increment tier
@@ -176,9 +176,22 @@ impl Runtime {
     }
 }
 
+/// 0x1014f400: the beat envelope is formed in x87 extended precision, multiplied by the f64
+/// constant at 0x10297200 (-70.0), and converted to an integer with `_ftol2` (truncation).
+/// Keeping the multiply in f64 matters at values such as 0.67142856 * 70 = 46.999999...
+/// where an f32 multiply rounds up to 47 and brightens the band by one percent.
+fn judge_line_glow_from_predicted(predicted: f32) -> u8 {
+    let envelope = 1.0 - (predicted - predicted.trunc());
+    let scaled = f64::from(envelope) * -70.0;
+    (30 - scaled.trunc() as i32) as u8
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{frames_from_millis, hold_tick_c0, hold_tick_count, tail_keep_c0, tail_miss_c0};
+    use super::{
+        frames_from_millis, hold_tick_c0, hold_tick_count, judge_line_glow_from_predicted,
+        tail_keep_c0, tail_miss_c0,
+    };
 
     #[test]
     fn milliseconds_use_truncation_toward_zero() {
@@ -198,5 +211,16 @@ mod tests {
         assert_eq!(hold_tick_c0(1), -25);
         assert_eq!(tail_keep_c0(40), -41);
         assert_eq!(tail_miss_c0(40), -46);
+    }
+
+    #[test]
+    fn judge_line_glow_truncates_the_double_precision_envelope() {
+        // The f32 product rounds these exact products up to the next integer. The original
+        // f64 multiply keeps them below it, so the band is one percent darker.
+        assert_eq!(judge_line_glow_from_predicted(0.328_571_44), 76);
+        assert_eq!(judge_line_glow_from_predicted(-0.299_999_95), 120);
+        // The full-beat and half-beat endpoints remain unchanged.
+        assert_eq!(judge_line_glow_from_predicted(0.0), 100);
+        assert_eq!(judge_line_glow_from_predicted(0.5), 65);
     }
 }
