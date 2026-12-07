@@ -369,9 +369,17 @@ pub(super) fn scene_note(
                 dx = body.offset.0 as f32 * scale;
                 dy = body.offset.1 as f32 * scale;
                 let locked = body.grown > 0 && body.grown == body.window;
-                let drift = if locked && moving { step_fraction } else { 0.0 };
-                tx = actor.x_f + dx + vx * drift;
-                ty = actor.y_f + dy + vy * drift;
+                // While the body grows, the tail stays at the growth origin and only the
+                // head moves. Interpolating the head must not drag the tail with it, or the
+                // tail jumps back one step at every logic boundary (visible as judder).
+                // Once the length is locked, the tail is rigidly attached to the head.
+                let base = if locked && moving {
+                    (hx, hy)
+                } else {
+                    (actor.x as f32, actor.y as f32)
+                };
+                tx = base.0 + dx;
+                ty = base.1 + dy;
             } else {
                 let (ix, iy) = body.tail_offset(actor.c0, visual.body_steps);
                 dx = ix as f32;

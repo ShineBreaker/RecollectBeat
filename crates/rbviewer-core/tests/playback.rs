@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use rbchart::Chart;
-use rbviewer_core::{frame_at_time, time_at_frame, Mode, Options, Playback};
+use rbviewer_core::{frame_at_time, time_at_frame, Mode, Options, Playback, LOGIC_HZ};
 
 const FIXTURE: &str = include_str!("../../../viewer/tests/fixtures/synthetic.json");
 const PINNED: &str = include_str!("../../../viewer/tests/fixtures/synthetic.game-hash.txt");
@@ -476,6 +476,49 @@ fn long_body_grows_out_of_the_entry_point_during_the_flight() {
         (tx - x_arr).abs() < 130.0,
         "the tail stays near the entry lane: tail x {tx}, head x {x_arr}"
     );
+}
+
+#[test]
+fn growing_hold_tail_stays_anchored_between_logic_steps() {
+    // During growth the tail is the fixed origin and the head pulls away. A sub-step sample
+    // must therefore keep the same tail pixel; dragging it with the interpolated head creates
+    // a one-step sawtooth on 120/165 Hz displays.
+    let mut playback = Playback::new(chart(), options(Mode::Preview, true)).unwrap();
+    let note = playback.runtime().note(19).clone();
+    let arrival = note.arrival();
+    let sample = |pb: &mut Playback, time: f64| {
+        pb.advance_to(time);
+        pb.scene()
+            .notes
+            .iter()
+            .find(|n| n.index == 19)
+            .map(|n| (n.body_px, n.tail_pos))
+    };
+
+    let mut previous: Option<(f32, Option<(f32, f32)>)> = None;
+    let mut checked = false;
+    for frame in (arrival - 8)..=arrival {
+        let Some((body, tail)) = sample(&mut playback, time_at_frame(frame)) else {
+            previous = None;
+            continue;
+        };
+        if let Some((previous_body, previous_tail)) = previous {
+            if body > previous_body + 0.5 {
+                let mid = sample(&mut playback, time_at_frame(frame - 1) + 0.5 / LOGIC_HZ)
+                    .expect("growing hold at the sub-step sample");
+                let (_, mid_tail) = mid;
+                let (before, after) = (previous_tail.unwrap(), mid_tail.unwrap());
+                assert!(
+                    (before.0 - after.0).abs() < 0.01 && (before.1 - after.1).abs() < 0.01,
+                    "growing tail moved inside a step: {before:?} -> {after:?}"
+                );
+                checked = true;
+                break;
+            }
+        }
+        previous = Some((body, tail));
+    }
+    assert!(checked, "the synthetic hold never entered a growing step");
 }
 
 #[test]
