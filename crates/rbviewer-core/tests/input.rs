@@ -646,6 +646,7 @@ fn ordinary_hold_misses_restart_the_border_while_the_head_stays_on_the_line() {
     chart.notes[0].kind = 1;
     chart.notes[0].lolength = 1600;
     let mut playback = Playback::new(chart, game(0)).unwrap();
+    let mut previous_body = f32::INFINITY;
     for (frame, age) in [(135, 4), (136, 0), (139, 3), (146, 0), (215, 19)] {
         playback.advance_to(time_at_frame(frame));
         let scene = playback.scene();
@@ -654,6 +655,29 @@ fn ordinary_hold_misses_restart_the_border_while_the_head_stays_on_the_line() {
             (hold.y, hold.opacity(), hold.light_age),
             (1098.0, 1.0, None)
         );
+        // A missed ordinary hold has no separate disappear animation: the head stays pinned,
+        // the body keeps retracting towards it, and the MISS caption / edge flare below are
+        // independent judgement layers (0x10159b30 / 0x10159af0 / 0x10153a50).
+        assert!(hold.body_failed);
+        assert!(
+            hold.body_visible_px <= previous_body,
+            "frame {frame}: body {} previous {previous_body}",
+            hold.body_visible_px
+        );
+        previous_body = hold.body_visible_px;
+        if frame < 215 {
+            assert!(
+                hold.body_visible_px > 0.0,
+                "frame {frame}: body {}",
+                hold.body_visible_px
+            );
+            let tail = hold.tail_pos.expect("retracting body keeps its tail cap");
+            assert!(tail.1 < hold.y, "the tail is still above the pinned head");
+        } else {
+            // The integer tail reaches zero one step before the 0.15-per-step fade starts.
+            assert_eq!(hold.body_visible_px, 0.0);
+            assert!(hold.tail_pos.is_none());
+        }
         assert!(scene.stage_damage[0].is_none());
         let border = scene.stage_damage[1].unwrap();
         assert_eq!((border.age, border.red), (age, true));

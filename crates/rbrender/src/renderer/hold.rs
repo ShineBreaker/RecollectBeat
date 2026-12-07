@@ -67,6 +67,10 @@ pub(super) fn draw(
     scale: f32,
     srgb: bool,
 ) {
+    // A missed ordinary hold does not swap to a "miss" body: the head stays pinned at the
+    // judgement line, the body retracts (0x10159b30) and fades in place (0x10159af0). The
+    // bottom-edge MISS flare and caption are separate damage/judgement layers. Do not hide the
+    // hold here to "fix" the overlap; the arcade keeps both visible.
     let parts = HoldParts::for_note(note);
     let alpha = note.opacity();
     let head = (note.x, note.y);
