@@ -27,9 +27,11 @@
 //!   JUST swipe, its gauge cost, bonus and rebuilt flight are implemented (K110);
 //! * the request's top-position randomisation options 1/2/3 (`request+0x430`); the verified runs
 //!   use option 0;
-//! * the post-hit bounce route of a judged object; the
-//!   simulation removes a judged object, which is all a play simulation needs. Long bodies are
-//!   the exception that matters for play: their head pins at the target point on the step its
+//! * the generic route-kind 7/8/9 / `actor+0x17d` post-judgement rewrite triggers. An ordinary
+//!   judged source does not rewrite its own route: it disappears and a reflection child spawns
+//!   in another actor slot at the source's target point (measured 2026-12-08, note 355 → 368).
+//!   The local Just Reflec rewrite path is implemented separately (K110). Long bodies are the
+//!   exception that matters for play: their head pins at the target point on the step its
 //!   `c0` reaches 0 and stays there — hit or not — for the rest of the hold (ledger K62⑤,
 //!   confirmed by the run1 sampler on untouched long notes). Switch-long objects use the same
 //!   pin as an inference from the type-1 evidence (no verified run contains a type 4 object);

@@ -485,6 +485,89 @@ fn on_time_press_is_just_and_deterministic() {
 }
 
 #[test]
+fn source_hit_spawns_reflection_child_at_target_and_child_flies_immediately() {
+    // Captured on the MEDIUM chart: source tap 355 was hit at c0 = 3 and its reflection child
+    // 368 appeared in a different pool slot at the source's target point with c0 = 128, already
+    // flying (no source waiting beat). The child carries `magic = 0x24`, so `magic & 0x10` is
+    // clear; only the chart-scheduled source may wait.
+    let mut notes = vec![
+        note(0, 0, 1000, 1000, 0, 0, 0x10, 0),
+        note(1, 0, 2000, 2000, 0, 6, 0x04, 0),
+    ];
+    notes[0].reflectnotes = vec![1];
+    notes[0].numreflectnotes = 1;
+    notes[1].source = 0;
+    let runtime = Runtime::build(&chart(notes), 7, 0);
+    assert!(runtime.note(0).is_source);
+    assert!(!runtime.note(1).is_source);
+
+    let mut sim = Sim::new(runtime.clone(), -10, Box::new(OnTimeOpponent));
+    while sim.frame() < 119 {
+        sim.step(&[]);
+    }
+    let (press, target) = sim
+        .actors()
+        .iter()
+        .find(|a| a.note_index == 0 && a.alive)
+        .map(|a| ((a.x, a.y), a.target_point()))
+        .expect("source tap flying");
+    sim.step(&[Touch::new_press(press.0, press.1)]);
+
+    let source = sim
+        .actors()
+        .iter()
+        .find(|a| a.note_index == 0)
+        .expect("source actor");
+    assert!(!source.alive, "the judged source disappears");
+    assert!(source.head_done);
+    let child = sim
+        .actors()
+        .iter()
+        .find(|a| a.note_index == 1)
+        .expect("reflection child spawned");
+    assert!(
+        !child.waiting,
+        "a reflection child must not enter source waiting"
+    );
+    assert_eq!(
+        (child.x, child.y),
+        target,
+        "child starts at the source target"
+    );
+    assert_eq!(child.c0, runtime.note(1).fly_frames);
+
+    let entry = (child.x, child.y);
+    let c0 = child.c0;
+    sim.step(&[]);
+    let child = sim
+        .actors()
+        .iter()
+        .find(|a| a.note_index == 1)
+        .expect("reflection child still alive");
+    assert!(!child.waiting);
+    assert_eq!(child.c0, c0 - 1);
+    assert_ne!(
+        (child.x, child.y),
+        entry,
+        "the child moves on the next step"
+    );
+    assert_eq!(
+        sim.actors().iter().filter(|a| a.note_index == 1).count(),
+        1,
+        "the child is spawned exactly once"
+    );
+    assert_eq!(
+        sim.log()
+            .events()
+            .iter()
+            .filter(|e| e.note_index == 0 && e.kind == EventKind::Hit)
+            .count(),
+        1,
+        "the source is judged exactly once"
+    );
+}
+
+#[test]
 fn grade_follows_the_c0_window() {
     // Arrival step 120. The judgement at frame F uses the state after frame F-1, so a press at
     // 120 is judged at c0 = 1 (JUST) and one at 116 at c0 = 5 (GREAT).

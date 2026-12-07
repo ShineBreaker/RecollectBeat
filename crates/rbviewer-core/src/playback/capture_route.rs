@@ -32,10 +32,10 @@ impl Playback {
     fn route_check_float(&self, obs: &[CaptureObs], report: &mut CaptureReport) {
         const TOL: f64 = 0.5;
         for observation in obs {
-            // Post-hit bounce routes are not implemented (the simulation removes judged objects);
-            // the capture's judged rows can describe such a rewritten route. They are counted in
-            // `judged_rows` and excluded here so this check measures the playback of unjudged
-            // objects.
+            // A judged source actor is removed; its reflection child is a separate actor and is
+            // compared below like any other reflection. The capture's judged rows therefore
+            // describe the source object after judgement, not a route the simulation should
+            // reproduce. The two Just Reflec rewrites are classified below.
             if observation.judged {
                 continue;
             }
