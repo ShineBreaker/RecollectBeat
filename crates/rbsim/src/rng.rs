@@ -1,9 +1,10 @@
-//! The load-time random source: the game's xorshift128 and the seven-lane destination-area
-//! maker.
+//! The game's xorshift128, its load-time destination-area maker, and the process-global
+//! cosmetic stream.
 //!
-//! Everything here runs once, at chart load, and is fully determined by the seed the loader
-//! received (ledger K63, `scout/random-lanes`). At play time the objects only read the stored
-//! lanes, so the simulation needs no runtime randomness at all.
+//! `Rng::new(seed)` is the chart-seeded load-time source (ledger K63, `scout/random-lanes`);
+//! the objects only read the stored lanes during play. `Rng::canonical()` is the separate
+//! process-global stream used by Just Reflec particles and other cosmetics, which is never
+//! reseeded (K200).
 
 /// xorshift128 as the game's `CRandom` (init `FUN_10065d20`, step `FUN_1014ad20`/`FUN_100078d0`).
 #[derive(Debug, Clone)]
@@ -23,6 +24,16 @@ impl Rng {
             *slot = x;
         }
         Rng { state }
+    }
+
+    /// The process-global cosmetic stream at startup: the four words stored at
+    /// `0x10371fd0` in `reflecbeat.dll`'s `.data`. The game never reseeds this
+    /// stream (K200), so a fresh session starts here and every menu or effect
+    /// draw advances the same state.
+    pub fn canonical() -> Rng {
+        Rng {
+            state: [0x075b_cd15, 0x159a_55e5, 0x1f12_3bb5, 0x0549_1333],
+        }
     }
 
     pub fn next_u32(&mut self) -> u32 {
@@ -46,6 +57,34 @@ impl Rng {
             let j = self.below(i as u32 + 1) as usize;
             items.swap(i, j);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Rng;
+
+    #[test]
+    fn canonical_stream_matches_the_global_xorshift() {
+        let mut rng = Rng::canonical();
+        let mut draws = Vec::new();
+        for _ in 0..6 {
+            let variant = rng.below(3);
+            let x = rng.below(37) as i32 - 18;
+            let y = rng.below(37) as i32 - 18;
+            draws.push((variant, x, y));
+        }
+        assert_eq!(
+            draws,
+            [
+                (0, -2, -9),
+                (0, 1, -2),
+                (1, -17, 15),
+                (1, 4, -8),
+                (2, -8, 4),
+                (2, 8, 13),
+            ]
+        );
     }
 }
 

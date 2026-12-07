@@ -59,9 +59,13 @@ impl ReflecPool {
             slot.cadence += 1;
             if slot.cadence == 2 {
                 slot.cadence = 0;
-                // 0x10065880 uses a shared cosmetic xorshift. The chart seed
-                // supplies a reproducible stream for standalone playback.
-                let rng = self.random.get_or_insert_with(|| Rng::new(runtime.seed()));
+                // 0x10065880 draws variant, x and y from the process-global
+                // xorshift128 at 0x10371fd0. That stream is never reseeded
+                // (K200), so its absolute phase depends on how many cosmetic
+                // draws menus and effects made before the match. Start from the
+                // canonical words (a fresh-boot session) and keep the draw
+                // order identical.
+                let rng = self.random.get_or_insert_with(Rng::canonical);
                 let variant = rng.below(3) as usize;
                 slot.particles.push(ReflecParticle {
                     x: actor.x + rng.below(37) as i32 - 18,
