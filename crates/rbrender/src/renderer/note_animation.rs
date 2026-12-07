@@ -19,16 +19,13 @@ impl<'a> NoteClips<'a> {
         self,
         out: &mut Vec<Instance>,
         scene: &Scene,
-        heads: bool,
         skin: Option<&Skin>,
         srgb: bool,
     ) {
         for flight in &scene.reflec_flights {
-            let role = match (heads, flight.red, flight.top) {
-                (true, true, _) => Role::ReflecHeadRed,
-                (true, false, _) => Role::ReflecHeadBlue,
-                (false, _, true) => Role::ReflecTop,
-                (false, _, false) => Role::ReflecFlight,
+            let role = match flight.top {
+                true => Role::ReflecTop,
+                false => Role::ReflecFlight,
             };
             let imported = self.sprite(
                 out,
@@ -39,7 +36,7 @@ impl<'a> NoteClips<'a> {
                 flight.angle,
                 1.0,
             );
-            if !imported && !heads {
+            if !imported {
                 super::reflec::flight(out, flight, skin, srgb);
             }
         }

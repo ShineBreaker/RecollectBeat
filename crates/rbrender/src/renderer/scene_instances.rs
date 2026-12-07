@@ -53,7 +53,7 @@ impl SceneInstanceBuilder {
             push_lane_guides(out, scene, surface_srgb, skin, clips);
         }
         push_chain_links(out, scene, surface_srgb, skin, &self.visible_notes);
-        clips.reflec_flights(out, scene, false, skin, surface_srgb);
+        clips.reflec_flights(out, scene, skin, surface_srgb);
 
         if let Some(beam_rgb) = style.beam_color {
             self.beam_group_indices.clear();
@@ -97,7 +97,6 @@ impl SceneInstanceBuilder {
                 surface_srgb,
             );
         }
-        clips.reflec_flights(out, scene, true, skin, surface_srgb);
         super::reflec::particles(
             out,
             &scene.reflec_particles,

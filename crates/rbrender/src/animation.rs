@@ -59,8 +59,6 @@ pub enum Role {
     Ready,
     ReflecFlight,
     ReflecTop,
-    ReflecHeadRed,
-    ReflecHeadBlue,
     GaugeRed,
     GaugeBlue,
     ClearGauge,
@@ -129,8 +127,6 @@ impl Role {
                 | LongTailBlue
                 | ReflecFlight
                 | ReflecTop
-                | ReflecHeadRed
-                | ReflecHeadBlue
                 | SlideBigRed
                 | SlideBigBlue
                 | SlideSmallRed
@@ -253,8 +249,10 @@ pub const BINDINGS: &[(Role, &str, &str)] = &[
     (Ready, "gmparts", "ready"),
     (ReflecFlight, "gmobject", "eff_justreflec"),
     (ReflecTop, "gmobject", "eff_justreflec_top"),
-    (ReflecHeadRed, "gmobject", "eff_just_head_red_01"),
-    (ReflecHeadBlue, "gmobject", "eff_just_head_blue_01"),
+    // eff_just_head_{red,blue}_01 are aep_mask_dummy scenes: their only geometry is a
+    // 16x16 magenta placeholder and they reference no textures. The visible head ring is
+    // the eff_just_head_{red,blue} texture inside eff_justreflec, so the mask scenes must
+    // not be bound as drawable sprites (REA 0x1015cb90, 0x1015ccd0).
     (GaugeRed, "gmparts", "jr_gauge_tubu_red"),
     (GaugeBlue, "gmparts", "jr_gauge_tubu_blue"),
     (ClearGauge, "gmparts", "cl_gauge"),
@@ -588,8 +586,6 @@ impl Animation {
                         | SlideSmallBlue
                         | ReflecFlight
                         | ReflecTop
-                        | ReflecHeadRed
-                        | ReflecHeadBlue
                 )
             );
         for &label in labels {
@@ -925,7 +921,6 @@ mod tests {
             Background,
             SlideSmallBlue,
             CardSelect,
-            ReflecHeadRed,
         ] {
             let clip = Animation::compile(&scene, Some(role)).unwrap();
             for tick in [0, 1, 2, 3, 10_000, 1, 0] {
@@ -946,6 +941,16 @@ mod tests {
                 .unwrap()
                 .frame_count(),
             1
+        );
+    }
+
+    #[test]
+    fn just_reflec_head_mask_dummies_are_not_visible_bindings() {
+        assert!(
+            !BINDINGS
+                .iter()
+                .any(|(_, _, name)| name.starts_with("eff_just_head_")),
+            "eff_just_head_*_01 are aep_mask_dummy scenes, not drawable art"
         );
     }
 
