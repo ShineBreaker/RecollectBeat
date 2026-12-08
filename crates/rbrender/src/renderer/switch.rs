@@ -321,7 +321,59 @@ fn switch_head_pulse(tick: i32) -> (f32, f32) {
 
 #[cfg(test)]
 mod tests {
-    use super::{switch_fill, switch_head_pulse};
+    use super::{draw, switch_fill, switch_head_pulse};
+    use crate::renderer::note_animation::NoteClips;
+    use crate::renderer::{Skin, Sprite};
+    use rbviewer_core::scene::Kind;
+    use rbviewer_core::{time_at_frame, Options, Playback, SceneNote};
+    use std::collections::HashMap;
+
+    fn switch_note() -> SceneNote {
+        let chart = include_str!("../../../../viewer/tests/fixtures/synthetic.json");
+        let mut play = Playback::from_json(chart, Options::default()).unwrap();
+        play.advance_to(time_at_frame(play.runtime().note(0).arrival() - 3));
+        let mut note = play.scene().notes.remove(0);
+        note.kind = Kind::SwitchLong.code();
+        note.head_kind = Kind::SwitchLong;
+        note.local = true;
+        note.top = false;
+        note.red = true;
+        note.x = 384.0;
+        note.y = 650.0;
+        note.waiting = false;
+        note.age = 20;
+        note.light_age = None;
+        note.switch_on_age = None;
+        note.switch_off_age = 20;
+        note.switch_on = false;
+        note.body_angle = 0.0;
+        note.switch_chain = vec![(384.0, 500.0), (384.0, 350.0), (384.0, 200.0)];
+        note.switch_marks = vec![
+            Some((384.0, 500.0)),
+            Some((384.0, 350.0)),
+            Some((384.0, 200.0)),
+        ];
+        note
+    }
+
+    fn switch_skin(body_height: u32) -> Skin {
+        let sprite = |x, w, h| Sprite { x, y: 0, w, h };
+        Skin {
+            sprites: HashMap::from([
+                ("swich_long_body_on".into(), sprite(0, 92, body_height)),
+                ("swich_long_body_off".into(), sprite(100, 92, body_height)),
+                ("swich_on".into(), sprite(200, 72, 72)),
+                ("swich_off_00".into(), sprite(300, 72, 72)),
+                ("long_tail_bg_switch".into(), sprite(400, 72, 72)),
+                ("long_tail_switch".into(), sprite(500, 72, 72)),
+            ]),
+            roles: Default::default(),
+            atlas_w: 1024,
+            atlas_h: 1024,
+            has_counter_row: false,
+            score_panel: Default::default(),
+        }
+    }
 
     #[test]
     fn static_fill_matches_the_exported_switch_highlight_cycle() {
@@ -350,5 +402,99 @@ mod tests {
         }
         let (_, rotation) = switch_head_pulse(40);
         assert_eq!(rotation, 0.0);
+    }
+
+    #[test]
+    fn static_switch_bodies_anchor_at_the_head_and_alternate_on_off() {
+        let skin = switch_skin(312);
+        let mut note = switch_note();
+        note.light_age = Some(15);
+        let mut out = Vec::new();
+        draw(&mut out, &note, Some(&skin), NoteClips(None), 1.0, false);
+        let bodies: Vec<_> = out.iter().filter(|i| i.half == [46.0, 75.0]).collect();
+        assert_eq!(bodies.len(), 6);
+        for (center_y, uv_x) in [(575.0, 0.0), (425.0, 100.0 / 1024.0), (275.0, 0.0)] {
+            let pair: Vec<_> = bodies
+                .iter()
+                .filter(|i| i.center == [384.0, center_y])
+                .collect();
+            assert_eq!(pair.len(), 2, "y={center_y}");
+            assert!(pair.iter().all(|i| i.uv_min[0] == uv_x));
+            let mut alphas: Vec<_> = pair.iter().map(|i| i.color[3]).collect();
+            alphas.sort_by(f32::total_cmp);
+            assert_eq!(alphas, [89.0 / 255.0, 1.0]);
+        }
+
+        note.light_age = None;
+        out.clear();
+        draw(&mut out, &note, Some(&skin), NoteClips(None), 1.0, false);
+        let bodies: Vec<_> = out.iter().filter(|i| i.half == [46.0, 75.0]).collect();
+        assert_eq!(bodies.len(), 3);
+        assert!(bodies.iter().all(|i| i.color[3] == 128.0 / 255.0));
+    }
+
+    #[test]
+    fn static_switch_body_fills_the_segment_regardless_of_sprite_height() {
+        let skin = switch_skin(156);
+        let note = switch_note();
+        let mut out = Vec::new();
+        draw(&mut out, &note, Some(&skin), NoteClips(None), 1.0, false);
+        let bodies: Vec<_> = out.iter().filter(|i| i.half == [46.0, 75.0]).collect();
+        assert_eq!(bodies.len(), 3);
+        for (center_y, uv_x) in [(575.0, 0.0), (425.0, 100.0 / 1024.0), (275.0, 0.0)] {
+            let body = bodies
+                .iter()
+                .find(|i| i.center == [384.0, center_y])
+                .unwrap();
+            assert_eq!(body.uv_min[0], uv_x);
+            assert_eq!(body.uv_max[1], 156.0 / 1024.0);
+        }
+    }
+
+    #[test]
+    fn static_switch_tail_cap_and_head_follow_their_labels() {
+        let skin = switch_skin(312);
+        let mut note = switch_note();
+        note.switch_marks.truncate(2);
+        note.switch_on = true;
+        let mut out = Vec::new();
+        draw(&mut out, &note, Some(&skin), NoteClips(None), 1.0, false);
+        let head = out.iter().find(|i| i.center == [384.0, 650.0]).unwrap();
+        assert_eq!(head.uv_min[0], 200.0 / 1024.0);
+        assert_eq!(
+            out.iter().filter(|i| i.uv_min[0] == 200.0 / 1024.0).count(),
+            2
+        );
+        assert_eq!(
+            out.iter().filter(|i| i.uv_min[0] == 300.0 / 1024.0).count(),
+            1
+        );
+        assert_eq!(
+            out.iter().filter(|i| i.uv_min[0] == 400.0 / 1024.0).count(),
+            0
+        );
+
+        note.switch_on = false;
+        note.switch_marks.push(Some((384.0, 200.0)));
+        out.clear();
+        draw(&mut out, &note, Some(&skin), NoteClips(None), 1.0, false);
+        let head = out.iter().find(|i| i.center == [384.0, 650.0]).unwrap();
+        assert_eq!(head.uv_min[0], 300.0 / 1024.0);
+        assert_eq!(
+            out.iter().filter(|i| i.uv_min[0] == 200.0 / 1024.0).count(),
+            1
+        );
+        assert_eq!(
+            out.iter().filter(|i| i.uv_min[0] == 300.0 / 1024.0).count(),
+            2
+        );
+        assert_eq!(
+            out.iter().filter(|i| i.uv_min[0] == 400.0 / 1024.0).count(),
+            1
+        );
+        assert_eq!(
+            out.iter().filter(|i| i.uv_min[0] == 500.0 / 1024.0).count(),
+            1
+        );
     }
 }
