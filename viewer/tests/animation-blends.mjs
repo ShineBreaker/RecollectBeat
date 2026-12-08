@@ -208,6 +208,49 @@ try {
   assert.notDeepEqual(reference[0], reference[2], 'both sides sampled across a beat');
   assert.deepEqual(reference[1], reference[4], 'tempo-change seek restores the same pixels');
   assert.deepEqual(await sampleTempo(3), reference, 'coincident changes preserve the field beat');
+
+  // A 79 -> 128 BPM jump retimes both outer bands while the 12 px centre
+  // stripe stays at full strength. The field consumes the record at step 64;
+  // the displayed glow uses the preceding update, so the two clock readings
+  // coincide on the next step and then advance at the new period.
+  const tempoJump = { ...empty, startbpm: 79, numbpmchanges: 1,
+    bpmchanges: [{ type: 3, id: 0, time: 1067, event: 128 }] };
+  await evaluate(`window.__rbViewer.loadChartText(${JSON.stringify(JSON.stringify(tempoJump))}, 'tempo-jump')`);
+  const jump = [];
+  for (const step of [63, 64, 65, 66, 67, 79, 93]) {
+    const state = await evaluate(`window.__rbViewer.setTime(${step}/60)`);
+    assert.equal(state.frame, step);
+    const pixels = await samplePixels(points);
+    jump.push({ step, bpm: state.bpm, pixels });
+  }
+  assert.equal(jump[0].bpm, 79, 'step 63 still runs the old tempo');
+  assert.equal(jump[1].bpm, 128, 'step 64 consumes the new tempo');
+  const bandValue = (frame, half, band) => frame.pixels[half * 3 + band][half === 0 ? 2 : 0];
+  for (const [half, label] of [[0, 'red'], [1, 'blue']]) {
+    for (const band of [0, 2]) {
+      assert.ok(bandValue(jump[2], half, band) > bandValue(jump[1], half, band),
+        `${label} band ${band} did not brighten on the coincident reading`);
+      assert.ok(bandValue(jump[3], half, band) < bandValue(jump[2], half, band),
+        `${label} band ${band} did not follow the new period`);
+    }
+  }
+  const brightest = jump.reduce((best, frame) => bandValue(frame, 0, 0) > bandValue(best, 0, 0) ? frame : best);
+  const dimmest = jump.reduce((best, frame) => bandValue(frame, 0, 0) < bandValue(best, 0, 0) ? frame : best);
+  assert.notEqual(brightest.step, dimmest.step, 'the sampled beat must span a real glow range');
+  for (const [half, channel] of [[0, 2], [1, 0]]) {
+    for (const band of [0, 2]) {
+      const index = half * 3 + band;
+      assert.ok(brightest.pixels[index][channel] > dimmest.pixels[index][channel],
+        `half ${half} band ${band} did not follow the 79->128 BPM glow: ` +
+        `${brightest.pixels[index]} vs ${dimmest.pixels[index]}`);
+    }
+    const centre = half * 3 + 1;
+    for (const frame of jump) {
+      assert.deepEqual(frame.pixels[centre], jump[0].pixels[centre],
+        `half ${half} centre stripe changed at step ${frame.step}`);
+    }
+  }
+
   // Play a chart through to the result, then replay it through the same viewer.
   // An uncollected tap gains the external marker at the position of its moving head.
   const source = JSON.parse(await fs.readFile(path.join(dir, 'sample.json'), 'utf8'));
