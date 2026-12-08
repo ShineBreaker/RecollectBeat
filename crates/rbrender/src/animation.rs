@@ -98,7 +98,6 @@ pub enum Role {
     CardBaseWhite,
     SelectDifficultyLight,
     ResultDifficultyLight,
-    HardGauge,
 }
 
 use Role::*;
@@ -258,7 +257,6 @@ pub const BINDINGS: &[(Role, &str, &str)] = &[
     (GaugeRed, "gmparts", "jr_gauge_tubu_red"),
     (GaugeBlue, "gmparts", "jr_gauge_tubu_blue"),
     (ClearGauge, "gmparts", "cl_gauge"),
-    (HardGauge, "gmparts", "hard_gauge"),
 ];
 
 #[derive(Default)]

@@ -4,7 +4,7 @@ use super::note_animation::NoteClips;
 use super::primitives::{push_rect, push_sprite};
 use super::{Instance, Skin};
 use crate::animation::Role;
-use rbviewer_core::{Difficulty, Scene};
+use rbviewer_core::Scene;
 
 macro_rules! digits {
     ($prefix:literal) => {
@@ -33,22 +33,8 @@ const COUNT_LABELS: [&str; 5] = [
 const COUNT_DIGITS: [&str; 10] = digits!("cl_gauge_judge_as_");
 const CLEAR_FILL: Glyph = glyph("cl_gauge", 1, 386, 420, 20);
 const CLEAR_OUTLINE: Glyph = glyph("cl_gauge_line", 426, 386, 502, 20);
-// The built-in sheet has no second gauge row, so the hard variant occupies the free
-// strip below the clear bar. Its red ramp is drawn from the original's measured
-// top/middle/bottom colours, while the clear bar keeps the hand-authored wedge mask.
-const HARD_FILL: Glyph = glyph("hard_gauge", 200, 406, 420, 20);
-const HARD_OUTLINE: Glyph = glyph("hard_gauge_line", 426, 386, 502, 20);
 const JR_RED: Glyph = glyph("jr_gauge_tubu_red", 1, 411, 98, 16);
 const JR_BLUE: Glyph = glyph("jr_gauge_tubu_blue", 102, 411, 98, 16);
-
-/// K204: the arcade difficulty slot 1/2/3 selects `gmparts/hard_gauge`;
-/// BASIC and SPECIAL keep `gmparts/cl_gauge` (REA `0x10150ed0`).
-fn clear_gauge_role(difficulty: Difficulty) -> Role {
-    match difficulty {
-        Difficulty::Medium | Difficulty::Hard | Difficulty::WhiteHard => Role::HardGauge,
-        Difficulty::Basic | Difficulty::Special => Role::ClearGauge,
-    }
-}
 
 /// Reveal the left portion of the image at its native scale (K193).
 fn draw_fill(
@@ -117,7 +103,7 @@ impl NoteClips<'_> {
         };
         draw(out, "cl_gauge_base_you", hud_x, 968.0, 1.0);
         self.jr_gauge(out, skin, charge[0], hud_x, 947.0, colors.1, srgb);
-        self.clear_gauge(out, skin, hud_x, scene.clear_display, scene.difficulty);
+        self.clear_gauge(out, skin, hud_x, scene.clear_display);
         if show_rival {
             let y = scene.geo.line_opponent as f32 + 156.0;
             draw(out, "cl_gauge_base_rival", hud_x, y, 1.0);
@@ -180,26 +166,21 @@ impl NoteClips<'_> {
         }
         draw(out, "cl_gauge_ar_per_white", hud_x + 230.0, 975.0, 1.0);
     }
-    /// Normal-mode bar on the cl_gauge anchor of cl_gauge_you (K111/K204).
-    fn clear_gauge(
-        self,
-        out: &mut Vec<Instance>,
-        skin: Option<&Skin>,
-        center_x: f32,
-        value: i32,
-        difficulty: Difficulty,
-    ) {
+    /// Normal-mode bar on the cl_gauge anchor of cl_gauge_you (K111).
+    fn clear_gauge(self, out: &mut Vec<Instance>, skin: Option<&Skin>, center_x: f32, value: i32) {
         let fraction = value as f32 / 1000.0;
-        let role = clear_gauge_role(difficulty);
-        if let Some(layer) = self.layer(role) {
+        if let Some(layer) = self.layer(Role::ClearGauge) {
             let tick = (f64::from(fraction) * (layer.duration() - 1) as f64) as i32;
-            self.sprite(out, role, (center_x, 973.0), tick, 1.0, 0.0, 0.75);
+            self.sprite(
+                out,
+                Role::ClearGauge,
+                (center_x, 973.0),
+                tick,
+                1.0,
+                0.0,
+                0.75,
+            );
         } else {
-            let (fill, outline) = if role == Role::HardGauge {
-                (&HARD_FILL, &HARD_OUTLINE)
-            } else {
-                (&CLEAR_FILL, &CLEAR_OUTLINE)
-            };
             // The 502px canvas has a 420px moving mask. Authored placements
             // are quantized to twentieths of a pixel on these seven frames.
             let tick = (f64::from(fraction) * 420.0) as i32;
@@ -213,8 +194,15 @@ impl NoteClips<'_> {
                 } else {
                     0.0
                 };
-            draw_fill(out, skin, fill, center_x - 250.0 + offset, 973.0, width);
-            outline.draw(out, skin, [center_x, 973.0], [1.0; 2], 191, false, true);
+            draw_fill(
+                out,
+                skin,
+                &CLEAR_FILL,
+                center_x - 250.0 + offset,
+                973.0,
+                width,
+            );
+            CLEAR_OUTLINE.draw(out, skin, [center_x, 973.0], [1.0; 2], 191, false, true);
         }
     }
 
@@ -257,20 +245,7 @@ impl NoteClips<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::animation::BINDINGS;
     use crate::renderer::Sprite;
-
-    #[test]
-    fn advanced_difficulties_select_the_hard_gauge_binding() {
-        assert_eq!(clear_gauge_role(Difficulty::Basic), Role::ClearGauge);
-        assert_eq!(clear_gauge_role(Difficulty::Special), Role::ClearGauge);
-        assert_eq!(clear_gauge_role(Difficulty::Medium), Role::HardGauge);
-        assert_eq!(clear_gauge_role(Difficulty::Hard), Role::HardGauge);
-        assert_eq!(clear_gauge_role(Difficulty::WhiteHard), Role::HardGauge);
-        assert!(BINDINGS.iter().any(|(role, archive, name)| {
-            *role == Role::HardGauge && *archive == "gmparts" && *name == "hard_gauge"
-        }));
-    }
 
     #[test]
     fn clear_mask_clips_the_texture_and_keeps_the_outline_fixed() {
@@ -286,7 +261,7 @@ mod tests {
         );
         for (value, width) in [(0, 0.0), (500, 210.0), (1000, 420.0), (500, 210.0)] {
             let mut out = vec![];
-            NoteClips(None).clear_gauge(&mut out, Some(&skin), 384., value, Difficulty::Basic);
+            NoteClips(None).clear_gauge(&mut out, Some(&skin), 384., value);
             let outline = out.pop().unwrap();
             assert_eq!(outline.center, [384., 973.]);
             assert_eq!(outline.half, [251., 10.]);
@@ -333,7 +308,7 @@ mod tests {
             },
         );
         let mut out = vec![];
-        NoteClips(None).clear_gauge(&mut out, Some(&skin), 381.55, 500, Difficulty::Basic);
+        NoteClips(None).clear_gauge(&mut out, Some(&skin), 381.55, 500);
         assert_eq!(out[0].center, [381.55 - 250. + 105., 973.]);
         assert_eq!(out[1].center, [381.55, 973.]);
 
@@ -341,45 +316,5 @@ mod tests {
         NoteClips(None).jr_gauge(&mut out, None, 150, 381.55, 947., false, false);
         assert!((out[1].center[0] - 181.05).abs() < 1e-4);
         assert!((out[3].center[0] - 259.05).abs() < 1e-4);
-    }
-
-    #[test]
-    fn hard_gauge_uses_a_distinct_builtin_cell_with_the_same_geometry() {
-        let skin = Skin::builtin();
-        let mut clear = vec![];
-        NoteClips(None).clear_gauge(&mut clear, Some(&skin), 384., 500, Difficulty::Basic);
-        let mut hard = vec![];
-        NoteClips(None).clear_gauge(&mut hard, Some(&skin), 384., 500, Difficulty::Hard);
-        assert_eq!(clear.len(), hard.len());
-        assert_eq!(clear[0].center, hard[0].center);
-        assert_eq!(clear[0].half, hard[0].half);
-        assert_ne!(clear[0].uv_min, hard[0].uv_min);
-        assert_eq!(clear[1].uv_min, hard[1].uv_min);
-        assert_eq!(clear[1].uv_max, hard[1].uv_max);
-    }
-
-    #[test]
-    fn external_hard_gauge_sprite_replaces_the_builtin_cell() {
-        let mut skin = Skin::builtin();
-        skin.roles.remove("hard_gauge");
-        skin.sprites.insert(
-            "hard_gauge".into(),
-            Sprite {
-                x: 25,
-                y: 30,
-                w: 420,
-                h: 20,
-            },
-        );
-        let mut out = vec![];
-        NoteClips(None).clear_gauge(&mut out, Some(&skin), 384., 1000, Difficulty::Hard);
-        assert_eq!(
-            out[0].uv_min,
-            [25. / skin.atlas_w as f32, 30. / skin.atlas_h as f32]
-        );
-        assert_eq!(
-            out[0].uv_max,
-            [445. / skin.atlas_w as f32, 50. / skin.atlas_h as f32]
-        );
     }
 }
