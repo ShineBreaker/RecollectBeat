@@ -227,13 +227,16 @@ impl Session {
         ready_frames: i32,
         make_audio: impl FnOnce(f64) -> Box<dyn AudioSink>,
     ) -> Result<Session, String> {
-        // Dual play (player_side 2) shows both halves — they are both touch-driven — and the
-        // arcade dual rule locks HI-SPEED at 1x (docs/tech-profile.md).
+        // Normal play keeps the arcade's two-sided presentation. 0x10150ed0 creates both
+        // `jr_gauge_tubu` and `jr_gauge_rival`, and 0x10152e60 creates the YOU/RIVAL score
+        // actors before choosing the 1P or 2P variant. The upper CPU half therefore stays
+        // visible in solo play; dual play additionally makes both halves touch-driven.
+        // The arcade dual rule locks HI-SPEED at 1x (docs/tech-profile.md).
         let dual = player_side == 2;
         let options = Options {
             seed: DEFAULT_SEED,
             player_side,
-            show_opponent: dual,
+            show_opponent: true,
             mode: Mode::Game,
             hi_speed: if dual { 1.0 } else { hi_speed },
         };

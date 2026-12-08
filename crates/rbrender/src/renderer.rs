@@ -830,7 +830,7 @@ impl Renderer {
                     scene,
                     skin,
                     self.half_red,
-                    show_opponent,
+                    show_opponent && scene.score_readouts[1].is_some(),
                     hud_x,
                     self.surface_srgb,
                 );

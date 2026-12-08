@@ -94,6 +94,28 @@ fn load_dir_reads_the_manifest_and_the_chart() {
 }
 
 #[test]
+fn single_play_keeps_the_arcade_opponent_half() {
+    let dir = write_song_dir("single_play_keeps_the_arcade_opponent_half");
+    for player_side in [0, 1, 2] {
+        let loaded = song::load_dir(&dir, "m").unwrap();
+        let session =
+            Session::new(loaded, player_side, 1.0, Box::new(SilentSink::new(48_000))).unwrap();
+        assert!(
+            session.shows_opponent(),
+            "normal play side {player_side} must retain the upper half"
+        );
+        let scene = session.scene();
+        if player_side < 2 {
+            assert!(
+                scene.score_readouts[1].is_some(),
+                "the synthetic chart has an upper side, so the rival HUD stays visible"
+            );
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn session_runs_from_the_lead_in_to_the_end_on_the_monotonic_clock() {
     let dir = write_song_dir("session_runs_from_the_lead_in_to_the_end_on_the_monotonic_clock");
     let loaded = song::load_dir(&dir, "m").unwrap();

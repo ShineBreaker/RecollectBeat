@@ -45,7 +45,8 @@ pub struct Options {
     pub seed: u32,
     /// Chart half played by the local player (`request.player_side`): 0 or 1.
     pub player_side: u8,
-    /// Draw the opponent's half too (viewer-only; the game product hides it).
+    /// Draw the opponent's half too. The web game defaults to off; Android normal play turns
+    /// it on so the arcade's upper CPU presentation stays visible.
     pub show_opponent: bool,
     pub mode: Mode,
     /// HI-SPEED factor in `1.0..=4.0`: recedes the opponent half rigidly so the entry runway
