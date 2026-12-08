@@ -295,11 +295,10 @@ impl Playback {
                     _ => ImpactKind::Hit,
                 };
                 // 0x1015ecd0 requests slots 0/1 of 0x100a4b90 for damage.
-                // The physical borders stay fixed under the viewer's HI-SPEED extension.
                 let upper = note.route_side == 0;
                 let y = match (kind, upper) {
-                    (ImpactKind::Damage, true) => rbsim::geometry::BORDER_TOP,
-                    (ImpactKind::Damage, false) => rbsim::geometry::BORDER_BOTTOM,
+                    (ImpactKind::Damage, true) => self.runtime.geo().border_line(1),
+                    (ImpactKind::Damage, false) => self.runtime.geo().border_line(0),
                     _ => event.impact_position.1,
                 };
                 SceneImpact {

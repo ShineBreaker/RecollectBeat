@@ -201,24 +201,35 @@ impl SceneNote {
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct SceneGeo {
     pub hi_speed: f32,
+    /// `e50`: lower ordinary-caption inset, `min(14*s, 140)` (0x100a5140).
+    pub caption_inset: i32,
     pub line_local: i32,
     pub line_opponent: i32,
     pub aux_local: i32,
     pub aux_opponent: i32,
     pub entry_local: i32,
     pub entry_opponent: i32,
+    /// Semantic border slots for wall hits and local MISS sparks; these move with HI-SPEED.
+    pub border_local: i32,
+    pub border_opponent: i32,
 }
 
 impl From<rbsim::Geo> for SceneGeo {
     fn from(geo: rbsim::Geo) -> SceneGeo {
         SceneGeo {
             hi_speed: geo.speed(),
+            caption_inset: geo.e50(),
             line_local: geo.judge_line(1),
             line_opponent: geo.judge_line(0),
             aux_local: geo.aux_line(1),
             aux_opponent: geo.aux_line(0),
             entry_local: geo.entry_line(1),
             entry_opponent: geo.entry_line(0),
+            // `Geo::border_line` follows the original border-slot side numbering, which is
+            // reversed from the screen-half names used by this scene: side 0 is the lower
+            // border and side 1 the upper border.
+            border_local: geo.border_line(0),
+            border_opponent: geo.border_line(1),
         }
     }
 }
@@ -315,7 +326,9 @@ impl SceneCaption {
             (true, true) => geo.aux_opponent + 80,
             (true, false) => geo.line_opponent + 80,
             (false, true) => geo.aux_local - 70,
-            (false, false) => geo.line_local - 70,
+            // 0x100a5140: only the lower ordinary lanes subtract e50. The lower TOP
+            // rows and both upper rows use the fixed 70/80 offsets.
+            (false, false) => geo.line_local - 70 - geo.caption_inset,
         };
         (x as f32, y as f32)
     }
@@ -418,8 +431,9 @@ pub struct Scene {
 
 #[cfg(test)]
 mod tests {
-    use super::SceneNote;
+    use super::{SceneCaption, SceneGeo, SceneNote};
     use rbchart::Kind;
+    use rbsim::Grade;
 
     fn note(kind: u8) -> SceneNote {
         SceneNote {
@@ -485,5 +499,28 @@ mod tests {
         assert_eq!(chained.chain_next_index(), Some(3));
         chained.chain_next = -1;
         assert_eq!(chained.chain_next_index(), None);
+    }
+
+    #[test]
+    fn lower_ordinary_captions_follow_the_hi_speed_inset() {
+        let arcade = SceneGeo::from(rbsim::Geo::arcade());
+        let fast = SceneGeo::from(rbsim::Geo::from_level(10));
+        assert_eq!((arcade.caption_inset, fast.caption_inset), (0, 140));
+        assert_eq!((arcade.border_local, fast.border_local), (1222, 1346));
+        assert_eq!((arcade.border_opponent, fast.border_opponent), (80, -814));
+        let caption = |upper, top| SceneCaption {
+            grade: Grade::Good,
+            note: 0,
+            frame: 0,
+            column: 1,
+            upper,
+            top,
+        };
+        assert_eq!(caption(false, false).arcade_position(arcade).1, 1028.0);
+        assert_eq!(caption(false, false).arcade_position(fast).1, 888.0);
+        // 0x100a5140 applies e50 only to the lower ordinary lanes.
+        assert_eq!(caption(false, true).arcade_position(fast).1, 801.0);
+        assert_eq!(caption(true, false).arcade_position(fast).1, -610.0);
+        assert_eq!(caption(true, true).arcade_position(fast).1, -383.0);
     }
 }

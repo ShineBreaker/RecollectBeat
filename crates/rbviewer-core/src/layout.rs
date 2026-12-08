@@ -76,11 +76,24 @@ pub fn playfield_rect_fit(width: u32, height: u32, fit: Fit) -> (u32, u32, u32, 
 
 /// Visible rows between the cabinet borders, excluding the HUD above and below.
 pub fn field_effect_rect_fit(width: u32, height: u32, fit: Fit) -> (u32, u32, u32, u32) {
+    field_effect_rect_between_fit(width, height, fit, BORDER_TOP, BORDER_BOTTOM)
+}
+
+/// [`field_effect_rect_fit`] with caller-supplied border rows. HI-SPEED moves the semantic
+/// borders used by local MISS sparks and wall hits, while the full-screen stage frame and the
+/// independent stage-damage movie remain fixed.
+pub fn field_effect_rect_between_fit(
+    width: u32,
+    height: u32,
+    fit: Fit,
+    top: f32,
+    bottom: f32,
+) -> (u32, u32, u32, u32) {
     let (x, _, w, _) = playfield_rect_fit(width, height, fit);
     let (scale, _, oy) = fit_scale_offsets(width, height, fit);
     let row = |y: f32| (oy + y * scale).round().clamp(0.0, height as f32) as u32;
-    let top = row(BORDER_TOP);
-    (x, top, w, row(BORDER_BOTTOM) - top)
+    let top = row(top);
+    (x, top, w, row(bottom).saturating_sub(top))
 }
 
 /// [`playfield_rect_fit`] with the default letterbox fit.
@@ -176,6 +189,18 @@ mod tests {
         let (x, y, w, h) = playfield_rect(1400, 1000);
         assert!(x > 0 && x + w <= 1400);
         assert_eq!((y, h), (0, 1000));
+    }
+
+    #[test]
+    fn hi_speed_effect_rect_follows_the_semantic_borders() {
+        assert_eq!(
+            field_effect_rect_between_fit(768, 1360, Fit::Letterbox, 80.0, 1222.0),
+            field_effect_rect_fit(768, 1360, Fit::Letterbox)
+        );
+        assert_eq!(
+            field_effect_rect_between_fit(768, 1360, Fit::Letterbox, -814.0, 1346.0),
+            (0, 0, 768, 1346)
+        );
     }
 
     #[test]

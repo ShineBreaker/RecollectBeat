@@ -362,12 +362,17 @@ side0 = avg + off                       side1 = avg − off
 `s = 0` 与旧 arcade 常量逐位相同；`s > 0` 的原版行为没有“本地半场整体不动”这一简化：本地
 判定线与辅助线不动，但本地入场线随 `e4c` 上移、下边框随 `e48` 下移。
 
-### 9.2 未决项
+### 9.2 字幕、受击与未决项
 
+- `0x101483c0` 创建的是 2 侧 × 6 列的 `CStageJudge` 判定字幕槽，不是入口辅助点；其
+  vtable `+0x6c`（`0x101484d0`）调用 `0x100a5140` 取得 y。`0x100a5140` 对上半场固定 `+80`，
+  下半场 TOP 行固定 `−70`，下半场普通行则用 `(判定线 − e50) − 70`。因此 HI-SPEED 下只有
+  下半场普通判定字幕随 `e50` 上移；`SceneCaption::arcade_position` 已按此实现。
+- 普通 MISS 的局部火花由 `0x1015ecd0` 取 `0x100a4b90` 槽位 0/1，y 跟着语义边框移动；
+  `SceneImpact` 与受击火花的裁切区因此使用 `SceneGeo` 的上、下边框。整屏舞台外框和独立的
+  `damage_eff_you/rival` 片段是固定画布，不随语义边框平移。
 - 反弹对象的入场点目前仍是源对象被击打时的场内目标点。原版高流速下是否同样从这里出发，尚未
   动态采样；该路径标为未验证，不用“看起来合理”补值。
-- 对象入口的 12 个动态辅助点（`0x101483c0` × 6 槽 × 2 侧，使用 `e50`、+80、−70）用于入口
-  指引/等待姿态，不是音符判定槽位。渲染层尚未复刻这组辅助点，列入动画待办。
 - `e48/e4c/e50` 的取整语义由 `0x10033b80` 的 `ftol` 路径静态确认向零截断；K206 记录运行中
   原版在 ×1.2 的读数作为动态复核。
 
@@ -378,9 +383,10 @@ side0 = avg + off                       side1 = avg − off
   命中被 auto-miss 恰好取消一次；×2.0 的本地 hold 判头 y 从 1071 变为 1041。
 - `rbviewer-core`：`tests/fixtures/synthetic.game-hash-hispeed2.txt` 钉住 ×2.0 的原生判定哈希
   （`0x68461bd4ced2f18d`，events/frame 与 ×1.0 相同）；
-  `hi_speed2_recedes_the_opponent_half_and_scales_the_runway` 钉住 `Scene.geo` 全部线值；非法倍率
-  拒绝（`invalid_hi_speed_is_rejected`）。倍率还必须落在原版的 0.1 档网格上；`1.23` 这类值在
-  `Options::validate` 与网页 URL 解析两处都返回错误/空值，不会触发 `rbsim::Geo` 的网格断言。
+  `hi_speed2_recedes_the_opponent_half_and_scales_the_runway` 钉住 `Scene.geo` 全部线值与边框；
+  字幕、MISS 火花和裁切区的 ×2.0 行值另有回归。非法倍率拒绝（`invalid_hi_speed_is_rejected`）；
+  倍率还必须落在原版的 0.1 档网格上，`1.23` 这类值在 `Options::validate` 与网页 URL 解析两处
+  都返回错误/空值，不会触发 `rbsim::Geo` 的网格断言。
 - 浏览器：`tests/browser.mjs` 的 hi-speed 段断言 URL `?hispeed=2` 生效、`scene.geo` 数值、
   wasm 哈希与原生钉住文件一致、事件数与 ×1.0 相同，并截图 `tests/output/browser-hispeed.png`。
 - 回归口径：所有 ×1.0 数字（run4/run1a/合成谱面基准哈希）逐位不变；只有 ×2.0 的钉住哈希因

@@ -575,11 +575,14 @@ async function main() {
     assert.equal(geo.line_local, 1098, 'the local judgement line never moves');
     assert.equal(geo.aux_local, 871, 'the local aux line keeps its arcade pixel');
     assert.equal(geo.line_local - geo.aux_local, 227, 'the local line spacing is fixed');
-    assert.equal(geo.line_opponent, 204 - 822, 'the opponent line recedes off-screen');
-    assert.equal(geo.aux_opponent, 431 - 822, 'the opponent aux line recedes with it');
+    assert.equal(geo.line_opponent, 204 - 894, 'the opponent line recedes off-screen');
+    assert.equal(geo.aux_opponent, 431 - 894, 'the opponent aux line recedes with it');
     assert.equal(geo.line_opponent - geo.aux_opponent, -227, 'the opponent spacing is fixed too');
-    assert.equal(geo.entry_local, -546, 'the local entry follows the receded opposing line');
+    assert.equal(geo.entry_local, 276 - 894, 'the local entry follows the receded opposing line');
     assert.equal(geo.entry_opponent, 1026, 'the opponent entry stays on the fixed local line');
+    assert.equal(geo.border_local, 1222 + 124, 'the lower semantic border moves down');
+    assert.equal(geo.border_opponent, 80 - 894, 'the upper semantic border recedes');
+    assert.equal(geo.caption_inset, 140, 'lower ordinary captions use e50');
     // The flight *time* is unchanged: note 1 still arrives on its arcade frame.
     const hsRun = await evaluate(cdp, sessionId, 'window.__rbViewer.runToEnd()');
     assert.equal(hsRun.hash, PINNED_HISPEED2.hash, 'wasm hi-speed hash must match the pinned native hash');

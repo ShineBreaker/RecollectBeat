@@ -65,6 +65,7 @@ fn hi_speed2_recedes_the_opponent_half_and_scales_the_runway() {
     .unwrap();
     let geo = playback.scene().geo;
     assert_eq!(geo.hi_speed, 2.0);
+    assert_eq!(geo.caption_inset, 140);
     // The local half never moves: the aux/judgement spacing stays the arcade 227 at every
     // factor.
     assert_eq!(geo.line_local, 1098);
@@ -78,6 +79,8 @@ fn hi_speed2_recedes_the_opponent_half_and_scales_the_runway() {
     // stays on the fixed local line.
     assert_eq!(geo.entry_local, 276 - 894);
     assert_eq!(geo.entry_opponent, 1026);
+    assert_eq!(geo.border_local, 1222 + 124);
+    assert_eq!(geo.border_opponent, 80 - 894);
     // hi_speed 1 is the arcade geometry.
     let arcade = Playback::new(chart(), Options::default())
         .unwrap()
@@ -87,6 +90,8 @@ fn hi_speed2_recedes_the_opponent_half_and_scales_the_runway() {
     assert_eq!(arcade.line_opponent, 204);
     assert_eq!(arcade.entry_local, 276);
     assert_eq!(arcade.entry_opponent, 1026);
+    assert_eq!((arcade.caption_inset, arcade.border_local), (0, 1222));
+    assert_eq!(arcade.border_opponent, 80);
 }
 
 #[test]

@@ -520,18 +520,32 @@ fn without_input_the_local_object_misses() {
 #[test]
 fn miss_flashes_follow_the_field_edges_on_both_halves() {
     use rbviewer_core::scene::ImpactKind;
-    for (side, expected) in [(0, vec![1222]), (1, vec![1222]), (2, vec![80, 1222])] {
-        let mut playback = Playback::new(tap_chart(), game(side)).unwrap();
-        playback.advance_to(2.5);
-        let mut rows: Vec<_> = playback
-            .scene()
-            .impacts
-            .into_iter()
-            .filter(|impact| impact.kind == ImpactKind::Damage)
-            .map(|impact| impact.y)
-            .collect();
-        rows.sort_unstable();
-        assert_eq!(rows, expected);
+    for hispeed in [1.0, 2.0] {
+        let (lower, upper) = if hispeed > 1.0 {
+            (1222 + 124, 80 - 894)
+        } else {
+            (1222, 80)
+        };
+        for (side, expected) in [(0, vec![lower]), (1, vec![lower]), (2, vec![upper, lower])] {
+            let mut playback = Playback::new(
+                tap_chart(),
+                Options {
+                    hi_speed: hispeed,
+                    ..game(side)
+                },
+            )
+            .unwrap();
+            playback.advance_to(2.5);
+            let mut rows: Vec<_> = playback
+                .scene()
+                .impacts
+                .into_iter()
+                .filter(|impact| impact.kind == ImpactKind::Damage)
+                .map(|impact| impact.y)
+                .collect();
+            rows.sort_unstable();
+            assert_eq!(rows, expected);
+        }
     }
 }
 
