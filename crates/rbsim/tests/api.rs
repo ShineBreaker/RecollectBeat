@@ -1412,3 +1412,27 @@ fn result_reflec_limits_count_switch_actions_through_each_sides_file_order_cutof
         assert_eq!(sim.players()[0].reflec_limit, expected);
     }
 }
+
+#[test]
+fn the_hard_life_zero_is_pinned_to_the_step_that_drained_it() {
+    let notes = (0..60)
+        .map(|i| note(i, 0, 1000 + 400 * i32::from(i), 500, 0, 0, 0, 0))
+        .collect();
+    let runtime = Runtime::build(&chart(notes), 7, 0);
+    let mut sim = Sim::new(runtime, -160, Box::new(OnTimeOpponent));
+    let mut failed = None;
+    for _ in 0..6000 {
+        sim.step(&[]);
+        let player = &sim.players()[0];
+        if player.life.current == 0 {
+            failed = player.failed_frame;
+            break;
+        }
+    }
+    assert_eq!(failed, Some(sim.frame()), "the drain step is pinned");
+    let pinned = failed;
+    for _ in 0..5 {
+        sim.step(&[]);
+    }
+    assert_eq!(sim.players()[0].failed_frame, pinned, "the first step wins");
+}

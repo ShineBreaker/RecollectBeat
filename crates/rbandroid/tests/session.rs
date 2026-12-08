@@ -425,6 +425,61 @@ fn single_player_collection_reads_both_histories_and_retry_preserves_gains() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+fn long_chart_json() -> String {
+    let notes: Vec<String> = (0..40)
+        .map(|i| {
+            format!(
+                r#"{{"starttime":{},"flytime":500,"id":{},"source":-1,"numreflectnotes":0,"reflectnotes":[],"numalsoreflectednotes":0,"side":0,"istop":0,"type":0,"lolength":0,"position":0,"isset":0,"magicnumber":0,"chainlastid":-1,"chainnextid":-1,"chainid":0,"chaindeltatime":0}}"#,
+                1000 + 400 * i,
+                i
+            )
+        })
+        .collect();
+    format!(
+        r#"{{"header":1179009618,"type":20,"startbpm":120.0,"length":30000,"numnotes":40,"numbpmchanges":0,"numgeneratednotes":0,"numsopoints":0,"bpmchanges":[],"sopoints":[],"notes":[{}]}}"#,
+        notes.join(",")
+    )
+}
+
+fn write_long_song_dir(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("rbandroid-session-{}-{tag}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("notes_medium.json"), long_chart_json()).unwrap();
+    std::fs::write(
+        dir.join("song.json"),
+        r#"{"format":1,"id":"long","title":"Long","artist":"Fixture","version":0,"version_name":"","levels":{"m":5},"charts":{"m":"notes_medium.json"},"cover":null,"audio":null}"#,
+    )
+    .unwrap();
+    dir
+}
+
+#[test]
+fn a_hard_failure_ends_the_session_after_the_shutter() {
+    let dir = write_long_song_dir("gauge-fail");
+    let loaded = song::load_dir(&dir, "m").unwrap();
+    let mut session = Session::with_audio_gauge(loaded, 0, 1.0, rbsim::GaugeMode::Hard, 30, |_| {
+        Box::new(SilentSink::new(48_000))
+    })
+    .unwrap();
+    session.play(0);
+    let mut step = 0u128;
+    while session.phase() != Phase::Ended && step < 3000 {
+        step += 1;
+        session.advance(step * 16_666_667);
+    }
+    assert_eq!(session.phase(), Phase::Ended, "the failed play ends");
+    assert!(
+        session.scene().failed_age.is_some(),
+        "the shutter keeps its age at the end"
+    );
+    assert!(
+        !session.result_is_clear(),
+        "an HP failure is a FAILED result"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn hard_gauge_is_a_play_option_and_misses_drain_the_local_life() {
     let dir = write_song_dir("gauge-hard");

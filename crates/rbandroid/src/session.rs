@@ -16,6 +16,10 @@ use rbviewer_core::{
 use crate::input::{RawTouch, TouchAction};
 use crate::song::LoadedSong;
 
+/// Frames of the failed-play shutter (`gmparts/shutter`) before the result screen.
+/// 0x10160620 sets the fail flag and the 120-frame shutter keeps its last pose.
+pub const FAILED_SHUTTER_FRAMES: i32 = 118;
+
 /// Default lead for a chart starting at or after the ordinary preroll. Imported
 /// READY clips and earlier chart onsets can give a session a different lead.
 pub const LEAD_S: f64 = (STAGE_ENTRY_FRAMES + BUILTIN_READY_FRAMES + CHART_PREROLL_FRAMES) as f64
@@ -616,7 +620,12 @@ impl Session {
         self.playback
             .advance_to_with_input(t, Some(&mut self.tracker));
         self.sound_new_judgements();
-        if t >= self.playback.end_time() {
+        let failed_out = self
+            .playback
+            .scene()
+            .failed_age
+            .is_some_and(|age| age >= FAILED_SHUTTER_FRAMES);
+        if t >= self.playback.end_time() || failed_out {
             self.phase = Phase::Ended;
             self.result = self.playback.game_state().map(|state| FinishedResult {
                 collection: None,

@@ -409,6 +409,10 @@ pub struct Scene {
     /// like the arcade; only the HARD HUD renders them.
     #[serde(skip_serializing)]
     pub life: [Life; 2],
+    /// HARD failure: chart steps since the local life reached zero. `None` while alive or
+    /// under the standard CLEAR gauge. Draws `gmparts/shutter` (`FUN_10160620`, K211).
+    #[serde(skip_serializing)]
+    pub failed_age: Option<i32>,
     #[serde(skip_serializing)]
     pub score_readouts: [Option<ScoreReadout>; 2],
     pub clear_display: i32,

@@ -288,6 +288,11 @@ impl Sim {
             let clear = player.clear_basis_points(self.difficulty) / 10;
             player.clear_display += (clear - player.clear_display).clamp(-100, 100);
         }
+        for player in &mut self.players {
+            if player.life.current == 0 && player.failed_frame.is_none() {
+                player.failed_frame = Some(frame);
+            }
+        }
         report
     }
 

@@ -295,7 +295,13 @@ impl Playback {
             gauge: [players[0].gauge, players[1].gauge],
             achievement: players[0].achievement(),
             opponent_achievement: players[1].achievement(),
-            normal_clear: players[0].clear_basis_points(self.difficulty) >= 7000,
+            // Non-zero gauge rules clear while the HARD life is still positive; the CLEAR
+            // gauge uses the difficulty-adjusted 7000 threshold (K204/K211).
+            normal_clear: if self.options.gauge_mode.is_hard() {
+                players[0].life.current > 0
+            } else {
+                players[0].clear_basis_points(self.difficulty) >= 7000
+            },
             counters: [players[0].counters, players[1].counters],
             events: self.engine.judgement_events().len(),
             hash: self.engine.judgement_hash().unwrap_or_default(),

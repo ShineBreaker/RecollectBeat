@@ -539,6 +539,48 @@ impl NoteClips<'_> {
         }
     }
 
+    /// Failed-play shutter (`gmparts/shutter`, 120 frames). The authored movie slides the
+    /// two `failed_base_*` wooden panels over the field; a skin without it closes two plain
+    /// panels over the first 60 frames.
+    pub fn failed_shutter(self, out: &mut Vec<Instance>, tick: i32, srgb: bool) {
+        if self.sprite(
+            out,
+            Role::FailedShutter,
+            (384.0, 680.0),
+            tick,
+            1.0,
+            0.0,
+            1.0,
+        ) {
+            return;
+        }
+        let closed = (tick as f32 / 60.0).clamp(0.0, 1.0);
+        let width = 384.0 * closed;
+        if width <= 0.0 {
+            return;
+        }
+        push_rect(
+            out,
+            width * 0.5,
+            680.0,
+            width,
+            1360.0,
+            0.0,
+            [0.16, 0.10, 0.05, 1.0],
+            srgb,
+        );
+        push_rect(
+            out,
+            768.0 - width * 0.5,
+            680.0,
+            width,
+            1360.0,
+            0.0,
+            [0.16, 0.10, 0.05, 1.0],
+            srgb,
+        );
+    }
+
     /// Builtin DANGER bands, used when the skin has no `gmparts/danger` movie.
     ///
     /// The authored scene scrolls one 304x52 `danger_font` cutout from x=780 to

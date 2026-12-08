@@ -1054,3 +1054,63 @@ fn collection_record_follows_local_grades_and_switch_boundary_visibility() {
         .collection_head
         .is_none());
 }
+
+#[test]
+fn hard_failure_pins_the_failed_age_and_clears_the_normal_clear() {
+    // Enough local notes that an unplayed chart drains the 100-point life: each MISS costs 4.5.
+    let note = |id: u16, start_ms: i32| rbchart::Note {
+        starttime: start_ms,
+        flytime: 500,
+        id,
+        source: -1,
+        numreflectnotes: 0,
+        reflectnotes: Vec::new(),
+        numalsoreflectednotes: 0,
+        side: 0,
+        istop: 0,
+        kind: 0,
+        lolength: 0,
+        position: 0,
+        isset: 0,
+        magicnumber: 0,
+        param36: 0,
+        chainlastid: -1,
+        chainnextid: -1,
+        chainid: 0,
+        chaindeltatime: 0,
+    };
+    let chart = rbchart::Chart {
+        header: rbchart::HEADER_MAGIC,
+        format_type: rbchart::FORMAT_VERSION_CURRENT,
+        startbpm: 120.0,
+        length: 30_000,
+        numnotes: 40,
+        numbpmchanges: 0,
+        numgeneratednotes: 0,
+        numsopoints: 0,
+        notes: (0..40)
+            .map(|i| note(i, 1000 + 400 * i32::from(i)))
+            .collect(),
+        bpmchanges: Vec::new(),
+        sopoints: Vec::new(),
+    };
+    let mut playback = Playback::new(
+        chart,
+        Options {
+            gauge_mode: rbsim::GaugeMode::Hard,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    let end = playback.end_time();
+    playback.advance_to(end * 0.5);
+    let scene = playback.scene();
+    let age = scene
+        .failed_age
+        .expect("the unplayed local life reaches zero");
+    assert!(age >= 0);
+    assert!(!playback.game_state().unwrap().normal_clear);
+    playback.advance_to(end);
+    let later = playback.scene().failed_age.unwrap();
+    assert!(later >= age, "the shutter age keeps counting");
+}

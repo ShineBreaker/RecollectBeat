@@ -216,6 +216,9 @@ pub struct PlayerState {
     pub(crate) display_bonus: i32,
     /// Step on which the last chart unit was successfully judged (K108).
     pub no_miss_frame: Option<i32>,
+    /// Step on which the HARD/HP life reached zero (`FUN_10160620` sets the fail flag).
+    /// Tracked for every gauge rule; only the HARD mode ends the song on it (K211).
+    pub failed_frame: Option<i32>,
     /// First judgement step at or above the local 70% stage backdrop threshold (K129).
     pub background_threshold_frame: Option<i32>,
 }

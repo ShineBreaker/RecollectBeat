@@ -200,6 +200,10 @@ impl Playback {
             clear_display: players.map_or(0, |p| p[0].clear_display),
             gauge_mode: self.options.gauge_mode,
             life: players.map_or([Life::default(); 2], |p| [p[0].life, p[1].life]),
+            failed_age: players
+                .filter(|_| self.options.gauge_mode.is_hard())
+                .and_then(|p| p[0].failed_frame)
+                .map(|failed| frame - failed),
             judge_counts: players.map_or([0; 5], |p| p[0].counters),
             achievement_tenths: players
                 .map_or(0, |p| (f64::from(p[0].achievement()) * 1000.0) as u32),

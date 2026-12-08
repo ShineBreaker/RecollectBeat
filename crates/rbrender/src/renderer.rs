@@ -958,6 +958,9 @@ impl Renderer {
                         effect_alpha,
                     );
                 }
+                if let Some(age) = scene.failed_age {
+                    clips.failed_shutter(instances, age, self.surface_srgb);
+                }
             }
             let pulse = scene.map_or(1.0, |s| s.beat_pulse);
             for (upper, y, red) in [
