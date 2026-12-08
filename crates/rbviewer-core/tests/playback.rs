@@ -800,6 +800,103 @@ fn pinned_hold_retracts_smoothly_while_its_head_stays_put() {
     );
 }
 
+#[test]
+fn ordinary_hold_lifecycle_has_no_render_seam() {
+    // Sample the last display frame before every logic boundary and compare it with the next
+    // exact step. Growth, the lock to the moving head, the pin and the first retracting step
+    // all switch interpolation formulas; a seam there shows up as a one-step jump on a display
+    // faster than 60 Hz. Whole-pixel route quantization still allows about one pixel of slack.
+    struct Sample {
+        x: f32,
+        y: f32,
+        tail: Option<(f32, f32)>,
+        body: f32,
+        opacity: f32,
+        c0: i32,
+    }
+    let mut playback = Playback::new(chart(), options(Mode::Preview, true)).unwrap();
+    let note = playback.runtime().note(19).clone();
+    let arrival = note.arrival();
+    let start = arrival - 12;
+    let end = arrival + note.lol_frames.max(1) + 12;
+    let sample = |pb: &mut Playback, time: f64| {
+        pb.advance_to(time);
+        pb.scene()
+            .notes
+            .iter()
+            .find(|n| n.index == 19)
+            .map(|n| Sample {
+                x: n.x,
+                y: n.y,
+                tail: n.tail_pos,
+                body: n.body_visible_px,
+                opacity: n.opacity(),
+                c0: n.c0,
+            })
+    };
+
+    let mut previous = sample(&mut playback, time_at_frame(start));
+    let (mut saw_growth, mut saw_pin, mut saw_retract, mut saw_zero, mut saw_fade) =
+        (false, false, false, false, false);
+    let mut boundaries = 0;
+    for frame in (start + 1)..=end {
+        // The last display frame of the previous logic step. The engine still holds the
+        // previous step state; only the scene interpolation advances.
+        let mid = sample(&mut playback, time_at_frame(frame - 1) + 0.999 / LOGIC_HZ);
+        let current = sample(&mut playback, time_at_frame(frame));
+        let (Some(previous_note), Some(current_note), Some(mid_note)) =
+            (previous.as_ref(), current.as_ref(), mid.as_ref())
+        else {
+            previous = current;
+            continue;
+        };
+        boundaries += 1;
+        assert!(
+            (mid_note.x - current_note.x).abs() <= 2.0
+                && (mid_note.y - current_note.y).abs() <= 2.0,
+            "frame {frame}: head seam {:?} -> {:?}",
+            (mid_note.x, mid_note.y),
+            (current_note.x, current_note.y)
+        );
+        if let (Some(mid_tail), Some(current_tail)) = (mid_note.tail, current_note.tail) {
+            assert!(
+                (mid_tail.0 - current_tail.0).abs() <= 2.0
+                    && (mid_tail.1 - current_tail.1).abs() <= 2.0,
+                "frame {frame}: tail seam {mid_tail:?} -> {current_tail:?}"
+            );
+            let previous_tail = previous_note
+                .tail
+                .unwrap_or((previous_note.x, previous_note.y));
+            let moved = (current_tail.0 - previous_tail.0).hypot(current_tail.1 - previous_tail.1);
+            let mid_moved = (mid_tail.0 - previous_tail.0).hypot(mid_tail.1 - previous_tail.1);
+            assert!(
+                mid_moved <= moved.max(2.0) + 0.5,
+                "frame {frame}: tail overshot its step: {previous_tail:?} -> {mid_tail:?} -> {current_tail:?}"
+            );
+        }
+        if mid_note.tail.is_some() && current_note.tail.is_some() {
+            assert!(
+                (mid_note.body - current_note.body).abs() <= 2.0,
+                "frame {frame}: body seam {} -> {}",
+                mid_note.body,
+                current_note.body
+            );
+        }
+        saw_growth |= current_note.c0 > 0 && current_note.body > 0.0;
+        saw_pin |= current_note.c0 == 0;
+        saw_retract |= current_note.c0 < 0 && current_note.body > 0.0;
+        saw_zero |= current_note.c0 < 0 && current_note.body == 0.0;
+        saw_fade |= current_note.body == 0.0 && current_note.opacity < 1.0;
+        previous = current;
+    }
+    assert!(boundaries > note.lol_frames.max(1), "sampled too little");
+    assert!(saw_growth, "the hold never exposed a growing body");
+    assert!(saw_pin, "the hold never reached the pin");
+    assert!(saw_retract, "the hold never retracted");
+    assert!(saw_zero, "the hold never collapsed to zero length");
+    assert!(saw_fade, "the collapsed hold never faded");
+}
+
 /// Optional integration test against real charts: point `RB_CHART_DIR` at the converted corpus.
 #[test]
 fn real_charts_load_and_finish() {
