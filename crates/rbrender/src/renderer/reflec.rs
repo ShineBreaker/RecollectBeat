@@ -239,4 +239,163 @@ mod tests {
         flight.top = false;
         assert_eq!(paint(&flight)[0].flags, 1024 | 8);
     }
+
+    #[test]
+    fn four_side_and_top_combinations_use_the_exported_movie_palettes() {
+        // The ordinary and TOP movies are fixed red/blue palettes. The chart side only
+        // selects the particle set; it must not recolor the flight or its crest.
+        let mut skin = Skin::builtin();
+        skin.roles.clear();
+        for (index, name) in [
+            "ef_jr_a_00",
+            "ef_jr_b_00",
+            "eff_loop_31",
+            "eff_loop_32",
+            "eff_just_head_red",
+            "eff_just_head_blue",
+            "eff_just_red_00",
+            "eff_just_red_01",
+            "eff_just_red_02",
+            "eff_just_blue_00",
+            "eff_just_blue_01",
+            "eff_just_blue_02",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            skin.sprites.insert(
+                name.into(),
+                Sprite {
+                    x: index as u32 * 8,
+                    y: index as u32 * 4,
+                    w: 64,
+                    h: 64,
+                },
+            );
+        }
+        let uv = |name: &str| {
+            let sprite = &skin.sprites[name];
+            (
+                [
+                    sprite.x as f32 / skin.atlas_w as f32,
+                    sprite.y as f32 / skin.atlas_h as f32,
+                ],
+                [
+                    (sprite.x + sprite.w) as f32 / skin.atlas_w as f32,
+                    (sprite.y + sprite.h) as f32 / skin.atlas_h as f32,
+                ],
+            )
+        };
+        let paint = |red, top| {
+            let mut out = vec![];
+            super::flight(
+                &mut out,
+                &ReflecFlight {
+                    x: 360,
+                    y: 260,
+                    angle: 0.25,
+                    age: 0,
+                    red,
+                    top,
+                },
+                Some(&skin),
+                false,
+            );
+            out
+        };
+        let ordinary_red = paint(true, false);
+        let ordinary_blue = paint(false, false);
+        let top_red = paint(true, true);
+        let top_blue = paint(false, true);
+        for out in [&ordinary_red, &ordinary_blue, &top_red, &top_blue] {
+            assert_eq!(out.len(), 5, "tail + two orbits + two crest layers");
+        }
+        let same_art = |left: &[Instance], right: &[Instance]| {
+            for (left, right) in left.iter().zip(right) {
+                assert_eq!(left.center, right.center);
+                assert_eq!(left.half, right.half);
+                assert_eq!(left.color, right.color);
+                assert_eq!(left.uv_min, right.uv_min);
+                assert_eq!(left.uv_max, right.uv_max);
+                assert_eq!(left.flags, right.flags);
+            }
+        };
+        same_art(&ordinary_red, &ordinary_blue);
+        same_art(&top_red, &top_blue);
+        // The tail quad flips its V axis when it is placed behind the head.
+        let tail_uv = |name: &str| {
+            let (min, max) = uv(name);
+            [min[0], max[1]]
+        };
+        assert_eq!(ordinary_red[0].uv_min, tail_uv("ef_jr_a_00"));
+        assert_eq!(top_red[0].uv_min, tail_uv("ef_jr_b_00"));
+        assert_eq!(ordinary_red[1].uv_min, uv("eff_loop_31").0);
+        assert_eq!(top_red[1].uv_min, uv("eff_loop_32").0);
+        assert_eq!(ordinary_red[3].uv_min, uv("eff_just_head_red").0);
+        assert_eq!(ordinary_blue[3].uv_min, uv("eff_just_head_red").0);
+        assert_eq!(top_red[3].uv_min, uv("eff_just_head_blue").0);
+        assert_eq!(top_blue[3].uv_min, uv("eff_just_head_blue").0);
+    }
+
+    #[test]
+    fn particles_follow_the_chart_side_not_the_flight_movie() {
+        let mut skin = Skin::builtin();
+        skin.roles.clear();
+        for (index, name) in [
+            "eff_just_red_00",
+            "eff_just_red_01",
+            "eff_just_red_02",
+            "eff_just_blue_00",
+            "eff_just_blue_01",
+            "eff_just_blue_02",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            skin.sprites.insert(
+                name.into(),
+                Sprite {
+                    x: index as u32 * 6,
+                    y: index as u32 * 3,
+                    w: 40,
+                    h: 40,
+                },
+            );
+        }
+        let mut out = vec![];
+        super::particles(
+            &mut out,
+            &[
+                ReflecParticle {
+                    x: 100,
+                    y: 200,
+                    start: 10,
+                    variant: 1,
+                    red: true,
+                },
+                ReflecParticle {
+                    x: 300,
+                    y: 400,
+                    start: 10,
+                    variant: 2,
+                    red: false,
+                },
+            ],
+            12,
+            Some(&skin),
+            false,
+        );
+        assert_eq!(out.len(), 2);
+        let uv = |name: &str| {
+            let sprite = &skin.sprites[name];
+            [
+                sprite.x as f32 / skin.atlas_w as f32,
+                sprite.y as f32 / skin.atlas_h as f32,
+            ]
+        };
+        assert_eq!(out[0].uv_min, uv("eff_just_red_01"));
+        assert_eq!(out[1].uv_min, uv("eff_just_blue_02"));
+        assert!((out[0].color[3] - 0.74).abs() < 1e-6);
+        assert_eq!(out[0].color[3], out[1].color[3]);
+    }
 }
