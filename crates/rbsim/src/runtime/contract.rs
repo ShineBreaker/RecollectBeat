@@ -10,6 +10,8 @@ use crate::geometry::Geo;
 pub struct SwitchMarker {
     /// Steps from the head, using the separately converted start and flight fields.
     pub offset: i32,
+    /// Arcade flags word. Only bit 0 (draw a ring) and bit 1 (diagonal art) are consumed;
+    /// 0x101569e0 does not read any higher bit.
     pub flags: u16,
 }
 

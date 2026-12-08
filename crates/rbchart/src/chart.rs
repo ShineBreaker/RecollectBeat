@@ -147,9 +147,11 @@ impl BpmChange {
 }
 
 /// One point of a switch long note. The community key `position` holds the arcade record's 32-bit
-/// flags word (0, 1 or 3 in the shipped data; the reference simulator named it `position` before the
-/// layout was known, and the key name is kept so community files stay readable). `starttime` is the
-/// point's own appearance time, `flytime` its parent note's.
+/// flags word. The arcade copies only bits 0 and 1 (0x101569e0): bit 0 draws the simultaneous-hit
+/// ring, bit 1 selects the diagonal ring artwork. Shipped charts use 0, 1 or 3, and higher bits are
+/// not read. The reference simulator named the word `position` before the layout was known, and the
+/// key name is kept so community files stay readable. `starttime` is the point's own appearance
+/// time, `flytime` its parent note's.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SoPoint {
     pub noteid: u16,

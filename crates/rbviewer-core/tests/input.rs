@@ -333,7 +333,10 @@ fn switch_simultaneous_rings_follow_the_flags_of_each_action_point() {
     chart.notes[0].kind = 4;
     chart.notes[0].magicnumber |= 3;
     chart.notes[0].flytime = 2000;
-    chart.sopoints = [(0, 1), (1, 3), (2, 3)]
+    // Bits 2+ are not part of the arcade flag layout: 0x101569e0 copies only
+    // bit0 and bit1 out of each SO word. The extra high bits here must not
+    // change ring count or diagonal selection.
+    chart.sopoints = [(0, 5), (1, 7), (2, 3)]
         .map(|(id, flags)| rbchart::SoPoint {
             id,
             flags,
