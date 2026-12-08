@@ -518,6 +518,105 @@ mod tests {
     use crate::renderer::Sprite;
     use rbviewer_core::{time_at_frame, Mode, Options, Playback};
 
+    fn synthetic_note() -> SceneNote {
+        let chart = include_str!("../../../../viewer/tests/fixtures/synthetic.json");
+        let mut play = Playback::from_json(chart, Options::default()).unwrap();
+        play.advance_to(time_at_frame(play.runtime().note(0).arrival() - 3));
+        play.scene().notes.remove(0)
+    }
+
+    #[test]
+    fn source_heads_grow_from_seventy_percent_over_the_entry_beat() {
+        let mut note = synthetic_note();
+        note.kind = Kind::Tap.code();
+        note.head_kind = Kind::Tap;
+        note.gold = false;
+        note.top = false;
+        note.red = true;
+        note.local = true;
+        note.waiting = true;
+        note.hold_beat_steps = 20.0;
+        let skin = Skin::builtin();
+        let sprite = skin.role_or("tap_local", "obj_normal_red").unwrap();
+        for age in [0, 5, 10, 19, 20] {
+            note.age = age;
+            let mut out = Vec::new();
+            push_note(&mut out, &note, false, Some(&skin), 1.0, NoteClips(None));
+            let progress = age as f32 / 20.0;
+            let scale = 0.7 + 0.3 * progress;
+            assert_eq!(out.len(), 1);
+            assert_eq!(
+                out[0].half,
+                [sprite.w as f32 * 0.5 * scale, sprite.h as f32 * 0.5 * scale]
+            );
+            assert_eq!(out[0].color[3], progress);
+        }
+        note.waiting = false;
+        note.age = 21;
+        let mut out = Vec::new();
+        push_note(&mut out, &note, false, Some(&skin), 1.0, NoteClips(None));
+        assert_eq!(out[0].half, [sprite.w as f32 * 0.5, sprite.h as f32 * 0.5]);
+        assert_eq!(out[0].color[3], 1.0);
+    }
+
+    #[test]
+    fn slide_entry_scales_the_whole_plate_and_its_glint() {
+        let mut note = synthetic_note();
+        note.kind = Kind::Slide.code();
+        note.head_kind = Kind::Slide;
+        note.local = true;
+        note.top = false;
+        note.red = true;
+        note.gold = false;
+        note.slide_variant = 0;
+        note.waiting = true;
+        note.hold_beat_steps = 20.0;
+        let skin = Skin::builtin();
+        let plate = skin
+            .role_or("wide_big_local", "obj_bigbang_big_red")
+            .unwrap();
+        for age in [0, 5, 10, 20] {
+            note.age = age;
+            let mut out = Vec::new();
+            push_note(&mut out, &note, false, Some(&skin), 1.0, NoteClips(None));
+            let progress = age as f32 / 20.0;
+            let scale = 0.7 + 0.3 * progress;
+            assert_eq!(out.len(), 2);
+            assert_eq!(
+                out[0].half,
+                [plate.w as f32 * 0.5 * scale, plate.h as f32 * 0.5 * scale]
+            );
+            assert_eq!(out[0].color[3], progress);
+            assert_eq!(out[1].center, out[0].center);
+            assert_eq!(out[1].color[3], progress);
+        }
+    }
+
+    #[test]
+    fn hold_and_switch_heads_use_the_same_entry_scale() {
+        let mut note = synthetic_note();
+        note.waiting = true;
+        note.hold_beat_steps = 20.0;
+        for kind in [Kind::Tap, Kind::Long, Kind::Slide, Kind::SwitchLong] {
+            note.kind = kind.code();
+            note.head_kind = kind;
+            for age in [0, 5, 10, 20] {
+                note.age = age;
+                let progress = age as f32 / 20.0;
+                assert_eq!(head_scale(&note, 1.0), 0.7 + 0.3 * progress);
+            }
+        }
+        note.kind = Kind::Slide.code();
+        note.head_kind = Kind::Slide;
+        note.local = true;
+        note.top = false;
+        note.slide_variant = 1;
+        note.age = 20;
+        assert_eq!(head_scale(&note, 1.5), 1.0);
+        note.slide_variant = 2;
+        assert_eq!(head_scale(&note, 1.5), 1.5);
+    }
+
     #[test]
     fn collection_marks_keep_their_own_loop_at_a_switch_boundary() {
         let chart = include_str!("../../../../viewer/tests/fixtures/synthetic.json");

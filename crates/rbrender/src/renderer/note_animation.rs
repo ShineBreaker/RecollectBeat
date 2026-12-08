@@ -379,6 +379,41 @@ mod tests {
     use rbviewer_core::layout::{BORDER_BOTTOM, BORDER_TOP};
 
     #[test]
+    fn builtin_impact_pools_keep_the_arcade_visible_window() {
+        let draw = |kind, age| {
+            let impact = SceneImpact {
+                kind,
+                age,
+                x: 384,
+                y: if matches!(kind, ImpactKind::Damage) {
+                    BORDER_BOTTOM as i32
+                } else {
+                    650
+                },
+                upper: false,
+            };
+            let mut out = Vec::new();
+            NoteClips(None).impact(&mut out, &impact, false, None, false);
+            out
+        };
+        for kind in [ImpactKind::Hit, ImpactKind::Keep] {
+            assert_eq!(draw(kind, -1).len(), 0);
+            assert_eq!(draw(kind, 0).len(), 8);
+            assert_eq!(draw(kind, 29).len(), 8);
+            assert_eq!(draw(kind, 30).len(), 0);
+            assert_eq!(draw(kind, 39).len(), 0);
+        }
+        assert_eq!(draw(ImpactKind::Slide, -1).len(), 0);
+        assert_eq!(draw(ImpactKind::Slide, 0).len(), 8);
+        assert_eq!(draw(ImpactKind::Slide, 59).len(), 8);
+        assert_eq!(draw(ImpactKind::Slide, 60).len(), 0);
+        assert_eq!(draw(ImpactKind::Damage, -1).len(), 0);
+        assert_eq!(draw(ImpactKind::Damage, 0).len(), 1);
+        assert_eq!(draw(ImpactKind::Damage, 19).len(), 1);
+        assert_eq!(draw(ImpactKind::Damage, 20).len(), 0);
+    }
+
+    #[test]
     fn border_miss_has_twenty_visible_steps_on_either_edge() {
         for upper in [false, true] {
             for age in 0..30 {
