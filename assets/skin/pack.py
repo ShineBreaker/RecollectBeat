@@ -35,6 +35,8 @@ SPRITES = {
     "slide_sparks": (640, 144),
     "hud_digits": (840, 424),
     "hud_labels": (384, 48),
+    "life_labels": (400, 14),
+    "danger_font": (304, 52),
     "tap_local": (72, 72),
     "tap_opponent": (72, 72),
     "top_local": (72, 72),
@@ -111,6 +113,8 @@ SPRITES = {
 ROLE_SOURCES: dict[str, str | None] = {
     "hud_digits": "hud_digits",
     "hud_labels": "hud_labels",
+    "life_labels": "life_labels",
+    "danger_font": "danger_font",
     "tap_local": "tap_local",
     "tap_opponent": "tap_opponent",
     "slide_local": "tap_local",

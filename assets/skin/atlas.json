@@ -6,13 +6,13 @@
   },
   "sprites": {
     "chain_local": {
-      "x": 484,
+      "x": 789,
       "y": 2991,
       "w": 24,
       "h": 46
     },
     "chain_opponent": {
-      "x": 509,
+      "x": 814,
       "y": 2991,
       "w": 24,
       "h": 46
@@ -70,6 +70,12 @@
       "y": 2016,
       "w": 798,
       "h": 140
+    },
+    "danger_font": {
+      "x": 1,
+      "y": 2991,
+      "w": 304,
+      "h": 52
     },
     "douji_ring_diagonal_blue": {
       "x": 413,
@@ -156,14 +162,20 @@
       "h": 424
     },
     "hud_labels": {
-      "x": 1,
+      "x": 306,
       "y": 2991,
       "w": 384,
       "h": 48
     },
+    "life_labels": {
+      "x": 1,
+      "y": 3044,
+      "w": 400,
+      "h": 14
+    },
     "line_blue": {
       "x": 1,
-      "y": 3040,
+      "y": 3059,
       "w": 798,
       "h": 12
     },
@@ -175,7 +187,7 @@
     },
     "line_red": {
       "x": 1,
-      "y": 3053,
+      "y": 3072,
       "w": 798,
       "h": 12
     },
@@ -187,7 +199,7 @@
     },
     "line_top_blue": {
       "x": 800,
-      "y": 3053,
+      "y": 3072,
       "w": 74,
       "h": 12
     },
@@ -217,7 +229,7 @@
     },
     "line_top_red": {
       "x": 875,
-      "y": 3053,
+      "y": 3072,
       "w": 74,
       "h": 12
     },
@@ -373,18 +385,18 @@
     },
     "sub_line": {
       "x": 1,
-      "y": 3066,
+      "y": 3085,
       "w": 798,
       "h": 8
     },
     "sub_ring_down_red": {
-      "x": 386,
+      "x": 691,
       "y": 2991,
       "w": 48,
       "h": 48
     },
     "sub_ring_up_blue": {
-      "x": 435,
+      "x": 740,
       "y": 2991,
       "w": 48,
       "h": 48
@@ -504,6 +516,7 @@
     "collection_wide_small_2": "collection_wide_small_2",
     "damage_eff_blue": "damage_eff_blue",
     "damage_eff_red": "damage_eff_red",
+    "danger_font": "danger_font",
     "douji_ring": "eff_douji_normal",
     "douji_ring_classic": "eff_douji_classic",
     "douji_ring_diagonal_blue": "douji_ring_diagonal_blue",
@@ -523,6 +536,7 @@
     "judge_bg_opponent": "line_blue_bg",
     "judge_line_local": "line_red",
     "judge_line_opponent": "line_blue",
+    "life_labels": "life_labels",
     "long_body_local": "long_body_local",
     "long_body_opponent": "long_body_opponent",
     "long_body_top": "long_body_top",

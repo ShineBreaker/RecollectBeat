@@ -188,23 +188,27 @@ impl NoteClips<'_> {
         srgb: bool,
     ) {
         let draw = |out: &mut Vec<_>, name, x, y, alpha| {
-            if let Some((sk, sprite)) = skin.and_then(|sk| Some((sk, sk.role_or(name, name)?))) {
-                push_sprite(
-                    out,
-                    x,
-                    y,
-                    sprite.w as f32,
-                    sprite.h as f32,
-                    sprite,
-                    sk.atlas_w,
-                    sk.atlas_h,
-                    [1.0, 1.0, 1.0, alpha],
-                    srgb,
-                );
-            }
+            let Some((sk, sprite)) = skin.and_then(|sk| Some((sk, sk.role_or(name, name)?))) else {
+                return false;
+            };
+            push_sprite(
+                out,
+                x,
+                y,
+                sprite.w as f32,
+                sprite.h as f32,
+                sprite,
+                sk.atlas_w,
+                sk.atlas_h,
+                [1.0, 1.0, 1.0, alpha],
+                srgb,
+            );
+            true
         };
         // Versus HP bar: the frame carries the baked YOUR/RIVAL HP letters.
-        draw(out, "reflesia_life_gauge_line", bar_x, 615.0, 1.0);
+        if !draw(out, "reflesia_life_gauge_line", bar_x, 615.0, 1.0) {
+            builtin_life_bar(out, bar_x, srgb);
+        }
         self.life_gauge(out, skin, scene.life[1], hud_x + 140.0, 615.0, true, srgb);
         self.life_gauge(out, skin, scene.life[0], hud_x - 140.0, 615.0, false, srgb);
         // Just Reflec panels. The HARD judge row lives inside the lower panel.
@@ -227,9 +231,32 @@ impl NoteClips<'_> {
         } else {
             "life_rival_blue"
         };
-        draw(out, rival_label, hud_x, 580.0, 1.0);
+        // The built-in skin packs the two words as `life_labels` cells 0..3
+        // (YOU red/blue, RIVAL red/blue); a reference atlas carries them per side.
+        let label = |out: &mut Vec<_>, name, cell: u32, x, y| {
+            if draw(out, name, x, y, 1.0) {
+                return;
+            }
+            if let Some((sk, sprite)) =
+                skin.and_then(|sk| Some((sk, sk.role("life_labels")?.cell(cell, 4, 1)?)))
+            {
+                push_sprite(
+                    out,
+                    x,
+                    y,
+                    sprite.w as f32,
+                    sprite.h as f32,
+                    &sprite,
+                    sk.atlas_w,
+                    sk.atlas_h,
+                    [1.0; 4],
+                    srgb,
+                );
+            }
+        };
+        label(out, rival_label, if colors.0 { 2 } else { 3 }, hud_x, 580.0);
         self.life_digits(out, skin, scene.life[1], hud_x, 518.0, srgb);
-        draw(out, you_label, hud_x, 651.0, 1.0);
+        label(out, you_label, if colors.1 { 0 } else { 1 }, hud_x, 651.0);
         self.life_digits(out, skin, scene.life[0], hud_x, 711.0, srgb);
         // Combos: the label is always visible, the digits only while the combo runs.
         let rival_unbroken = scene.score_readouts[1].is_some_and(|readout| readout.unbroken);
@@ -335,6 +362,7 @@ impl NoteClips<'_> {
             "reflesia_life_gauge_you"
         };
         let Some((sk, sprite)) = skin.and_then(|sk| Some((sk, sk.role_or(art, art)?))) else {
+            builtin_life_fill(out, center_x, y, life, rival, srgb);
             return;
         };
         let full = sprite.w as f32;
@@ -391,6 +419,9 @@ impl NoteClips<'_> {
         } else {
             (&YELLOW, [1.0; 4])
         };
+        // The built-in skin has no life glyphs; its shared digit sheet carries white,
+        // red and yellow rows (0 red, 2 white, 3 yellow).
+        let sheet_row = if red { 0 } else { 3 };
         let mut value = life.display().max(0);
         let width = 74.0;
         let shift = if value >= 1000 {
@@ -404,25 +435,28 @@ impl NoteClips<'_> {
         };
         let mut x = center_x + shift;
         loop {
-            let Some((sk, sprite)) = skin.and_then(|sk| {
-                Some((
-                    sk,
-                    sk.role_or(table[(value % 10) as usize], table[(value % 10) as usize])?,
-                ))
-            }) else {
-                return;
+            let digit = (value % 10) as u32;
+            let glyph = skin.and_then(|sk| {
+                sk.role_or(table[digit as usize], table[digit as usize])
+                    .copied()
+                    .map(|sprite| (sk, sprite, [sprite.w as f32, sprite.h as f32]))
+            });
+            let (sk, sprite, size) = match glyph {
+                Some(found) => found,
+                None => {
+                    let Some((sk, sprite)) = skin.and_then(|sk| {
+                        Some((
+                            sk,
+                            sk.role("hud_digits")?.cell(sheet_row * 10 + digit, 10, 4)?,
+                        ))
+                    }) else {
+                        return;
+                    };
+                    (sk, sprite, [width, 92.0])
+                }
             };
             push_sprite(
-                out,
-                x,
-                y,
-                sprite.w as f32,
-                sprite.h as f32,
-                sprite,
-                sk.atlas_w,
-                sk.atlas_h,
-                tint,
-                srgb,
+                out, x, y, size[0], size[1], &sprite, sk.atlas_w, sk.atlas_h, tint, srgb,
             );
             x -= width;
             value /= 10;
@@ -618,6 +652,97 @@ impl NoteClips<'_> {
             }
         }
     }
+}
+
+/// Built-in versus-bar frame: used when the skin carries no `reflesia_life_gauge_line`.
+fn builtin_life_bar(out: &mut Vec<Instance>, center_x: f32, srgb: bool) {
+    use super::primitives::push_rotated_rect;
+    push_rect(
+        out,
+        center_x,
+        615.0,
+        532.0,
+        20.0,
+        9.0,
+        [0.58, 0.47, 0.24, 1.0],
+        srgb,
+    );
+    push_rect(
+        out,
+        center_x,
+        615.0,
+        524.0,
+        12.0,
+        5.0,
+        [0.04, 0.05, 0.06, 1.0],
+        srgb,
+    );
+    for side in [-1.0f32, 1.0] {
+        push_rotated_rect(
+            out,
+            center_x + side * 260.0,
+            615.0,
+            14.0,
+            22.0,
+            4.0,
+            [0.62, 0.50, 0.26, 1.0],
+            srgb,
+            std::f32::consts::FRAC_PI_4,
+        );
+    }
+    push_rotated_rect(
+        out,
+        center_x,
+        615.0,
+        30.0,
+        30.0,
+        5.0,
+        [0.62, 0.50, 0.26, 1.0],
+        srgb,
+        std::f32::consts::FRAC_PI_4,
+    );
+    push_rect(
+        out,
+        center_x,
+        615.0,
+        20.0,
+        20.0,
+        10.0,
+        [0.05, 0.06, 0.08, 1.0],
+        srgb,
+    );
+}
+
+/// Built-in HP fill: red for the local side, amber for the rival, anchored on the centre.
+fn builtin_life_fill(
+    out: &mut Vec<Instance>,
+    center_x: f32,
+    y: f32,
+    life: Life,
+    rival: bool,
+    srgb: bool,
+) {
+    let width = (life.fraction() * 240.0).round().max(0.0);
+    if width <= 0.0 {
+        return;
+    }
+    // `center_x` is the centre of the half bar: the inner end sits 120 px towards the emblem.
+    let (center, color) = if rival {
+        (center_x - 120.0 + width * 0.5, [0.94, 0.70, 0.12, 1.0])
+    } else {
+        (center_x + 120.0 - width * 0.5, [0.85, 0.18, 0.14, 1.0])
+    };
+    push_rect(out, center, y, width, 12.0, 3.0, color, srgb);
+    push_rect(
+        out,
+        center,
+        y - 3.0,
+        width,
+        3.0,
+        1.5,
+        [1.0, 1.0, 1.0, 0.18],
+        srgb,
+    );
 }
 
 #[cfg(test)]
@@ -835,6 +960,43 @@ mod tests {
         // Combo labels stay visible even at combo 0.
         assert!(has([384.0, 815.0], [35.0, 7.0]));
         assert!(has([384.0, 269.0], [35.0, 7.0]));
+    }
+
+    #[test]
+    fn hard_hud_draws_the_builtin_bar_digits_and_labels_without_arcade_art() {
+        let scene = hard_scene();
+        let skin = Skin::builtin();
+        assert!(skin
+            .role_or("reflesia_life_gauge_line", "reflesia_life_gauge_line")
+            .is_none());
+        let mut out = Vec::new();
+        NoteClips(None).hard_hud(
+            &mut out,
+            &scene,
+            Some(&skin),
+            (true, false),
+            true,
+            384.0,
+            384.0,
+            false,
+        );
+        // Frame trough, then the clipped local fill (15% of 240 px at the centre end).
+        assert!(out
+            .iter()
+            .any(|part| part.center == [384.0, 615.0] && part.half == [266.0, 10.0]));
+        assert!(out
+            .iter()
+            .any(|part| { part.center == [346.0, 615.0] && (part.half[0] - 18.0).abs() < 1e-4 }));
+        // The shared digit sheet provides 74x92 HP cells and 100x14 labels.
+        assert!(out
+            .iter()
+            .any(|part| part.center == [421.0, 711.0] && part.half == [37.0, 46.0]));
+        assert!(out
+            .iter()
+            .any(|part| part.center == [384.0, 580.0] && part.half == [50.0, 7.0]));
+        assert!(out
+            .iter()
+            .any(|part| part.center == [384.0, 651.0] && part.half == [50.0, 7.0]));
     }
 
     #[test]

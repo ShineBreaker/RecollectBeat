@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="304" height="52" viewBox="0 0 304 52">
+<defs>
+<path id="dg_D" d="M0 0h9c7 0 11 3 11 9s-4 9-11 9H0zm3 2v14h5c5 0 9-2 9-7s-4-7-9-7z" fill-rule="evenodd"/>
+<path id="dg_A" d="M0 17l2-1L9 0h1l8 16 2 1v1h-8v-1l2-1-2-4H6l-2 4 3 1v1H0zm7-7h5L9 4z" fill-rule="evenodd"/>
+<path id="dg_N" d="M0 0h3l10 12V0h3v18h-2L3 5v13H0z" fill-rule="evenodd"/>
+<path id="dg_G" d="M11 0c4 0 6 1 8 2v4h-1c-1-2-3-4-6-4-5 0-8 3-8 7s3 7 7 7c3 0 5-1 6-3h-5v-2h7v7h-2l-1-2c-2 1-4 2-6 2C4 18 0 14 0 9s4-9 11-9z" fill-rule="evenodd"/>
+<path id="dg_E" d="M0 0h16v4h-1l-1-2H6v6h6l1-2h1v6h-1l-1-2H6v6h8l2-3h1l-1 5H0v-1l2-1V2L0 1z" fill-rule="evenodd"/>
+<path id="dg_R" d="M0 0h9c5 0 8 2 8 5 0 2-1 4-5 5l5 6 3 1v1h-5l-7-8H6v6h3v2H0v-2h2V1H0zm6 1.5v7h2c4 0 5-1.5 5-3.5S11 1.5 8 1.5z" fill-rule="evenodd"/>
+<path id="dg_bang" d="M0 0h5l-1 13H1zM1 15h3v3H1z" fill-rule="evenodd"/>
+</defs>
+<rect x="0" y="0" width="304" height="52" fill="#1a0505" opacity="0.55"/>
+<g fill="#ff3a2e" transform="translate(8 9) scale(1.8 1.8)">
+  <use href="#dg_D" x="0"/>
+  <use href="#dg_A" x="23"/>
+  <use href="#dg_N" x="46"/>
+  <use href="#dg_G" x="69"/>
+  <use href="#dg_E" x="92"/>
+  <use href="#dg_R" x="112"/>
+  <use href="#dg_bang" x="135"/>
+</g>
+
+</svg>
