@@ -56,7 +56,6 @@ pub(super) fn draw(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::renderer::note_animation::NoteClips;
     use std::collections::HashMap;
 
     #[test]
@@ -101,7 +100,7 @@ mod tests {
                     age,
                     kind,
                 };
-                NoteClips(None).impact(&mut out, &e, alternate, Some(&skin), false);
+                draw(&mut out, &e, &skin, alternate, false);
                 out
             };
             for age in 0..40 {

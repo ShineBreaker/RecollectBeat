@@ -294,6 +294,11 @@ impl<'a> NoteClips<'a> {
             }
             _ => role,
         };
+        // A requested second style that is absent falls back to the first
+        // style's clip, including its static/builtin artwork. Do not pass the
+        // request flag to the fallback draw or it would select the second
+        // style's reduced particle set without its clip.
+        let alternate_art = matches!(role, Role::HitAlternate | Role::SlideHitAlternate);
         let duration = self
             .layer(role)
             .map_or(default_frames, AnimationLayer::duration);
@@ -306,7 +311,7 @@ impl<'a> NoteClips<'a> {
             return;
         }
         if e.kind == ImpactKind::Slide
-            && skin.is_some_and(|sk| super::slide_hit::draw(out, e, sk, alternate, srgb))
+            && skin.is_some_and(|sk| super::slide_hit::draw(out, e, sk, alternate_art, srgb))
         {
             return;
         }
@@ -320,7 +325,7 @@ impl<'a> NoteClips<'a> {
                 return;
             }
             if let Some(skin) = skin {
-                if super::hit::draw(out, e, skin, alternate, srgb) {
+                if super::hit::draw(out, e, skin, alternate_art, srgb) {
                     return;
                 }
             }
@@ -376,7 +381,32 @@ pub(super) fn switch_body(index: usize) -> Role {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::renderer::Skin;
     use rbviewer_core::layout::{BORDER_BOTTOM, BORDER_TOP};
+
+    #[test]
+    fn missing_alternate_hit_falls_back_to_the_first_style() {
+        let skin = Skin::builtin();
+        for (kind, age) in [(ImpactKind::Hit, 2), (ImpactKind::Slide, 8)] {
+            let impact = SceneImpact {
+                kind,
+                age,
+                x: 384,
+                y: 650,
+                upper: false,
+            };
+            let mut first = Vec::new();
+            NoteClips(None).impact(&mut first, &impact, false, Some(&skin), false);
+            let mut fallback = Vec::new();
+            NoteClips(None).impact(&mut fallback, &impact, true, Some(&skin), false);
+            assert_eq!(fallback.len(), first.len(), "{kind:?}");
+            for (first, fallback) in first.iter().zip(&fallback) {
+                assert_eq!(fallback.uv_min, first.uv_min);
+                assert_eq!(fallback.uv_max, first.uv_max);
+                assert_eq!(fallback.flags, first.flags);
+            }
+        }
+    }
 
     #[test]
     fn builtin_impact_pools_keep_the_arcade_visible_window() {
