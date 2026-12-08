@@ -568,6 +568,44 @@ fn source_hit_spawns_reflection_child_at_target_and_child_flies_immediately() {
 }
 
 #[test]
+fn reflection_entries_follow_the_hi_speed_target_slots() {
+    // The route builder copies a reflected object's entry from the source object's target
+    // point. Both halves compute that point through 0x100a4b90 / 0x100a52d0, so the upper
+    // target recedes with e4c while the lower target stays on the local judgement line.
+    let mut notes = vec![
+        note(0, 1, 0, 1000, 0, 6, 0x10, 0),
+        note(1, 1, 500, 1000, 0, 6, 0x04, 0),
+        note(2, 0, 0, 1000, 0, 3, 0x10, 0),
+        note(3, 0, 500, 1000, 0, 3, 0x04, 0),
+    ];
+    notes[0].reflectnotes = vec![1];
+    notes[0].numreflectnotes = 1;
+    notes[1].source = 0;
+    notes[2].reflectnotes = vec![3];
+    notes[2].numreflectnotes = 1;
+    notes[3].source = 2;
+
+    let runtime = Runtime::build_with_speed(&chart(notes.clone()), 7, 0, 2.0);
+    let upper_source = runtime.note(0).target_point();
+    let upper_child = runtime.note(1);
+    assert_eq!(upper_source.1, 204 - 894);
+    assert_eq!(upper_child.entry, upper_source);
+
+    let lower_source = runtime.note(2).target_point();
+    let lower_child = runtime.note(3);
+    assert_eq!(lower_source.1, 1098);
+    assert_eq!(lower_child.entry, lower_source);
+
+    // At x1 the same reflected entries use the arcade target lines; this pins that the
+    // loader really reads the source target rather than a hard-coded entry lane.
+    let arcade = Runtime::build(&chart(notes), 7, 0);
+    assert_eq!(arcade.note(1).entry, arcade.note(0).target_point());
+    assert_eq!(arcade.note(3).entry, arcade.note(2).target_point());
+    assert_eq!(arcade.note(1).entry.1, 204);
+    assert_eq!(arcade.note(3).entry.1, 1098);
+}
+
+#[test]
 fn grade_follows_the_c0_window() {
     // Arrival step 120. The judgement at frame F uses the state after frame F-1, so a press at
     // 120 is judged at c0 = 1 (JUST) and one at 116 at c0 = 5 (GREAT).
