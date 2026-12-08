@@ -57,6 +57,17 @@ fn check_package(path: &Path) -> (usize, usize) {
     (package.scenes.len(), scripts)
 }
 
+/// Count display-list placements that instantiate `tag_id` anywhere in a scene tree.
+fn count_placements(tags: &[IrTag], tag_id: u16) -> usize {
+    tags.iter()
+        .map(|tag| match tag {
+            IrTag::DefineSprite { tags, .. } => count_placements(tags, tag_id),
+            IrTag::PlaceObject(place) => usize::from(place.source_tag_id == Some(tag_id)),
+            _ => 0,
+        })
+        .sum()
+}
+
 #[test]
 fn installed_gameplay_timelines() {
     let Some(path) = env::var_os("RB_ANIM_DIR").map(PathBuf::from) else {
@@ -97,6 +108,7 @@ fn installed_full_timelines() {
         return;
     };
     let (mut packages, mut scenes, mut scripts) = (0, 0, 0);
+    let (mut mask_scenes, mut mask_placements) = (0, 0);
     for entry in fs::read_dir(root).unwrap() {
         let path = entry.unwrap().path();
         if path
@@ -105,6 +117,13 @@ fn installed_full_timelines() {
             .to_string_lossy()
             .ends_with(".anim.json")
         {
+            let package = AnimPackage::parse(&fs::read_to_string(&path).unwrap()).unwrap();
+            for scene in &package.scenes {
+                if let Some(&tag_id) = scene.exported_tags.get("aep_mask_dummy") {
+                    mask_scenes += 1;
+                    mask_placements += count_placements(&scene.tags, tag_id);
+                }
+            }
             let (s, a) = check_package(&path);
             packages += 1;
             scenes += s;
@@ -112,4 +131,10 @@ fn installed_full_timelines() {
         }
     }
     assert_eq!((packages, scenes, scripts), (60, 652, 5265));
+    // The engine exports aep_mask_dummy in every shipped scene. It is a built-in
+    // placeholder, not art: no display list instantiates it, and the 16x16
+    // magenta shape inside eff_just_head_*_01 is only reachable through sprites
+    // that the root never places. Drawing only placed leaves is therefore the
+    // correct ordinary-mode behavior.
+    assert_eq!((mask_scenes, mask_placements), (652, 0));
 }

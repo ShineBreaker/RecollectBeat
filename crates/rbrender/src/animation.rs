@@ -1126,6 +1126,43 @@ mod tests {
     }
 
     #[test]
+    fn unplaced_sprite_definitions_stay_out_of_the_display_list() {
+        let scene: Scene = serde_json::from_value(json!({
+            "name":"eff_just_head_red_01","exported_name":"eff_just_head_red_01","fps":60,
+            "rect":[0,16,0,16],"width":16,"height":16,"labels":{},
+            "frames":[{"start":0,"count":1},{"start":1,"count":0}],
+            "tags":[
+                {"kind":"shape","tag_id":132,"index":0,"shape_id":5,
+                 "reference":"eff_just_head_red_01_shape5"},
+                {"kind":"define_sprite","tag_id":121,"index":1,"sprite_id":6,"labels":{},
+                 "frames":[{"start":0,"count":1}],
+                 "tags":[{
+                     "kind":"place_object","tag_id":127,"index":0,"object_id":1,"depth":1,
+                     "source_tag_id":5,"update":false,"projection":"affine",
+                     "transform":{"a":1,"b":0,"c":0,"d":1,"tx":0,"ty":0,"tz":0},
+                     "mult_color":[1,1,1,1],"add_color":[0,0,0,0],
+                     "color_present":false,"has_transform":true,"has_color":false,
+                     "has_blend":false,"has_rotation_origin":false,"unhandled_flags":0
+                 }]}
+            ],
+            "shapes":{"5":{
+                "bounds":[0,16,0,16],
+                "vertex_points":[[0,0],[16,0],[0,16],[16,16]],
+                "render_params":[{"mode":4,"flags":9,"tex_index":255,"tex2_index":255,
+                    "tri_count":6,"rgba":"ff00ffff","blend_color":[1,0,1,1],
+                    "indices":[0,1,2,2,1,3]}]
+            }},
+            "exported_tags":{"aep_mask_dummy":6,"aeplibset":3,"eff_just_head_red_01":8}
+        }))
+        .unwrap();
+        let clip = Animation::compile(&scene, None).unwrap();
+        assert!(
+            clip.draws.is_empty(),
+            "a sprite that the root never places must not emit leaf draws"
+        );
+    }
+
+    #[test]
     fn switch_labels_seek_the_new_display_list_before_drawing() {
         let scene = nested_color_scene();
         let clip = Animation::compile(&scene, Some(Role::SwitchBodyOn)).unwrap();
