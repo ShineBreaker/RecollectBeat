@@ -4,6 +4,18 @@ use super::primitives::{push_rect, push_rotated_rect, push_sprite_rotated};
 use super::{Instance, Skin, Sprite};
 use crate::animation::Role;
 
+/// Clockwise rotation of the arcade's 60-frame `line_top_eff` movie.
+///
+/// The clip starts with the stage, not with the chart: at chart frame -150 the
+/// original stage clock reads 205 (74 entry updates + 131 READY updates). The
+/// five gameplay snapshots show the movie frame and its float clock advancing
+/// together at 60 Hz (`+0x3c / 60 == +0x34`), so the absolute phase is simply
+/// the stage age modulo 60. The atlas shader measures angles from +Y, hence the
+/// minus sign for a clockwise turn (K131, K208).
+pub(super) fn top_ring_angle(tick: i32) -> f32 {
+    -(tick.rem_euclid(60) as f32) * std::f32::consts::TAU / 60.0
+}
+
 pub(super) struct RingRow {
     pub upper: bool,
     pub y: f32,
@@ -53,9 +65,7 @@ impl RingRow {
             Some((sk, sk.role(role).or_else(|| sk.role("sub_ring"))?))
         });
         let inner_alpha = pulse * 0.5;
-        // The native 60-frame movie turns clockwise about its centre. The
-        // atlas shader measures angles from +Y, hence the minus sign.
-        let angle = -(tick.rem_euclid(60) as f32) * std::f32::consts::TAU / 60.0;
+        let angle = top_ring_angle(tick);
         for &x in xs {
             let sprite = |out: &mut Vec<Instance>,
                           (sk, image): (&Skin, &Sprite),
@@ -220,6 +230,17 @@ impl RingRow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn top_ring_phase_is_the_absolute_stage_clock() {
+        // K208: at chart frame -150 the original stage clock is 205. The
+        // glow therefore starts a quarter turn past its first frame.
+        let expected = -25.0_f32 * std::f32::consts::TAU / 60.0;
+        assert!((top_ring_angle(205) - expected).abs() < 1e-6);
+        assert!((top_ring_angle(205 + 60) - expected).abs() < 1e-6);
+        assert!((top_ring_angle(0) - 0.0).abs() < 1e-6);
+        assert!((top_ring_angle(-1) - (-59.0 * std::f32::consts::TAU / 60.0)).abs() < 1e-5);
+    }
 
     #[test]
     fn pulse_changes_only_the_two_inner_sprites() {

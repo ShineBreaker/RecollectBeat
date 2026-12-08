@@ -234,6 +234,28 @@ fn judge_line_fades_before_ready_then_displays_the_completed_clock_step() {
 }
 
 #[test]
+fn stage_clock_reaches_205_updates_when_the_chart_starts_at_minus_150() {
+    // K208: the ordinary stage runs 74 entry updates and the 131-frame READY
+    // movie before the song clock leaves -150. The TOP-ring movie advances on
+    // this same stage clock, so its phase at chart frame -150 is 205 mod 60.
+    let mut p = Playback::new(chart(), options(Mode::Game, false)).unwrap();
+    p.set_ready_frames(rbviewer_core::playback::BUILTIN_READY_FRAMES);
+    // The song clock is parked at -150 through entry and READY; only the stage
+    // clock advances. The reported scene frame therefore stays -150 until the
+    // movie finishes.
+    for (time, frame, tick) in [
+        (time_at_frame(-355), -150, 0),
+        (time_at_frame(-150), -150, 205),
+        (time_at_frame(-149), -149, 206),
+    ] {
+        p.advance_to(time);
+        let scene = p.scene();
+        assert_eq!(scene.frame, frame);
+        assert_eq!(scene.stage_tick, tick, "transport time {time}");
+    }
+}
+
+#[test]
 fn judge_line_preserves_the_layer_percent_after_a_pre_roll_slowdown() {
     let mut chart = chart();
     chart.startbpm = 180.0;
