@@ -379,7 +379,8 @@ side0 = avg + off                       side1 = avg − off
 - `rbviewer-core`：`tests/fixtures/synthetic.game-hash-hispeed2.txt` 钉住 ×2.0 的原生判定哈希
   （`0x68461bd4ced2f18d`，events/frame 与 ×1.0 相同）；
   `hi_speed2_recedes_the_opponent_half_and_scales_the_runway` 钉住 `Scene.geo` 全部线值；非法倍率
-  拒绝（`invalid_hi_speed_is_rejected`）。
+  拒绝（`invalid_hi_speed_is_rejected`）。倍率还必须落在原版的 0.1 档网格上；`1.23` 这类值在
+  `Options::validate` 与网页 URL 解析两处都返回错误/空值，不会触发 `rbsim::Geo` 的网格断言。
 - 浏览器：`tests/browser.mjs` 的 hi-speed 段断言 URL `?hispeed=2` 生效、`scene.geo` 数值、
   wasm 哈希与原生钉住文件一致、事件数与 ×1.0 相同，并截图 `tests/output/browser-hispeed.png`。
 - 回归口径：所有 ×1.0 数字（run4/run1a/合成谱面基准哈希）逐位不变；只有 ×2.0 的钉住哈希因

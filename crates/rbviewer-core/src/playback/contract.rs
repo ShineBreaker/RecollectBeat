@@ -105,6 +105,13 @@ impl Options {
         if !self.hi_speed.is_finite() || !(1.0..=3.0).contains(&self.hi_speed) {
             return Err("hi_speed must be in 1.0..=3.0".to_owned());
         }
+        // `rbsim::Geo::new` snaps to the arcade's integer level and asserts the grid. Validate
+        // here first so a public caller gets an error instead of a panic. The tolerance covers
+        // the f32 round-trip of values such as 2.6 without admitting arbitrary fractions.
+        let tenths = (self.hi_speed - 1.0) * 10.0;
+        if (tenths - tenths.round()).abs() > 1e-4 {
+            return Err("hi_speed must be on the arcade 0.1 grid".to_owned());
+        }
         Ok(())
     }
 }
@@ -143,6 +150,26 @@ mod tests {
             ..Options::default()
         }
         .shows_opponent());
+    }
+
+    #[test]
+    fn hi_speed_must_be_on_the_arcade_grid() {
+        for speed in [1.0, 1.2, 2.6, 3.0] {
+            assert!(Options {
+                hi_speed: speed,
+                ..Options::default()
+            }
+            .validate()
+            .is_ok());
+        }
+        assert_eq!(
+            Options {
+                hi_speed: 1.23,
+                ..Options::default()
+            }
+            .validate(),
+            Err("hi_speed must be on the arcade 0.1 grid".to_owned())
+        );
     }
 }
 

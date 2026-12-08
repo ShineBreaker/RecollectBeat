@@ -30,6 +30,11 @@ function preserveInvalidAndMissingValues() {
   assert.equal(route.time, 0);
   assert.equal(route.side, null);
   assert.equal(route.filtersChanged, false);
+  assert.equal(
+    parseViewerUrl('https://example.test/viewer?hispeed=1.23').hiSpeed,
+    null,
+    'off-grid HI-SPEED values are rejected before they reach the core geometry',
+  );
 }
 
 function updateSongUrl() {

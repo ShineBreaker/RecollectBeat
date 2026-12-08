@@ -115,6 +115,14 @@ fn invalid_hi_speed_is_rejected() {
         }
     )
     .is_err());
+    assert!(Playback::new(
+        chart(),
+        Options {
+            hi_speed: 1.23,
+            ..Options::default()
+        }
+    )
+    .is_err());
 }
 
 fn chart() -> Chart {

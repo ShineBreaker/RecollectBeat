@@ -14,7 +14,9 @@ function valueOrNull(params, name) {
 function parseHiSpeed(value) {
   if (value == null) return null;
   const speed = Number(value);
-  return Number.isFinite(speed) && speed >= 1 && speed <= 3 ? speed : null;
+  if (!Number.isFinite(speed) || speed < 1 || speed > 3) return null;
+  const tenths = (speed - 1) * 10;
+  return Math.abs(tenths - Math.round(tenths)) <= 1e-4 ? speed : null;
 }
 
 export function parseViewerUrl(value) {
