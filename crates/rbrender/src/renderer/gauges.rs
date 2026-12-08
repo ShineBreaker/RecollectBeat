@@ -543,6 +543,9 @@ impl NoteClips<'_> {
     /// two `failed_base_*` wooden panels over the field; a skin without it closes two plain
     /// panels over the first 60 frames.
     pub fn failed_shutter(self, out: &mut Vec<Instance>, tick: i32, srgb: bool) {
+        // The authored 120-frame movie ends closed; its FrameTrack loops, which would
+        // reopen the field. Hold the last authored pose like the arcade does.
+        let tick = tick.clamp(0, 118);
         if self.sprite(
             out,
             Role::FailedShutter,
@@ -1039,6 +1042,18 @@ mod tests {
         assert!(out
             .iter()
             .any(|part| part.center == [384.0, 651.0] && part.half == [50.0, 7.0]));
+    }
+
+    #[test]
+    fn the_failed_shutter_holds_its_closed_pose() {
+        let mut out = Vec::new();
+        NoteClips(None).failed_shutter(&mut out, 200, false);
+        assert_eq!(out.len(), 2, "two builtin panels cover the field");
+        assert_eq!(out[0].center, [192.0, 680.0]);
+        assert_eq!(out[1].center, [576.0, 680.0]);
+        for panel in &out {
+            assert_eq!(panel.half, [192.0, 680.0], "each panel covers one half");
+        }
     }
 
     #[test]
