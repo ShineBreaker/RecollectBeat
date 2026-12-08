@@ -15,10 +15,10 @@
 //! * [`judge`] — timing windows, grades, touch rectangles, timing buckets;
 //! * [`score`] — score, gauge, counters;
 //! * [`sim`] — the simulation itself, the opponent policy and the judgement log;
-//! * [`geometry`] — screen constants and the slot pixel tables, plus the viewer/product HI-SPEED
-//!   scaling (`Geo`): the opponent half recedes rigidly so the entry runway multiplies by k
-//!   while the local half's lines and the flight time are unchanged. speed = 1 is the only
-//!   geometry the arcade uses;
+//! * [`geometry`] — screen constants and the slot pixel tables, including the original HI-SPEED
+//!   option geometry (`Geo`): raw level `s = 0..=20`, displayed `x1.0..x3.0`, with the upper
+//!   half receding by `e4c`, the lower border growing by `e48`, and the pass lines following the
+//!   moving borders;
 //! * [`rng`] — the load-time xorshift128 and destination-area maker.
 //!
 //! Explicitly not implemented:

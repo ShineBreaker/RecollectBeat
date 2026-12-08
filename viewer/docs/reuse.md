@@ -68,11 +68,11 @@ Web 端为了兼容性使用 wgpu 的 **WebGL2** 后端；Android 端使用 wgpu
   `rbsim` 判定日志增量触发，headless 下可用 `tick()` 验证；
 - 播放条的密度时间轴由 `Playback::note_density` 生成，与渲染/判定使用同一份 runtime 表；拖动
   seek、A–B 循环与调速不改变判定日志；
-- HI-SPEED（流速）几何管线：`rbsim::Geo` 把对方半场作为刚性整体后移 `round(822·(k−1))` px，
-  本地半场线系固定、入场线跟随对侧判定线内缩 72 px，runway 恰好 ×k 而时间轴不变；
+- HI-SPEED（流速）几何管线：`rbsim::Geo` 按原版整数档位 `s = 0..=20` 计算 `e48/e4c/e50`，
+  对方半场线系上移 `e4c`、上下边框与 MISS 通过线随之移动，runway 为 `822 + e4c`；
   `Runtime::build_with_speed` / `Options::hi_speed` / `Scene.geo` / wasm
-  `set_options` 第 5 参是同一条链，wasm 与原生判定哈希在 k=2 下一致。正式游戏可直接复用该模型
-  做流速设置。
+  `set_options` 第 5 参是同一条链，wasm 与原生判定哈希在 ×2.0 下一致。正式游戏可直接复用该
+  模型做流速设置。
 
 ## 4. 本工具不验证什么
 
@@ -82,8 +82,8 @@ Web 端为了兼容性使用 wgpu 的 **WebGL2** 后端；Android 端使用 wgpu
 - 原版每首歌实际使用的打击音色（默认 `default1`；`_rival` 已用于对面，`long_loop` 连续循环未实现）；
 - 全场逐像素还原。普通 hold 的整数头尾在 run4 第 110 号的 168 次运动采样均吻合；其他路线与漏击采样范围见 [长条渲染](hold-rendering.md)。
 - 对手 Just Reflec 的随机决策和链继承。run1a 第 200、883 号的改线运动已用 278 个原机样本复核。
-- HI-SPEED 的原版依据：流速缩放模型是 viewer 扩展，没有任何原版采样背书（原版只有一个 `hi_speed=1`
-  几何）；与原版的唯一对应关系是"流速提升时对方判定线后移"这条行为描述；
+- HI-SPEED 的反弹入场点与 12 个入口辅助点：公式与语义槽位来自原版函数和运行中进程，反弹对象
+  在高流速下是否仍从源目标点出发尚未动态采样；
 - AutoPlay 与原版街机自身 AutoPlay（stage+0x5c=1，EDX=1 判定路径）的逐事件对拍；本工具的
   AutoPlay 是共享核心的独立实现，不宣称与原版同一套调度；
 - 曲库元数据/曲绘的版权与完整性：它们只从本机原版数据导出到仓库外，供预览使用；正式 Android

@@ -1227,7 +1227,7 @@ fn hi_speed_preserves_the_autoplay_log() {
         );
         if a.player == 0 && a.note_index == 2 && a.kind == EventKind::Hit {
             assert_eq!(a.c0, 1);
-            assert_eq!((a.y, b.y), (1071, 1043));
+            assert_eq!((a.y, b.y), (1071, 1041));
         } else if a.player == 0 {
             assert_eq!(a.y, b.y, "the local half never moves");
         } else if a.y != b.y {

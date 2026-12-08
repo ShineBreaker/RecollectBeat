@@ -193,12 +193,11 @@ impl SceneNote {
 /// Screen geometry of the playfield at the current HI-SPEED factor.
 ///
 /// Every value is a pixel y on the 768x1360 playfield. `line_*` are the judgement lines, `aux_*`
-/// the lines the top objects arrive on, `entry_*` the horizontal bands the objects spawn in. At
-/// `hi_speed` 1 they are the arcade constants (1098/204/871/431/276/1026); higher factors recede
-/// the opponent half rigidly (by 822 * (k - 1) px) while the local half keeps its arcade pixels,
-/// stretching every bottom object's runway to 822 * k px in the same unchanged flight time — a
-/// viewer extension, not an arcade behaviour. The renderer must read the lines from here instead
-/// of hardcoding them, or the geometry and the simulation disagree as soon as the factor changes.
+/// the lines the top objects arrive on, `entry_*` the bands the objects enter from. At
+/// `hi_speed` 1 they are the arcade constants (1098/204/871/431/276/1026); the arcade's own
+/// level model then moves the upper half by `e4c`, the lower border by `e48`, and extends the
+/// shared runway to `822 + e4c`. The renderer must read the lines from here instead of
+/// hardcoding them.
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct SceneGeo {
     pub hi_speed: f32,

@@ -65,6 +65,14 @@ pub fn xslot(slot: i32, side: usize, t190: i32) -> i32 {
 /// Vertical coefficients of the interpolated slots 0..=8 / 16..=24.
 const Y_COEF: [f64; 9] = [0.38, 0.3, 0.2, 0.1, 0.0, -0.1, -0.2, -0.3, -0.38];
 
+/// The original HI-SPEED option is an integer level `s` in `0..=20`: the UI shows
+/// `x(1.0 + 0.1*s)`, i.e. `x1.0..x3.0`. `FUN_100a4a60` converts it into the pixel offsets
+/// `e48/e4c/e50`; `0x10297120` is the f32 0.1 promoted to double, so the multiplications use
+/// that slightly larger value rather than an exact decimal 0.1.
+pub const HI_SPEED_MIN_LEVEL: i32 = 0;
+pub const HI_SPEED_MAX_LEVEL: i32 = 20;
+const TENTH: f64 = 0.1_f32 as f64;
+
 /// `FUN_100a2da0`: pixel x -> bottom lane slot 9..=15. `mirror` is true for side 1.
 pub fn lane_slot_from_x(x: i32, mirror: bool) -> i32 {
     let x = if mirror { SCREEN_W - x } else { x };
@@ -76,113 +84,143 @@ pub fn lane_slot_from_x(x: i32, mirror: bool) -> i32 {
     9
 }
 
-/// HI-SPEED geometry: the flight *distance* scaled by the speed factor `k` while the local
-/// half's line system keeps its arcade pixels.
+/// HI-SPEED geometry from the original option model.
 ///
-/// This is a viewer/product extension, not an arcade behaviour: speed = 1 is the only geometry
-/// the original game uses and the only one the capture verification covers. The model, following
-/// the original game's behaviour of pushing the opponent's judgement line back as the flight
-/// speed rises:
+/// `level` is the raw option value `s` in `0..=20`; the UI displays `x(1.0 + 0.1*s)`. The
+/// original `FUN_100a4a60` turns it into three integers:
 ///
-/// * The local half never moves — the lower judgement line, its auxiliary line, the borders and
-///   the border slots keep their arcade pixels at every factor, so the line spacing the player
-///   reads while playing is constant. The horizontal geometry (lane width, sway x, side walls)
-///   plus the judgement rectangle sizes are fixed likewise.
-/// * The opponent half recedes as one rigid assembly by `shift = round(822 * (k - 1))` px
-///   (already fully off-screen at k = 2): judgement line, auxiliary line and target slots move
-///   together, so the spacing *within* each half is constant at every factor.
-/// * Objects still enter 72 px inside the opposing judgement line, so the local objects' runway
-///   becomes exactly `822 * k` px while the flight time in steps is unchanged — visual speed k×.
-///   Opponent objects keep their fixed arcade entry line and gain the same runway because their
-///   target line receded. Top objects share their side's entry line and therefore gain a longer
-///   runway than their own speed ratio at speed 1: they fly somewhat faster than k× their
-///   arcade speed (the same is true of border-slot objects). That asymmetry is a documented
-///   consequence of the model, not an arcade fact.
-/// * The interpolated sway slots are progress markers on the way to the judgement line, so they
-///   scale with the runway: a sway point at `d` px from the line at speed 1 sits at `d * k` px.
-/// * The MISS pass lines move with their judgement line and their 106 px margin scales by k,
-///   so a miss happens on the same step after the arrival at every factor.
-/// * A reflected object enters where its source object was hit — a fixed in-field point — so
-///   its runway cannot stretch; it keeps its speed-1 flight distance. That is a known
-///   limitation of the model, not an arcade fact (the original game has no hi-speed).
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// * `e48 = trunc(124 * (s * 0.1))` — how far the lower border moves down;
+/// * `e4c = trunc(894 * (s * 0.1))` — how far the upper half's lines move up;
+/// * `e50 = min(14*s, 140)` — the entry-guide inset (not part of the note lines).
+///
+/// The semantic y slots (`FUN_100a4b90`, verified in the running process) are:
+///
+/// | slot | meaning | y |
+/// |---|---|---|
+/// | 0 | lower border | `1222 + e48` |
+/// | 1 | upper border | `80 - e4c` |
+/// | 2 | lower entry | `1026` |
+/// | 3 | upper entry | `276 - e4c` |
+/// | 4 | local judgement line | `1098` |
+/// | 5 | opponent judgement line | `204 - e4c` |
+/// | 6 | local auxiliary line | `871` |
+/// | 7 | opponent auxiliary line | `431 - e4c` |
+///
+/// The interpolated slots use the original float order: `d = 1098 - (204 - e4c)` converted to
+/// f32, multiplied by a double coefficient, stored back as f32, truncated and added to the
+/// integer midpoint `(1098 + (204 - e4c)) / 2`. At `s = 0` this is bit-identical to the arcade
+/// table (`K46`); at higher levels it is the arcade's own geometry, not a linear extension.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Geo {
-    speed: f64,
+    level: i32,
 }
 
 impl Geo {
-    /// Geometry for a HI-SPEED factor in `1.0..=4.0`. Panics on any other value, like the slot
-    /// tables panic on an unknown slot.
+    /// Geometry for a displayed HI-SPEED factor in `1.0..=3.0`. The factor is snapped to the
+    /// arcade's 0.1 grid; panics outside the range, like the slot tables panic on unknown slots.
     pub fn new(speed: f32) -> Geo {
-        let speed = f64::from(speed);
         assert!(
-            speed.is_finite() && (1.0..=4.0).contains(&speed),
-            "hi-speed {speed} is not in 1.0..=4.0"
+            speed.is_finite() && (1.0..=3.0).contains(&speed),
+            "hi-speed {speed} is not in 1.0..=3.0"
         );
-        Geo { speed }
+        let level = ((f64::from(speed) - 1.0) * 10.0).round();
+        assert!(
+            (level - (f64::from(speed) - 1.0) * 10.0).abs() < 1e-4,
+            "hi-speed {speed} is not on the arcade 0.1 grid"
+        );
+        Geo {
+            level: level as i32,
+        }
     }
 
-    /// The arcade geometry (`speed = 1`), the only one the original game uses.
+    /// Geometry from the original raw option value `s` in `0..=20`.
+    pub fn from_level(level: i32) -> Geo {
+        assert!(
+            (HI_SPEED_MIN_LEVEL..=HI_SPEED_MAX_LEVEL).contains(&level),
+            "hi-speed level {level} is not in 0..=20"
+        );
+        Geo { level }
+    }
+
+    /// The arcade geometry (`s = 0`, displayed as x1.0).
     pub fn arcade() -> Geo {
-        Geo::new(1.0)
+        Geo { level: 0 }
     }
 
+    pub fn level(&self) -> i32 {
+        self.level
+    }
+
+    /// Displayed multiplier: `1.0 + 0.1*s`.
     pub fn speed(&self) -> f32 {
-        self.speed as f32
+        1.0 + 0.1 * self.level as f32
     }
 
-    /// The rigid recede of the opponent half: `round(822 * (k - 1))` px upwards.
-    fn shift(&self) -> i32 {
-        (f64::from(RUNWAY_LENGTH) * (self.speed - 1.0)).round() as i32
+    /// `e48`: lower-border offset, `trunc(124 * (s * 0.1))`.
+    pub fn e48(&self) -> i32 {
+        (124.0 * (f64::from(self.level) * TENTH)) as i32
     }
 
-    /// Distance from a bottom object's entry line to its judgement line at this speed.
+    /// `e4c`: upper-half recession, `trunc(894 * (s * 0.1))`.
+    pub fn e4c(&self) -> i32 {
+        (894.0 * (f64::from(self.level) * TENTH)) as i32
+    }
+
+    /// `e50`: entry-guide inset, `min(14*s, 140)`.
+    pub fn e50(&self) -> i32 {
+        (self.level * 140 / 10).min(140)
+    }
+
+    /// Distance from a bottom object's entry line to its judgement line.
     pub fn runway_length(&self) -> f64 {
-        f64::from(RUNWAY_LENGTH) * self.speed
+        f64::from(RUNWAY_LENGTH + self.e4c())
     }
 
-    /// Judgement line of a screen side. The local line keeps its arcade pixel at every speed;
-    /// the opposing line recedes with the factor.
+    /// Judgement line of a screen side. The local line keeps its arcade pixel; the opposing
+    /// line recedes by `e4c`.
     pub fn judge_line(&self, route_side: usize) -> i32 {
         if route_side == 1 {
             LINE_1P
         } else {
-            LINE_2P - self.shift()
+            LINE_2P - self.e4c()
         }
     }
 
-    /// Auxiliary line of a screen side (the line the top objects arrive on). Moves with its
-    /// judgement line.
+    /// Auxiliary line of a screen side (the line the top objects arrive on).
     pub fn aux_line(&self, route_side: usize) -> i32 {
         if route_side == 1 {
             AUX_1P
         } else {
-            AUX_2P - self.shift()
+            AUX_2P - self.e4c()
         }
     }
 
-    /// Entry line of a screen side: 72 px inside the opposing judgement line. The local objects
-    /// therefore enter `72 + shift` px above their speed-1 entry line, which is exactly what
-    /// stretches their runway to `822 * k` px; the opponent objects keep the arcade entry line
-    /// and gain the same runway because their target line receded.
+    /// Entry line of a screen side: the semantic entry slots 2/3.
     pub fn entry_line(&self, route_side: usize) -> i32 {
         if route_side == 1 {
-            self.judge_line(0) + ENTRY_INSET
+            LINE_2P - self.e4c() + ENTRY_INSET
         } else {
-            self.judge_line(1) - ENTRY_INSET
+            LINE_1P - ENTRY_INSET
         }
     }
 
-    /// The y beyond which an unhit object of a screen side has passed its judgement line far
-    /// enough to be missed. The arcade margin is 106 px past the line (`y + 36 > border + 18`,
-    /// ledger K52); the margin scales by k so a miss happens on the same step after the arrival
-    /// at every factor.
-    pub fn pass_line(&self, route_side: usize) -> i32 {
-        let margin = (106.0 * self.speed).round() as i32;
-        if route_side == 1 {
-            LINE_1P + margin
+    /// The border the border-slot objects use, including the original border offsets.
+    pub fn border_line(&self, route_side: usize) -> i32 {
+        if route_side == 0 {
+            BORDER_BOTTOM + self.e48()
         } else {
-            self.judge_line(0) - margin
+            BORDER_TOP - self.e4c()
+        }
+    }
+
+    /// The y beyond which an unhit object of a screen side has passed far enough to be missed.
+    /// The original test is `y + 36 > border + 18` (ledger K52), so the pass line follows the
+    /// moving border: `1204 + e48` below and `98 - e4c` above.
+    pub fn pass_line(&self, route_side: usize) -> i32 {
+        if route_side == 1 {
+            BORDER_BOTTOM + self.e48() - 18
+        } else {
+            BORDER_TOP - self.e4c() + 18
         }
     }
 
@@ -196,42 +234,30 @@ impl Geo {
     }
 
     /// Vertical pixel of a slot (after the side flip).
-    ///
-    /// Lane, top and border slots are target slots: they sit on the fixed local lines for side 1
-    /// and on the receding opponent lines for side 0, except the border slots `0x1c..=0x22`,
-    /// which are pinned to the (fixed) physical borders. The interpolated slots are *not*
-    /// clamped to the borders: at speed > 1 their scaled positions legitimately leave the
-    /// screen, which is exactly what the faster flight needs. (At speed 1 the interpolation
-    /// never exceeds [311, 991] anyway, so dropping the clamp is bit-identical for the arcade
-    /// geometry.)
     pub fn yslot(&self, slot: i32, side: usize) -> i32 {
         if (9..=15).contains(&slot) {
             self.judge_line(side)
         } else if (0x19..=0x1b).contains(&slot) {
             self.aux_line(side)
         } else if (0x1c..=0x22).contains(&slot) {
-            if side == 0 {
-                BORDER_BOTTOM
-            } else {
-                BORDER_TOP
-            }
+            self.border_line(side)
         } else {
             let idx = if slot < 9 { slot } else { slot - 0x10 };
             let coeff = Y_COEF
                 .get(idx as usize)
                 .unwrap_or_else(|| panic!("slot {slot} has no vertical position"));
-            // ftol: truncation toward zero, as in the game. The multiply order keeps the
-            // speed = 1 case bit-identical to the original `651 + coeff * 894` chain: first the
-            // arcade's truncated offset, then the scaling of the distance from the side's own
-            // judgement line (`447 + off` is that distance at speed 1, since the interpolation
-            // is centred on 651 = (LINE_1P + LINE_2P) / 2).
-            let off = (coeff * f64::from(LINE_1P - LINE_2P)) as i32;
-            let base = (LINE_1P - LINE_2P) / 2 + off;
-            let scaled = (f64::from(base) * self.speed).round() as i32;
+            // FUN_100a53c0: d is converted to f32, multiplied by a double coefficient, stored
+            // back as f32, then truncated; the midpoint is an integer average of the two
+            // judgement lines.
+            let low = self.judge_line(1);
+            let high = self.judge_line(0);
+            let d = (low - high) as f32;
+            let off = (coeff * f64::from(d)) as f32 as i32;
+            let base = (low + high) / 2;
             if side == 0 {
-                self.judge_line(0) + scaled
+                base + off
             } else {
-                LINE_1P - scaled
+                base - off
             }
         }
     }
@@ -307,6 +333,9 @@ mod tests {
     #[test]
     fn arcade_geo_matches_the_original_constants() {
         let geo = Geo::arcade();
+        assert_eq!(geo.level(), 0);
+        assert_eq!(geo.speed(), 1.0);
+        assert_eq!((geo.e48(), geo.e4c(), geo.e50()), (0, 0, 0));
         assert_eq!(RUNWAY_LENGTH, 822);
         assert_eq!(geo.runway_length(), f64::from(RUNWAY_LENGTH));
         assert_eq!(geo.judge_line(0), LINE_2P);
@@ -322,53 +351,67 @@ mod tests {
         assert_eq!(geo.yslot(3, 1), 651 - (0.1 * 894.0) as i32);
         assert_eq!(geo.yslot(0x1c, 0), BORDER_BOTTOM);
         assert_eq!(geo.yslot(0x1c, 1), BORDER_TOP);
+        assert_eq!(geo.border_line(0), BORDER_BOTTOM);
+        assert_eq!(geo.border_line(1), BORDER_TOP);
     }
 
     #[test]
-    fn hi_speed_recedes_the_opponent_half_and_scales_the_runway() {
-        let geo = Geo::new(2.0);
-        assert_eq!(geo.runway_length(), 2.0 * f64::from(RUNWAY_LENGTH));
-        // The local half never moves: judgement line, auxiliary line and the border slots keep
-        // their arcade pixels, so the spacing the player reads is constant.
+    fn hi_speed_level_two_matches_the_original_offsets() {
+        // The UI value is x1.2; the raw option level is 2. These offsets come from
+        // FUN_100a4a60 with the f32 0.1 constant promoted to double.
+        let geo = Geo::from_level(2);
+        assert_eq!(geo.speed(), 1.2);
+        assert_eq!((geo.e48(), geo.e4c(), geo.e50()), (24, 178, 28));
+        assert_eq!(geo.runway_length(), f64::from(822 + 178));
         assert_eq!(geo.judge_line(1), LINE_1P);
+        assert_eq!(geo.judge_line(0), LINE_2P - 178);
         assert_eq!(geo.yslot(9, 1), LINE_1P);
         assert_eq!(geo.yslot(25, 1), AUX_1P);
-        assert_eq!(geo.yslot(0x1c, 1), BORDER_TOP);
-        assert_eq!(geo.yslot(0x1c, 0), BORDER_BOTTOM);
-        // The opponent half recedes rigidly by 822 * (k - 1) = 822: judgement and auxiliary
-        // lines move together, keeping their within-half spacing at the arcade 227.
-        assert_eq!(geo.judge_line(0), 204 - 822);
-        assert_eq!(geo.aux_line(0), 431 - 822);
-        assert_eq!(geo.yslot(9, 0), 204 - 822);
-        assert_eq!(geo.yslot(25, 0), 431 - 822);
+        assert_eq!(geo.aux_line(0), AUX_2P - 178);
+        assert_eq!(geo.yslot(9, 0), LINE_2P - 178);
+        assert_eq!(geo.yslot(25, 0), AUX_2P - 178);
         assert_eq!(geo.judge_line(0) - geo.aux_line(0), -(AUX_2P - LINE_2P));
-        // The entry line is the opposing judgement line inset 72 px, so the local entry drops
-        // with the recede: -618 + 72 = -546. The opponent entry stays on the fixed local line.
-        assert_eq!(geo.entry_point(1, 1, -1), (192, -546));
+        // Entry slots 2/3: the lower entry stays at 1026, the upper entry recedes with e4c.
+        assert_eq!(geo.entry_point(1, 1, -1), (192, 276 - 178));
         assert_eq!(geo.entry_point(5, 0, -1), (576, 1026));
-        assert_eq!(geo.entry_line(1), -546);
+        assert_eq!(geo.entry_line(1), 276 - 178);
         assert_eq!(geo.entry_line(0), 1026);
-        // Every bottom runway is k times the arcade 822: local 1098 - (-546) = 1644, opponent
-        // -618 - 1026 in magnitude is the same 1644.
-        assert_eq!(LINE_1P - geo.entry_line(1), 2 * 822);
-        assert_eq!(geo.entry_line(0) - geo.judge_line(0), 2 * 822);
-        // Interpolated sway slots are progress markers and scale their distance from the own
-        // judgement line: y1(3,0) = 740 is 536 above LINE_2P, so k = 2 puts it 1072 away from
-        // the receded opponent line.
-        assert_eq!(geo.yslot(3, 0), (204 - 822) + 2 * 536);
-        assert_eq!(geo.yslot(3, 1), LINE_1P - 2 * 536);
-        // The pass line keeps its 106 px margin scaled by k past the judgement line.
-        assert_eq!(geo.pass_line(1), LINE_1P + 212);
-        assert_eq!(geo.pass_line(0), (204 - 822) - 212);
-        assert!(geo.passed(1, LINE_1P + 213));
-        assert!(!geo.passed(1, LINE_1P + 212));
-        assert!(geo.passed(0, (204 - 822) - 213));
+        assert_eq!(LINE_1P - geo.entry_line(1), 822 + 178);
+        assert_eq!(geo.entry_line(0) - geo.judge_line(0), 822 + 178);
+        // Interpolated slots: d = 1098 - (204 - 178) = 1072, midpoint = 562.
+        // slot 3 uses 0.1: trunc(0.1 * 1072) = 107.
+        assert_eq!(geo.yslot(3, 0), 562 + 107);
+        assert_eq!(geo.yslot(3, 1), 562 - 107);
+        // slot 0 uses 0.38: trunc(0.38 * 1072) = 407.
+        assert_eq!(geo.yslot(0, 0), 562 + 407);
+        assert_eq!(geo.yslot(0, 1), 562 - 407);
+        // The borders move with e48/e4c, and the pass line follows the border.
+        assert_eq!(geo.yslot(0x1c, 0), BORDER_BOTTOM + 24);
+        assert_eq!(geo.yslot(0x1c, 1), BORDER_TOP - 178);
+        assert_eq!(geo.border_line(0), BORDER_BOTTOM + 24);
+        assert_eq!(geo.border_line(1), BORDER_TOP - 178);
+        assert_eq!(geo.pass_line(1), BORDER_BOTTOM + 24 - 18);
+        assert_eq!(geo.pass_line(0), BORDER_TOP - 178 + 18);
+        assert!(geo.passed(1, BORDER_BOTTOM + 24 - 17));
+        assert!(!geo.passed(1, BORDER_BOTTOM + 24 - 18));
+        assert!(geo.passed(0, BORDER_TOP - 178 + 17));
         // The x geometry never moves.
         assert_eq!(geo.slot_point(9, 0, -1).0, xslot(9, 0, -1));
     }
 
     #[test]
-    fn hi_speed_is_bit_identical_at_speed_1() {
+    fn hi_speed_display_values_snap_to_the_arcade_grid() {
+        assert_eq!(Geo::new(1.0).level(), 0);
+        assert_eq!(Geo::new(1.2).level(), 2);
+        assert_eq!(Geo::new(3.0).level(), 20);
+        assert_eq!(Geo::new(2.0).e4c(), 894);
+        assert_eq!(Geo::from_level(20).e48(), 248);
+        assert_eq!(Geo::from_level(20).e4c(), 1788);
+        assert_eq!(Geo::from_level(20).e50(), 140);
+    }
+
+    #[test]
+    fn hi_speed_is_bit_identical_at_level_zero() {
         let geo = Geo::arcade();
         assert_eq!(geo.entry_point(1, 1, -1), (192, ENTRY_FROM_TOP));
         assert_eq!(geo.entry_point(5, 0, -1), (576, ENTRY_FROM_BOTTOM));
@@ -382,5 +425,11 @@ mod tests {
     #[should_panic(expected = "hi-speed")]
     fn hi_speed_rejects_values_outside_the_range() {
         let _ = Geo::new(0.5);
+    }
+
+    #[test]
+    #[should_panic(expected = "hi-speed")]
+    fn hi_speed_rejects_above_the_arcade_maximum() {
+        let _ = Geo::new(3.1);
     }
 }

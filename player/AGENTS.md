@@ -90,7 +90,7 @@ Waydroid 部署测试曲：`adb push` 在这台 Waydroid 上 `fchown` 必败，�
 
 ## 已落地的功能面（截至 A3-A5）
 
-- **设置**（`PlayerSettings.kt`）：hi-speed 1.0–4.0 步进 0.5（核心校验范围），UI 音效开关；
+- **设置**（`PlayerSettings.kt`）：hi-speed 1.0–3.0 步进 0.1（原版档位，核心校验范围），UI 音效开关；
   SharedPreferences 持久化。音频偏移 ±100ms 已接入 `ClockModel.user_offset_s`
   （正值 = 音符更晚到达），进游玩即应用、改动实时生效；设备延迟本身仍靠锚点，校准语义靠用户手感。
 - **音效**（`SfxPlayer`）：SoundPool 播 Kenney UI 音（`assets/sfx/ui/`）与合成提示音

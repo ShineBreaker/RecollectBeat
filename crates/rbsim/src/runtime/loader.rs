@@ -30,10 +30,9 @@ impl Runtime {
         Runtime::build_with_speed(chart, seed, player_side, 1.0)
     }
 
-    /// Build the runtime table on a HI-SPEED geometry. `speed` scales the flight *distance*
-    /// while every in-field line stays on its arcade pixel (see [`crate::geometry::Geo`]); the
-    /// flight time in steps is unchanged. The original game has no such feature: speed = 1 is
-    /// the only geometry the capture verification covers.
+    /// Build the runtime table on the original HI-SPEED geometry. `speed` is the displayed
+    /// multiplier (`1.0..=3.0`, snapped to the arcade 0.1 grid); see
+    /// [`crate::geometry::Geo`] for the raw level and the `e48/e4c/e50` offsets.
     ///
     /// `player_side = 2` is the dual-play sentinel (also foreign to the original): every object
     /// of both halves becomes `is_local`, so both judgement lines are touch-driven and the

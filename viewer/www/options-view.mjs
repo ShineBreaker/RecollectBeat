@@ -5,7 +5,9 @@
 
 import { controlsFromSnapshot, readOptions } from './options.mjs';
 
-const HI_SPEEDS = Object.freeze(['1', '1.5', '2', '2.5', '3', '3.5', '4']);
+const HI_SPEEDS = Object.freeze(
+  Array.from({ length: 21 }, (_, index) => String(1 + index / 10)),
+);
 
 export class OptionsView {
   constructor({ controls, onOptionsChange, onSkinChange, cryptoRef = globalThis.crypto }) {

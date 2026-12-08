@@ -49,10 +49,9 @@ pub struct Options {
     /// it on so the arcade's upper CPU presentation stays visible.
     pub show_opponent: bool,
     pub mode: Mode,
-    /// HI-SPEED factor in `1.0..=4.0`: recedes the opponent half rigidly so the entry runway
-    /// (and therefore the visual object speed) scales by the factor while the local half's
-    /// lines and the flight time in steps are unchanged. This is a viewer extension — the
-    /// arcade has no such feature, so 1.0 is the only factor the capture comparisons cover.
+    /// Displayed HI-SPEED factor in `1.0..=3.0` on the arcade's 0.1 grid. The core maps it to
+    /// the raw level `s = 0..=20` and uses the original `e48/e4c/e50` geometry; the flight time
+    /// in steps is unchanged.
     pub hi_speed: f32,
 }
 
@@ -103,8 +102,8 @@ impl Options {
         if self.player_side > 2 {
             return Err("player_side must be 0, 1 or 2 (dual)".to_owned());
         }
-        if !self.hi_speed.is_finite() || !(1.0..=4.0).contains(&self.hi_speed) {
-            return Err("hi_speed must be in 1.0..=4.0".to_owned());
+        if !self.hi_speed.is_finite() || !(1.0..=3.0).contains(&self.hi_speed) {
+            return Err("hi_speed must be in 1.0..=3.0".to_owned());
         }
         Ok(())
     }

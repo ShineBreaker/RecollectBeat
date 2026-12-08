@@ -383,7 +383,7 @@ async function main() {
       const values = { seed: seedHex, side, opponent, mode: normalizeMode(mode) };
       if (hiSpeed != null) {
         const hs = Number(hiSpeed);
-        if (Number.isFinite(hs) && hs >= 1 && hs <= 4) values.hiSpeed = hs;
+        if (Number.isFinite(hs) && hs >= 1 && hs <= 3) values.hiSpeed = hs;
       }
       optionsView.setValues(values);
       return applyOptions();

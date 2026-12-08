@@ -70,13 +70,13 @@ fn hi_speed2_recedes_the_opponent_half_and_scales_the_runway() {
     assert_eq!(geo.line_local, 1098);
     assert_eq!(geo.aux_local, 871);
     assert_eq!(geo.line_local - geo.aux_local, 227);
-    // The opponent half recedes rigidly by 822 * (k - 1), keeping its own 227 spacing.
-    assert_eq!(geo.line_opponent, 204 - 822);
-    assert_eq!(geo.aux_opponent, 431 - 822);
+    // x2.0 is raw level 10: e4c = 894. The opponent half keeps its own 227 spacing.
+    assert_eq!(geo.line_opponent, 204 - 894);
+    assert_eq!(geo.aux_opponent, 431 - 894);
     assert_eq!(geo.line_opponent - geo.aux_opponent, -227);
     // The local entry line follows the receded opposing line (inset 72); the opponent entry
     // stays on the fixed local line.
-    assert_eq!(geo.entry_local, -546);
+    assert_eq!(geo.entry_local, 276 - 894);
     assert_eq!(geo.entry_opponent, 1026);
     // hi_speed 1 is the arcade geometry.
     let arcade = Playback::new(chart(), Options::default())
@@ -103,6 +103,14 @@ fn invalid_hi_speed_is_rejected() {
         chart(),
         Options {
             hi_speed: f32::NAN,
+            ..Options::default()
+        }
+    )
+    .is_err());
+    assert!(Playback::new(
+        chart(),
+        Options {
+            hi_speed: 3.1,
             ..Options::default()
         }
     )

@@ -121,9 +121,9 @@ impl Sim {
                 return 0;
             }
             // Out of time? The captured game records the MISS on the step where the object's y
-            // is already past the line by 106 px (y > 1204 at speed 1), before any input could
-            // claim it. The pass margin scales with the speed factor, so the timing is the same
-            // at every HI-SPEED.
+            // has crossed the pass line (`y + 36 > border + 18`, K52). The borders move with
+            // e48/e4c, so the pass lines follow the arcade HI-SPEED geometry rather than a
+            // fixed 106 px margin.
             let passed = note.geo.passed(note.route_side, self.actors[actor_index].y);
             if passed {
                 let c0 = self.actors[actor_index].c0;

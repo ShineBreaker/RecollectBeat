@@ -72,7 +72,7 @@ assert.equal(controls.hiSpeed.value, '1.5');
 view.toggleOpponent();
 assert.equal(controls.showOpponent.checked, true);
 view.cycleHiSpeed(1);
-assert.equal(controls.hiSpeed.value, '2');
+assert.equal(controls.hiSpeed.value, '1.6');
 view.cycleHiSpeed(-1);
 assert.equal(controls.hiSpeed.value, '1.5');
 view.setOpponentDisabled(true);

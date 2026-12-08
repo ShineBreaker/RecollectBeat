@@ -296,8 +296,8 @@ impl Viewer {
     }
 
     /// Change seed / player side / mode / HI-SPEED factor, keeping the current play time.
-    /// `hi_speed` scales the entry runway by receding the opponent half (1.0 is the
-    /// arcade geometry); the transport speed is a separate control, see `set_speed`.
+    /// `hi_speed` is the displayed ×1.0–×3.0 factor on the arcade 0.1 grid; the core maps it
+    /// to the original raw level and geometry. The transport speed is separate, see `set_speed`.
     pub fn set_options(
         &mut self,
         seed: u32,

@@ -28,8 +28,8 @@ enum class PlayColor(val savedValue: Int, val label: String) {
 }
 
 /**
- * Player-facing settings, persisted in SharedPreferences. `hiSpeed` is the runway speed factor
- * validated by the core (1.0..=4.0). Audio offset and the hit/correct sound levels are applied
+ * Player-facing settings, persisted in SharedPreferences. `hiSpeed` is the arcade HI-SPEED
+ * multiplier validated by the core (1.0..=3.0, 0.1 steps). Audio offset and the hit/correct sound levels are applied
  * by the play screen; note size and multi-FX style are renderer-only. `lowLatencyAudio` is
  * persisted for a future audio-layer change and is not consumed by Rust yet.
  */
@@ -75,7 +75,7 @@ data class PlayerSettings(
 
     companion object {
         const val HI_SPEED_MIN = 1.0f
-        const val HI_SPEED_MAX = 4.0f
+        const val HI_SPEED_MAX = 3.0f
         const val HI_SPEED_STEP = 0.5f
         /** Fine-tune step (user request: the original adjusts in ±0.1 increments). */
         const val HI_SPEED_FINE = 0.1f

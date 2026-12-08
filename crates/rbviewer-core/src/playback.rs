@@ -459,7 +459,7 @@ mod tests {
                 ..Options::default()
             }
             .validate(),
-            Err("hi_speed must be in 1.0..=4.0".to_owned())
+            Err("hi_speed must be in 1.0..=3.0".to_owned())
         );
     }
 
