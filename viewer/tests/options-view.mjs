@@ -24,6 +24,7 @@ const controls = {
   playerSide: control('0'),
   showOpponent: control(),
   hiSpeed: control('1'),
+  gauge: control('standard'),
   seed: control('0x1'),
   reroll: control(),
   useSkin: control(),
@@ -49,15 +50,17 @@ assert.deepEqual(view.read(), {
   opponent: false,
   mode: 'auto',
   hiSpeed: 1,
+  gauge: 'standard',
 });
 
-view.setValues({ seed: '7', side: 1, opponent: true, mode: 'game', hiSpeed: 2 });
+view.setValues({ seed: '7', side: 1, opponent: true, mode: 'game', hiSpeed: 2, gauge: 'hard' });
 assert.deepEqual(view.read(), {
   seed: 7,
   side: 1,
   opponent: true,
   mode: 'game',
   hiSpeed: 2,
+  gauge: 'hard',
 });
 view.applySnapshot({
   seed_hex: '0x00000009',
@@ -65,9 +68,11 @@ view.applySnapshot({
   show_opponent: false,
   mode: 'preview',
   hi_speed: 1.5,
+  gauge: 'hard',
 });
 assert.equal(view.mode(), 'preview');
 assert.equal(controls.hiSpeed.value, '1.5');
+assert.equal(controls.gauge.value, 'hard');
 
 view.toggleOpponent();
 assert.equal(controls.showOpponent.checked, true);

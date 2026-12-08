@@ -21,7 +21,12 @@ export class OptionsView {
     this.controls.mode.addEventListener('change', () => {
       this.onOptionsChange();
     });
-    for (const control of [this.controls.playerSide, this.controls.showOpponent, this.controls.hiSpeed]) {
+    for (const control of [
+      this.controls.playerSide,
+      this.controls.showOpponent,
+      this.controls.hiSpeed,
+      this.controls.gauge,
+    ]) {
       control.addEventListener('change', () => this.onOptionsChange());
     }
     this.controls.useSkin.addEventListener('change', () => {
@@ -48,6 +53,7 @@ export class OptionsView {
       opponent: this.controls.showOpponent.checked,
       mode: this.controls.mode.value,
       hiSpeed: this.controls.hiSpeed.value,
+      gauge: this.controls.gauge.value,
     });
   }
 
@@ -61,6 +67,11 @@ export class OptionsView {
     if (values.opponent != null) this.controls.showOpponent.checked = Boolean(values.opponent);
     if (values.mode != null) this.controls.mode.value = values.mode;
     if (values.hiSpeed != null) this.controls.hiSpeed.value = String(values.hiSpeed);
+    if (values.gauge != null) this.controls.gauge.value = values.gauge;
+  }
+
+  gauge() {
+    return this.controls.gauge.value;
   }
 
   mode() {

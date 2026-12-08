@@ -13,6 +13,7 @@ function parse() {
     settings: true,
     speed: '1.5',
     hiSpeed: 2.5,
+    gauge: null,
     filters: { query: 'foo bar', version: '6', diff: 't4', sort: 'new' },
     filtersChanged: true,
     chart: 'a/b.json',
@@ -27,6 +28,9 @@ function preserveInvalidAndMissingValues() {
   const route = parseViewerUrl('https://example.test/viewer?mode=bad&hispeed=9&t=');
   assert.equal(route.mode, null);
   assert.equal(route.hiSpeed, null);
+  assert.equal(route.gauge, null);
+  assert.equal(parseViewerUrl('https://example.test/viewer?gauge=hard').gauge, 'hard');
+  assert.equal(parseViewerUrl('https://example.test/viewer?gauge=bogus').gauge, null);
   assert.equal(route.time, 0);
   assert.equal(route.side, null);
   assert.equal(route.filtersChanged, false);

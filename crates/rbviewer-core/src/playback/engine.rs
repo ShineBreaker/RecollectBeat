@@ -14,8 +14,13 @@ pub(super) enum Engine {
 }
 
 impl Engine {
-    pub(super) fn build(runtime: &Runtime, first_frame: i32, mode: Mode) -> Engine {
-        match mode {
+    pub(super) fn build(
+        runtime: &Runtime,
+        first_frame: i32,
+        mode: Mode,
+        gauge_mode: rbsim::GaugeMode,
+    ) -> Engine {
+        let mut engine = match mode {
             Mode::Game => Engine::Game(Box::new(Sim::new(
                 runtime.clone(),
                 first_frame,
@@ -23,7 +28,11 @@ impl Engine {
             ))),
             Mode::Auto => Engine::Game(Box::new(Sim::new_autoplay(runtime.clone(), first_frame))),
             Mode::Preview => Engine::Preview(PreviewEngine::new(runtime, first_frame)),
+        };
+        if let Engine::Game(sim) = &mut engine {
+            sim.set_gauge_mode(gauge_mode);
         }
+        engine
     }
 
     pub(super) fn frame(&self) -> i32 {

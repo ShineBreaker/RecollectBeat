@@ -25,6 +25,10 @@ impl Import {
         if compiled.hud_swing.is_some() {
             self.assets.hud_swing = compiled.hud_swing;
         }
+        if compiled.hard_hud_swing.is_some() {
+            self.assets.hard_hud_swing = compiled.hard_hud_swing;
+            self.assets.hard_bar_swing = compiled.hard_bar_swing;
+        }
         self.pending = compiled.clips;
         self.images.clear();
         let textures: BTreeSet<_> = self

@@ -63,6 +63,9 @@ pub struct Sim {
     units: [u32; 2],
     difficulty: rbchart::Difficulty,
     tiers: [usize; 2],
+    /// Gauge rule carried by the play request (`+0x434`). It never follows the difficulty;
+    /// the HUD and the HARD/HP life readouts select on it (K204).
+    gauge_mode: crate::GaugeMode,
     finalized: bool,
 }
 
@@ -130,6 +133,7 @@ impl Sim {
             units,
             difficulty: rbchart::Difficulty::Basic,
             tiers,
+            gauge_mode: crate::GaugeMode::default(),
             finalized: false,
         }
     }
@@ -153,6 +157,16 @@ impl Sim {
 
     pub fn set_difficulty(&mut self, difficulty: rbchart::Difficulty) {
         self.difficulty = difficulty;
+    }
+
+    /// Select the gauge rule carried by the play request. It is a play option, never a
+    /// function of the difficulty.
+    pub fn set_gauge_mode(&mut self, gauge_mode: crate::GaugeMode) {
+        self.gauge_mode = gauge_mode;
+    }
+
+    pub fn gauge_mode(&self) -> crate::GaugeMode {
+        self.gauge_mode
     }
 
     pub fn log(&self) -> &JudgementLog {

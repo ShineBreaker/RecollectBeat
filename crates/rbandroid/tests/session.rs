@@ -424,3 +424,26 @@ fn single_player_collection_reads_both_histories_and_retry_preserves_gains() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn hard_gauge_is_a_play_option_and_misses_drain_the_local_life() {
+    let dir = write_song_dir("gauge-hard");
+    let loaded = song::load_dir(&dir, "m").unwrap();
+    let mut session = Session::with_audio_gauge(loaded, 0, 1.0, rbsim::GaugeMode::Hard, 30, |_| {
+        Box::new(SilentSink::new(48_000))
+    })
+    .unwrap();
+    let debug: serde_json::Value = serde_json::from_str(&session.debug_json()).unwrap();
+    assert_eq!(debug["gauge"], "hard");
+    assert_eq!(session.scene().gauge_mode, rbsim::GaugeMode::Hard);
+    session.play(0);
+    let mut previous = session.scene().life[0].current;
+    for step in 1..=300u128 {
+        session.advance(step * 16_666_667);
+        let life = session.scene().life[0].current;
+        assert!(life <= previous, "HP never rises without local hits");
+        previous = life;
+    }
+    assert!(previous < 1000, "unplayed local notes cost HP");
+    let _ = std::fs::remove_dir_all(dir);
+}

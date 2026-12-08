@@ -6,6 +6,17 @@
 export const MODES = Object.freeze(['game', 'auto', 'preview']);
 export const DEFAULT_MODE = 'auto';
 export const DEFAULT_HI_SPEED = 1;
+export const GAUGE_MODES = Object.freeze(['standard', 'hard']);
+export const DEFAULT_GAUGE = 'standard';
+
+export function parseGauge(value) {
+  const gauge = String(value ?? '');
+  return GAUGE_MODES.includes(gauge) ? gauge : null;
+}
+
+export function normalizeGauge(value, fallback = DEFAULT_GAUGE) {
+  return parseGauge(value) ?? fallback;
+}
 
 export function parseMode(value) {
   const mode = String(value ?? '');
@@ -38,6 +49,7 @@ export function readOptions(fields) {
     opponent: Boolean(fields.opponent),
     mode: String(fields.mode ?? ''),
     hiSpeed: normalizeHiSpeed(fields.hiSpeed),
+    gauge: normalizeGauge(fields.gauge),
   };
 }
 
@@ -48,5 +60,6 @@ export function controlsFromSnapshot(snapshot) {
     opponent: Boolean(snapshot.show_opponent),
     mode: normalizeMode(snapshot.mode),
     hiSpeed: String(snapshot.hi_speed ?? DEFAULT_HI_SPEED),
+    gauge: normalizeGauge(snapshot.gauge),
   };
 }

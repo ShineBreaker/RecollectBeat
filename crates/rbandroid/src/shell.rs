@@ -86,6 +86,8 @@ pub struct LoadSong {
     pub loaded: LoadedSong,
     pub player_side: u8,
     pub hi_speed: f32,
+    /// Gauge rule of the play request (`+0x434`); a play option, never the difficulty.
+    pub gauge_mode: rbsim::GaugeMode,
     pub pcm: Option<Arc<Pcm>>,
 }
 
@@ -620,6 +622,7 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                         collection_enabled,
                         player_side,
                         hi_speed,
+                        gauge_mode,
                         pcm,
                     } = *load;
                     if let Some(active) = session.as_mut() {
@@ -649,9 +652,14 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                         "notes": loaded.summary.notes,
                         "duration_s": loaded.summary.duration_s,
                     });
-                    match Session::with_audio(loaded, player_side, hi_speed, ready_frames, |lead| {
-                        audio::sink_for(pcm, lead, sfx_bank())
-                    }) {
+                    match Session::with_audio_gauge(
+                        loaded,
+                        player_side,
+                        hi_speed,
+                        gauge_mode,
+                        ready_frames,
+                        |lead| audio::sink_for(pcm, lead, sfx_bank()),
+                    ) {
                         Ok(mut fresh) => {
                             fresh.load_collection(
                                 record_path,

@@ -46,6 +46,8 @@ fn web_viewer_core_matches_the_arcade_run4_capture() {
                 // Arcade comparisons are pinned to the original geometry: the
                 // capture verification only covers hi_speed 1.0.
                 hi_speed: 1.0,
+
+                gauge_mode: Default::default(),
             },
         )
         .expect("playback");

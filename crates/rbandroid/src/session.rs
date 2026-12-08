@@ -227,6 +227,27 @@ impl Session {
         ready_frames: i32,
         make_audio: impl FnOnce(f64) -> Box<dyn AudioSink>,
     ) -> Result<Session, String> {
+        Self::with_audio_gauge(
+            loaded,
+            player_side,
+            hi_speed,
+            rbsim::GaugeMode::Standard,
+            ready_frames,
+            make_audio,
+        )
+    }
+
+    /// Same as [`Session::with_audio`] with an explicit gauge rule (`request +0x434`).
+    /// The rule is a play option: HARD is selectable on every difficulty (K204).
+    #[allow(clippy::too_many_arguments)]
+    pub fn with_audio_gauge(
+        loaded: LoadedSong,
+        player_side: u8,
+        hi_speed: f32,
+        gauge_mode: rbsim::GaugeMode,
+        ready_frames: i32,
+        make_audio: impl FnOnce(f64) -> Box<dyn AudioSink>,
+    ) -> Result<Session, String> {
         // Normal play keeps the arcade's two-sided presentation. 0x10150ed0 creates both
         // `jr_gauge_tubu` and `jr_gauge_rival`, and 0x10152e60 creates the YOU/RIVAL score
         // actors before choosing the 1P or 2P variant. The upper CPU half therefore stays
@@ -239,6 +260,7 @@ impl Session {
             show_opponent: true,
             mode: Mode::Game,
             hi_speed: if dual { 1.0 } else { hi_speed },
+            gauge_mode,
         };
         let mut playback = Playback::new(loaded.chart, options)?;
         playback.set_ready_frames(ready_frames);
@@ -704,6 +726,7 @@ impl Session {
             "hi_speed": options.hi_speed,
             "mode": options.mode.as_str(),
             "show_opponent": options.show_opponent,
+            "gauge": options.gauge_mode.as_str(),
             "chart_time": (self.chart_time() * 1_000_000.0).round() / 1_000_000.0,
             "playback_frame": self.playback.frame(),
             "surface": [self.surface.0, self.surface.1],

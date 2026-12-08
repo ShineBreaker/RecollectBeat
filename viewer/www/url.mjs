@@ -3,7 +3,7 @@
 // This module owns query parameter names and their wire-level parsing. The page applies the
 // resulting values to controls and playback, while this boundary stays independent from the DOM.
 
-import { parseMode } from './options.mjs';
+import { parseGauge, parseMode } from './options.mjs';
 
 const URL_BASE = 'http://viewer.invalid/';
 
@@ -37,6 +37,7 @@ export function parseViewerUrl(value) {
     settings: params.get('settings') === '1',
     speed: valueOrNull(params, 'speed'),
     hiSpeed: parseHiSpeed(valueOrNull(params, 'hispeed')),
+    gauge: parseGauge(params.get('gauge')),
     filters,
     filtersChanged: Object.values(filters).some((value) => value !== null),
     chart: valueOrNull(params, 'chart'),

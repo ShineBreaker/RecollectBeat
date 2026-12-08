@@ -81,6 +81,101 @@ impl JudgementKind {
     }
 }
 
+/// Normal-mode gauge rule. The arcade keeps it in the play request's `+0x434` field
+/// (`stage+0x33b0` after the stage copy at 0x1014c440), independently of the chart
+/// difficulty: BASIC through WHITE HARD all reachable either rule (K204).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum GaugeMode {
+    /// `+0x434 == 0`: the CLEAR GAUGE (`cl_gauge`, 0..=10000 basis points).
+    #[default]
+    Standard,
+    /// Non-zero rule: HARD/HP. 0x10150ed0 loads `hard_gauge` for 1/2/3; the HARD HUD
+    /// (0x10153e80 selects `gmbase_01`) reads life from the rule object (+0x20 local,
+    /// +0x24 rival) and 0x1014c2a0 shows DANGER while life <= 30% of the maximum.
+    Hard,
+}
+
+impl GaugeMode {
+    pub const fn is_hard(self) -> bool {
+        matches!(self, Self::Hard)
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Standard => "standard",
+            Self::Hard => "hard",
+        }
+    }
+}
+
+/// HARD/HP life for one side, in tenths of a point.
+///
+/// The arcade keeps the local life as a float in the rule object's `+0x20` and the rival's
+/// in `+0x24` (copied from `stage+0x6a8/+0x6ac` by 0x101554c0). Tenths match the smallest
+/// authored step (0.9 damage multipliers) while keeping the simulation integral.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Life {
+    /// `+0x20`/`+0x24`: current life, 0..=max.
+    pub current: i32,
+    /// `+0x48`/`+0x4c`: maximum life. The observed HARD HUD ran 100 (`YOUR HP 15` with a
+    /// 15% bar; K211).
+    pub max: i32,
+}
+
+impl Default for Life {
+    fn default() -> Self {
+        Self {
+            current: 1000,
+            max: 1000,
+        }
+    }
+}
+
+impl Life {
+    /// 0x10154d40 on the +0x20 channel: JUST +1.0, GOOD -2 * `stage+0x694`, MISS -5 *
+    /// `stage+0x694`, KEEP/GREAT unchanged. Both damage multipliers default to 0.9
+    /// (0x1007ffd0), i.e. 1.8 and 4.5. 0x100ec0b0 can raise them per play; the observed
+    /// normal HARD HUD used the defaults.
+    pub(crate) fn apply(&mut self, grade: Grade) {
+        let delta = match grade {
+            Grade::Just => 10,
+            Grade::Good => -18,
+            Grade::Miss => -45,
+            Grade::Great | Grade::Keep => 0,
+        };
+        self.current = (self.current + delta).clamp(0, self.max.max(0));
+    }
+
+    /// 0x101529c0 rounds the float through the runtime `ftol` (nearest).
+    pub const fn display(self) -> i32 {
+        (self.current + 5) / 10
+    }
+
+    pub const fn max_display(self) -> i32 {
+        (self.max + 5) / 10
+    }
+
+    /// Bar fraction: the `reflesia_life_gauge_*` timelines run 0..=240 at one pixel per
+    /// frame, and the observed HARD HUD advanced one tick per life point at max 100.
+    pub fn fraction(self) -> f32 {
+        if self.max <= 0 {
+            0.0
+        } else {
+            self.current as f32 / self.max as f32
+        }
+    }
+
+    /// 0x1014c2a0: DANGER while `life <= max * 0.3`, only for a non-zero gauge rule.
+    pub const fn danger(self) -> bool {
+        self.current * 10 <= self.max * 3
+    }
+
+    /// 0x101529c0 tints the digits red below one third of the maximum.
+    pub const fn low(self) -> bool {
+        self.current * 3 <= self.max
+    }
+}
+
 /// Gauge increment table by tier: `[JUST, GREAT, GOOD, KEEP, MISS]`.
 const GAUGE_TABLE: [[i32; 5]; 3] = [[5, 3, 1, 0, 5], [4, 2, 1, 0, 4], [3, 2, 1, 0, 3]];
 
@@ -111,6 +206,8 @@ pub struct PlayerState {
     pub clear_display: i32,
     /// `+0x64`: gauge, 0..=500.
     pub gauge: i32,
+    /// HARD/HP life (rule object `+0x20`); tracked for every gauge rule like the arcade.
+    pub life: Life,
     /// Interface score of this side (`CStageInfo` object), capped at 9999.
     pub score: i32,
     /// Normal HUD readout (+8/+12 in the score object), including its final roll.
@@ -184,6 +281,9 @@ impl PlayerState {
         if judgement_kind.counts_long_event() {
             self.long_events += 1;
         }
+        // Unlike the Just Reflec gauge, the HP channel takes every MISS, long bodies
+        // included (0x10154d40 case 4 does not test the holder kind).
+        self.life.apply(grade);
     }
 
     /// Sum of the five judgement counters.
@@ -298,5 +398,68 @@ mod tests {
         assert_eq!(gauge_tier(200), 0);
         assert_eq!(gauge_tier(201), 1);
         assert_eq!(gauge_tier(401), 2);
+    }
+
+    #[test]
+    fn hard_life_uses_the_authored_deltas_and_clamps() {
+        let mut p = PlayerState::default();
+        assert_eq!(
+            p.life,
+            Life {
+                current: 1000,
+                max: 1000
+            }
+        );
+        p.apply(Grade::Just, 4, false, JudgementKind::Hit, 0);
+        assert_eq!(p.life.current, 1000, "a JUST at full life clamps");
+        p.apply(Grade::Great, 3, false, JudgementKind::Hit, 0);
+        p.apply(Grade::Good, 2, false, JudgementKind::Hit, 0);
+        assert_eq!(p.life.current, 982);
+        p.apply(Grade::Miss, 0, false, JudgementKind::Hit, 0);
+        assert_eq!(p.life.current, 937);
+        assert_eq!(p.life.display(), 94);
+        for _ in 0..40 {
+            p.apply(Grade::Miss, 0, false, JudgementKind::Hit, 0);
+        }
+        assert_eq!(p.life.current, 0);
+        assert!(p.life.danger());
+        assert!(p.life.low());
+    }
+
+    #[test]
+    fn hard_life_damage_covers_long_bodies_but_the_reflec_gauge_still_skips_them() {
+        let mut p = PlayerState::default();
+        p.apply(Grade::Miss, 0, true, JudgementKind::Tick, 0);
+        assert_eq!(p.gauge, 0, "the Just Reflec gauge ignores hold ticks");
+        assert_eq!(p.life.current, 955, "HP takes the miss");
+    }
+
+    #[test]
+    fn danger_and_red_digits_follow_the_arcade_thresholds() {
+        let life = |current| Life { current, max: 1000 };
+        assert!(!life(301).danger());
+        assert!(life(300).danger());
+        assert!(life(0).danger());
+        assert!(!life(334).low());
+        assert!(life(333).low());
+        assert_eq!(life(955).display(), 96);
+        assert_eq!(life(950).display(), 95);
+        assert!(
+            (Life {
+                current: 15,
+                max: 1000
+            }
+            .fraction()
+                - 0.015)
+                .abs()
+                < 1e-6
+        );
+    }
+
+    #[test]
+    fn the_gauge_rule_defaults_to_standard_and_is_not_a_difficulty_property() {
+        assert_eq!(GaugeMode::default(), GaugeMode::Standard);
+        assert!(!GaugeMode::default().is_hard());
+        assert_eq!(GaugeMode::Hard.as_str(), "hard");
     }
 }

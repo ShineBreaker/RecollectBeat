@@ -55,6 +55,7 @@ fn game(player_side: u8) -> Options {
     Options {
         player_side,
         mode: Mode::Game,
+        gauge_mode: Default::default(),
         ..Options::default()
     }
 }
@@ -173,6 +174,7 @@ fn finish_effect_uses_each_players_last_unit_and_normal_clear_lamp() {
     chart.notes[1].starttime += 1000;
     let options = Options {
         show_opponent: true,
+        gauge_mode: Default::default(),
         ..game(0)
     };
     let mut playback = Playback::new(chart, options).unwrap();
@@ -214,6 +216,7 @@ fn finish_effect_uses_each_players_last_unit_and_normal_clear_lamp() {
     playback
         .rebuild(Options {
             mode: Mode::Preview,
+            gauge_mode: Default::default(),
             ..options
         })
         .unwrap();
@@ -257,6 +260,7 @@ fn gold_rims_follow_each_ordinary_taps_reflection_list_in_all_modes() {
                 mode,
                 player_side,
                 show_opponent: true,
+                gauge_mode: Default::default(),
                 ..Options::default()
             };
             let mut playback = Playback::new(chart.clone(), options).unwrap();
@@ -295,6 +299,7 @@ fn long_slide_switch_and_top_select_their_own_artwork_before_gold() {
                 mode,
                 player_side,
                 show_opponent: true,
+                gauge_mode: Default::default(),
                 ..Options::default()
             };
             let mut playback = Playback::new(chart.clone(), options).unwrap();
@@ -399,6 +404,7 @@ fn stage_impact_uses_truncated_motion_coordinates_while_wall_slots_restart_on_se
         Options {
             mode: Mode::Auto,
             show_opponent: true,
+            gauge_mode: Default::default(),
             ..Options::default()
         },
     )
@@ -534,6 +540,7 @@ fn miss_flashes_follow_the_field_edges_on_both_halves() {
                 tap_chart(),
                 Options {
                     hi_speed: hispeed,
+                    gauge_mode: Default::default(),
                     ..game(side)
                 },
             )
@@ -806,6 +813,7 @@ fn background_changes_one_step_after_local_seventy_percent() {
         chart.clone(),
         Options {
             mode: Mode::Auto,
+            gauge_mode: Default::default(),
             ..game(1)
         },
     )
@@ -837,6 +845,7 @@ fn normal_clear_uses_the_whole_chart_and_redraws_at_logic_steps() {
         chart,
         Options {
             mode: Mode::Auto,
+            gauge_mode: Default::default(),
             ..game(0)
         },
     )
@@ -918,6 +927,7 @@ fn autoplay_ignores_input() {
     let auto = Options {
         mode: Mode::Auto,
         player_side: 0,
+        gauge_mode: Default::default(),
         ..Options::default()
     };
     let mut plain = Playback::new(tap_chart(), auto).unwrap();

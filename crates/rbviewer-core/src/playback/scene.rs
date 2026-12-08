@@ -4,7 +4,7 @@ use crate::scene::{
     is_red_chart_side, ImpactKind, Scene, SceneCaption, SceneImpact, StageDamage, TopAssist,
     WallReflection,
 };
-use rbsim::{Grade, JudgementEvent};
+use rbsim::{Grade, JudgementEvent, Life};
 
 /// Each grade advances a ten-slot ring shared by the two sides. Each slot has a
 /// separate actor for each side (0x10153a50).
@@ -198,6 +198,8 @@ impl Playback {
                 })
             }),
             clear_display: players.map_or(0, |p| p[0].clear_display),
+            gauge_mode: self.options.gauge_mode,
+            life: players.map_or([Life::default(); 2], |p| [p[0].life, p[1].life]),
             judge_counts: players.map_or([0; 5], |p| p[0].counters),
             achievement_tenths: players
                 .map_or(0, |p| (f64::from(p[0].achievement()) * 1000.0) as u32),

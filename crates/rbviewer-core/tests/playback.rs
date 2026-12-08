@@ -35,6 +35,7 @@ fn hi_speed2_hash_matches_the_pinned_native_value() {
         chart(),
         Options {
             hi_speed: 2.0,
+            gauge_mode: Default::default(),
             ..Options::default()
         },
     )
@@ -59,6 +60,7 @@ fn hi_speed2_recedes_the_opponent_half_and_scales_the_runway() {
         chart(),
         Options {
             hi_speed: 2.0,
+            gauge_mode: Default::default(),
             ..Options::default()
         },
     )
@@ -100,6 +102,7 @@ fn invalid_hi_speed_is_rejected() {
         chart(),
         Options {
             hi_speed: 0.5,
+            gauge_mode: Default::default(),
             ..Options::default()
         }
     )
@@ -108,6 +111,7 @@ fn invalid_hi_speed_is_rejected() {
         chart(),
         Options {
             hi_speed: f32::NAN,
+            gauge_mode: Default::default(),
             ..Options::default()
         }
     )
@@ -116,6 +120,7 @@ fn invalid_hi_speed_is_rejected() {
         chart(),
         Options {
             hi_speed: 3.1,
+            gauge_mode: Default::default(),
             ..Options::default()
         }
     )
@@ -124,6 +129,7 @@ fn invalid_hi_speed_is_rejected() {
         chart(),
         Options {
             hi_speed: 1.23,
+            gauge_mode: Default::default(),
             ..Options::default()
         }
     )
@@ -138,6 +144,7 @@ fn options(mode: Mode, show_opponent: bool) -> Options {
     Options {
         mode,
         show_opponent,
+        gauge_mode: Default::default(),
         ..Options::default()
     }
 }
@@ -656,6 +663,7 @@ fn long_body_joins_its_endpoints_on_both_halves() {
 fn invalid_side_is_rejected() {
     let options = Options {
         player_side: 3,
+        gauge_mode: Default::default(),
         ..Options::default()
     };
     let err = match Playback::new(chart(), options) {
@@ -670,6 +678,7 @@ fn dual_side_makes_every_object_local() {
     // Dual play (player_side 2): both halves judge by touch, so no note may load as foreign.
     let options = Options {
         player_side: 2,
+        gauge_mode: Default::default(),
         ..Options::default()
     };
     let playback = Playback::new(chart(), options).expect("dual side loads");
@@ -691,6 +700,7 @@ fn dual_side_routes_by_chart_half() {
     // run already does in the measured geometry.
     let options = Options {
         player_side: 2,
+        gauge_mode: Default::default(),
         ..Options::default()
     };
     let playback = Playback::new(chart(), options).expect("dual side loads");
@@ -979,6 +989,7 @@ fn collection_record_follows_local_grades_and_switch_boundary_visibility() {
         FIXTURE,
         Options {
             show_opponent: true,
+            gauge_mode: Default::default(),
             ..Options::default()
         },
     )

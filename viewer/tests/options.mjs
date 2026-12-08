@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_MODE,
   controlsFromSnapshot,
+  normalizeGauge,
   normalizeHiSpeed,
   normalizeMode,
   parseMode,
@@ -26,12 +27,15 @@ function modesAndSpeed() {
   assert.equal(normalizeHiSpeed(''), 1);
   assert.equal(normalizeHiSpeed('2.5'), 2.5);
   assert.equal(normalizeHiSpeed('-1'), -1);
+  assert.equal(normalizeGauge('hard'), 'hard');
+  assert.equal(normalizeGauge('clearp'), 'standard');
+  assert.equal(normalizeGauge(undefined), 'standard');
 }
 
 function controls() {
   assert.deepEqual(
     readOptions({ seed: '0x12', side: '1', opponent: 1, mode: 'game', hiSpeed: '2' }),
-    { seed: 18, side: 1, opponent: true, mode: 'game', hiSpeed: 2 },
+    { seed: 18, side: 1, opponent: true, mode: 'game', hiSpeed: 2, gauge: 'standard' },
   );
   assert.equal(readOptions({ seed: '1', side: '0', opponent: false, mode: 'invalid', hiSpeed: '1' }).mode, 'invalid');
   assert.deepEqual(
@@ -41,6 +45,7 @@ function controls() {
       show_opponent: true,
       mode: 'preview',
       hi_speed: 2,
+      gauge: 'hard',
     }),
     {
       seed: '0x00000012',
@@ -48,6 +53,7 @@ function controls() {
       opponent: true,
       mode: 'preview',
       hiSpeed: '2',
+      gauge: 'hard',
     },
   );
 }

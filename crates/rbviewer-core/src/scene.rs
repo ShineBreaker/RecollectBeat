@@ -3,7 +3,7 @@
 use serde::Serialize;
 
 pub use rbchart::Kind;
-pub use rbsim::Grade;
+pub use rbsim::{GaugeMode, Grade, Life};
 
 /// K104: record +0x118 indexes the red/blue head sprite table in 0x10155f10.
 pub const fn is_red_chart_side(side: u8) -> bool {
@@ -401,6 +401,14 @@ pub struct Scene {
     pub opponent_gauge: i32,
     /// Local and rival Just Reflec charge after the fixed-step display update (K111).
     pub display_gauges: Option<[i32; 2]>,
+    /// Gauge rule of this play (`request +0x434`, stage `+0x33b0`). The HARD HUD and the
+    /// DANGER layer select on it; it is never derived from the chart difficulty (K204).
+    #[serde(skip_serializing)]
+    pub gauge_mode: GaugeMode,
+    /// HARD/HP life readouts per side (0 local, 1 rival) in tenths. Tracked for every rule
+    /// like the arcade; only the HARD HUD renders them.
+    #[serde(skip_serializing)]
+    pub life: [Life; 2],
     #[serde(skip_serializing)]
     pub score_readouts: [Option<ScoreReadout>; 2],
     pub clear_display: i32,

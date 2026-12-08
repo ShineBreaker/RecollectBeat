@@ -98,6 +98,14 @@ pub enum Role {
     CardBaseWhite,
     SelectDifficultyLight,
     ResultDifficultyLight,
+    /// `gmparts/reflesia_life_gauge_you`: 241-frame leftward HP fill for the local side.
+    LifeGaugeYou,
+    /// `gmparts/reflesia_life_gauge_rival`: 241-frame rightward HP fill for the rival.
+    LifeGaugeRival,
+    /// `gmparts/danger`: the two scrolling DANGER! bands (60 frames).
+    Danger,
+    /// `gmparts/danger_eff`: the pulsing DANGER overlay (60 frames).
+    DangerEff,
 }
 
 use Role::*;
@@ -257,12 +265,20 @@ pub const BINDINGS: &[(Role, &str, &str)] = &[
     (GaugeRed, "gmparts", "jr_gauge_tubu_red"),
     (GaugeBlue, "gmparts", "jr_gauge_tubu_blue"),
     (ClearGauge, "gmparts", "cl_gauge"),
+    (LifeGaugeYou, "gmparts", "reflesia_life_gauge_you"),
+    (LifeGaugeRival, "gmparts", "reflesia_life_gauge_rival"),
+    (Danger, "gmparts", "danger"),
+    (DangerEff, "gmparts", "danger_eff"),
 ];
 
 #[derive(Default)]
 pub struct AnimationAssets {
     clips: BTreeMap<Role, AnimationAsset>,
     pub hud_swing: Option<HudSwing>,
+    /// `gmparts/gmbase_01` horizontal entrance of the HARD HUD body.
+    pub hard_hud_swing: Option<HudSwing>,
+    /// The versus HP bar of `gmbase_01` overshoots the body by up to 0.95 px on frames 5-7.
+    pub hard_bar_swing: Option<HudSwing>,
 }
 
 impl AnimationAssets {
@@ -300,6 +316,11 @@ impl<'a> IntoIterator for &'a AnimationAssets {
 /// normal AFP movie, so its root advances once per display step. The original
 /// has 36 steps: five at x=384, a 31-step entrance swing, then a hold at
 /// 381.55. It must not loop; the last sample is the settled HUD position.
+///
+/// The HARD layout (`gmparts/gmbase_01`, REA 0x10153e80 `obj+0x00 == 2`) tracks
+/// `reflesia_gauge_you` for the body. Its versus bar (`reflesia_life_gauge_line`)
+/// overshoots the body by 0.35/0.65/0.95 px on frames 5-7, so it has its own
+/// sample list.
 #[derive(Clone, Debug)]
 pub struct HudSwing {
     xs: Vec<f32>,
@@ -307,8 +328,16 @@ pub struct HudSwing {
 
 impl HudSwing {
     const MOVIE: &'static str = "cl_gauge_you";
+    pub const HARD_MOVIE: &'static str = "reflesia_gauge_you";
+    pub const HARD_BAR_MOVIE: &'static str = "reflesia_life_gauge_line";
     const BUILTIN_X: [f32; 36] = [
         384.0, 384.0, 384.0, 384.0, 384.0, 373.65, 363.35, 353.05, 344.0, 354.85, 365.7, 376.55,
+        387.4, 398.25, 409.1, 420.0, 411.65, 402.95, 394.2, 385.45, 376.7, 368.0, 372.5, 377.6,
+        382.7, 387.8, 392.9, 398.0, 393.45, 388.85, 384.2, 379.6, 375.0, 376.7, 379.1, 381.55,
+    ];
+    /// gmbase_01 places the bar at the authored 374/364/354 on the first three swing steps.
+    const BUILTIN_BAR_X: [f32; 36] = [
+        384.0, 384.0, 384.0, 384.0, 384.0, 374.0, 364.0, 354.0, 344.0, 354.85, 365.7, 376.55,
         387.4, 398.25, 409.1, 420.0, 411.65, 402.95, 394.2, 385.45, 376.7, 368.0, 372.5, 377.6,
         382.7, 387.8, 392.9, 398.0, 393.45, 388.85, 384.2, 379.6, 375.0, 376.7, 379.1, 381.55,
     ];
@@ -319,21 +348,67 @@ impl HudSwing {
         }
     }
 
+    /// The HARD HUD body shares gmbase_00's entrance, but the sample list comes from
+    /// `gmbase_01` so an external skin can author a different one.
+    pub fn builtin_hard() -> Self {
+        Self {
+            xs: Self::BUILTIN_X.to_vec(),
+        }
+    }
+
+    pub fn builtin_hard_bar() -> Self {
+        Self {
+            xs: Self::BUILTIN_BAR_X.to_vec(),
+        }
+    }
+
     pub fn compile(scene: &Scene) -> Result<Self, String> {
-        let mut movie = SceneInstance::new(scene).map_err(|error| error.to_string())?;
+        Self::compile_movie(scene, Self::MOVIE)
+    }
+
+    /// Sample the authored translation of `movie` once per frame.
+    ///
+    /// The entrance is a plain TRANSFORM sequence in the authored frame rows. It is read
+    /// statically instead of from a running `SceneInstance`: gmbase_00/01 carry a
+    /// `do_action` that stops their root timeline at frame 3 (the HUD entrance is driven
+    /// from the authored timeline), so a stepped movie reports the start pose only.
+    pub fn compile_movie(scene: &Scene, movie_name: &str) -> Result<Self, String> {
+        use rbafp::IrTag;
+        let frame_tags = |index: usize| {
+            scene
+                .frames
+                .get(index)
+                .and_then(|frame| {
+                    scene
+                        .tags
+                        .get(frame.start as usize..(frame.start + frame.count) as usize)
+                })
+                .unwrap_or_default()
+        };
+        let mut depth = None;
+        let mut tx = 0.0;
+        for tag in frame_tags(0) {
+            if let IrTag::PlaceObject(place) = tag {
+                if place.movie_name.as_deref() == Some(movie_name) {
+                    depth = Some(place.depth);
+                    tx = place.transform.tx;
+                }
+            }
+        }
+        let depth = depth.ok_or_else(|| format!("{} lacks {movie_name}", scene.name))?;
         let mut xs = Vec::with_capacity(scene.frames.len());
-        for _ in 0..scene.frames.len() {
-            movie.step().map_err(|error| error.to_string())?;
-            let object = movie
-                .root
-                .placed
-                .iter()
-                .find(|object| object.movie_name.as_deref() == Some(Self::MOVIE))
-                .ok_or_else(|| format!("gmbase_00 lacks {}", Self::MOVIE))?;
-            xs.push(movie.root.placement_matrix(object).tx);
+        for index in 0..scene.frames.len() {
+            for tag in frame_tags(index) {
+                if let IrTag::PlaceObject(place) = tag {
+                    if place.update && place.depth == depth && place.matrix_parts.translate {
+                        tx = place.transform.tx;
+                    }
+                }
+            }
+            xs.push(tx);
         }
         if xs.is_empty() {
-            return Err("gmbase_00 has no frames".into());
+            return Err(format!("{} has no frames", scene.name));
         }
         Ok(Self { xs })
     }
@@ -410,6 +485,8 @@ pub struct CompiledArchive {
     pub card_pitch: Option<[f32; 2]>,
     pub result_layouts: std::collections::BTreeMap<&'static str, ScorePanel>,
     pub hud_swing: Option<HudSwing>,
+    pub hard_hud_swing: Option<HudSwing>,
+    pub hard_bar_swing: Option<HudSwing>,
 }
 
 pub fn compile_archive(json: &str, archive: &str) -> Result<CompiledArchive, String> {
@@ -466,6 +543,24 @@ pub fn compile_archive(json: &str, archive: &str) -> Result<CompiledArchive, Str
     } else {
         None
     };
+    // The HARD layout is a separate movie; a skin without it keeps the builtin entrance.
+    let (hard_hud_swing, hard_bar_swing) = if archive == "gmparts" {
+        match package.scene("gmbase_01") {
+            Some(scene) => (
+                Some(
+                    HudSwing::compile_movie(scene, HudSwing::HARD_MOVIE)
+                        .map_err(|error| format!("gmparts/gmbase_01: {error}"))?,
+                ),
+                Some(
+                    HudSwing::compile_movie(scene, HudSwing::HARD_BAR_MOVIE)
+                        .map_err(|error| format!("gmparts/gmbase_01: {error}"))?,
+                ),
+            ),
+            None => (None, None),
+        }
+    } else {
+        (None, None)
+    };
     Ok(CompiledArchive {
         result_layouts: panels
             .iter()
@@ -485,6 +580,8 @@ pub fn compile_archive(json: &str, archive: &str) -> Result<CompiledArchive, Str
         clips: result,
         card_touch,
         hud_swing,
+        hard_hud_swing,
+        hard_bar_swing,
     })
 }
 
@@ -1020,27 +1117,50 @@ mod tests {
             "combo_as_you",
             "combo_you",
         ];
-        let mut movie = SceneInstance::new(scene).unwrap();
+        // All children share the authored entrance. The root timeline stops at frame 3
+        // because of the scene's `do_action`, so the sample comes from the authored rows.
         for tick in 0..swing.len() {
-            movie.step().unwrap();
-            let xs: Vec<_> = HUD_MOVIES
-                .iter()
-                .map(|name| {
-                    let object = movie
-                        .root
-                        .placed
-                        .iter()
-                        .find(|object| object.movie_name.as_deref() == Some(name))
-                        .unwrap_or_else(|| panic!("missing {name}"));
-                    movie.root.placement_matrix(object).tx
-                })
-                .collect();
-            assert_eq!(xs.len(), 10);
-            assert!(
-                xs.iter().all(|x| *x == swing.at(tick as i32)),
-                "tick {tick}: {xs:?}"
-            );
+            for name in HUD_MOVIES {
+                let child = HudSwing::compile_movie(scene, name)
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                assert_eq!(
+                    child.at(tick as i32),
+                    swing.at(tick as i32),
+                    "{name} tick {tick}"
+                );
+            }
         }
+        assert_eq!((swing.at(5), swing.at(35)), (373.65, 381.55));
+    }
+
+    #[test]
+    fn hard_hud_swing_keeps_the_gmbase_01_bar_overshoot() {
+        let body = HudSwing::builtin_hard();
+        let bar = HudSwing::builtin_hard_bar();
+        for tick in [0, 4, 8, 15, 35, 60] {
+            assert_eq!(body.at(tick), bar.at(tick), "tick {tick}");
+        }
+        assert_eq!((body.at(5), bar.at(5)), (373.65, 374.0));
+        assert_eq!((body.at(6), bar.at(6)), (363.35, 364.0));
+        assert_eq!((body.at(7), bar.at(7)), (353.05, 354.0));
+    }
+
+    #[test]
+    fn installed_gmbase_01_swings_come_from_its_own_children() {
+        let Some(root) = std::env::var_os("RB_ANIM_DIR") else {
+            return;
+        };
+        let path = std::path::Path::new(&root).join("gmparts.anim.json");
+        let package = AnimPackage::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let scene = package.scene("gmbase_01").unwrap();
+        let body = HudSwing::compile_movie(scene, HudSwing::HARD_MOVIE).unwrap();
+        let bar = HudSwing::compile_movie(scene, HudSwing::HARD_BAR_MOVIE).unwrap();
+        assert_eq!(body.len(), 36);
+        assert_eq!(bar.len(), 36);
+        assert_eq!((body.at(5), bar.at(5)), (373.65, 374.0));
+        assert_eq!((body.at(6), bar.at(6)), (363.35, 364.0));
+        assert_eq!((body.at(7), bar.at(7)), (353.05, 354.0));
+        assert_eq!(body.at(35), 381.55);
     }
 
     fn nested_color_scene() -> Scene {

@@ -313,6 +313,7 @@ impl Viewer {
             show_opponent,
             mode,
             hi_speed,
+            gauge_mode: self.options.gauge_mode,
         };
         options.validate().map_err(js_error)?;
         if let Some(playback) = &mut self.playback {
@@ -322,6 +323,25 @@ impl Viewer {
         self.options = options;
         self.renderer.set_player_side(player_side);
         self.render();
+        Ok(self.loaded_json())
+    }
+
+    /// Select the gauge rule of the play request: `standard` (CLEAR GAUGE) or `hard`
+    /// (HARD/HP HUD with DANGER). It is a play option, never derived from the difficulty.
+    pub fn set_gauge_mode(&mut self, gauge: &str) -> Result<String, JsValue> {
+        let gauge_mode = match gauge {
+            "standard" => rbviewer_core::scene::GaugeMode::Standard,
+            "hard" => rbviewer_core::scene::GaugeMode::Hard,
+            other => return Err(js_error(format!("unknown gauge {other}"))),
+        };
+        if self.options.gauge_mode != gauge_mode {
+            self.options.gauge_mode = gauge_mode;
+            let options = self.options;
+            if let Some(playback) = &mut self.playback {
+                playback.rebuild(options).map_err(js_error)?;
+            }
+            self.render();
+        }
         Ok(self.loaded_json())
     }
 

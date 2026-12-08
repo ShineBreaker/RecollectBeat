@@ -253,10 +253,15 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeLoadSong<'local>(
     hi_speed: jfloat,
     records_dir: JString<'local>,
     collection_enabled: jboolean,
+    gauge_mode: JString<'local>,
 ) -> JString<'local> {
     let dir = PathBuf::from(java_string(&mut env, &dir));
     let difficulty = java_string(&mut env, &difficulty);
     let records_dir = PathBuf::from(java_string(&mut env, &records_dir));
+    let gauge_mode = match java_string(&mut env, &gauge_mode).as_str() {
+        "hard" => rbsim::GaugeMode::Hard,
+        _ => rbsim::GaugeMode::Standard,
+    };
     let reply = song::load_dir(&dir, &difficulty).and_then(|loaded| {
         let paths = crate::collection::record_paths(&records_dir, &dir, &difficulty, &loaded.chart);
         let player_side = player_side.clamp(0, 2) as u8;
@@ -288,6 +293,7 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeLoadSong<'local>(
             collection_enabled: collection_enabled == JNI_TRUE,
             player_side,
             hi_speed,
+            gauge_mode,
             pcm,
         })));
         Ok(if delivered {

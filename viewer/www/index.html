@@ -189,6 +189,14 @@
               <span class="cnote">原版 1.0–3.0，0.1 一档；等级 s=(倍率−1)×10，e4c/e48 按原版公式</span>
             </div>
             <div class="crow">
+              <label class="cname" for="gaugeMode">量表 GAUGE</label>
+              <select id="gaugeMode" class="cinput short">
+                <option value="standard" selected>CLEAR GAUGE 标准</option>
+                <option value="hard">HARD / HP</option>
+              </select>
+              <span class="cnote">普通模式可选规则：HARD 显示 YOUR/RIVAL HP、HARD HUD 与 HP ≤ 30% 的 DANGER 演出；与难度无关</span>
+            </div>
+            <div class="crow">
               <span class="cname">音符大小</span>
               <input id="objectSize" type="range" min="-3" max="1" step="1" value="0" aria-label="音符大小">
               <span class="cvalue mono" id="objectSizeValue">0</span>

@@ -14,7 +14,7 @@ use std::mem::size_of;
 
 use bytemuck::{Pod, Zeroable};
 use rbviewer_core::layout::{
-    field_effect_rect_between_fit, playfield_rect_fit, view_transform_fit, Fit,
+    field_effect_rect_between_fit, playfield_rect_fit, view_transform_fit, Fit, PLAY_H, PLAY_W,
 };
 use rbviewer_core::Scene;
 
@@ -161,6 +161,67 @@ pub enum MultiFx {
     Classic,
 }
 
+/// DANGER visibility state (0x1014c2a0 / 0x1014c120 / LAB_1014cce0).
+///
+/// The check callback switches to the show callback when the HARD life reaches 30% of the
+/// maximum. The show callback ramps the `danger` layer in over 20 steps (FUN_10006d60 with
+/// 0..1) and keeps `danger_eff` at full alpha; the hide callback ramps both back to zero and
+/// then returns to the check callback.
+#[derive(Default)]
+struct DangerState {
+    visible: bool,
+    hiding: bool,
+    step: i32,
+    last_tick: Option<i32>,
+}
+
+impl DangerState {
+    /// Advance once per stage tick and return `(danger_alpha, effect_alpha)`.
+    fn advance(&mut self, tick: i32, wanted: bool) -> (f32, f32) {
+        if self.last_tick == Some(tick) {
+            return self.alpha();
+        }
+        if self.last_tick.is_some_and(|last| tick < last) {
+            // A new song rewinds the stage clock; drop the previous run's state.
+            *self = DangerState::default();
+        }
+        self.last_tick = Some(tick);
+        if wanted {
+            if !self.visible || self.hiding {
+                self.visible = true;
+                self.hiding = false;
+                self.step = 0;
+            } else {
+                self.step = (self.step + 1).min(20);
+            }
+        } else if self.visible {
+            if !self.hiding {
+                self.hiding = true;
+                self.step = 0;
+            } else if self.step + 1 >= 20 {
+                self.visible = false;
+                self.hiding = false;
+                self.step = 0;
+            } else {
+                self.step += 1;
+            }
+        }
+        self.alpha()
+    }
+
+    fn alpha(&self) -> (f32, f32) {
+        if !self.visible {
+            return (0.0, 0.0);
+        }
+        let ramp = (self.step as f32 / 20.0).clamp(0.0, 1.0);
+        if self.hiding {
+            (1.0 - ramp, 1.0 - ramp)
+        } else {
+            (ramp, 1.0)
+        }
+    }
+}
+
 pub struct Renderer {
     surface: wgpu::Surface<'static>,
     adapter: wgpu::Adapter,
@@ -170,6 +231,12 @@ pub struct Renderer {
     pipeline: wgpu::RenderPipeline,
     animations: std::collections::BTreeMap<u32, animation::AnimationLayer>,
     hud_swing: crate::animation::HudSwing,
+    /// `gmbase_01` body entrance, used when the gauge rule is HARD (K211).
+    hard_hud_swing: crate::animation::HudSwing,
+    /// The versus HP bar follows its own authored sample list inside `gmbase_01`.
+    hard_bar_swing: crate::animation::HudSwing,
+    /// DANGER layer state (0x1014c2a0 / 0x1014c120 / 0x1014cce0).
+    danger: DangerState,
     preview: Option<result::PreviewLayer>,
     animation_pipelines: Option<animation::Pipelines>,
     animations_enabled: bool,
@@ -446,6 +513,9 @@ impl Renderer {
             pipeline,
             animations: Default::default(),
             hud_swing: crate::animation::HudSwing::builtin(),
+            hard_hud_swing: crate::animation::HudSwing::builtin_hard(),
+            hard_bar_swing: crate::animation::HudSwing::builtin_hard_bar(),
+            danger: DangerState::default(),
             preview: None,
             animation_pipelines: None,
             animations_enabled: true,
@@ -712,6 +782,12 @@ impl Renderer {
         if let Some(swing) = &assets.hud_swing {
             self.hud_swing = swing.clone();
         }
+        if let Some(swing) = &assets.hard_hud_swing {
+            self.hard_hud_swing = swing.clone();
+        }
+        if let Some(swing) = &assets.hard_bar_swing {
+            self.hard_bar_swing = swing.clone();
+        }
         if !layers.is_empty() && self.animation_pipelines.is_none() {
             self.animation_pipelines = Some(animation::pipelines(self));
         }
@@ -815,27 +891,73 @@ impl Renderer {
             );
             // K128: the six glows advance with the stage background even during READY.
             let tick = scene.map_or(0, |s| s.stage_tick);
-            let hud_x = self.hud_swing.at(tick);
+            let hard = scene.is_some_and(|s| s.gauge_mode.is_hard());
+            let hud_x = if hard {
+                self.hard_hud_swing.at(tick)
+            } else {
+                self.hud_swing.at(tick)
+            };
+            let bar_x = self.hard_bar_swing.at(tick);
             if let Some(scene) = scene {
-                if let Some(sk) = skin {
-                    sk.score_panel.draw(
+                if hard {
+                    clips.hard_hud(
                         instances,
                         scene,
-                        sk,
+                        skin,
                         self.half_red,
+                        show_opponent && scene.score_readouts[1].is_some(),
+                        hud_x,
+                        bar_x,
+                        self.surface_srgb,
+                    );
+                } else {
+                    if let Some(sk) = skin {
+                        sk.score_panel.draw(
+                            instances,
+                            scene,
+                            sk,
+                            self.half_red,
+                            hud_x,
+                            self.surface_srgb,
+                        );
+                    }
+                    clips.gauges(
+                        instances,
+                        scene,
+                        skin,
+                        self.half_red,
+                        show_opponent && scene.score_readouts[1].is_some(),
                         hud_x,
                         self.surface_srgb,
                     );
                 }
-                clips.gauges(
-                    instances,
-                    scene,
-                    skin,
-                    self.half_red,
-                    show_opponent && scene.score_readouts[1].is_some(),
-                    hud_x,
-                    self.surface_srgb,
-                );
+                let wanted = hard && scene.life[0].danger();
+                let (alpha, effect_alpha) = self.danger.advance(tick, wanted);
+                if alpha > 0.0 {
+                    let drawn = clips.sprite(
+                        instances,
+                        crate::animation::Role::Danger,
+                        (PLAY_W / 2.0, PLAY_H / 2.0),
+                        tick,
+                        1.0,
+                        0.0,
+                        alpha,
+                    );
+                    if !drawn {
+                        clips.danger_bands(instances, skin, tick, alpha, self.surface_srgb);
+                    }
+                }
+                if effect_alpha > 0.0 {
+                    clips.sprite(
+                        instances,
+                        crate::animation::Role::DangerEff,
+                        (PLAY_W / 2.0, PLAY_H / 2.0),
+                        tick,
+                        1.0,
+                        0.0,
+                        effect_alpha,
+                    );
+                }
             }
             let pulse = scene.map_or(1.0, |s| s.beat_pulse);
             for (upper, y, red) in [
@@ -1158,4 +1280,47 @@ fn create_bind_group(
             },
         ],
     })
+}
+
+#[cfg(test)]
+mod danger_tests {
+    use super::DangerState;
+
+    #[test]
+    fn danger_ramps_in_and_out_over_twenty_stage_ticks() {
+        let mut state = DangerState::default();
+        assert_eq!(state.advance(0, false), (0.0, 0.0));
+        // HP reaches 30%: the show callback starts at step 0, the effect layer is full.
+        assert_eq!(state.advance(1, true), (0.0, 1.0));
+        assert_eq!(state.advance(2, true), (0.05, 1.0));
+        for tick in 3..=21 {
+            state.advance(tick, true);
+        }
+        assert_eq!(state.advance(22, true), (1.0, 1.0));
+        // HP recovers: the hide callback ramps both layers over 20 steps.
+        assert_eq!(state.advance(23, false), (1.0, 1.0));
+        assert_eq!(state.advance(24, false), (0.95, 0.95));
+        for tick in 25..=43 {
+            state.advance(tick, false);
+        }
+        assert_eq!(state.advance(44, false), (0.0, 0.0));
+        // Repeated render calls for the same stage tick never advance the ramp.
+        let shown = state.advance(50, true);
+        assert_eq!(state.advance(50, true), shown);
+        assert_eq!(shown, (0.0, 1.0));
+    }
+
+    #[test]
+    fn danger_restarts_the_ramp_when_the_life_drops_again() {
+        let mut state = DangerState::default();
+        for tick in 0..=25 {
+            state.advance(tick, true);
+        }
+        assert_eq!(state.alpha(), (1.0, 1.0));
+        for tick in 26..=30 {
+            state.advance(tick, false);
+        }
+        assert!(state.alpha().0 < 1.0);
+        assert_eq!(state.advance(31, true), (0.0, 1.0));
+    }
 }

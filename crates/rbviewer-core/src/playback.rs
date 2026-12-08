@@ -84,7 +84,7 @@ impl Playback {
             .iter()
             .map(|note| NoteVisual::new(note, runtime.bpm_at(note.arrival())))
             .collect();
-        let engine = Engine::build(&runtime, first_frame, options.mode);
+        let engine = Engine::build(&runtime, first_frame, options.mode, options.gauge_mode);
         let finish_beams = scene::finish_beam_positions(&runtime);
 
         let mut playback = Playback {
@@ -223,7 +223,12 @@ impl Playback {
     }
 
     fn reset_engine(&mut self) {
-        self.engine = Engine::build(&self.runtime, self.first_frame, self.options.mode);
+        self.engine = Engine::build(
+            &self.runtime,
+            self.first_frame,
+            self.options.mode,
+            self.options.gauge_mode,
+        );
         self.set_difficulty(self.difficulty);
         self.motion.clear();
         self.point_events.clear();
@@ -689,5 +694,47 @@ mod tests {
         assert_eq!(hold.body_steps, 36);
         assert!(hold.body_window_steps > 0.0 && hold.body_window_steps < 4.0);
         assert!(hold.body_visible_px > 0.0 && hold.body_visible_px <= 381.0);
+    }
+
+    #[test]
+    fn gauge_mode_is_a_play_option_and_misses_drive_the_hard_life() {
+        let chart = Chart::from_json(include_str!(
+            "../../../viewer/tests/fixtures/synthetic.json"
+        ))
+        .unwrap();
+        let mut standard = Playback::new(chart.clone(), Options::default()).unwrap();
+        let mut hard = Playback::new(
+            chart.clone(),
+            Options {
+                gauge_mode: rbsim::GaugeMode::Hard,
+                ..Options::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(standard.scene().gauge_mode, rbsim::GaugeMode::Standard);
+        assert_eq!(hard.scene().gauge_mode, rbsim::GaugeMode::Hard);
+        standard.advance_to(time_at_frame(400));
+        hard.advance_to(time_at_frame(400));
+        let standard_scene = standard.scene();
+        let hard_scene = hard.scene();
+        assert!(
+            hard_scene.life[0].current < hard_scene.life[0].max,
+            "unplayed local notes cost HP"
+        );
+        assert_eq!(
+            standard_scene.life, hard_scene.life,
+            "HP is tracked for every gauge rule like the arcade"
+        );
+        let mut auto = Playback::new(
+            chart,
+            Options {
+                mode: Mode::Auto,
+                gauge_mode: rbsim::GaugeMode::Hard,
+                ..Options::default()
+            },
+        )
+        .unwrap();
+        auto.advance_to(time_at_frame(400));
+        assert_eq!(auto.scene().life[0], rbsim::Life::default());
     }
 }

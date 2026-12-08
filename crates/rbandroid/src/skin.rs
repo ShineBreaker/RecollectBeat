@@ -109,6 +109,10 @@ pub fn load_animations(directory: &std::path::Path) -> Result<LoadedAnimations, 
         if compiled.hud_swing.is_some() {
             assets.hud_swing = compiled.hud_swing;
         }
+        if compiled.hard_hud_swing.is_some() {
+            assets.hard_hud_swing = compiled.hard_hud_swing;
+            assets.hard_bar_swing = compiled.hard_bar_swing;
+        }
         for (role, animation) in compiled.clips {
             let images = animation
                 .textures
@@ -198,10 +202,32 @@ mod tests {
             .hud_swing
             .as_ref()
             .is_some_and(|s| s.len() == 36));
+        // The HARD layout ships its own entrance and versus-bar samples (K211).
+        let hard = loaded
+            .assets
+            .hard_hud_swing
+            .as_ref()
+            .expect("gmbase_01 body swing");
+        let bar = loaded
+            .assets
+            .hard_bar_swing
+            .as_ref()
+            .expect("gmbase_01 bar swing");
+        assert_eq!((hard.len(), bar.len()), (36, 36));
+        assert_eq!((hard.at(5), bar.at(5)), (373.65, 374.0));
         for panel in loaded.result_layouts.values() {
             assert!(panel.period >= panel.frames.len());
         }
         let assets = loaded.assets;
+        for (role, frames) in [
+            (rbrender::animation::Role::LifeGaugeYou, 241),
+            (rbrender::animation::Role::LifeGaugeRival, 241),
+            (rbrender::animation::Role::Danger, 60),
+            (rbrender::animation::Role::DangerEff, 60),
+        ] {
+            let asset = assets.get(&role).unwrap_or_else(|| panic!("{role:?}"));
+            assert_eq!(asset.animation.frame_count(), frames, "{role:?}");
+        }
         let asset = &assets[&rbrender::animation::Role::Background];
         assert_eq!(asset.images.len(), 2);
         assert_eq!(asset.animation.textures.len(), asset.images.len());

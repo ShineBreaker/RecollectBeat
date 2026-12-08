@@ -52,6 +52,12 @@ export class ViewerBridge {
     return loaded;
   }
 
+  // Older wasm bundles predate the gauge selection; keep working until www/pkg is rebuilt.
+  setGaugeMode(gauge) {
+    if (typeof this.raw.set_gauge_mode !== 'function') return this.loaded();
+    return parseJson(this.raw.set_gauge_mode(gauge));
+  }
+
   async loadCollection(enabled) {
     this.collectionEnabled = enabled;
     const generation = this.collectionGeneration = (this.collectionGeneration ?? 0) + 1;

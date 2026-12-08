@@ -303,6 +303,8 @@ mod tests {
             geo: SceneGeo::default(),
             opponent_gauge: 0,
             display_gauges: None,
+            gauge_mode: rbviewer_core::scene::GaugeMode::Standard,
+            life: [rbviewer_core::scene::Life::default(); 2],
             score_readouts: [None; 2],
             clear_display: 0,
             judge_counts: [0; 5],

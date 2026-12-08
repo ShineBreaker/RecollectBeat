@@ -53,6 +53,9 @@ pub struct Options {
     /// the raw level `s = 0..=20` and uses the original `e48/e4c/e50` geometry; the flight time
     /// in steps is unchanged.
     pub hi_speed: f32,
+    /// Gauge rule of the play request (`+0x434`). `Standard` is the CLEAR GAUGE; `Hard` shows
+    /// the HP readouts and the DANGER layer. It is a play option, never derived from difficulty.
+    pub gauge_mode: rbsim::GaugeMode,
 }
 
 /// Stable serialized view of playback options shared by native and web callers.
@@ -64,6 +67,7 @@ pub struct OptionsSnapshot {
     pub show_opponent: bool,
     pub mode: &'static str,
     pub hi_speed: f32,
+    pub gauge: &'static str,
 }
 
 impl Default for Options {
@@ -74,6 +78,7 @@ impl Default for Options {
             show_opponent: false,
             mode: Mode::Game,
             hi_speed: 1.0,
+            gauge_mode: rbsim::GaugeMode::Standard,
         }
     }
 }
@@ -93,6 +98,7 @@ impl Options {
             show_opponent: self.show_opponent,
             mode: self.mode.as_str(),
             hi_speed: self.hi_speed,
+            gauge: self.gauge_mode.as_str(),
         }
     }
 
@@ -128,6 +134,7 @@ mod tests {
             show_opponent: true,
             mode: Mode::Preview,
             hi_speed: 2.0,
+            gauge_mode: rbsim::GaugeMode::Hard,
         }
         .snapshot();
         assert_eq!(snapshot.seed_hex, "0x12ab34cd");
@@ -135,6 +142,7 @@ mod tests {
         assert_eq!(snapshot.player_side, 1);
         assert!(snapshot.show_opponent);
         assert_eq!(snapshot.hi_speed, 2.0);
+        assert_eq!(snapshot.gauge, "hard");
     }
 
     #[test]

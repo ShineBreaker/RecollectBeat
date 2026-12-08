@@ -265,7 +265,7 @@ fun PlayScreen(
     var reloadId by remember { mutableIntStateOf(0) }
     // Read the same settings that Compose displays. A READY button can change
     // them and request another load in the same UI event.
-    LaunchedEffect(songDir, difficulty, settings.playColor, settings.hiSpeed, settings.dualPlay, settings.justCollection, reloadId) {
+    LaunchedEffect(songDir, difficulty, settings.playColor, settings.hiSpeed, settings.gaugeRule, settings.dualPlay, settings.justCollection, reloadId) {
         load = LoadState.Loading
         hud = null
         val reply = withContext(songLoadDispatcher) {
@@ -277,6 +277,7 @@ fun PlayScreen(
                     if (settings.dualPlay) 1.0f else settings.hiSpeed,
                     context.filesDir.resolve("just_collection").path,
                     settings.justCollection,
+                    settings.gaugeRule.nativeName,
                 )
             }.getOrElse { "{\"ok\":false,\"error\":\"${it.message}\"}" }
         }
@@ -716,6 +717,32 @@ private fun ReadyPanel(
             }
             Text(
                 "点按 ±0.1，长按 ±0.5",
+                fontFamily = GameSerif,
+                color = GameTheme.InkMuted,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.align(Alignment.End),
+            )
+            // 量表（ゲージ）: 普通模式可选规则，不随难度变化。默认标准 CLEAR GAUGE。
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "ゲージ",
+                    fontFamily = GameSerif,
+                    color = GameTheme.InkMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f),
+                )
+                for (rule in GaugeRule.entries) {
+                    ColorOrb(
+                        label = if (rule == GaugeRule.Hard) "HP" else "CLEAR",
+                        color = if (rule == GaugeRule.Hard) Color(0xFFE2453C) else Color(0xFF53A8FF),
+                        selected = settings.gaugeRule == rule,
+                    ) {
+                        onSettings(settings.copy(gaugeRule = rule)); onReload()
+                    }
+                }
+            }
+            Text(
+                "HARD 量表：显示 YOUR/RIVAL HP，HP ≤ 30% 时出现 DANGER 演出",
                 fontFamily = GameSerif,
                 color = GameTheme.InkMuted,
                 style = MaterialTheme.typography.labelSmall,

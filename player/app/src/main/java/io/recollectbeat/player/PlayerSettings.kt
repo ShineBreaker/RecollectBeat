@@ -27,6 +27,16 @@ enum class PlayColor(val savedValue: Int, val label: String) {
     }
 }
 
+/** 普通模式量表规则。与原版一致：0 是 CLEAR GAUGE，HARD 是 HP/DANGER；与难度无关。 */
+enum class GaugeRule(val savedValue: Int, val label: String, val nativeName: String) {
+    Standard(0, "CLEAR GAUGE", "standard"),
+    Hard(1, "HARD / HP", "hard");
+
+    companion object {
+        fun fromSaved(value: Int): GaugeRule = entries.firstOrNull { it.savedValue == value } ?: Standard
+    }
+}
+
 /**
  * Player-facing settings, persisted in SharedPreferences. `hiSpeed` is the arcade HI-SPEED
  * multiplier validated by the core (1.0..=3.0, 0.1 steps). Audio offset and the hit/correct sound levels are applied
@@ -35,6 +45,8 @@ enum class PlayColor(val savedValue: Int, val label: String) {
  */
 data class PlayerSettings(
     val hiSpeed: Float = 1.5f,
+    /** 量表规则；默认标准 CLEAR GAUGE（与难度无关）。 */
+    val gaugeRule: GaugeRule = GaugeRule.Standard,
     val audioOffsetMs: Int = 0,
     val playColor: PlayColor = PlayColor.Red,
     val uiSounds: Boolean = true,
@@ -93,6 +105,7 @@ data class PlayerSettings(
             val prefs = prefs(context)
             return PlayerSettings(
                 hiSpeed = prefs.getFloat("hi_speed", 1.5f).coerceIn(HI_SPEED_MIN, HI_SPEED_MAX),
+                gaugeRule = GaugeRule.fromSaved(prefs.getInt("gauge_rule", 0)),
                 audioOffsetMs = prefs.getInt("audio_offset_ms", 0),
                 playColor = PlayColor.fromSaved(prefs.getInt("player_side", PlayColor.Red.savedValue)),
                 uiSounds = prefs.getBoolean("ui_sounds", true),
@@ -132,6 +145,7 @@ data class PlayerSettings(
     fun save(context: Context) {
         prefs(context).edit()
             .putFloat("hi_speed", hiSpeed)
+            .putInt("gauge_rule", gaugeRule.savedValue)
             .putInt("audio_offset_ms", audioOffsetMs)
             .putInt("player_side", playColor.savedValue)
             .putBoolean("ui_sounds", uiSounds)

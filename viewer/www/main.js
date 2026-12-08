@@ -30,7 +30,7 @@ import { parseViewerUrl, songUrl } from './url.mjs';
 import { TimelineView } from './timeline-view.mjs';
 import { LibraryView } from './library-view.mjs';
 import { AudioView } from './audio-view.mjs';
-import { normalizeMode } from './options.mjs';
+import { normalizeGauge, normalizeMode } from './options.mjs';
 import { OptionsView } from './options-view.mjs';
 import { LayoutView } from './layout-view.mjs';
 import { FileInputView } from './file-input-view.mjs';
@@ -147,6 +147,7 @@ const optionsView = new OptionsView({
     playerSide: $('playerSide'),
     showOpponent: $('showOpponent'),
     hiSpeed: $('hiSpeed'),
+    gauge: $('gaugeMode'),
     seed: $('seed'),
     reroll: $('reroll'),
     useSkin: $('useSkin'),
@@ -379,12 +380,13 @@ async function main() {
       if (!song) throw new Error(`unknown song ${id}`);
       return loadSong(song, diff);
     },
-    async setOptions(seedHex, side, opponent, mode, hiSpeed) {
+    async setOptions(seedHex, side, opponent, mode, hiSpeed, gauge) {
       const values = { seed: seedHex, side, opponent, mode: normalizeMode(mode) };
       if (hiSpeed != null) {
         const hs = Number(hiSpeed);
         if (Number.isFinite(hs) && hs >= 1 && hs <= 3) values.hiSpeed = hs;
       }
+      if (gauge != null) values.gauge = normalizeGauge(gauge);
       optionsView.setValues(values);
       return applyOptions();
     },
@@ -486,6 +488,7 @@ async function handleUrlParams() {
     seed: route.seed,
     opponent: route.opponent,
     hiSpeed: route.hiSpeed,
+    gauge: route.gauge,
   });
   if (route.settings) layoutView.setSettingsOpen(true);
   if (route.speed != null) setSpeed(route.speed);
@@ -766,6 +769,7 @@ function syncOptionsBeforeLoad() {
   if (!state.viewer) return;
   try {
     const options = optionsView.read();
+    state.viewer.setGaugeMode(options.gauge);
     state.viewer.setOptions(options.seed, options.side, options.opponent, options.mode, options.hiSpeed);
   } catch {
     /* an invalid seed keeps the previous viewer options; chart loading reports no error for that */
@@ -856,6 +860,7 @@ async function applyOptions() {
   const wasPlaying = state.playing;
   if (wasPlaying) stopClock();
   try {
+    state.viewer.setGaugeMode(options.gauge);
     const loaded = state.viewer.setOptions(
       options.seed,
       options.side,

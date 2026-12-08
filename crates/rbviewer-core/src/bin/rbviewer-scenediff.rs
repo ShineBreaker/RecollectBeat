@@ -69,6 +69,10 @@ fn main() {
             std::process::exit(1);
         }),
         hi_speed: session["hi_speed"].as_f64().unwrap_or(1.0) as f32,
+        gauge_mode: match session["gauge"].as_str().unwrap_or("standard") {
+            "hard" => rbsim::GaugeMode::Hard,
+            _ => rbsim::GaugeMode::Standard,
+        },
     };
 
     let chart_text = fs::read_to_string(chart_path).unwrap_or_else(|error| {
@@ -187,6 +191,7 @@ fn main() {
             "seed": options.seed,
             "hi_speed": options.hi_speed,
             "show_opponent": options.show_opponent,
+            "gauge": options.gauge_mode.as_str(),
             "chart_time": chart_time,
         },
         "frame": {
