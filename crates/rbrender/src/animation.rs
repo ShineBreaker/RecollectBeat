@@ -249,10 +249,11 @@ pub const BINDINGS: &[(Role, &str, &str)] = &[
     (Ready, "gmparts", "ready"),
     (ReflecFlight, "gmobject", "eff_justreflec"),
     (ReflecTop, "gmobject", "eff_justreflec_top"),
-    // eff_just_head_{red,blue}_01 are aep_mask_dummy scenes: their only geometry is a
-    // 16x16 magenta placeholder and they reference no textures. The visible head ring is
-    // the eff_just_head_{red,blue} texture inside eff_justreflec, so the mask scenes must
-    // not be bound as drawable sprites (REA 0x1015cb90, 0x1015ccd0).
+    // eff_just_head_{red,blue}_01 carry the exported aep_mask_dummy tag: their only
+    // geometry is a 16x16 magenta placeholder and they reference no textures. The
+    // visible head ring is the eff_just_head_{red,blue} texture inside eff_justreflec,
+    // so these helper scenes must not be bound as drawable sprites (REA 0x1015cb90,
+    // 0x1015ccd0). Their exact masking target is still unproven.
     (GaugeRed, "gmparts", "jr_gauge_tubu_red"),
     (GaugeBlue, "gmparts", "jr_gauge_tubu_blue"),
     (ClearGauge, "gmparts", "cl_gauge"),
@@ -1120,7 +1121,7 @@ mod tests {
             !BINDINGS
                 .iter()
                 .any(|(_, _, name)| name.starts_with("eff_just_head_")),
-            "eff_just_head_*_01 are aep_mask_dummy scenes, not drawable art"
+            "eff_just_head_*_01 carry the aep_mask_dummy export tag, not drawable art"
         );
     }
 
