@@ -255,6 +255,7 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeLoadSong<'local>(
     collection_enabled: jboolean,
     gauge_mode: JString<'local>,
     show_opponent: jboolean,
+    autoplay: jboolean,
 ) -> JString<'local> {
     let dir = PathBuf::from(java_string(&mut env, &dir));
     let difficulty = java_string(&mut env, &difficulty);
@@ -296,6 +297,7 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeLoadSong<'local>(
             hi_speed,
             gauge_mode,
             show_opponent: show_opponent == JNI_TRUE,
+            autoplay: autoplay == JNI_TRUE,
             pcm,
         })));
         Ok(if delivered {

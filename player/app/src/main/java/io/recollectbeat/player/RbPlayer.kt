@@ -40,7 +40,7 @@ object RbPlayer {
      * Loads a song directory (`song.json` + chart + audio). Blocking: decode happens here, so
      * call from a background thread. Returns `{"ok":true,...}` or `{"ok":false,"error":...}`.
      */
-    external fun nativeLoadSong(dir: String, difficulty: String, playerSide: Int, hiSpeed: Float, recordsDir: String, justCollection: Boolean, gaugeMode: String, showOpponent: Boolean): String
+    external fun nativeLoadSong(dir: String, difficulty: String, playerSide: Int, hiSpeed: Float, recordsDir: String, justCollection: Boolean, gaugeMode: String, showOpponent: Boolean, autoplay: Boolean): String
 
     /** Starts from the beginning (from Ready/Ended) or resumes from Paused. */
     external fun nativePlay(): Boolean

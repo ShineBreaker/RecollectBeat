@@ -63,9 +63,9 @@ minSdk 31 下 AGP 只打 v2/v3 签名，`jarsigner` 看到的“未签名”是�
 | `nativeVersion(): String` | 构建标识 |
 | `nativeInit(context)` | 装 `android_logger`、初始化 ndk-context（cpal 需要）、启动渲染线程；`RbApp.onCreate` 调一次 |
 | `nativeSetSurface(Surface?)` | `SurfaceView` 创建/销毁时传窗口或 `null` |
-| `nativeLoadSong(dir, difficulty, playerSide, hiSpeed, recordsDir, justCollection, gaugeMode, showOpponent): String` | 读 `song.json` 与谱面、解码音频（调用线程，放 `Dispatchers.IO`）；`gaugeMode` 是 `standard`/`hard`，默认 `standard`；`showOpponent` 是单人游玩的对手半场显示开关（双人忽略，强制显示）；返回 `{"ok":true,title,artist,difficulty,level,notes,duration_s}` 或 `{"ok":false,error}`
+| `nativeLoadSong(dir, difficulty, playerSide, hiSpeed, recordsDir, justCollection, gaugeMode, showOpponent, autoplay): String` | 读 `song.json` 与谱面、解码音频（调用线程，放 `Dispatchers.IO`）；`gaugeMode` 是 `standard`/`hard`，默认 `standard`；`showOpponent` 是单人游玩的对手半场显示开关（双人忽略，强制显示）；`autoplay` 装载成 AutoPlay 模式：机器全 JUST、忽略输入、不写成绩与 Just Collection 记录，对手半场强制显示；返回 `{"ok":true,title,artist,difficulty,level,notes,duration_s}` 或 `{"ok":false,error}`
 | `nativePlay(): Boolean` / `nativePause()` / `nativeResume()` / `nativeStop()` | 传输控制；`Play` 从 Ready/Ended 从头开始、从 Paused 继续 |
-| `nativeState(): String` | 最近一帧的 HUD 快照：`phase,playing,ended,t,frame,score,combo,max_combo,gauge,gauge_max,just,great,good,keep,miss,objects,total`
+| `nativeState(): String` | 最近一帧的 HUD 快照：`phase,playing,ended,autoplay,t,frame,score,combo,max_combo,gauge,gauge_max,just,great,good,keep,miss,objects,total`（`autoplay` 供结算豁免与界面标记）
 | `nativeTouch(event: MotionEvent)` | 整个事件传入；Rust 用 `AMotionEvent_fromJava` 读 action/指针/坐标/`eventTimeNanos` |
 | `nativeSetSkin(atlasPng: ByteArray, manifestJson: String): String` | 装皮肤 atlas；PNG 必须 8bit RGBA（否则拒绝，保留几何回退）。应用到当前与未来所有 presenter（surface 重建不丢）。返回 `{"ok":true,width,height}` 或错误 |
 | `nativeSetPlayfieldDecor(enabled)` | 程序化场地装饰开关（车道分隔线、外框、判定区染色、入场线）；纯色底板不是装饰，恒在 |

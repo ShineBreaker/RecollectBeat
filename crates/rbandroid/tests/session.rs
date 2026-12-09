@@ -125,6 +125,7 @@ fn the_show_opponent_setting_hides_the_upper_half_in_single_play_only() {
         1.0,
         rbsim::GaugeMode::Standard,
         false,
+        false,
         30,
         |_| Box::new(SilentSink::new(48_000)),
     )
@@ -145,6 +146,7 @@ fn the_show_opponent_setting_hides_the_upper_half_in_single_play_only() {
         2,
         1.0,
         rbsim::GaugeMode::Standard,
+        false,
         false,
         30,
         |_| Box::new(SilentSink::new(48_000)),
@@ -506,6 +508,7 @@ fn a_hard_failure_ends_the_session_after_the_shutter() {
         1.0,
         rbsim::GaugeMode::Hard,
         true,
+        false,
         30,
         |_| Box::new(SilentSink::new(48_000)),
     )
@@ -538,6 +541,7 @@ fn hard_gauge_is_a_play_option_and_misses_drain_the_local_life() {
         1.0,
         rbsim::GaugeMode::Hard,
         true,
+        false,
         30,
         |_| Box::new(SilentSink::new(48_000)),
     )
@@ -557,3 +561,48 @@ fn hard_gauge_is_a_play_option_and_misses_drain_the_local_life() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[test]
+fn autoplay_never_misses_and_never_persists_results() {
+    let dir = write_song_dir("autoplay");
+    let loaded = song::load_dir(&dir, "m").unwrap();
+    let mut session = Session::with_audio_gauge(
+        loaded,
+        0,
+        1.0,
+        rbsim::GaugeMode::Standard,
+        false,
+        true,
+        30,
+        |_| Box::new(SilentSink::new(48_000)),
+    )
+    .unwrap();
+    // The HUD advertises the mode so the Kotlin side can skip the score/skill records.
+    let state: serde_json::Value = serde_json::from_str(&session.state_json()).unwrap();
+    assert_eq!(state["autoplay"], true);
+    session.play(0);
+    // Drive the cursor past the end of the chart without a single touch: AutoPlay must not
+    // register any MISS and the finished result must exist (for the result screen) while the
+    // collection write is skipped.
+    for step in 1..=3000u128 {
+        session.advance(step * 16_666_667);
+        if matches!(session.phase(), Phase::Ended) {
+            break;
+        }
+    }
+    assert!(
+        matches!(session.phase(), Phase::Ended),
+        "autoplay run reaches the result phase"
+    );
+    let state: serde_json::Value = serde_json::from_str(&session.state_json()).unwrap();
+    assert_eq!(state["miss"], 0, "machine play never misses");
+    assert!(
+        state["result_rate"].as_i64().is_some_and(|r| r > 0),
+        "the result screen still has numbers to show"
+    );
+    assert_eq!(
+        state["collection"],
+        serde_json::Value::Null,
+        "the Just Collection record is never written in autoplay"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}

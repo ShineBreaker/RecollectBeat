@@ -237,6 +237,7 @@ impl Session {
             hi_speed,
             rbsim::GaugeMode::Standard,
             true,
+            false,
             ready_frames,
             make_audio,
         )
@@ -245,7 +246,9 @@ impl Session {
     /// Same as [`Session::with_audio`] with an explicit gauge rule (`request +0x434`).
     /// The rule is a play option: HARD is selectable on every difficulty (K204).
     /// `show_opponent` is the player's presentation toggle; dual play ignores it and keeps
-    /// both halves visible because both are touch-driven.
+    /// both halves visible because both are touch-driven. `autoplay` switches the engine to
+    /// the all-JUST AutoPlay mode: input is ignored and neither the result nor the Just
+    /// Collection record is persisted, since machine play must not write scores.
     #[allow(clippy::too_many_arguments)]
     pub fn with_audio_gauge(
         loaded: LoadedSong,
@@ -253,6 +256,7 @@ impl Session {
         hi_speed: f32,
         gauge_mode: rbsim::GaugeMode,
         show_opponent: bool,
+        autoplay: bool,
         ready_frames: i32,
         make_audio: impl FnOnce(f64) -> Box<dyn AudioSink>,
     ) -> Result<Session, String> {
@@ -266,8 +270,10 @@ impl Session {
         let options = Options {
             seed: DEFAULT_SEED,
             player_side,
-            show_opponent: show_opponent || dual,
-            mode: Mode::Game,
+            // AutoPlay drives both halves, so the opponent presentation is always part of
+            // the demo regardless of the solo display toggle.
+            show_opponent: show_opponent || dual || autoplay,
+            mode: if autoplay { Mode::Auto } else { Mode::Game },
             hi_speed: if dual { 1.0 } else { hi_speed },
             gauge_mode,
         };
@@ -642,17 +648,21 @@ impl Session {
                 started_ns: now_ns,
                 entrance_skipped: false,
             });
-            if let Some(saved) = &mut self.collection {
-                match saved.finish(&self.playback) {
-                    Ok(collection) => {
-                        if let Some(result) = &mut self.result {
-                            result.collection = Some(collection);
+            // AutoPlay is machine play: every judgement is a perfect hit, so persisting the
+            // Just Collection progress or the result would corrupt the player's records.
+            if self.playback.options().mode != Mode::Auto {
+                if let Some(saved) = &mut self.collection {
+                    match saved.finish(&self.playback) {
+                        Ok(collection) => {
+                            if let Some(result) = &mut self.result {
+                                result.collection = Some(collection);
+                            }
                         }
+                        Err(error) => log::warn!("cannot save Just Collection record: {error}"),
                     }
-                    Err(error) => log::warn!("cannot save Just Collection record: {error}"),
+                    self.playback
+                        .set_collection_record(&saved.record, saved.enabled);
                 }
-                self.playback
-                    .set_collection_record(&saved.record, saved.enabled);
             }
         }
     }
@@ -845,6 +855,7 @@ impl Session {
             }));
         serde_json::json!({
             "collection": self.result.and_then(|r| r.collection),
+            "autoplay": self.playback.options().mode == Mode::Auto,
             "phase": self.phase,
             "playing": self.phase == Phase::Playing,
             "ended": self.phase == Phase::Ended,

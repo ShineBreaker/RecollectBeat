@@ -753,6 +753,15 @@ private fun SettingsDialog(
                 }
 
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    SettingsLabel("AUTOPLAY（自动游玩）", Modifier.weight(1f))
+                    Switch(
+                        checked = settings.autoplay,
+                        onCheckedChange = { onChange(settings.copy(autoplay = it)) },
+                    )
+                }
+                SettingsHint("机器全 JUST 演示游玩，开局前的 READY 面板也能临时改；照常进结算但不写入成绩与 Just Collection")
+
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     SettingsLabel("跳过 READY 面板", Modifier.weight(1f))
                     Switch(
                         checked = settings.skipReadyPanel,

@@ -68,7 +68,10 @@ data class PlayerSettings(
      *  not decor, and stays.
      */
     val playfieldDecor: Boolean = true,
-        val dualPlay: Boolean = false,
+    /** AutoPlay: the engine judges both halves perfectly. The result screen still plays, but
+     *  neither the score record nor the Just Collection progress is persisted. */
+    val autoplay: Boolean = false,
+    val dualPlay: Boolean = false,
     /** Opponent-half presentation in single play. The arcade keeps the upper CPU half, but its
      *  alignment is unverified against real hardware footage (2026-12: no capture exists yet),
      *  so the default hides it; dual play always shows both halves regardless. */
@@ -135,6 +138,7 @@ data class PlayerSettings(
                 lowLatencyAudio = prefs.getBoolean("low_latency_audio", false),
                 laneGuide = prefs.getBoolean("lane_guide", true),
                 playfieldDecor = prefs.getBoolean("playfield_decor", true),
+                autoplay = prefs.getBoolean("autoplay", false),
                 dualPlay = prefs.getBoolean("dual_play", false),
                 showOpponent = prefs.getBoolean("show_opponent", false),
                 debugMode = prefs.getBoolean("debug_mode", false),
@@ -174,6 +178,7 @@ data class PlayerSettings(
             .putBoolean("low_latency_audio", lowLatencyAudio)
             .putBoolean("lane_guide", laneGuide)
             .putBoolean("playfield_decor", playfieldDecor)
+            .putBoolean("autoplay", autoplay)
             .putBoolean("dual_play", dualPlay)
             .putBoolean("show_opponent", showOpponent)
             .putBoolean("debug_mode", debugMode)
@@ -330,7 +335,8 @@ object Records {
 
     internal data class Skill(val chart: Int?, val total: Int, val chartUp: Boolean, val totalUp: Boolean)
 
-    /** 0x1008c840 retains twenty Reflesia and thirty legacy chart results. */
+    /** 0x1008c840 retains twenty Reflesia and thirty legacy chart results. AutoPlay is machine
+     *  play: neither the combo nor the skill records are persisted, and the flags stay false. */
     @Synchronized
     internal fun skill(context: Context, song: SongEntry, diff: String, state: HudState): Skill {
         val skillPrefs = context.getSharedPreferences("skill_points", Context.MODE_PRIVATE)
@@ -339,7 +345,7 @@ object Records {
         val recordPrefs = prefs(context)
         val comboKey = "${key(song.id, diff)}:combo"
         val combo = maxOf(state.maxCombo, recordPrefs.getInt(comboKey, 0))
-        recordPrefs.edit().putInt(comboKey, combo).apply()
+        if (!state.autoplay) recordPrefs.edit().putInt(comboKey, combo).apply()
         val before = skillPrefs.all.mapNotNull { (k, v) -> (v as? Int)?.let { k to it } }.toMap()
         fun total(values: Map<String, Int>): Int {
             val (new, old) = values.entries.partition { it.key.startsWith("current:") }
@@ -355,8 +361,10 @@ object Records {
         val prior = before[key] ?: 0
         val best = maxOf(prior, value)
         val sum = total(before + (key to best))
-        if (best > prior) skillPrefs.edit().putInt(key, best).apply()
-        return Skill(best, sum, best > prior, sum > previous)
+        if (best > prior && !state.autoplay) skillPrefs.edit().putInt(key, best).apply()
+        val chartUp = best > prior && !state.autoplay
+        val totalUp = sum > previous && !state.autoplay
+        return Skill(best, sum, chartUp, totalUp)
     }
 
     /** 0x1015f3e0 updates the two records independently. Only the score gain

@@ -113,6 +113,8 @@ data class KeepCaption(
 /** Latest `nativeState` snapshot; fields default when the native side omits them. */
 internal data class HudState(
     val phase: Phase,
+    /** AutoPlay run: machine-judged; records and collection are never persisted. */
+    val autoplay: Boolean,
     val frame: Int,
     val t: Double,
     val score: Int,
@@ -154,6 +156,7 @@ internal data class HudState(
             HudState(
                 phase = runCatching { Phase.valueOf(o.getString("phase").uppercase()) }
                     .getOrDefault(Phase.READY),
+                autoplay = o.optBoolean("autoplay", false),
                 frame = o.optInt("frame", 0),
                 t = o.optDouble("t", 0.0),
                 score = o.optInt("score", 0),
@@ -265,7 +268,7 @@ fun PlayScreen(
     var reloadId by remember { mutableIntStateOf(0) }
     // Read the same settings that Compose displays. A READY button can change
     // them and request another load in the same UI event.
-    LaunchedEffect(songDir, difficulty, settings.playColor, settings.hiSpeed, settings.gaugeRule, settings.dualPlay, settings.justCollection, settings.showOpponent, reloadId) {
+    LaunchedEffect(songDir, difficulty, settings.playColor, settings.hiSpeed, settings.gaugeRule, settings.dualPlay, settings.justCollection, settings.showOpponent, settings.autoplay, reloadId) {
         load = LoadState.Loading
         hud = null
         val reply = withContext(songLoadDispatcher) {
@@ -279,6 +282,7 @@ fun PlayScreen(
                     settings.justCollection,
                     settings.gaugeRule.nativeName,
                     settings.showOpponent,
+                    settings.autoplay,
                 )
             }.getOrElse { "{\"ok\":false,\"error\":\"${it.message}\"}" }
         }
@@ -438,6 +442,15 @@ fun PlayScreen(
                     "${it.difficulty.uppercase()} ${it.level ?: "?"}",
                     fontFamily = GameSerif,
                     color = GameTheme.InkMuted,
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+            if (hud?.autoplay == true) {
+                Text(
+                    "AUTOPLAY",
+                    fontFamily = GameSerif,
+                    color = GameTheme.Gold,
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.padding(start = 8.dp),
                 )
@@ -767,6 +780,31 @@ private fun ReadyPanel(
             }
             Text(
                 "HARD 量表：显示 YOUR/RIVAL HP，HP ≤ 30% 时出现 DANGER 演出",
+                fontFamily = GameSerif,
+                color = GameTheme.InkMuted,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.align(Alignment.End),
+            )
+            // AUTOPLAY 是每曲设置（原版 AUTO 也按曲选择）：切换重新装载谱面，因为引擎模式
+            // 在装载时定死。机器游玩不写成绩与 Just Collection。
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "AUTOPLAY",
+                    fontFamily = GameSerif,
+                    color = GameTheme.InkMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f),
+                )
+                androidx.compose.material3.Switch(
+                    checked = settings.autoplay,
+                    onCheckedChange = {
+                        onSettings(settings.copy(autoplay = it))
+                        onReload()
+                    },
+                )
+            }
+            Text(
+                "机器全 JUST 演示游玩；照常进结算但不写入成绩与 Just Collection",
                 fontFamily = GameSerif,
                 color = GameTheme.InkMuted,
                 style = MaterialTheme.typography.labelSmall,

@@ -92,6 +92,8 @@ pub struct LoadSong {
     pub gauge_mode: rbsim::GaugeMode,
     /// Presentation toggle for the opponent half; dual play forces it on (session).
     pub show_opponent: bool,
+    /// AutoPlay: the engine judges both halves perfectly; no records are persisted.
+    pub autoplay: bool,
     pub pcm: Option<Arc<Pcm>>,
 }
 
@@ -636,6 +638,7 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                         hi_speed,
                         gauge_mode,
                         show_opponent,
+                        autoplay,
                         pcm,
                     } = *load;
                     if let Some(active) = session.as_mut() {
@@ -671,6 +674,7 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                         hi_speed,
                         gauge_mode,
                         show_opponent,
+                        autoplay,
                         ready_frames,
                         |lead| audio::sink_for(pcm, lead, sfx_bank()),
                     ) {
