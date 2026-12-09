@@ -830,7 +830,7 @@ private fun SettingsDialog(
                 if (settings.dualPlay) {
                     SettingsHint("双人模式两侧都由触摸判定，对手半场始终显示")
                 } else {
-                    SettingsHint("开启时保留原版上半 CPU 的物件、判定线与 RIVAL 计分；关闭后单人游玩只显示本地半场，成绩结算不受影响")
+                    SettingsHint("开启时显示原版上半 CPU 的物件、判定线与 RIVAL 计分（尚未与实机录像对齐，默认关闭）；关闭后单人游玩只显示本地半场，成绩结算不受影响")
                 }
 
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
