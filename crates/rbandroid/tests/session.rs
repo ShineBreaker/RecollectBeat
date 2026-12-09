@@ -116,6 +116,48 @@ fn single_play_keeps_the_arcade_opponent_half() {
 }
 
 #[test]
+fn the_show_opponent_setting_hides_the_upper_half_in_single_play_only() {
+    let dir = write_song_dir("the_show_opponent_setting_hides_the_upper_half_in_single_play_only");
+    let loaded = song::load_dir(&dir, "m").unwrap();
+    let mut hidden = Session::with_audio_gauge(
+        loaded,
+        0,
+        1.0,
+        rbsim::GaugeMode::Standard,
+        false,
+        30,
+        |_| Box::new(SilentSink::new(48_000)),
+    )
+    .unwrap();
+    assert!(!hidden.shows_opponent());
+    hidden.play(0);
+    hidden.advance(12_000_000_000);
+    let scene = hidden.scene();
+    assert!(
+        scene.notes.iter().all(|note| note.local),
+        "no opponent-half object enters the scene"
+    );
+
+    // Dual play drives both halves from touch, so the toggle is ignored there.
+    let loaded = song::load_dir(&dir, "m").unwrap();
+    let dual = Session::with_audio_gauge(
+        loaded,
+        2,
+        1.0,
+        rbsim::GaugeMode::Standard,
+        false,
+        30,
+        |_| Box::new(SilentSink::new(48_000)),
+    )
+    .unwrap();
+    assert!(
+        dual.shows_opponent(),
+        "dual play forces the opponent half on"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn session_runs_from_the_lead_in_to_the_end_on_the_monotonic_clock() {
     let dir = write_song_dir("session_runs_from_the_lead_in_to_the_end_on_the_monotonic_clock");
     let loaded = song::load_dir(&dir, "m").unwrap();
@@ -458,10 +500,11 @@ fn write_long_song_dir(tag: &str) -> PathBuf {
 fn a_hard_failure_ends_the_session_after_the_shutter() {
     let dir = write_long_song_dir("gauge-fail");
     let loaded = song::load_dir(&dir, "m").unwrap();
-    let mut session = Session::with_audio_gauge(loaded, 0, 1.0, rbsim::GaugeMode::Hard, 30, |_| {
-        Box::new(SilentSink::new(48_000))
-    })
-    .unwrap();
+    let mut session =
+        Session::with_audio_gauge(loaded, 0, 1.0, rbsim::GaugeMode::Hard, true, 30, |_| {
+            Box::new(SilentSink::new(48_000))
+        })
+        .unwrap();
     session.play(0);
     let mut step = 0u128;
     while session.phase() != Phase::Ended && step < 3000 {
@@ -484,10 +527,11 @@ fn a_hard_failure_ends_the_session_after_the_shutter() {
 fn hard_gauge_is_a_play_option_and_misses_drain_the_local_life() {
     let dir = write_song_dir("gauge-hard");
     let loaded = song::load_dir(&dir, "m").unwrap();
-    let mut session = Session::with_audio_gauge(loaded, 0, 1.0, rbsim::GaugeMode::Hard, 30, |_| {
-        Box::new(SilentSink::new(48_000))
-    })
-    .unwrap();
+    let mut session =
+        Session::with_audio_gauge(loaded, 0, 1.0, rbsim::GaugeMode::Hard, true, 30, |_| {
+            Box::new(SilentSink::new(48_000))
+        })
+        .unwrap();
     let debug: serde_json::Value = serde_json::from_str(&session.debug_json()).unwrap();
     assert_eq!(debug["gauge"], "hard");
     assert_eq!(session.scene().gauge_mode, rbsim::GaugeMode::Hard);

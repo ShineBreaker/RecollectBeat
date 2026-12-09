@@ -52,7 +52,7 @@ Release 用 `CARGO_PROFILE_RELEASE_PANIC=abort`（脚本内设置）：panic 不
 | `nativeVersion(): String` | 构建标识 |
 | `nativeInit(context)` | 装 `android_logger`、初始化 ndk-context（cpal 需要）、启动渲染线程；`RbApp.onCreate` 调一次 |
 | `nativeSetSurface(Surface?)` | `SurfaceView` 创建/销毁时传窗口或 `null` |
-| `nativeLoadSong(dir, difficulty, playerSide, hiSpeed, recordsDir, justCollection, gaugeMode): String` | 读 `song.json` 与谱面、解码音频（调用线程，放 `Dispatchers.IO`）；`gaugeMode` 是 `standard`/`hard`，默认 `standard`；返回 `{"ok":true,title,artist,difficulty,level,notes,duration_s}` 或 `{"ok":false,error}` |
+| `nativeLoadSong(dir, difficulty, playerSide, hiSpeed, recordsDir, justCollection, gaugeMode, showOpponent): String` | 读 `song.json` 与谱面、解码音频（调用线程，放 `Dispatchers.IO`）；`gaugeMode` 是 `standard`/`hard`，默认 `standard`；`showOpponent` 是单人游玩的对手半场显示开关（双人忽略，强制显示）；返回 `{"ok":true,title,artist,difficulty,level,notes,duration_s}` 或 `{"ok":false,error}` |
 | `nativePlay(): Boolean` / `nativePause()` / `nativeResume()` / `nativeStop()` | 传输控制；`Play` 从 Ready/Ended 从头开始、从 Paused 继续 |
 | `nativeState(): String` | 最近一帧的 HUD 快照：`phase,playing,ended,t,frame,score,combo,max_combo,gauge,gauge_max,just,great,good,keep,miss,objects,total` |
 | `nativeTouch(event: MotionEvent)` | 整个事件传入；Rust 用 `AMotionEvent_fromJava` 读 action/指针/坐标/`eventTimeNanos` |

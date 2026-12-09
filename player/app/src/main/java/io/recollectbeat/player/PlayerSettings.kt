@@ -64,6 +64,9 @@ data class PlayerSettings(
     val lowLatencyAudio: Boolean = false,
     val laneGuide: Boolean = true,
     val dualPlay: Boolean = false,
+    /** Opponent-half presentation in single play: the arcade keeps the upper CPU half,
+     *  so this defaults on; dual play always shows both halves regardless. */
+    val showOpponent: Boolean = true,
     val debugMode: Boolean = false,
     /** Simultaneous-press connecting beam: a project extension the arcade does not have, so it
      *  can be hidden; the colour is a packed Int (0xRRGGBB), default gold. */
@@ -126,6 +129,7 @@ data class PlayerSettings(
                 lowLatencyAudio = prefs.getBoolean("low_latency_audio", false),
                 laneGuide = prefs.getBoolean("lane_guide", true),
                 dualPlay = prefs.getBoolean("dual_play", false),
+                showOpponent = prefs.getBoolean("show_opponent", true),
                 debugMode = prefs.getBoolean("debug_mode", false),
                 simBeam = prefs.getBoolean("sim_beam", true),
                 simBeamColor = prefs.getInt("sim_beam_color", 0xFFC833),
@@ -163,6 +167,7 @@ data class PlayerSettings(
             .putBoolean("low_latency_audio", lowLatencyAudio)
             .putBoolean("lane_guide", laneGuide)
             .putBoolean("dual_play", dualPlay)
+            .putBoolean("show_opponent", showOpponent)
             .putBoolean("debug_mode", debugMode)
             .putBoolean("sim_beam", simBeam)
             .putInt("sim_beam_color", simBeamColor)

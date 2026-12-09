@@ -265,7 +265,7 @@ fun PlayScreen(
     var reloadId by remember { mutableIntStateOf(0) }
     // Read the same settings that Compose displays. A READY button can change
     // them and request another load in the same UI event.
-    LaunchedEffect(songDir, difficulty, settings.playColor, settings.hiSpeed, settings.gaugeRule, settings.dualPlay, settings.justCollection, reloadId) {
+    LaunchedEffect(songDir, difficulty, settings.playColor, settings.hiSpeed, settings.gaugeRule, settings.dualPlay, settings.justCollection, settings.showOpponent, reloadId) {
         load = LoadState.Loading
         hud = null
         val reply = withContext(songLoadDispatcher) {
@@ -278,6 +278,7 @@ fun PlayScreen(
                     context.filesDir.resolve("just_collection").path,
                     settings.justCollection,
                     settings.gaugeRule.nativeName,
+                    settings.showOpponent,
                 )
             }.getOrElse { "{\"ok\":false,\"error\":\"${it.message}\"}" }
         }

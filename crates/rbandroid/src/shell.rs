@@ -88,6 +88,8 @@ pub struct LoadSong {
     pub hi_speed: f32,
     /// Gauge rule of the play request (`+0x434`); a play option, never the difficulty.
     pub gauge_mode: rbsim::GaugeMode,
+    /// Presentation toggle for the opponent half; dual play forces it on (session).
+    pub show_opponent: bool,
     pub pcm: Option<Arc<Pcm>>,
 }
 
@@ -623,6 +625,7 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                         player_side,
                         hi_speed,
                         gauge_mode,
+                        show_opponent,
                         pcm,
                     } = *load;
                     if let Some(active) = session.as_mut() {
@@ -657,6 +660,7 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                         player_side,
                         hi_speed,
                         gauge_mode,
+                        show_opponent,
                         ready_frames,
                         |lead| audio::sink_for(pcm, lead, sfx_bank()),
                     ) {

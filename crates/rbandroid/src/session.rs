@@ -236,6 +236,7 @@ impl Session {
             player_side,
             hi_speed,
             rbsim::GaugeMode::Standard,
+            true,
             ready_frames,
             make_audio,
         )
@@ -243,25 +244,29 @@ impl Session {
 
     /// Same as [`Session::with_audio`] with an explicit gauge rule (`request +0x434`).
     /// The rule is a play option: HARD is selectable on every difficulty (K204).
+    /// `show_opponent` is the player's presentation toggle; dual play ignores it and keeps
+    /// both halves visible because both are touch-driven.
     #[allow(clippy::too_many_arguments)]
     pub fn with_audio_gauge(
         loaded: LoadedSong,
         player_side: u8,
         hi_speed: f32,
         gauge_mode: rbsim::GaugeMode,
+        show_opponent: bool,
         ready_frames: i32,
         make_audio: impl FnOnce(f64) -> Box<dyn AudioSink>,
     ) -> Result<Session, String> {
         // Normal play keeps the arcade's two-sided presentation. 0x10150ed0 creates both
         // `jr_gauge_tubu` and `jr_gauge_rival`, and 0x10152e60 creates the YOU/RIVAL score
-        // actors before choosing the 1P or 2P variant. The upper CPU half therefore stays
-        // visible in solo play; dual play additionally makes both halves touch-driven.
+        // actors before choosing the 1P or 2P variant. Solo play can hide the upper half
+        // with the show-opponent setting; dual play drives both halves from touch, so they
+        // are always part of the presentation.
         // The arcade dual rule locks HI-SPEED at 1x (docs/tech-profile.md).
         let dual = player_side == 2;
         let options = Options {
             seed: DEFAULT_SEED,
             player_side,
-            show_opponent: true,
+            show_opponent: show_opponent || dual,
             mode: Mode::Game,
             hi_speed: if dual { 1.0 } else { hi_speed },
             gauge_mode,

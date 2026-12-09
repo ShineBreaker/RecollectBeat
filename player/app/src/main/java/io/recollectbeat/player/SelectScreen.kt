@@ -802,6 +802,20 @@ private fun SettingsDialog(
                 }
 
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    SettingsLabel("显示对手半场", Modifier.weight(1f))
+                    Switch(
+                        checked = settings.showOpponent,
+                        onCheckedChange = { onChange(settings.copy(showOpponent = it)) },
+                        enabled = !settings.dualPlay,
+                    )
+                }
+                if (settings.dualPlay) {
+                    SettingsHint("双人模式两侧都由触摸判定，对手半场始终显示")
+                } else {
+                    SettingsHint("开启时保留原版上半 CPU 的物件、判定线与 RIVAL 计分；关闭后单人游玩只显示本地半场，成绩结算不受影响")
+                }
+
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     SettingsLabel("跳过 READY 面板", Modifier.weight(1f))
                     Switch(
                         checked = settings.skipReadyPanel,
