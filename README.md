@@ -1,73 +1,59 @@
 # RecollectBeat
 
-REFLEC BEAT 悠久のリフレシア 的纯玩法模拟器（对标 AstroDX 之于 maimai），以及配套的网页端谱面预览器。
-判定、计分、对象运动按原版引擎行为重写；谱面采用自制谱社区的 JSON 格式，玩家导入自己的谱面。
+**[English](README.md) · [简体中文](README.zh-CN.md)**
 
-仓库分两部分：
+An open-source rhythm gameplay simulator for the custom-chart community — REFLEC BEAT
+悠久のリフレシア reborn on your phone and in your browser. Think AstroDX for maimai, but for
+the six-lane ricochet game: bring your own charts and play them anywhere.
 
-- **模拟核心**（`crates/rbchart`、`crates/rbsim`）：平台无关的谱面模型与 60 Hz 定步长模拟，不读墙钟、
-  不碰设备，同一份输入产生同一份判定日志。目标平台是 Android 10+（API 29）。
-- **网页端预览器**（`crates/rbviewer-*`、`viewer/`）：复用同一份核心，在浏览器里播放谱面并对拍原版
-  街机采样，用来提前暴露渲染与运动问题。默认 AutoPlay，支持谱面拖放、播放条、A–B 循环与调速。
+## What it does
 
-## 仓库结构
+- **Arcade-faithful gameplay** — judgement, scoring, object motion and the versus CPU are
+  reimplemented against the original engine's measured behaviour, verified frame-by-frame
+  against arcade captures.
+- **Your charts, everywhere** — charts use the community JSON format. Import song folders or
+  zip packs right on the device and play immediately.
+- **Touch-native on Android** — nanosecond-resolution touch timing straight into the judgement
+  engine, plus optional dual mode for the two-thumbs-up, two-halves feel.
+- **Web chart previewer** — drop a chart into the browser to inspect its motion and rendering
+  with autoplay, scrubbing, A–B looping and speed control. Try the hosted instance at
+  **<https://recollectbeat.pages.dev>**.
+- **Skinnable** — the original visual layout is recreated from self-drawn assets; drop in your
+  own skin zip and the game re-skins on the spot, no restart required.
+- **Fine-tuned feel** — HI-SPEED adjustable in the original 0.1 steps, judgement-caption size
+  and position sliders, hit-sound families and judgement vocals, per-device audio offset
+  calibration.
 
-| 路径 | 内容 |
+## Get it
+
+- **Android**: grab the APK from the
+  [GitHub releases](https://github.com/ShineBreaker/RecollectBeat/releases) page (Android 10+,
+  API 29). Open 设置 → 导入 to import your chart packs.
+- **Web**: open <https://recollectbeat.pages.dev> — no install, no account.
+
+The game itself ships **no copyrighted game assets**: no original textures, music, or fonts.
+You import your own charts and (optionally) your own skin and sound packs. Everything falls
+back to bundled self-drawn replacements where originals are missing.
+
+## For developers
+
+The same Rust core (`rbsim` simulation core + `rbrender` wgpu pipeline) drives both the
+Android client and the browser previewer, so behaviour is bit-identical across platforms.
+Build instructions, the chart format, the asset contract and the measured arcade-alignment
+evidence live in the docs:
+
+| Doc | Contents |
 |---|---|
-| `crates/rbchart` | 谱面模型、社区 JSON（serde）、校验与展开视图 |
-| `crates/rbsim` | 玩法模拟核心：60 Hz 定步长、装载、运动、判定、计分、对手 |
-| `crates/rbtools` | 开发工具 CLI：`ply2json` / `verify` / `golden` / `batch` / `stats` |
-| `crates/rbviewer-core` | 网页端与原生共用的播放核心：场景提取、布局变换、街机比对 |
-| `crates/rbrender` | 平台无关的 wgpu 渲染管线（WGSL、实例、皮肤 atlas），web 与 Android 共用 |
-| `crates/rbviewer-web` | wasm 绑定与 canvas surface（平台依赖只在 wasm32 下编译） |
-| `viewer/www` | 网页静态资产；`www/pkg/` 为 wasm 构建产物，不入库 |
-| `viewer/scripts` | 本地服务 `serve.py` 与素材导出器 `export_*.py`（只写仓库外） |
-| `viewer/tests` | 浏览器端到端测试与合成谱面 fixture |
-| `viewer/docs` | 网页端复用边界、逐帧对拍方法与长条渲染说明 |
-| `docs/` | 原版技术画像、谱面规范、素材清单 |
+| [AGENTS.md](AGENTS.md) | Repo layout, build & test commands, contribution rules |
+| [docs/tech-profile.md](docs/tech-profile.md) | Technical profile of the original game |
+| [docs/chart-format.md](docs/chart-format.md) | Community JSON chart format specification |
+| [docs/assets.md](docs/assets.md) | Asset inventory, specs and fallback contract |
+| [docs/ui-design.md](docs/ui-design.md) | Player UI design decisions |
+| [viewer/README.md](viewer/README.md) | Web previewer: build, serve, deploy |
+| [viewer/docs/verification.md](viewer/docs/verification.md) | Frame-by-frame arcade verification method |
 
-完整说明见 [viewer/README.md](viewer/README.md)。
+## License
 
-## 构建与测试
-
-环境用 direnv + guix 管理（`.envrc` / `.denv`），进入目录后 `direnv allow` 一次即可。
-
-```sh
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test                                  # 无游戏数据时 real-data 测试自动跳过
-
-# 真数据 golden（数据版本固定，指纹不匹配会显式失败）
-RB_ARCADE_PLY_DIR=/path/to/data/sound/ply2 cargo test
-
-# 网页端
-viewer/scripts/build.sh                     # 需要 wasm32-unknown-unknown 与 wasm-bindgen 0.2.130
-cargo test -p rbviewer-core
-viewer/scripts/dev.sh                       # 构建并启动 http://127.0.0.1:8787/
-```
-
-浏览器端到端测试与逐帧对拍命令见 [viewer/AGENTS.md](viewer/AGENTS.md) 与
-[viewer/docs/verification.md](viewer/docs/verification.md)。
-
-## 数据与版权
-
-仓库**不含**任何原版贴图、曲绘、音频、字体或反编译产物，也不含参考项目 `rbsimulator` 的代码。
-
-网页端需要哪些素材、各自什么规格、缺失时如何降级、如何用自制素材替代，见
-[docs/assets.md](docs/assets.md)。
-
-## 文档
-
-| 文档 | 内容 |
-|---|---|
-| [docs/tech-profile.md](docs/tech-profile.md) | 原版技术画像：程序结构、格式、游玩规则、测量结果、未解问题 |
-| [docs/chart-format.md](docs/chart-format.md) | 谱面规范：社区 JSON 字段、`.ply` 字节布局、校验与全量验证 |
-| [docs/assets.md](docs/assets.md) | 素材清单与自制要求 |
-| [docs/reference-alignment.md](docs/reference-alignment.md) | 与参考项目的行为对齐记录 |
-| [viewer/docs/verification.md](viewer/docs/verification.md) | 与原版街机采样的逐帧对拍方法、统计与结论 |
-| [viewer/docs/reuse.md](viewer/docs/reuse.md) | 网页端与正式 Android 工程的复用边界 |
-| [viewer/docs/hold-rendering.md](viewer/docs/hold-rendering.md) | 长条与开关长条的渲染规则 |
-
-## 许可
-
-代码以 MIT 发布。原版游戏素材的版权归其权利人所有，不在本仓库的分发范围内。
+Code is released under the [MIT license](LICENSE). REFLEC BEAT is a property of KONAMI;
+this is an unofficial fan project with no affiliation, and no Konami assets are distributed
+with it.
