@@ -91,18 +91,23 @@ pkg-config 指到 store 里的 x86-64 副本；治本是把它加进 home profil
 ## 屏幕结构（A2）
 
 `MainActivity` 用密封类 Screen 状态机（Select ↔ Play），不用 Navigation 库。`SelectScreen`：
-扫描 `getExternalFilesDir(null)/songs/` 的曲包（`song.json` 目录，格式见 docs/chart-format.md §2.6），
+扫描应用私有目录 `files/songs/`（`context.filesDir/songs`）的曲包（`song.json` 目录，格式见
+docs/chart-format.md §2.6）。曲库、皮肤、打击音都用私有目录：HyperOS 3 对应用自己的
+`Android/data/<pkg>` 外部目录返回 EACCES，`getExternalFilesDir()` 不可用（见 `SongLibrary.kt` 的
+`songsDir`）。
 Import 走 SAF `OpenDocumentTree` 整树复制（单包或一包一目录的容器）；卡片网格 322:152、详情面板
 752:270，槽位百分比与难度循环语义复刻 `viewer/www/library.mjs`（`cycleBrowseDiff`/`availableDiffs`/
 preferred h,w,m,b,s）。等级数字字形 `main_difas_*_NN` 以 0 起算，Lv.1 取 `_00`，Lv.13 取 `_12`。曲卡和详情面板共用 `levelGlyph`（K187）。
 `PlayScreen(songDir, difficulty)` 参数化；Back 键停止播放并返回。
 
-Waydroid 部署测试曲：`adb push` 在这台 Waydroid 上 `fchown` 必败，用 tar 管道：
-`tar cf - 目录… | adb shell "cd /sdcard/Android/data/…/files/songs && tar xf -"`，之后 chmod -R 777。
+进入曲库的唯一通道是设置 → 导入（SAF 选目录或 zip）；`adb push` 无法写入私有目录，调试构建可用
+`adb shell run-as io.recollectbeat.player` 读写，但 Waydroid 上 `run-as` 的 `setegid` 被拒，只能走 SAF。
 
 ## 已落地的功能面（截至 A3-A5）
 
-- **设置**（`PlayerSettings.kt`）：hi-speed 1.0–3.0 步进 0.1（原版档位，核心校验范围），UI 音效开关；
+- **设置**（`PlayerSettings.kt`）：hi-speed 1.0–3.0 步进 0.1（原版档位，核心校验范围），UI 音效开关，
+  AUTOPLAY（机器全 JUST、不写成绩与 Just Collection，全局设置与 READY 面板同改一项），
+  游玩场地装饰（车道分隔线/外框/判定区染色/入场线，底板保留）；
   SharedPreferences 持久化。音频偏移 ±100ms 已接入 `ClockModel.user_offset_s`
   （正值 = 音符更晚到达），进游玩即应用、改动实时生效；设备延迟本身仍靠锚点，校准语义靠用户手感。
 - **音效**（`SfxPlayer`）：SoundPool 播 Kenney UI 音（`assets/sfx/ui/`）与合成提示音
@@ -147,8 +152,8 @@ adb logcat -s RecollectBeat       # 看到 "presenter ready: Vulkan / … on WxH
 
 ## Waydroid 上的测试曲
 
-A1/A2 之前游玩屏从 `getExternalFilesDir(null)/test/` 读取一个曲包目录（`song.json`、`notes_*.json`、
-`audio.ogg`）。推送：`adb push "<曲包>"/* /sdcard/Android/data/io.recollectbeat.player/files/test/`。
+游玩屏从私有目录 `files/songs/<曲包>` 读取（A1/A2 之前用过 `getExternalFilesDir(null)/test/`，已移除）。
+部署测试曲：设置 → 导入 → 曲包（目录）或曲包（压缩包），任选 SAF 来源；`adb push` 写不进私有目录。
 
 ## 目录
 

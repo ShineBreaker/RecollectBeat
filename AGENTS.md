@@ -3,7 +3,7 @@
 ## 概述
 
 REFLEC BEAT 悠久のリフレシア 的 Android 纯玩法模拟器（对标 AstroDX 之于 maimai）：应用自带皮肤与选曲层，
-玩家导入自制谱；判定、计分、对象运动按原版引擎的行为重写。目标 Android 10+（API 29），先做 1P。
+玩家导入自制谱；判定、计分、对象运动按原版引擎的行为重写。目标 Android 12+（minSdk 31），先做 1P。
 谱面源文件采用自制谱社区的 JSON 格式（与参考项目 `rbsimulator` 的 `fumens/*.json` 对齐），
 仓库内的 `rbtools` 负责把游戏内 `.ply` 无损转换过去。同一 workspace 还带一个网页端预览器
 （`crates/rbviewer-*` + `viewer/`），复用 `rbsim` 在浏览器里验证谱面与渲染。

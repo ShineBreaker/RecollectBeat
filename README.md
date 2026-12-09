@@ -27,8 +27,8 @@ the six-lane ricochet game: bring your own charts and play them anywhere.
 ## Get it
 
 - **Android**: grab the APK from the
-  [GitHub releases](https://github.com/ShineBreaker/RecollectBeat/releases) page (Android 10+,
-  API 29). Open 设置 → 导入 to import your chart packs.
+  [GitHub releases](https://github.com/ShineBreaker/RecollectBeat/releases) page (Android 12+,
+  API 31). Open 设置 → 导入 to import your chart packs.
 - **Web**: open <https://recollectbeat.pages.dev> — no install, no account.
 
 The game itself ships **no copyrighted game assets**: no original textures, music, or fonts.

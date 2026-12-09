@@ -87,8 +87,9 @@ flowchart LR
   arcade-export/           （--full 才有）每 archive 一目录的全量参考转储
 ```
 
-Android 侧同一布局在应用外部目录：
-`/sdcard/Android/data/io.recollectbeat.player/files/skin/`。部署方式：`adb push`。
+Android 侧同一布局在应用私有目录 `files/skin/`（`context.filesDir/skin`）：HyperOS 3 拒绝写应用自己的
+`Android/data/<pkg>` 外部目录（EACCES），`getExternalFilesDir()` 不可用。部署方式：设置 → 导入 →
+皮肤压缩包（SAF），`adb push` 写不进私有目录。
 
 ## 2. 统一导出器 `viewer/scripts/export_assets.py`
 

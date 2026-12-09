@@ -986,7 +986,7 @@ private fun SettingsDialog(
                         onCheckedChange = { onChange(settings.copy(debugMode = it)) },
                     )
                 }
-                SettingsHint("游玩屏显示精确时间轴与快照导出按钮，快照写入外部存储应用目录 debug-dumps/")
+                SettingsHint("游玩屏显示精确时间轴与快照导出按钮，快照写入应用私有目录 files/debug-dumps/")
                 }
 
                 if (page == 2) {

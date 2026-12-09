@@ -21,7 +21,7 @@
 ## 获取
 
 - **Android**：到 [GitHub releases](https://github.com/ShineBreaker/RecollectBeat/releases)
-  下载 APK（Android 10+，API 29）。进 设置 → 导入 导入曲包。
+  下载 APK（Android 12+，API 31）。进 设置 → 导入 导入曲包。
 - **网页**：打开 <https://recollectbeat.pages.dev>，免安装免注册。
 
 游戏本体**不包含任何原版版权素材**：没有原版贴图、曲绘、音频或字体。谱面、皮肤与音效包
