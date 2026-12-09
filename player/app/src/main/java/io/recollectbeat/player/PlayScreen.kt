@@ -886,10 +886,13 @@ private fun JudgementOverlay(
         val h = constraints.maxHeight.toFloat()
         if (w <= 0f || h <= 0f) return@BoxWithConstraints
         // Must mirror the renderer's Fit::WidthFirst (crates/rbviewer-core/src/layout.rs):
-        // width fills exactly, the logical bottom row is flush with the surface bottom.
+        // width fills exactly; vertical slack centres (tall portrait surfaces) while an
+        // overflowing field stays flush with the bottom. Any drift here makes captions float
+        // away from the judgement line — e.g. stale bottom-flush math pushes them below it.
         val scale = w / PLAY_W
         val ox = 0f
-        val oy = h - PLAY_H * scale
+        val panelH = PLAY_H * scale
+        val oy = if (panelH <= h) (h - panelH) * 0.5f else h - panelH
         val density = androidx.compose.ui.platform.LocalDensity.current
         // Base 26 logical px: measured on device, 14 logical renders as ~15px of ink height
         // and reads tiny against the ~370px-tall caption zone (user feedback). The original's
