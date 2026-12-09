@@ -54,6 +54,7 @@ impl Sim {
         let is_type1 = note.kind == Kind::Long;
         let tier = self.tiers[note.chart_side_index()];
         let units = self.player_units(player);
+        let life_before = self.players[player].life;
         let state = &mut self.players[player];
         state.apply(grade, bucket, is_type1, kind.judge_kind(), tier);
         if player == 0 && state.background_threshold_frame.is_none() && state.achievement() >= 0.7 {
@@ -71,6 +72,18 @@ impl Sim {
                     side.score_rolling = true;
                 }
             }
+        }
+        // K211: dual play merges score and gauge into player 0 (a documented
+        // approximation), but the HARD HUD shows each player's own life, so the HP
+        // follows the note's chart half instead.
+        let life_player = if self.runtime.player_side() == 2 {
+            note.chart_side_index()
+        } else {
+            player
+        };
+        if life_player != player {
+            self.players[player].life = life_before;
+            self.players[life_player].life.apply(grade);
         }
         1
     }

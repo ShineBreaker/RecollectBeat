@@ -722,6 +722,26 @@ private fun ReadyPanel(
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.align(Alignment.End),
             )
+            // カラーセレクト: pink / RANDOM / blue orb buttons.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "カラーセレクト",
+                    fontFamily = GameSerif,
+                    color = GameTheme.InkMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f),
+                )
+                ColorOrb("粉", Color(0xFFFF5FA2), settings.playColor == PlayColor.Red) {
+                    onSettings(settings.copy(playColor = PlayColor.Red)); onReload()
+                }
+                ColorOrb("RND", Color(0xFF9A9A9A), settings.playColor == PlayColor.Random) {
+                    onSettings(settings.copy(playColor = PlayColor.Random)); onReload()
+                }
+                ColorOrb("蓝", Color(0xFF53A8FF), settings.playColor == PlayColor.Blue) {
+                    onSettings(settings.copy(playColor = PlayColor.Blue)); onReload()
+                }
+            }
+        }
             // 量表（ゲージ）: 普通模式可选规则，不随难度变化。默认标准 CLEAR GAUGE。
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -748,26 +768,6 @@ private fun ReadyPanel(
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.align(Alignment.End),
             )
-            // カラーセレクト: pink / RANDOM / blue orb buttons.
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "カラーセレクト",
-                    fontFamily = GameSerif,
-                    color = GameTheme.InkMuted,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.weight(1f),
-                )
-                ColorOrb("粉", Color(0xFFFF5FA2), settings.playColor == PlayColor.Red) {
-                    onSettings(settings.copy(playColor = PlayColor.Red)); onReload()
-                }
-                ColorOrb("RND", Color(0xFF9A9A9A), settings.playColor == PlayColor.Random) {
-                    onSettings(settings.copy(playColor = PlayColor.Random)); onReload()
-                }
-                ColorOrb("蓝", Color(0xFF53A8FF), settings.playColor == PlayColor.Blue) {
-                    onSettings(settings.copy(playColor = PlayColor.Blue)); onReload()
-                }
-            }
-        }
         Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
             GameSkinButton(
                 label = "PLAY",

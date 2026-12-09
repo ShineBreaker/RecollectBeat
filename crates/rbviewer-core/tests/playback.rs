@@ -1114,3 +1114,59 @@ fn hard_failure_pins_the_failed_age_and_clears_the_normal_clear() {
     let later = playback.scene().failed_age.unwrap();
     assert!(later >= age, "the shutter age keeps counting");
 }
+
+#[test]
+fn dual_hard_play_drains_both_lives_and_ends_on_the_first_zero() {
+    let note = |id: u16, side: u8, start_ms: i32| rbchart::Note {
+        starttime: start_ms,
+        flytime: 500,
+        id,
+        source: -1,
+        numreflectnotes: 0,
+        reflectnotes: Vec::new(),
+        numalsoreflectednotes: 0,
+        side,
+        istop: 0,
+        kind: 0,
+        lolength: 0,
+        position: 0,
+        isset: 0,
+        magicnumber: 0,
+        param36: 0,
+        chainlastid: -1,
+        chainnextid: -1,
+        chainid: 0,
+        chaindeltatime: 0,
+    };
+    let chart = rbchart::Chart {
+        header: rbchart::HEADER_MAGIC,
+        format_type: rbchart::FORMAT_VERSION_CURRENT,
+        startbpm: 120.0,
+        length: 30_000,
+        numnotes: 60,
+        numbpmchanges: 0,
+        numgeneratednotes: 0,
+        numsopoints: 0,
+        notes: (0..60)
+            .map(|i| note(i, (i % 2) as u8, 1000 + 300 * i32::from(i)))
+            .collect(),
+        bpmchanges: Vec::new(),
+        sopoints: Vec::new(),
+    };
+    let mut playback = Playback::new(
+        chart,
+        Options {
+            player_side: 2,
+            gauge_mode: rbsim::GaugeMode::Hard,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    let end = playback.end_time();
+    playback.advance_to(end * 0.5);
+    let scene = playback.scene();
+    assert!(scene.life[0].current < 1000, "bottom life drains");
+    assert!(scene.life[1].current < 1000, "top life drains");
+    assert!(scene.failed_age.is_some(), "the first zero ends the round");
+    assert!(!playback.game_state().unwrap().normal_clear);
+}

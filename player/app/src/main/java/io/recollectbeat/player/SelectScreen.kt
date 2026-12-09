@@ -785,7 +785,7 @@ private fun SettingsDialog(
                         onCheckedChange = { onChange(settings.copy(dualPlay = it)) },
                     )
                 }
-                SettingsHint("两侧判定线都由触摸判定，HI-SPEED 锁定 1x（原版规则）；分数与槽合并显示")
+                SettingsHint("两侧判定线都由触摸判定，HI-SPEED 锁定 1x（原版规则）；分数与槽合并显示，HARD 的 HP 按谱面半侧分别扣除")
 
                 if (!settings.dualPlay) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

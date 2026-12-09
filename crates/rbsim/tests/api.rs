@@ -1436,3 +1436,35 @@ fn the_hard_life_zero_is_pinned_to_the_step_that_drained_it() {
     }
     assert_eq!(sim.players()[0].failed_frame, pinned, "the first step wins");
 }
+
+#[test]
+fn dual_play_routes_the_hard_life_by_chart_half() {
+    // Every object is local in dual play; score counters merge into player 0, but the
+    // HARD life follows the object's chart half (K211).
+    let notes = (0..40)
+        .map(|i| {
+            note(
+                i,
+                if i % 2 == 0 { 0 } else { 1 },
+                1000 + 400 * i32::from(i),
+                500,
+                0,
+                0,
+                0,
+                0,
+            )
+        })
+        .collect();
+    let runtime = Runtime::build(&chart(notes), 7, 2);
+    let mut sim = Sim::new(runtime, -160, Box::new(OnTimeOpponent));
+    for _ in 0..2000 {
+        sim.step(&[]);
+    }
+    let players = sim.players();
+    assert!(players[0].life.current < 1000, "bottom half drains");
+    assert!(players[1].life.current < 1000, "top half drains");
+    assert_eq!(
+        players[1].counters, [0; 5],
+        "score stays merged into player 0"
+    );
+}

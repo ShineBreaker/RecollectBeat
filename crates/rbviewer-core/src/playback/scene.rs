@@ -200,9 +200,17 @@ impl Playback {
             clear_display: players.map_or(0, |p| p[0].clear_display),
             gauge_mode: self.options.gauge_mode,
             life: players.map_or([Life::default(); 2], |p| [p[0].life, p[1].life]),
+            // Single play fails on the local life only; dual play is one round for both
+            // players, so the first zero ends it (K211).
             failed_age: players
                 .filter(|_| self.options.gauge_mode.is_hard())
-                .and_then(|p| p[0].failed_frame)
+                .and_then(|p| {
+                    if self.options.player_side == 2 {
+                        p.iter().filter_map(|side| side.failed_frame).min()
+                    } else {
+                        p[0].failed_frame
+                    }
+                })
                 .map(|failed| frame - failed),
             judge_counts: players.map_or([0; 5], |p| p[0].counters),
             achievement_tenths: players
