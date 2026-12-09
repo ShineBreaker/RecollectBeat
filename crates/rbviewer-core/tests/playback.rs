@@ -1143,12 +1143,12 @@ fn dual_hard_play_drains_both_lives_and_ends_on_the_first_zero() {
         format_type: rbchart::FORMAT_VERSION_CURRENT,
         startbpm: 120.0,
         length: 30_000,
-        numnotes: 60,
+        numnotes: 80,
         numbpmchanges: 0,
         numgeneratednotes: 0,
         numsopoints: 0,
-        notes: (0..60)
-            .map(|i| note(i, (i % 2) as u8, 1000 + 300 * i32::from(i)))
+        notes: (0..80)
+            .map(|i| note(i, (i % 2) as u8, 1000 + 250 * i32::from(i)))
             .collect(),
         bpmchanges: Vec::new(),
         sopoints: Vec::new(),

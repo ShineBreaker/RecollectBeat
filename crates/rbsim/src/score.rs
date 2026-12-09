@@ -117,30 +117,30 @@ impl GaugeMode {
 pub struct Life {
     /// `+0x20`/`+0x24`: current life, 0..=max.
     pub current: i32,
-    /// `+0x48`/`+0x4c`: maximum life. The observed HARD HUD ran 100 (`YOUR HP 15` with a
-    /// 15% bar; K211).
+    /// `+0x48`/`+0x4c`: maximum life. The reference HARD HUD ran 130 (K211).
     pub max: i32,
 }
 
 impl Default for Life {
     fn default() -> Self {
         Self {
-            current: 1000,
-            max: 1000,
+            current: 1300,
+            max: 1300,
         }
     }
 }
 
 impl Life {
     /// 0x10154d40 on the +0x20 channel: JUST +1.0, GOOD -2 * `stage+0x694`, MISS -5 *
-    /// `stage+0x694`, KEEP/GREAT unchanged. Both damage multipliers default to 0.9
-    /// (0x1007ffd0), i.e. 1.8 and 4.5. 0x100ec0b0 can raise them per play; the observed
-    /// normal HARD HUD used the defaults.
+    /// `stage+0x694`, KEEP/GREAT unchanged. The multiplier defaults to 1.0 (0x1007ffd0,
+    /// live-verified on a normal stage), i.e. 2.0 and 5.0; 0x100ec0b0 can retune it per
+    /// play. The 130-point maximum is the value the reference HARD HUD implies: 23 MISS *
+    /// 5.0 + 15 = 130 with no hits in its judge row.
     pub(crate) fn apply(&mut self, grade: Grade) {
         let delta = match grade {
             Grade::Just => 10,
-            Grade::Good => -18,
-            Grade::Miss => -45,
+            Grade::Good => -20,
+            Grade::Miss => -50,
             Grade::Great | Grade::Keep => 0,
         };
         self.current = (self.current + delta).clamp(0, self.max.max(0));
@@ -409,18 +409,21 @@ mod tests {
         assert_eq!(
             p.life,
             Life {
-                current: 1000,
-                max: 1000
+                current: 1300,
+                max: 1300
             }
         );
         p.apply(Grade::Just, 4, false, JudgementKind::Hit, 0);
-        assert_eq!(p.life.current, 1000, "a JUST at full life clamps");
+        assert_eq!(p.life.current, 1300, "a JUST at full life clamps");
         p.apply(Grade::Great, 3, false, JudgementKind::Hit, 0);
         p.apply(Grade::Good, 2, false, JudgementKind::Hit, 0);
-        assert_eq!(p.life.current, 982);
+        assert_eq!(
+            p.life.current, 1280,
+            "GOOD costs 2.0 with the 1.0 multiplier"
+        );
         p.apply(Grade::Miss, 0, false, JudgementKind::Hit, 0);
-        assert_eq!(p.life.current, 937);
-        assert_eq!(p.life.display(), 94);
+        assert_eq!(p.life.current, 1230, "MISS costs 5.0");
+        assert_eq!(p.life.display(), 123);
         for _ in 0..40 {
             p.apply(Grade::Miss, 0, false, JudgementKind::Hit, 0);
         }
@@ -434,26 +437,26 @@ mod tests {
         let mut p = PlayerState::default();
         p.apply(Grade::Miss, 0, true, JudgementKind::Tick, 0);
         assert_eq!(p.gauge, 0, "the Just Reflec gauge ignores hold ticks");
-        assert_eq!(p.life.current, 955, "HP takes the miss");
+        assert_eq!(p.life.current, 1250, "HP takes the miss");
     }
 
     #[test]
     fn danger_and_red_digits_follow_the_arcade_thresholds() {
-        let life = |current| Life { current, max: 1000 };
-        assert!(!life(301).danger());
-        assert!(life(300).danger());
+        let life = |current| Life { current, max: 1300 };
+        assert!(!life(391).danger());
+        assert!(life(390).danger());
         assert!(life(0).danger());
-        assert!(!life(334).low());
-        assert!(life(333).low());
+        assert!(!life(434).low());
+        assert!(life(433).low());
         assert_eq!(life(955).display(), 96);
         assert_eq!(life(950).display(), 95);
         assert!(
             (Life {
-                current: 15,
-                max: 1000
+                current: 150,
+                max: 1300
             }
             .fraction()
-                - 0.015)
+                - 150.0 / 1300.0)
                 .abs()
                 < 1e-6
         );

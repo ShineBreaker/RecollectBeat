@@ -499,6 +499,6 @@ fn hard_gauge_is_a_play_option_and_misses_drain_the_local_life() {
         assert!(life <= previous, "HP never rises without local hits");
         previous = life;
     }
-    assert!(previous < 1000, "unplayed local notes cost HP");
+    assert!(previous < 1300, "unplayed local notes cost HP");
     let _ = std::fs::remove_dir_all(dir);
 }
