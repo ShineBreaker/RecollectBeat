@@ -23,3 +23,8 @@ __pycache__/
 *.log
 .wrangler/
 __pycache__/
+
+# Release signing material (keys live outside the repo)
+*.jks
+*.keystore
+keystore.properties

@@ -1,7 +1,30 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
 }
+
+/** Release signing key. The keystore never enters the repo: local builds read
+ *  `$RB_KEYSTORE_PROPS` (default `~/.config/recollectbeat/keystore.properties`), and CI
+ *  restores the key from secrets and exports the same values as environment variables. */
+val signingProps = Properties().apply {
+    val path = System.getenv("RB_KEYSTORE_PROPS")
+        ?: "${System.getProperty("user.home")}/.config/recollectbeat/keystore.properties"
+    val file = file(path)
+    if (file.isFile) file.inputStream().use { load(it) }
+}
+
+fun signingValue(prop: String, env: String): String? =
+    System.getenv(env) ?: signingProps.getProperty(prop)
+
+val releaseStoreFile = signingValue("storeFile", "RB_KEYSTORE_PATH")?.let { file(it) }
+val releaseStorePassword = signingValue("storePassword", "RB_KEYSTORE_PASSWORD")
+val releaseKeyAlias = signingValue("keyAlias", "RB_KEY_ALIAS")
+val releaseKeyPassword = signingValue("keyPassword", "RB_KEY_PASSWORD")
+val releaseKeyReady =
+    releaseStoreFile?.isFile == true && !releaseStorePassword.isNullOrEmpty() &&
+        !releaseKeyAlias.isNullOrEmpty()
 
 android {
     namespace = "io.recollectbeat.player"
@@ -36,9 +59,23 @@ android {
         ignoreAssetsPattern = "sprites:pack.py:preview.png:__pycache__"
     }
 
+    signingConfigs {
+        if (releaseKeyReady) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword ?: releaseStorePassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            // Without a key the variant stays unsigned, so a fork can still build locally;
+            // the release workflow rejects an unsigned APK before publishing it.
+            signingConfig = signingConfigs.findByName("release")
         }
         debug {
             isMinifyEnabled = false

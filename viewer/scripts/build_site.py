@@ -34,6 +34,7 @@ DEPLOY = REPO / "viewer" / "deploy"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from config import (  # noqa: E402
+    animation_files,
     data_root,
     fumens_root,
     library_manifest,
