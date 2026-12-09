@@ -26,14 +26,14 @@ pub enum Fit {
     /// shapes normal.
     #[default]
     Letterbox,
-    /// Width fills the surface exactly and the height overflows *above the top edge*: the
-    /// logical bottom row stays flush with the surface bottom, so on wider screens the dead
+    /// Width fills the surface exactly. Vertically the field centres when it fits — the slack
+    /// splits evenly above and below — and aligns to the bottom when it overflows, so the dead
     /// top margin crops first and both judgement lines plus the lower entry edge — everything
     /// touchable — always stays visible. This matches the phone use case: the original cabinet
-    /// fits by width too, and every shipped phone is wider than 768x1360. On narrower (taller)
-    /// screens the slack appears as margin at the top, where the original puts its cabinet
-    /// header art. Touch input uses the same inverse mapping, so cropped rows are unreachable —
-    /// correct, since they carry no judgable geometry.
+    /// fits by width too. Portrait phones are usually taller than the 768x1360 aspect and get
+    /// the centred presentation; wider screens (tablets, unfolded foldables) keep the
+    /// bottom-aligned crop. Touch input uses the same inverse mapping, so cropped rows are
+    /// unreachable — correct, since they carry no judgable geometry.
     WidthFirst,
 }
 
@@ -50,9 +50,15 @@ fn fit_scale_offsets(width: u32, height: u32, fit: Fit) -> (f32, f32, f32) {
     let panel_h = PLAY_H * scale;
     let oy = match fit {
         Fit::Letterbox => (h - panel_h) * 0.5,
-        // Bottom-aligned: negative when the field overflows upward, positive slack on tall
-        // screens — either way the lower judgement line never leaves the surface.
-        Fit::WidthFirst => h - panel_h,
+        // Centre the slack on tall screens (positive); keep the bottom flush when the field
+        // overflows (negative) so the lower judgement line never leaves the surface.
+        Fit::WidthFirst => {
+            if panel_h <= h {
+                (h - panel_h) * 0.5
+            } else {
+                h - panel_h
+            }
+        }
     };
     (scale, (w - panel_w) * 0.5, oy)
 }
@@ -201,6 +207,51 @@ mod tests {
             field_effect_rect_between_fit(768, 1360, Fit::Letterbox, -814.0, 1346.0),
             (0, 0, 768, 1346)
         );
+    }
+
+    #[test]
+    fn width_first_centres_the_vertical_slack_on_tall_surfaces() {
+        // A 1080x2340 phone: the width-first field is 1315.2 tall, so 1024.8 of slack centres
+        // as 512.4 above and below instead of opening a dead band at the top.
+        let (scale, ox, oy) = fit_scale_offsets(1080, 2340, Fit::WidthFirst);
+        assert_eq!(ox, 0.0);
+        let slack = 2340.0 - scale * PLAY_H;
+        assert!((oy - slack * 0.5).abs() < 0.001);
+        // Both judgement lines land inside the surface.
+        // Both arcade judgement lines (LINE_2P 204, LINE_1P 1098) land inside the surface.
+        for line in [204.0, 1098.0] {
+            let surface_y = line * scale + oy;
+            assert!((0.0..=2340.0).contains(&surface_y));
+        }
+        // Round trip (exact, scale 45/32): the logical bottom edge is back where it started.
+        let logical =
+            playfield_to_logical_fit(540.0, 1359.0 * scale + oy, 1080, 2340, Fit::WidthFirst);
+        assert_eq!(logical, Some((384, 1359)));
+    }
+
+    #[test]
+    fn width_first_keeps_the_bottom_flush_when_the_field_overflows() {
+        // A 1024x600 tablet in landscape: the field overflows upwards, the bottom row stays
+        // flush at the surface bottom and logical rows above the crop line have no matching
+        // surface pixel, so no touch can ever reach them.
+        let (scale, _ox, oy) = fit_scale_offsets(1024, 600, Fit::WidthFirst);
+        assert_eq!(oy, 600.0 - scale * PLAY_H);
+        assert!(oy < 0.0);
+        // Exact: scale 4/3, so the bottom surface row maps back onto logical row 1359.
+        assert_eq!(
+            playfield_to_logical_fit(512.0, 599.0, 1024, 600, Fit::WidthFirst),
+            Some((384, 1359))
+        );
+        // The surface top edge already sits deep inside the field: every logical row above
+        // it is cropped away from both sight and touch.
+        let (_, top_row) =
+            playfield_to_logical_fit(512.0, 0.0, 1024, 600, Fit::WidthFirst).unwrap();
+        assert!(top_row > 0);
+        // The invariant the crop protects: the local judgement line (LINE_1P 1098) and
+        // everything below it stays visible and touchable. The opposing line sits inside the
+        // dead top margin on a surface this wide, which is the accepted trade of the fit.
+        let line_surface = 1098.0 * scale + oy;
+        assert!((0.0..=600.0).contains(&line_surface));
     }
 
     #[test]

@@ -384,8 +384,10 @@ impl Presenter {
         let surface = unsafe { window_surface(&instance, &window) }?;
         let mut renderer =
             Renderer::new(&instance, surface, width, height).map_err(|e| e.to_string())?;
-        // Phones are always wider than the 768x1360 field aspect: width-first fit keeps the
-        // judgement lines at their measured positions and crops only dead margin.
+        // Width-first fit centres the field when vertical slack remains (typical portrait
+        // phones) and falls back to a bottom-aligned crop when the field overflows, so the
+        // local judgement line is never cut off in either case. Touch conversion in
+        // session.rs uses the same inverse mapping.
         renderer.set_fit(rbviewer_core::layout::Fit::WidthFirst);
         info!(
             "presenter ready: {} on {}x{}",
