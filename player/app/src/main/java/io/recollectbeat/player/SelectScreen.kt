@@ -603,7 +603,25 @@ fun SelectScreen(
                 val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
                 BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 12.dp).clipToBounds()) {
                     val (columnPitch, rowPitch) = MenuMovies.cardPitch
-                    val cardScale = minOf(maxWidth / 744f, maxHeight / (160f + 2 * rowPitch))
+                    // Width sets the card density exactly as before (720dp of usable width is
+                    // the reference 3x248 layout); the row count adapts to the leftover height
+                    // instead of being hardwired to 3. When even the minimum row count
+                    // overflows, the cards squash vertically rather than crop.
+                    val cardScale = maxWidth / 744f
+                    val paddingY = cardScale * 8f
+                    val freeH = (maxHeight - paddingY).value.coerceAtLeast(0f)
+                    val scale = cardScale.value
+                    val idealRowH = scale * rowPitch
+                    val rowGap = scale * (rowPitch - 152f)
+                    val maxRows = maxOf(1, ((freeH + rowGap) / idealRowH).toInt().coerceAtLeast(1))
+                    var rows = maxRows
+                    var cardHf = scale * 152f
+                    while (rows > 1 && rows * cardHf + (rows - 1) * rowGap > freeH) {
+                        rows -= 1
+                    }
+                    if (rows * cardHf + (rows - 1) * rowGap > freeH) {
+                        cardHf = maxOf((freeH - (rows - 1) * rowGap) / rows, 1f)
+                    }
                     val width = cardScale * 322
                     val columnGap = cardScale * (columnPitch - 322f)
                     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -613,11 +631,11 @@ fun SelectScreen(
                     if (MenuMovies.cardMovies.any { it }) CardMovie(-1, false, cardOrigin, Modifier.requiredSize(1.dp))
                     CardSelectionFrame(gridState, browseSong?.dir?.absolutePath, cardOrigin)
                     LazyHorizontalGrid(
-                        rows = GridCells.Fixed(3),
+                        rows = GridCells.Fixed(rows),
                         state = gridState,
                         flingBehavior = fling,
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(top = cardScale * 2, bottom = cardScale * 6),
-                        modifier = Modifier.fillMaxWidth().height(cardScale * (160f + 2 * rowPitch)),
+                        modifier = Modifier.fillMaxWidth().height((rows * cardHf + (rows - 1) * rowGap).dp + paddingY),
                         horizontalArrangement = Arrangement.spacedBy(columnGap),
                         verticalArrangement = Arrangement.spacedBy(cardScale * (rowPitch - 152f)),
                     ) {
@@ -641,7 +659,7 @@ fun SelectScreen(
                                         }
                                     }
                                 },
-                                modifier = Modifier.width(width),
+                                modifier = Modifier.width(width).height(cardHf.dp),
                             )
                         }
                     }
