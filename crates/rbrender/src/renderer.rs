@@ -947,8 +947,8 @@ impl Renderer {
                         clips.danger_bands(instances, skin, tick, alpha, self.surface_srgb);
                     }
                 }
-                if effect_alpha > 0.0 {
-                    clips.sprite(
+                if effect_alpha > 0.0
+                    && !clips.sprite(
                         instances,
                         crate::animation::Role::DangerEff,
                         (PLAY_W / 2.0, PLAY_H / 2.0),
@@ -956,7 +956,9 @@ impl Renderer {
                         1.0,
                         0.0,
                         effect_alpha,
-                    );
+                    )
+                {
+                    clips.danger_wash(instances, effect_alpha, self.surface_srgb);
                 }
             }
             let pulse = scene.map_or(1.0, |s| s.beat_pulse);

@@ -584,6 +584,36 @@ impl NoteClips<'_> {
         );
     }
 
+    /// Builtin `danger_eff` stand-in: a red wash and the two band highlights. Used only
+    /// when the skin has no `danger_eff` movie; the authored layer provides its own pulse.
+    pub fn danger_wash(self, out: &mut Vec<Instance>, alpha: f32, srgb: bool) {
+        if alpha <= 0.0 {
+            return;
+        }
+        push_rect(
+            out,
+            384.0,
+            680.0,
+            768.0,
+            1360.0,
+            0.0,
+            [0.55, 0.06, 0.04, 0.05 * alpha],
+            srgb,
+        );
+        for band in [126.0, 1176.0] {
+            push_rect(
+                out,
+                384.0,
+                band,
+                768.0,
+                64.0,
+                0.0,
+                [0.9, 0.1, 0.06, 0.18 * alpha],
+                srgb,
+            );
+        }
+    }
+
     /// Builtin DANGER bands, used when the skin has no `gmparts/danger` movie.
     ///
     /// The authored scene scrolls one 304x52 `danger_font` cutout from x=780 to
@@ -1042,6 +1072,24 @@ mod tests {
         assert!(out
             .iter()
             .any(|part| part.center == [384.0, 651.0] && part.half == [50.0, 7.0]));
+    }
+
+    #[test]
+    fn the_builtin_danger_effect_washes_the_field_and_both_bands() {
+        let mut out = Vec::new();
+        NoteClips(None).danger_wash(&mut out, 1.0, false);
+        assert_eq!(out.len(), 3);
+        assert_eq!(out[0].center, [384.0, 680.0]);
+        assert_eq!(out[0].half, [384.0, 680.0]);
+        assert!((out[0].color[3] - 0.05).abs() < 1e-6);
+        for (band, part) in [126.0, 1176.0].into_iter().zip(&out[1..]) {
+            assert_eq!(part.center, [384.0, band]);
+            assert_eq!(part.half, [384.0, 32.0]);
+            assert!((part.color[3] - 0.18).abs() < 1e-6);
+        }
+        out.clear();
+        NoteClips(None).danger_wash(&mut out, 0.0, false);
+        assert!(out.is_empty(), "no wash while the layer is hidden");
     }
 
     #[test]
