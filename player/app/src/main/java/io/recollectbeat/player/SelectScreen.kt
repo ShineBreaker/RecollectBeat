@@ -47,7 +47,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -118,6 +120,34 @@ private object UiBitmaps {
 internal fun uiBitmap(name: String, archive: String? = null): ImageBitmap? {
     val context = LocalContext.current
     return remember(name, archive, UiBitmaps.revision) { UiBitmaps.load(context, name, archive) }
+}
+
+/** Import pipeline state shared by the settings import page. Kept outside composition so a
+ *  running import survives closing and reopening the dialog; `version` bumps on every
+ *  completion and keys the inventory recount. */
+private object ImportCenter {
+    val running = mutableStateMapOf<String, Boolean>()
+    val results = mutableStateMapOf<String, String>()
+    var version by mutableIntStateOf(0)
+        private set
+
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main)
+
+    /** Serial per key: a second pick for the same kind while one runs is dropped. */
+    fun start(key: String, work: () -> String, onDone: (String) -> Unit = {}) {
+        if (running[key] == true) return
+        running[key] = true
+        scope.launch {
+            val text = withContext(Dispatchers.IO) {
+                runCatching(work).getOrElse { "失败：${it.message ?: it.javaClass.simpleName}" }
+            }
+            running[key] = false
+            results[key] = text
+            Log.i(TAG, "import $key: $text")
+            version++
+            onDone(text)
+        }
+    }
 }
 
 /** Look up only the supplied poses. A skin can override any subset of a bundled flipbook. */
@@ -331,8 +361,6 @@ fun SelectScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var songs by remember { mutableStateOf<List<SongEntry>?>(null) }
-    var importLog by remember { mutableStateOf<String?>(null) }
-    var importing by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var sortMode by androidx.compose.runtime.saveable.rememberSaveable {
@@ -356,72 +384,6 @@ fun SelectScreen(
         }
     }
 
-    // Both importers feed the same progress + log path.
-    fun runImport(work: () -> ImportResult) {
-        importing = true
-        scope.launch {
-            val result = withContext(Dispatchers.IO) { work() }
-            importing = false
-            importLog = buildString {
-                append("${result.songs} songs, ${result.files} files")
-                if (result.errors.isNotEmpty()) {
-                    append(" — errors: ${result.errors.take(3).joinToString()}")
-                }
-            }
-            Log.i(TAG, "import: $importLog")
-            rescan()
-        }
-    }
-
-    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) runImport { importTree(context, uri, songsDir(context)) }
-    }
-    // Release packs ship as zip; the picker accepts any file so vendors that report
-    // application/octet-stream still show up.
-    val zipImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) runImport { importZip(context, uri, songsDir(context)) }
-    }
-    var importMenu by remember { mutableStateOf(false) }
-    val sfxImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            importing = true
-            scope.launch {
-                val result = withContext(Dispatchers.IO) {
-                    importSfxZip(context, uri, sfxDir(context))
-                }
-                importing = false
-                importLog = buildString {
-                    append("sfx: ${result.files} files")
-                    if (result.errors.isNotEmpty()) {
-                        append(" — errors: ${result.errors.take(3).joinToString()}")
-                    }
-                }
-                Log.i(TAG, "sfx import: $importLog")
-            }
-        }
-    }
-    val skinImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            importing = true
-            scope.launch {
-                val result = withContext(Dispatchers.IO) {
-                    importSkinZip(context, uri, skinDir(context))
-                }
-                // Atlases live in native memory; reload so the new skin applies without a restart.
-                val skinLog = withContext(Dispatchers.IO) { installSkin(context) }
-                importing = false
-                importLog = buildString {
-                    append("skin: ${result.files} files, $skinLog")
-                    if (result.errors.isNotEmpty()) {
-                        append(" — errors: ${result.errors.take(3).joinToString()}")
-                    }
-                }
-                Log.i(TAG, "skin import: $importLog")
-                // Chrome bitmaps are cached per name; drop them so the next frame reloads.
-                UiBitmaps.clear()
-            }
-        }
-    }
 
     androidx.compose.runtime.LaunchedEffect(Unit) { rescan() }
 
@@ -482,44 +444,6 @@ fun SelectScreen(
                 color = GameTheme.GoldBright,
                 modifier = Modifier.weight(1f),
             )
-            if (importing) {
-                CircularProgressIndicator(Modifier.height(20.dp).width(20.dp), strokeWidth = 2.dp)
-            }
-            Box {
-                TextButton(
-                    onClick = { sfx?.play("open"); importMenu = true },
-                    enabled = !importing,
-                ) {
-                    Text(if (importing) "Importing…" else "Import", color = GameTheme.Gold, fontFamily = GameSerif)
-                }
-                DropdownMenu(expanded = importMenu, onDismissRequest = { importMenu = false }) {
-                    DropdownMenuItem(
-                        text = { Text("从目录导入", fontFamily = GameSerif) },
-                        onClick = { importMenu = false; importer.launch(null) },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("从压缩包导入", fontFamily = GameSerif) },
-                        onClick = {
-                            importMenu = false
-                            zipImporter.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("导入皮肤压缩包", fontFamily = GameSerif) },
-                        onClick = {
-                            importMenu = false
-                            skinImporter.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("导入音效压缩包", fontFamily = GameSerif) },
-                        onClick = {
-                            importMenu = false
-                            sfxImporter.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
-                        },
-                    )
-                }
-            }
             TextButton(onClick = { sfx?.play("open"); showSettings = true }) {
                 Text("设置", color = GameTheme.Gold, fontFamily = GameSerif)
             }
@@ -558,13 +482,6 @@ fun SelectScreen(
             )
         }
         OrnamentDivider(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-        importLog?.let {
-            Text(
-                it,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
-        }
 
         when {
             songs == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -672,6 +589,7 @@ fun SelectScreen(
         SettingsDialog(
             settings = settings,
             onChange = onSettings,
+            onLibraryChanged = { rescan() },
             onDismiss = { sfx?.play("close"); showSettings = false },
         )
     }
@@ -752,6 +670,7 @@ private fun <T> SelectMenuButton(
 private fun SettingsDialog(
     settings: PlayerSettings,
     onChange: (PlayerSettings) -> Unit,
+    onLibraryChanged: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
@@ -783,7 +702,7 @@ private fun SettingsDialog(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    listOf(1 to "表示", 2 to "音效", 3 to "判定").forEach { (index, label) ->
+                    listOf(1 to "表示", 2 to "音效", 3 to "判定", 4 to "导入").forEach { (index, label) ->
                         SettingChoice(
                             label = label,
                             selected = page == index,
@@ -1159,6 +1078,116 @@ private fun SettingsDialog(
                 )
                 SettingsHint("先用默认 0；游玩中如果总感觉早/晚，再回到这里微调。")
                 }
+
+                if (page == 4) {
+                SettingsGroup("导入")
+
+                val zipMime = arrayOf("application/zip", "application/octet-stream", "*/*")
+                fun errSuffix(errors: List<String>) =
+                    if (errors.isEmpty()) "" else " — 错误：${errors.take(2).joinToString()}"
+
+                // Inventory recounts whenever an import finishes anywhere in this session.
+                val inventory = androidx.compose.runtime.produceState(
+                    initialValue = "统计中…",
+                    ImportCenter.version,
+                ) {
+                    value = withContext(Dispatchers.IO) {
+                        val songCount = scanLibrary(songsDir(context)).size
+                        val skinCount = skinDir(context).walk().count { it.isFile }
+                        val hitRoot = File(sfxDir(context), "hit")
+                        val hitCount = hitRoot.listFiles()?.size ?: 0
+                        "曲库 $songCount 首 · 皮肤文件 $skinCount · 打击音效家族 $hitCount"
+                    }
+                }
+                Text(
+                    inventory.value,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = GameTheme.InkMuted,
+                )
+
+                val treeImporter = rememberLauncherForActivityResult(
+                    ActivityResultContracts.OpenDocumentTree(),
+                ) { uri ->
+                    if (uri != null) {
+                        ImportCenter.start(
+                            "songsDir",
+                            work = {
+                                val r = importTree(context, uri, songsDir(context))
+                                "${r.songs} 首 / ${r.files} 个文件" + errSuffix(r.errors)
+                            },
+                            onDone = { onLibraryChanged() },
+                        )
+                    }
+                }
+                val zipSongImporter = rememberLauncherForActivityResult(
+                    ActivityResultContracts.OpenDocument(),
+                ) { uri ->
+                    if (uri != null) {
+                        ImportCenter.start(
+                            "songsZip",
+                            work = {
+                                val r = importZip(context, uri, songsDir(context))
+                                "${r.songs} 首 / ${r.files} 个文件" + errSuffix(r.errors)
+                            },
+                            onDone = { onLibraryChanged() },
+                        )
+                    }
+                }
+                val skinZipImporter = rememberLauncherForActivityResult(
+                    ActivityResultContracts.OpenDocument(),
+                ) { uri ->
+                    if (uri != null) {
+                        ImportCenter.start(
+                            "skin",
+                            work = {
+                                val r = importSkinZip(context, uri, skinDir(context))
+                                // Atlases live in native memory; reload so the skin applies
+                                // without a restart, then drop the cached chrome bitmaps.
+                                val log = installSkin(context)
+                                UiBitmaps.clear()
+                                "${r.files} 个文件，$log" + errSuffix(r.errors)
+                            },
+                        )
+                    }
+                }
+                val sfxZipImporter = rememberLauncherForActivityResult(
+                    ActivityResultContracts.OpenDocument(),
+                ) { uri ->
+                    if (uri != null) {
+                        ImportCenter.start(
+                            "sfx",
+                            work = {
+                                val r = importSfxZip(context, uri, sfxDir(context))
+                                "${r.files} 个文件" + errSuffix(r.errors)
+                            },
+                        )
+                    }
+                }
+
+                @Composable
+                fun importRow(key: String, title: String, action: () -> Unit) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        SettingsLabel(title, Modifier.weight(1f))
+                        if (ImportCenter.running[key] == true) {
+                            CircularProgressIndicator(
+                                Modifier.height(18.dp).width(18.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            TextButton(onClick = action) {
+                                Text("选择文件", color = GameTheme.Gold, fontFamily = GameSerif)
+                            }
+                        }
+                    }
+                    SettingsHint(ImportCenter.results[key] ?: "尚未导入")
+                }
+
+                importRow("songsDir", "曲包（目录）") { treeImporter.launch(null) }
+                importRow("songsZip", "曲包（压缩包）") { zipSongImporter.launch(zipMime) }
+                importRow("skin", "皮肤压缩包") { skinZipImporter.launch(zipMime) }
+                importRow("sfx", "音效压缩包") { sfxZipImporter.launch(zipMime) }
+                SettingsHint("曲包是含 song.json 的歌曲目录或其集合；导入会覆盖同名文件，重复导入即更新。")
+                }
             }
         },
     )
@@ -1241,7 +1270,7 @@ private fun EmptyLibrary() {
         )
         OrnamentDivider(Modifier.padding(horizontal = 60.dp))
         Text(
-            "点右上角 Import 导入曲包：可选一个含 song.json 的目录，或一个 zip 压缩包。",
+            "打开 设置 → 导入 导入曲包：可选一个含 song.json 的目录，或一个 zip 压缩包。",
             style = MaterialTheme.typography.bodyMedium,
             color = GameTheme.InkMuted,
         )
