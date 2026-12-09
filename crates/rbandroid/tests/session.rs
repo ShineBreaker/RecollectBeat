@@ -500,11 +500,16 @@ fn write_long_song_dir(tag: &str) -> PathBuf {
 fn a_hard_failure_ends_the_session_after_the_shutter() {
     let dir = write_long_song_dir("gauge-fail");
     let loaded = song::load_dir(&dir, "m").unwrap();
-    let mut session =
-        Session::with_audio_gauge(loaded, 0, 1.0, rbsim::GaugeMode::Hard, true, 30, |_| {
-            Box::new(SilentSink::new(48_000))
-        })
-        .unwrap();
+    let mut session = Session::with_audio_gauge(
+        loaded,
+        0,
+        1.0,
+        rbsim::GaugeMode::Hard,
+        true,
+        30,
+        |_| Box::new(SilentSink::new(48_000)),
+    )
+    .unwrap();
     session.play(0);
     let mut step = 0u128;
     while session.phase() != Phase::Ended && step < 3000 {
@@ -527,11 +532,16 @@ fn a_hard_failure_ends_the_session_after_the_shutter() {
 fn hard_gauge_is_a_play_option_and_misses_drain_the_local_life() {
     let dir = write_song_dir("gauge-hard");
     let loaded = song::load_dir(&dir, "m").unwrap();
-    let mut session =
-        Session::with_audio_gauge(loaded, 0, 1.0, rbsim::GaugeMode::Hard, true, 30, |_| {
-            Box::new(SilentSink::new(48_000))
-        })
-        .unwrap();
+    let mut session = Session::with_audio_gauge(
+        loaded,
+        0,
+        1.0,
+        rbsim::GaugeMode::Hard,
+        true,
+        30,
+        |_| Box::new(SilentSink::new(48_000)),
+    )
+    .unwrap();
     let debug: serde_json::Value = serde_json::from_str(&session.debug_json()).unwrap();
     assert_eq!(debug["gauge"], "hard");
     assert_eq!(session.scene().gauge_mode, rbsim::GaugeMode::Hard);
@@ -546,3 +556,4 @@ fn hard_gauge_is_a_play_option_and_misses_drain_the_local_life() {
     assert!(previous < 1300, "unplayed local notes cost HP");
     let _ = std::fs::remove_dir_all(dir);
 }
+

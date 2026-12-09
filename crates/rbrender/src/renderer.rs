@@ -261,6 +261,9 @@ pub struct Renderer {
     background_style: u32,
     frame_style: u32,
     lane_guide: bool,
+    /// Procedural playfield decor (lane dividers, outer border, hit-zone tint, entry
+    /// lines); the base panel stays because it is the background itself, not decor.
+    playfield_decor: bool,
     fit: Fit,
     /// X positions of the judgement-point rings on the auxiliary line. BASIC/MEDIUM use the
     /// two outer slots, HARD/WHITE HARD all three (measured on the original, docs/ui-design.md);
@@ -540,6 +543,7 @@ impl Renderer {
             background_style: 0,
             frame_style: 0,
             lane_guide: true,
+            playfield_decor: true,
             fit: Fit::default(),
             ring_xs: vec![128.0, 384.0, 640.0],
             half_red: (false, true),
@@ -617,6 +621,10 @@ impl Renderer {
 
     pub fn set_lane_guide(&mut self, enabled: bool) {
         self.lane_guide = enabled;
+    }
+
+    pub fn set_playfield_decor(&mut self, enabled: bool) {
+        self.playfield_decor = enabled;
     }
 
     /// Player caption scale and fraction from the line towards the ring. The
@@ -859,6 +867,7 @@ impl Renderer {
                 geo,
                 self.surface_srgb,
                 skin.is_some(),
+                self.playfield_decor,
                 background,
             );
             instances.extend_from_slice(self.background_cache.instances());

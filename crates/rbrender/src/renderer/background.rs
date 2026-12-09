@@ -94,12 +94,15 @@ pub(super) fn draw_judge_line(
     }
 }
 
+/// Procedural playfield decor: lane dividers, the outer border, the hit-zone tint and the
+/// entry lines. The base panel is not decor — hiding it would leave a hole.
 pub(super) fn build_background(
     out: &mut Vec<Instance>,
     show_opponent: bool,
     geo: SceneGeo,
     surface_srgb: bool,
     skin_enabled: bool,
+    decor: bool,
 ) {
     // Every gameplay line comes from the scene's HI-SPEED geometry: the in-field lines are the
     // fixed arcade constants at every factor, only the entry bands recede with the speed.
@@ -119,36 +122,38 @@ pub(super) fn build_background(
         surface_srgb,
     );
 
-    // Lane guides: seven 96 px lanes from x=96 to x=672.
-    for k in 0..=7 {
-        let x = 96.0 + 96.0 * k as f32;
-        push_rect(
-            out,
-            x,
-            (BORDER_TOP + BORDER_BOTTOM) / 2.0,
-            1.5,
-            BORDER_BOTTOM - BORDER_TOP,
-            0.0,
-            [0.35, 0.42, 0.55, 0.16],
-            surface_srgb,
-        );
-    }
-    // Outer border.
-    for (x, y, w, h) in [
-        (PLAY_W / 2.0, BORDER_TOP, PLAY_W - 2.0 * BORDER_X, 2.0),
-        (PLAY_W / 2.0, BORDER_BOTTOM, PLAY_W - 2.0 * BORDER_X, 2.0),
-        (BORDER_X, PLAY_H / 2.0, 2.0, BORDER_BOTTOM - BORDER_TOP),
-        (
-            PLAY_W - BORDER_X,
-            PLAY_H / 2.0,
-            2.0,
-            BORDER_BOTTOM - BORDER_TOP,
-        ),
-    ] {
-        push_rect(out, x, y, w, h, 0.0, [0.45, 0.52, 0.66, 0.38], surface_srgb);
+    if decor {
+        // Lane guides: seven 96 px lanes from x=96 to x=672.
+        for k in 0..=7 {
+            let x = 96.0 + 96.0 * k as f32;
+            push_rect(
+                out,
+                x,
+                (BORDER_TOP + BORDER_BOTTOM) / 2.0,
+                1.5,
+                BORDER_BOTTOM - BORDER_TOP,
+                0.0,
+                [0.35, 0.42, 0.55, 0.16],
+                surface_srgb,
+            );
+        }
+        // Outer border.
+        for (x, y, w, h) in [
+            (PLAY_W / 2.0, BORDER_TOP, PLAY_W - 2.0 * BORDER_X, 2.0),
+            (PLAY_W / 2.0, BORDER_BOTTOM, PLAY_W - 2.0 * BORDER_X, 2.0),
+            (BORDER_X, PLAY_H / 2.0, 2.0, BORDER_BOTTOM - BORDER_TOP),
+            (
+                PLAY_W - BORDER_X,
+                PLAY_H / 2.0,
+                2.0,
+                BORDER_BOTTOM - BORDER_TOP,
+            ),
+        ] {
+            push_rect(out, x, y, w, h, 0.0, [0.45, 0.52, 0.66, 0.38], surface_srgb);
+        }
     }
 
-    if !skin_enabled {
+    if decor && !skin_enabled {
         push_rect(
             out,
             PLAY_W / 2.0,
@@ -161,17 +166,19 @@ pub(super) fn build_background(
         );
     }
 
-    push_rect(
-        out,
-        PLAY_W / 2.0,
-        entry_local,
-        PLAY_W - 2.0 * BORDER_X,
-        1.0,
-        0.0,
-        [0.55, 0.62, 0.78, 0.12],
-        surface_srgb,
-    );
-    if show_opponent {
+    if decor {
+        push_rect(
+            out,
+            PLAY_W / 2.0,
+            entry_local,
+            PLAY_W - 2.0 * BORDER_X,
+            1.0,
+            0.0,
+            [0.55, 0.62, 0.78, 0.12],
+            surface_srgb,
+        );
+    }
+    if decor && show_opponent {
         push_rect(
             out,
             PLAY_W / 2.0,

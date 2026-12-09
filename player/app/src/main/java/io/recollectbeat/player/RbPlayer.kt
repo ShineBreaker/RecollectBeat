@@ -71,6 +71,9 @@ object RbPlayer {
 
     /** Lane-guide beams announcing incoming objects per judgement slot. */
     external fun nativeSetLaneGuide(enabled: Boolean)
+
+    /** Procedural playfield decor: lane dividers, outer border, hit-zone tint, entry lines. */
+    external fun nativeSetPlayfieldDecor(enabled: Boolean)
     external fun nativeSetBeam(enabled: Boolean, r: Int, g: Int, b: Int)
 
     // PlayerSettings.lowLatencyAudio is persisted on the Kotlin side only; the Rust audio layer

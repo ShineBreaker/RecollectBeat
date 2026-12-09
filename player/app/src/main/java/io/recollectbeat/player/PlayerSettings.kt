@@ -63,7 +63,12 @@ data class PlayerSettings(
     val correctSfxVolume: Int = 70,
     val lowLatencyAudio: Boolean = false,
     val laneGuide: Boolean = true,
-    val dualPlay: Boolean = false,
+    /** Procedural playfield decor (lane dividers, outer border, hit-zone tint, entry lines);
+     *  a project-side drawing, so it can be hidden. The base panel is the background itself,
+     *  not decor, and stays.
+     */
+    val playfieldDecor: Boolean = true,
+        val dualPlay: Boolean = false,
     /** Opponent-half presentation in single play. The arcade keeps the upper CPU half, but its
      *  alignment is unverified against real hardware footage (2026-12: no capture exists yet),
      *  so the default hides it; dual play always shows both halves regardless. */
@@ -129,6 +134,7 @@ data class PlayerSettings(
                     .coerceIn(SFX_VOLUME_MIN, SFX_VOLUME_MAX),
                 lowLatencyAudio = prefs.getBoolean("low_latency_audio", false),
                 laneGuide = prefs.getBoolean("lane_guide", true),
+                playfieldDecor = prefs.getBoolean("playfield_decor", true),
                 dualPlay = prefs.getBoolean("dual_play", false),
                 showOpponent = prefs.getBoolean("show_opponent", false),
                 debugMode = prefs.getBoolean("debug_mode", false),
@@ -167,6 +173,7 @@ data class PlayerSettings(
             .putInt("correct_sfx_volume", correctSfxVolume)
             .putBoolean("low_latency_audio", lowLatencyAudio)
             .putBoolean("lane_guide", laneGuide)
+            .putBoolean("playfield_decor", playfieldDecor)
             .putBoolean("dual_play", dualPlay)
             .putBoolean("show_opponent", showOpponent)
             .putBoolean("debug_mode", debugMode)

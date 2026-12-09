@@ -56,6 +56,7 @@ struct BackgroundKey {
     skin_enabled: bool,
     surface_srgb: bool,
     has_movie: bool,
+    decor: bool,
 }
 
 impl BackgroundKey {
@@ -65,6 +66,7 @@ impl BackgroundKey {
         skin_enabled: bool,
         surface_srgb: bool,
         has_movie: bool,
+        decor: bool,
     ) -> Self {
         Self {
             show_opponent,
@@ -77,6 +79,7 @@ impl BackgroundKey {
             skin_enabled,
             surface_srgb,
             has_movie,
+            decor,
         }
     }
 }
@@ -104,6 +107,7 @@ impl BackgroundCache {
         geo: SceneGeo,
         surface_srgb: bool,
         skin_enabled: bool,
+        decor: bool,
         movie: Option<BackgroundMovie>,
     ) {
         let key = BackgroundKey::new(
@@ -112,6 +116,7 @@ impl BackgroundCache {
             skin_enabled,
             surface_srgb,
             movie.is_some(),
+            decor,
         );
         if self.key != Some(key) {
             self.instances.clear();
@@ -121,6 +126,7 @@ impl BackgroundCache {
                 geo,
                 surface_srgb,
                 skin_enabled,
+                decor,
             );
             if movie.is_some() {
                 // 0x101520d0 draws a black field behind the translucent movie.

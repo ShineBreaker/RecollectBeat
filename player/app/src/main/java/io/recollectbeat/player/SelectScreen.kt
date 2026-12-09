@@ -928,6 +928,15 @@ private fun SettingsDialog(
                 SettingsHint("提前在判定槽位亮起光柱，预告有音符将落到该处")
 
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    SettingsLabel("游玩场地装饰", Modifier.weight(1f))
+                    Switch(
+                        checked = settings.playfieldDecor,
+                        onCheckedChange = { onChange(settings.copy(playfieldDecor = it)) },
+                    )
+                }
+                SettingsHint("程序绘制的场地装饰：车道分隔线、白色外框、判定区染色与入场线；关闭后只剩纯色场地与判定线")
+
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     SettingsLabel("同押连线", Modifier.weight(1f))
                     Switch(
                         checked = settings.simBeam,

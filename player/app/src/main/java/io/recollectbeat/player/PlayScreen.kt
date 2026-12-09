@@ -336,6 +336,9 @@ fun PlayScreen(
     LaunchedEffect(songReady, settings.laneGuide) {
         if (songReady) RbPlayer.nativeSetLaneGuide(settings.laneGuide)
     }
+    LaunchedEffect(songReady, settings.playfieldDecor) {
+        if (songReady) RbPlayer.nativeSetPlayfieldDecor(settings.playfieldDecor)
+    }
     LaunchedEffect(songReady, settings.simBeam, settings.simBeamColor) {
         if (songReady) {
             RbPlayer.nativeSetBeam(

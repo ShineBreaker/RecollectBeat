@@ -411,6 +411,17 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetLaneGuide<'loc
     shell::send(Command::SetLaneGuide(enabled));
 }
 
+/// Procedural playfield decor: lane dividers, the outer border, the hit-zone tint and the
+/// entry lines. The base panel is not decor.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetPlayfieldDecor<'local>(
+    _env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    enabled: jboolean,
+) {
+    shell::send(Command::SetPlayfieldDecor(enabled));
+}
+
 /// Simultaneous-beam visibility and colour (RGB in 0-255). Hidden when `enabled` is false.
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetBeam<'local>(

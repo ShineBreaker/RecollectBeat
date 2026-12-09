@@ -66,6 +66,8 @@ pub enum Command {
     SetFrameStyle(u32),
     /// Lane-guide beams announcing incoming objects per judgement slot.
     SetLaneGuide(bool),
+    /// Procedural playfield decor (lane dividers, outer border, hit-zone tint, entry lines).
+    SetPlayfieldDecor(bool),
     SetBeam {
         enabled: bool,
         color: [f32; 3],
@@ -144,6 +146,7 @@ impl Default for VisualConfig {
             background_style: 0,
             frame_style: 0,
             lane_guide: true,
+            playfield_decor: true,
             beam_enabled: true,
             beam_color: [1.0, 0.78, 0.20],
         }
@@ -159,6 +162,7 @@ pub struct VisualConfig {
     pub background_style: u32,
     pub frame_style: u32,
     pub lane_guide: bool,
+    pub playfield_decor: bool,
     pub beam_enabled: bool,
     pub beam_color: [f32; 3],
 }
@@ -171,6 +175,7 @@ static VISUAL_CONFIG: Mutex<VisualConfig> = Mutex::new(VisualConfig {
     background_style: 0,
     frame_style: 0,
     lane_guide: true,
+    playfield_decor: true,
     beam_enabled: true,
     beam_color: [1.0, 0.78, 0.20],
 });
@@ -186,6 +191,9 @@ fn install_visual_config(presenter: &mut Presenter) {
         .renderer
         .set_multi_fx_classic(config.multi_fx_classic);
     presenter.renderer.set_lane_guide(config.lane_guide);
+    presenter
+        .renderer
+        .set_playfield_decor(config.playfield_decor);
     let [lower, upper] = config.alternate_hits;
     presenter.renderer.set_hit_styles(lower, upper);
     presenter
@@ -769,6 +777,14 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                         current.renderer.set_lane_guide(enabled);
                     }
                 }
+                Ok(Command::SetPlayfieldDecor(enabled)) => {
+                    if let Ok(mut guard) = VISUAL_CONFIG.lock() {
+                        guard.playfield_decor = enabled;
+                    }
+                    if let Some(current) = presenter.as_mut() {
+                        current.renderer.set_playfield_decor(enabled);
+                    }
+                }
                 Ok(Command::SetBeam { enabled, color }) => {
                     if let Ok(mut guard) = VISUAL_CONFIG.lock() {
                         guard.beam_enabled = enabled;
@@ -868,6 +884,7 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                             "background_style": visual.background_style,
                             "frame_style": visual.frame_style,
                             "lane_guide": visual.lane_guide,
+                            "playfield_decor": visual.playfield_decor,
                         },
                         "skin_loaded": skin_loaded,
                     })
