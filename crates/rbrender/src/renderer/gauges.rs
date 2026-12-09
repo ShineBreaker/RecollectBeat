@@ -330,6 +330,9 @@ impl NoteClips<'_> {
                 );
                 rate /= 10;
             }
+            // The authored panel also carries the "AR" word, which the digit pass
+            // does not cover (reflesia_gauge_you, 436,48).
+            draw(out, "cl_gauge_judge_ar", hud_x - 257.0 + 436.0, 972.0, 1.0);
             draw(out, "cl_gauge_ar_per_white", hud_x + 233.0, 972.0, 1.0);
         }
     }
