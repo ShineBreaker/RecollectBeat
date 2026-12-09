@@ -133,6 +133,33 @@ data class ImportResult(
 )
 
 /**
+ * Copies one entry and decides success by what actually landed: the destination file must
+ * exist afterwards and, when the source size is known, match it. A failed write can also
+ * truncate a file that existed before the import; deleting the partial file is strictly
+ * better than keeping corrupt chart or audio data (re-importing repairs it).
+ * Returns null on success, otherwise the failure description.
+ */
+private fun copyVerified(
+    out: File,
+    sourceSize: Long,
+    write: (java.io.OutputStream) -> Unit,
+): String? {
+    val failure = runCatching {
+        out.outputStream().use(write)
+    }.exceptionOrNull()
+    if (failure != null) {
+        out.delete()
+        return failure.message ?: "write failed"
+    }
+    if (!out.isFile) return "not written"
+    if (sourceSize >= 0 && out.length() != sourceSize) {
+        out.delete()
+        return "truncated (${out.length()}/$sourceSize bytes)"
+    }
+    return null
+}
+
+/**
  * Copies a SAF-picked tree into [dest]: either one song package (a directory that directly
  * contains `song.json`) or a container of song packages (each immediate child with `song.json`
  * becomes its own directory under `dest`). Existing files are overwritten. Directory names are
@@ -168,12 +195,12 @@ fun importTree(context: Context, tree: Uri, dest: File): ImportResult {
             val fileName = file.name ?: continue
             if (fileName.contains('/') || fileName.contains("..")) continue
             val out = File(target, fileName)
-            val copied = runCatching {
-                context.contentResolver.openInputStream(file.uri)?.use { input ->
-                    out.outputStream().use { output -> input.copyTo(output) }
-                } != null
-            }.getOrDefault(false)
-            if (copied) files += 1 else errors += "${name}/$fileName"
+            val problem = copyVerified(out, file.length()) { output ->
+                val input = context.contentResolver.openInputStream(file.uri)
+                    ?: throw java.io.IOException("cannot open source")
+                input.use { it.copyTo(output) }
+            }
+            if (problem == null) files += 1 else errors += "${name}/$fileName: $problem"
         }
     }
     return ImportResult(packages.size, files, 0, errors)
@@ -246,11 +273,9 @@ fun importZip(context: Context, uri: Uri, dest: File): ImportResult {
                         continue
                     }
                     val out = File(File(dest, target), fileName)
-                    val failure = runCatching {
-                        out.parentFile?.mkdirs()
-                        out.outputStream().use { output -> zip.copyTo(output) }
-                    }.exceptionOrNull()
-                    if (failure == null) files += 1 else errors += "$name: ${failure.message}"
+                    out.parentFile?.mkdirs()
+                    val failure = copyVerified(out, entry.size) { output -> zip.copyTo(output) }
+                    if (failure == null) files += 1 else errors += "$name: $failure"
                     zip.closeEntry()
                 }
             }
@@ -306,11 +331,9 @@ fun importSkinZip(context: Context, uri: Uri, dest: File): SkinImport {
                         continue
                     }
                     val out = File(dest, relative)
-                    val failure = runCatching {
-                        out.parentFile?.mkdirs()
-                        out.outputStream().use { output -> zip.copyTo(output) }
-                    }.exceptionOrNull()
-                    if (failure == null) files += 1 else errors += "${entry.name}: ${failure.message}"
+                    out.parentFile?.mkdirs()
+                    val failure = copyVerified(out, entry.size) { output -> zip.copyTo(output) }
+                    if (failure == null) files += 1 else errors += "${entry.name}: $failure"
                     zip.closeEntry()
                 }
             }
@@ -354,11 +377,9 @@ fun importSfxZip(context: Context, uri: Uri, dest: File): SkinImport {
                         continue
                     }
                     val out = File(dest, tail)
-                    val failure = runCatching {
-                        out.parentFile?.mkdirs()
-                        out.outputStream().use { output -> zip.copyTo(output) }
-                    }.exceptionOrNull()
-                    if (failure == null) files += 1 else errors += "${entry.name}: ${failure.message}"
+                    out.parentFile?.mkdirs()
+                    val failure = copyVerified(out, entry.size) { output -> zip.copyTo(output) }
+                    if (failure == null) files += 1 else errors += "${entry.name}: $failure"
                     zip.closeEntry()
                 }
             }
