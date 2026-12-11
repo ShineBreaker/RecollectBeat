@@ -147,6 +147,8 @@ adb logcat -s RecollectBeat       # 看到 "presenter ready: Vulkan / … on WxH
 ```
 
 - 不要用流式 `adb install`：在 Waydroid 上会把 adbd 的 sync 服务堵死，之后 push/shell 全挂，只能重启会话。
+- 设备上装的是 release 签名包时，debug 包覆盖安装会报 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`；本机有
+  `~/.config/recollectbeat/keystore.properties` 时改用 `./gradlew :app:assembleRelease` 产出的同名签名包。
 - 固定用一个 adb（本机 Guix 的 36 与 SDK platform-tools 的 41 会互相杀 server）。`env.sh` 把 SDK
   platform-tools 加进了 PATH：含 adb 的命令行里**不要 source env.sh**（Gradle 内部用它编 Rust 无影响）。
 - Waydroid 桌面模式的任务栏会盖住窗口底部，不是应用的 insets 问题。
