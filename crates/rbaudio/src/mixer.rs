@@ -145,6 +145,11 @@ impl Mixer {
     /// Negative, NaN or infinite gains are treated as silence. The gain is applied per-sample
     /// in the callback; a gain of zero still consumes a voice slot for simplicity — the effect
     /// is inaudible either way.
+    ///
+    /// A full table steals the oldest one-shot for the new effect: the voice triggered now is
+    /// the one the player is listening for, while the arcade hit samples ring for more than a
+    /// second and pile up in dense patterns. Keyed loops are never stolen; when they fill the
+    /// whole table the new effect is dropped.
     pub fn trigger_gain(&self, sfx: Arc<Pcm>, gain: f32) {
         if sfx.rate == 0 || sfx.channels == 0 {
             return;
@@ -156,7 +161,10 @@ impl Mixer {
         let frames = samples.len() / usize::from(self.channels);
         if let Ok(mut voices) = self.sfx.lock() {
             if voices.len() >= MAX_SFX_VOICES {
-                return;
+                let Some(oldest) = voices.iter().position(|voice| voice.loop_key.is_empty()) else {
+                    return;
+                };
+                voices.remove(oldest);
             }
             voices.push(SfxVoice {
                 samples,
@@ -542,6 +550,49 @@ mod tests {
         assert!(
             out.iter().all(|sample| *sample == 0.0),
             "release_all must silence every loop immediately: {out:?}"
+        );
+    }
+
+    #[test]
+    fn a_full_table_steals_the_oldest_one_shot_for_the_new_effect() {
+        let mixer = Mixer::new(1000, 1);
+        mixer.set_song(pcm(1000, 1, vec![0.0; 4_000]), 0.0);
+        mixer.play();
+        // One keyed loop plus 63 one-shots fill the table. The oldest one-shot is the only
+        // audible voice of the 63, so whether it survives is readable from the output.
+        mixer.trigger_loop("keep1", pcm(1000, 1, vec![0.0; 10]), 1.0);
+        mixer.trigger_gain(pcm(1000, 1, vec![1.0; 100]), 1.0);
+        for _ in 1..63 {
+            mixer.trigger_gain(pcm(1000, 1, vec![1.0; 100]), 0.0);
+        }
+
+        // The 65th effect is the hit the player just made: it must be heard, and it replaces
+        // the oldest one-shot rather than being dropped (0.5 soft-clipped, not 1.0 + 0.5).
+        mixer.trigger_gain(pcm(1000, 1, vec![0.5; 100]), 1.0);
+        let mut out = vec![0.0f32; 100];
+        mixer.render(&mut out);
+        let expected = 0.5f32.tanh();
+        assert!(
+            out.iter().all(|sample| (sample - expected).abs() < 1.0e-4),
+            "the new effect must replace the oldest one-shot: {out:?}"
+        );
+    }
+
+    #[test]
+    fn a_full_table_of_loops_still_drops_the_new_effect() {
+        let mixer = Mixer::new(1000, 1);
+        mixer.set_song(pcm(1000, 1, vec![0.0; 4_000]), 0.0);
+        mixer.play();
+        for index in 0..64 {
+            mixer.trigger_loop(&format!("keep{index}"), pcm(1000, 1, vec![0.0; 10]), 1.0);
+        }
+        mixer.trigger_gain(pcm(1000, 1, vec![0.5; 100]), 1.0);
+
+        let mut out = vec![1.0f32; 100];
+        mixer.render(&mut out);
+        assert!(
+            out.iter().all(|sample| *sample == 0.0),
+            "keyed loops are never stolen, so the one-shot is dropped: {out:?}"
         );
     }
 }
