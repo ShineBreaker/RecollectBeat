@@ -96,9 +96,22 @@ pkg-config 指到 store 里的 x86-64 副本；治本是把它加进 home profil
 docs/chart-format.md §2.6）。曲库、皮肤、打击音都用私有目录：HyperOS 3 对应用自己的
 `Android/data/<pkg>` 外部目录返回 EACCES，`getExternalFilesDir()` 不可用（见 `SongLibrary.kt` 的
 `songsDir`）。
-Import 走 SAF `OpenDocumentTree` 整树复制（单包或一包一目录的容器）；卡片网格 322:152、详情面板
-752:270，槽位百分比与难度循环语义复刻 `viewer/www/library.mjs`（`cycleBrowseDiff`/`availableDiffs`/
-preferred h,w,m,b,s）。等级数字字形 `main_difas_*_NN` 以 0 起算，Lv.1 取 `_00`，Lv.13 取 `_12`。曲卡和详情面板共用 `levelGlyph`（K187）。
+曲库布局是固定一层文件夹：`files/songs/<分类>/<曲包>`；根目录下的曲包是「未分类」视图（没有
+物理文件夹），含 `song.json` 的目录优先算曲包而不是文件夹。扫描在根目录只看两层，损坏曲包
+跳过；`SongEntry` 带 `genre_id/genre/bpm`（BPM 缺失时扫描从谱面头 4KB 惰性读出）。
+选歌是两级浏览（根视图先列文件夹卡片，进入后再看曲卡，路径栏可回上一级）；浏览状态
+（文件夹、选中曲路径、搜索、全库开关、排序、软筛选）由 `RecollectBeatApp` 持有，
+选歌→游玩→选歌不丢；浏览难度是持久设置 `currentDifficulty`，所有卡片显示同一难度，
+顶部难度行或点已选中卡片/详情面板宝珠切换，没有该难度的卡片置灰。软分类（不依赖文件夹）
+在「筛选」面板：等级区间、BPM 区间（填一个数即该值）、成绩（未游玩/已游玩/评价≥档位）、
+世代、种类、曲师包含；排序为标题/曲师/等级/成绩评价/BPM。搜索框旁的「全库」开关决定
+搜索与筛选的作用范围（当前文件夹或全部文件夹，结果带文件夹角标）。
+Import 走 SAF：目录导入在所选树下 3 层内找曲包，zip 按 `song.json` 定位曲包根；两者都按
+导入页的目标归类——自动分类依据可选作品世代/乐曲种类/曲师/不分类，或指定已有文件夹、
+新建文件夹、未分类（根）。「整理曲库」把根目录曲包按同一依据移进分类文件夹（已分类的不动，
+不覆盖同名目标）；详情面板下可把当前曲包移动到任一文件夹或新建。文件夹名与世代/种类名称
+的单一来源是 `assets/taxonomy.json`（与导出器共用）。卡片网格 322:152、详情面板
+752:270，槽位百分比布局不变；等级数字字形 `main_difas_*_NN` 以 0 起算，Lv.1 取 `_00`，Lv.13 取 `_12`。曲卡和详情面板共用 `levelGlyph`（K187）。
 `PlayScreen(songDir, difficulty)` 参数化；Back 键停止播放并返回。`PlayScreen` 只接受 `session` 与当前
 装载一致的 HUD 快照，并在收到第一份之前用不透明遮罩盖住 `SurfaceView`：渲染线程采用新会话之前，表面
 上仍是上一局的最后一帧（场地、暂停或结算）。

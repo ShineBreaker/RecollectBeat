@@ -440,6 +440,8 @@ fun SelectScreen(
     var library by remember { mutableStateOf<Library?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var showFilter by remember { mutableStateOf(false) }
+    var moveError by remember { mutableStateOf<String?>(null) }
+    var showNewMoveFolder by remember { mutableStateOf(false) }
 
     fun rescan() {
         scope.launch {
@@ -511,6 +513,24 @@ fun SelectScreen(
     fun cycleDifficulty() {
         val next = DIFFS[(DIFFS.indexOf(activeDiff) + 1) % DIFFS.size]
         onSettings(settings.copy(currentDifficulty = next))
+    }
+
+    fun moveBrowseTo(folder: String?) {
+        val song = browseSong ?: return
+        scope.launch {
+            val problem = withContext(Dispatchers.IO) {
+                movePackage(songsDir(context), song, folder)
+            }
+            if (problem == null) {
+                val parent = folder?.let { File(songsDir(context), it) } ?: songsDir(context)
+                state.browsePath = File(parent, song.dir.name).absolutePath
+                moveError = null
+                sfx?.play("confirm")
+            } else {
+                moveError = problem
+            }
+            rescan()
+        }
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -591,13 +611,16 @@ fun SelectScreen(
                             sfx?.play("cycle")
                         }
                     },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp, vertical = 8.dp),
                     modifier = Modifier.weight(1f),
                 ) {
                     Text(
                         DIFF_NAMES[diff] ?: diff,
                         color = if (selected) GameTheme.GoldBright else GameTheme.InkMuted,
                         fontFamily = GameSerif,
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }
@@ -635,7 +658,9 @@ fun SelectScreen(
                     } else {
                         lib?.folders.orEmpty()
                     }
-                    if (shownFolders.isNotEmpty()) {
+                    val showRootChip = lib != null && lib.rootSongs.isNotEmpty() &&
+                        (state.query.isBlank() || !state.allLibrary)
+                    if (shownFolders.isNotEmpty() || showRootChip) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -643,9 +668,7 @@ fun SelectScreen(
                                 .padding(horizontal = 12.dp, vertical = 2.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            if (lib != null && lib.rootSongs.isNotEmpty() &&
-                                (state.query.isBlank() || !state.allLibrary)
-                            ) {
+                            if (showRootChip) {
                                 FolderChip(
                                     name = UNCLASSIFIED_FOLDER,
                                     count = lib.rootSongs.size,
@@ -690,6 +713,47 @@ fun SelectScreen(
                         }
                     },
                 )
+                if (browseSong != null && lib != null) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            "移动到",
+                            color = GameTheme.InkMuted,
+                            fontFamily = GameSerif,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        FolderChip(
+                            name = UNCLASSIFIED_FOLDER,
+                            count = lib.rootSongs.size,
+                            selected = folderOf[browseSong.dir.absolutePath] == null,
+                        ) { moveBrowseTo(null) }
+                        lib.folders.forEach { folder ->
+                            FolderChip(
+                                name = folder.name,
+                                count = folder.songs.size,
+                                selected = folderOf[browseSong.dir.absolutePath] == folder.name,
+                            ) { moveBrowseTo(folder.name) }
+                        }
+                        FolderChip(name = "新建…", count = 0, selected = false) {
+                            showNewMoveFolder = true
+                        }
+                    }
+                    if (moveError != null) {
+                        Text(
+                            moveError!!,
+                            color = GameTheme.InkMuted,
+                            fontFamily = GameSerif,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                    }
+                }
                 if (list.isEmpty()) {
                     Box(
                         Modifier.fillMaxWidth().padding(vertical = 24.dp),
@@ -767,6 +831,40 @@ fun SelectScreen(
                 }
             }
         }
+    }
+
+    if (showNewMoveFolder) {
+        var folderName by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showNewMoveFolder = false },
+            title = { Text("新建分类文件夹", fontFamily = GameSerif, color = GameTheme.GoldBright) },
+            text = {
+                OutlinedTextField(
+                    value = folderName,
+                    onValueChange = { folderName = it },
+                    singleLine = true,
+                    label = { Text("文件夹名") },
+                    isError = folderName.isNotEmpty() && !isValidFolderName(folderName.trim()),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = isValidFolderName(folderName.trim()),
+                    onClick = {
+                        showNewMoveFolder = false
+                        moveBrowseTo(folderName.trim())
+                    },
+                ) {
+                    Text("移动", color = GameTheme.GoldBright, fontFamily = GameSerif)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNewMoveFolder = false }) {
+                    Text("取消", color = GameTheme.Gold, fontFamily = GameSerif)
+                }
+            },
+        )
     }
 
     if (showFilter) {
@@ -1323,6 +1421,108 @@ private fun SettingsDialog(
                 fun errSuffix(errors: List<String>) =
                     if (errors.isEmpty()) "" else " — 错误：${errors.take(2).joinToString()}"
 
+                val taxonomy = remember { Taxonomy.load(context) }
+                var classifyKey by remember { mutableStateOf(ClassifyKey.Generation) }
+                // Import destination, encoded as auto | root | folder:<name> | new.
+                var targetChoice by remember { mutableStateOf("auto") }
+                var newFolderName by remember { mutableStateOf("") }
+                val existingFolders = androidx.compose.runtime.produceState(
+                    initialValue = emptyList<String>(),
+                    ImportCenter.version,
+                ) {
+                    value = withContext(Dispatchers.IO) {
+                        scanLibrary(songsDir(context), taxonomy).folders.map { it.name }
+                    }
+                }.value
+                val importTarget: ImportTarget = when {
+                    targetChoice == "root" -> ImportTarget.Root
+                    targetChoice == "new" -> ImportTarget.Folder(newFolderName.trim())
+                    targetChoice.startsWith("folder:") ->
+                        ImportTarget.Folder(targetChoice.removePrefix("folder:"))
+                    else -> ImportTarget.Auto(classifyKey)
+                }
+                val newFolderInvalid = targetChoice == "new" && !isValidFolderName(newFolderName.trim())
+
+                fun classifyLabel(key: ClassifyKey): String = when (key) {
+                    ClassifyKey.Generation -> "作品世代"
+                    ClassifyKey.Genre -> "乐曲种类"
+                    ClassifyKey.Artist -> "曲师"
+                    ClassifyKey.None -> "不分类"
+                }
+
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SettingsLabel("自动分类依据", Modifier.weight(1f))
+                    SelectMenuButton(
+                        label = "依据",
+                        value = classifyLabel(classifyKey),
+                        options = ClassifyKey.entries.map { it to classifyLabel(it) },
+                        selected = classifyKey,
+                        onSelect = { classifyKey = it },
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SettingsLabel("导入到", Modifier.weight(1f))
+                    val options = buildList<Pair<String, String>> {
+                        add("auto" to "按依据自动分类")
+                        add("root" to UNCLASSIFIED_FOLDER)
+                        existingFolders.forEach { add("folder:$it" to it) }
+                        add("new" to "新建文件夹…")
+                    }
+                    SelectMenuButton(
+                        label = "目标",
+                        value = options.firstOrNull { it.first == targetChoice }?.second ?: "按依据自动分类",
+                        options = options,
+                        selected = targetChoice,
+                        onSelect = { targetChoice = it },
+                    )
+                }
+                if (targetChoice == "new") {
+                    OutlinedTextField(
+                        value = newFolderName,
+                        onValueChange = { newFolderName = it },
+                        singleLine = true,
+                        label = { Text("新文件夹名") },
+                        isError = newFolderInvalid,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (newFolderInvalid) {
+                        SettingsHint("文件夹名不能为空、不能含 / \\，也不能叫「$UNCLASSIFIED_FOLDER」")
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    SettingsLabel("整理曲库", Modifier.weight(1f))
+                    if (ImportCenter.running["organize"] == true) {
+                        CircularProgressIndicator(
+                            Modifier.height(18.dp).width(18.dp),
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        TextButton(
+                            enabled = !newFolderInvalid,
+                            onClick = {
+                                ImportCenter.start(
+                                    "organize",
+                                    work = {
+                                        val r = organizeLibrary(songsDir(context), classifyKey, taxonomy)
+                                        "按${classifyLabel(classifyKey)}整理：移动 ${r.moved} 首，保留 ${r.stayed} 首" +
+                                            errSuffix(r.errors)
+                                    },
+                                    onDone = { onLibraryChanged() },
+                                )
+                            },
+                        ) {
+                            Text("整理", color = GameTheme.Gold, fontFamily = GameSerif)
+                        }
+                    }
+                }
+                SettingsHint(ImportCenter.results["organize"] ?: "把根目录的曲包按上面的依据移进对应文件夹；已分类的不动")
+
                 // Inventory recounts whenever an import finishes anywhere in this session.
                 val inventory = androidx.compose.runtime.produceState(
                     initialValue = "统计中…",
@@ -1349,7 +1549,7 @@ private fun SettingsDialog(
                         ImportCenter.start(
                             "songsDir",
                             work = {
-                                val r = importTree(context, uri, songsDir(context))
+                                val r = importTree(context, uri, songsDir(context), importTarget, taxonomy)
                                 "${r.songs} 首 / ${r.files} 个文件" + errSuffix(r.errors)
                             },
                             onDone = { onLibraryChanged() },
@@ -1363,7 +1563,7 @@ private fun SettingsDialog(
                         ImportCenter.start(
                             "songsZip",
                             work = {
-                                val r = importZip(context, uri, songsDir(context))
+                                val r = importZip(context, uri, songsDir(context), importTarget, taxonomy)
                                 "${r.songs} 首 / ${r.files} 个文件" + errSuffix(r.errors)
                             },
                             onDone = { onLibraryChanged() },
@@ -1419,8 +1619,8 @@ private fun SettingsDialog(
                     SettingsHint(ImportCenter.results[key] ?: "尚未导入")
                 }
 
-                importRow("songsDir", "曲包（目录）") { treeImporter.launch(null) }
-                importRow("songsZip", "曲包（压缩包）") { zipSongImporter.launch(zipMime) }
+                importRow("songsDir", "曲包（目录）") { if (!newFolderInvalid) treeImporter.launch(null) }
+                importRow("songsZip", "曲包（压缩包）") { if (!newFolderInvalid) zipSongImporter.launch(zipMime) }
                 importRow("skin", "皮肤压缩包") { skinZipImporter.launch(zipMime) }
                 importRow("sfx", "音效压缩包") { sfxZipImporter.launch(zipMime) }
                 SettingsHint("曲包是含 song.json 的歌曲目录或其集合；导入会覆盖同名文件，重复导入即更新。")
