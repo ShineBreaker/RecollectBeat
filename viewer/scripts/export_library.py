@@ -85,15 +85,20 @@ DIFFICULTY_FILES = {
     "s": "notes_special.json",
     "w": "notes_white_hard.json",
 }
-VERSION_NAMES = {
-    1: "REFLEC BEAT",
-    2: "limelight",
-    3: "colette",
-    4: "groovin'!!",
-    5: "VOLZZA",
-    6: "悠久のリフレシア",
-}
+# Generation and genre names have one source, shared with the Android client.
+TAXONOMY = json.loads(
+    (Path(__file__).resolve().parents[2] / "player/app/src/main/assets/taxonomy.json")
+    .read_text(encoding="utf-8")
+)
+# Indexed by `version` (0 = unknown): the arcade's own version list.
+GENERATION_NAMES: list[str] = TAXONOMY["generations"]
+# Indexed by `genre_id`. The genre bits come from static MusicInfo +0x00c (ledger K213); the
+# names are inferred from each genre's members, not read from the cabinet.
+GENRE_NAMES: list[str] = TAXONOMY["genres"]
 CHART_FILE = re.compile(r"^(?P<stem>.+)_(?P<diff>[bmhsw])\.json$", re.IGNORECASE)
+# `startbpm` is the third key of a chart, ahead of the note arrays: the head of the file is enough.
+CHART_HEAD_BYTES = 8192
+START_BPM = re.compile(rb'"startbpm"\s*:\s*(-?\d+(?:\.\d+)?)')
 SHOT_FILE = re.compile(r"^sys_shot_(?P<stem>.+)\.sd9$")
 
 
@@ -175,6 +180,8 @@ def records_from_dll(path: Path) -> list[dict[str, object]]:
                     struct.unpack("<4i", pe.read(0x102427C0 + index * 16, 16)))),
                 "chart_stem": pe.cstr(va + 0x1E5, 0x20).decode("latin1"),
                 "audio_stem": pe.cstr(va + 0x205, 0x20).decode("latin1"),
+                # +0x00c: exactly one bit set, naming the song's genre (ledger K213).
+                "genre_bits": pe.read(va + 0x00C, 1)[0],
             }
         )
     return records
@@ -185,7 +192,9 @@ def records_from_json(path: Path) -> list[dict[str, object]]:
     records = data.get("records") if isinstance(data, dict) else None
     if not isinstance(records, list):
         raise SystemExit(f"{path}: expected a static_music_table.json with a records array")
-    return records
+    # dump_static_music_table.py names the raw fields by offset; line the genre bits up with
+    # records_from_dll.
+    return [{**record, "genre_bits": record.get("field_0x00c")} for record in records]
 
 
 def scan_charts(root: Path) -> dict[str, dict[str, str]]:
@@ -225,12 +234,20 @@ def load_type4(path: Path | None) -> set[str]:
     }
 
 
+def read_start_bpm(root: Path, relative: str) -> float | None:
+    """`startbpm` of a chart, read from the head of the file only."""
+    with (root / relative).open("rb") as chart:
+        match = START_BPM.search(chart.read(CHART_HEAD_BYTES))
+    return float(match.group(1)) if match else None
+
+
 def build_songs(
     records: list[dict[str, object]],
     corpus: dict[str, dict[str, str]],
     jacket_dir: Path,
     type4: set[str],
     audio_root: Path,
+    charts_root: Path,
 ) -> list[dict[str, object]]:
     by_stem = {
         str(record.get("chart_stem", "")): record
@@ -249,6 +266,7 @@ def build_songs(
             jacket = None
             title_source = "chart_stem"
             version = int(song_id[0]) if song_id[:1].isdigit() else 0
+            genre_bits = 0
             audio = find_audio(audio_root, [stem])
         else:
             music_id = int(record.get("music_id", 0))
@@ -271,10 +289,18 @@ def build_songs(
                 None,
             )
             version = int(song_id[0]) if song_id[:1].isdigit() else 0
+            genre_bits = int(record.get("genre_bits") or 0)
             audio = find_audio(
                 audio_root,
                 [str(record.get("audio_stem") or "").strip(), stem, song_id],
             )
+
+        genre_id = genre_bits.bit_length() - 1 if genre_bits else None
+        if genre_id is not None and genre_id >= len(GENRE_NAMES):
+            genre_id = None
+        # One BPM per song, for sorting and filtering: HARD's startbpm, else the first
+        # difficulty there is. The difficulties agree for all but two songs of the corpus.
+        bpm = read_start_bpm(charts_root, charts.get("h") or next(iter(charts.values())))
 
         chart_entries = {
             suffix: {
@@ -294,7 +320,14 @@ def build_songs(
                 "artist": artist,
                 "title_source": title_source,
                 "version": version,
-                "version_name": VERSION_NAMES.get(version, "unknown"),
+                "version_name": (
+                    GENERATION_NAMES[version]
+                    if 0 < version < len(GENERATION_NAMES)
+                    else "unknown"
+                ),
+                "genre_id": genre_id,
+                "genre": GENRE_NAMES[genre_id] if genre_id is not None else None,
+                "bpm": bpm,
                 "jacket": jacket,
                 "audio_source": audio,
                 "charts": chart_entries,
@@ -598,6 +631,12 @@ def write_song_manifest(
         "cover": cover_name,
         "audio": audio_name,
     }
+    # Optional metadata (docs/chart-format.md §2.6): only a package that has it carries it.
+    if song.get("genre_id") is not None:
+        manifest["genre_id"] = song["genre_id"]
+        manifest["genre"] = song["genre"]
+    if song.get("bpm") is not None:
+        manifest["bpm"] = song["bpm"]
     (folder / "song.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
@@ -685,7 +724,7 @@ def main() -> int:
     type4_path = args.type4_list or (args.charts.parent / "type4-charts.txt")
     type4 = load_type4(type4_path)
     corpus = scan_charts(args.charts)
-    songs = build_songs(records, corpus, args.jackets, type4, args.audio)
+    songs = build_songs(records, corpus, args.jackets, type4, args.audio, args.charts)
     out.mkdir(parents=True, exist_ok=True)
 
     written = skipped = 0

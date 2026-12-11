@@ -158,6 +158,9 @@ fumens/
 | `charts` | object | 难度 → `notes_*.json` 文件名；没有该难度时不写 |
 | `cover` | string/null | 曲绘文件名，如 `cover.png` |
 | `audio` | string/null | 音频文件名，如 `audio.ogg` |
+| `genre_id` | u8，可选 | 乐曲种类编号 0–6（名称表见 `assets/taxonomy.json`，与世代名共用一份）：0 动画、1 联动、2 古典、3 原创、4 东方、5 VOCALOID、6 ひなビタ。来源是静态曲表 `+0x00c` 的单比特标记（`genre_id = log2(该值)`，知识台账 K213）；类别名称是按成员推断并由用户确认的（**不是原版数据里的标签**）。旧包与自制包可以缺该字段。 |
+| `genre` | string，可选 | 上面类别的导出名称；客户端以编号为准，缺失或不一致时用 `assets/taxonomy.json` 里的名字。 |
+| `bpm` | f64，可选 | 曲目级 BPM（导出器取 HARD 谱面的 `startbpm`，没有 HARD 取第一个可用难度；全语料绝大多数曲目各难度一致，少数不一致时以 HARD 为准）。BPM 可为小数。缺失时客户端可从谱面文件头（`startbpm` 在前 8KB 内）惰性补读。它只用于列表排序与筛选，不参与游玩时钟。 |
 
 约束（游戏导入器与查看器都应按此校验）：
 
@@ -165,6 +168,7 @@ fumens/
   路径或子目录。
 - `notes_*.json` 必须是 2.1–2.4 的社区 JSON，并通过 `rbchart` 的严格校验。
 - `cover` / `audio` 为 `null` 时允许缺失；非 `null` 时文件必须存在。
+- `genre_id` / `bpm` 可缺失；一旦写出必须可读：`genre_id` 在 0–6，`bpm` 为有限正数。
 - 目录名只是展示名；曲名/曲师以 `song.json` 为准。同名歌曲由导出器在目录名后追加 ID 保证唯一。
 - 查看器的 `scripts/export_library.py` 从原版静态曲表、社区语料和 `.2dx` 音频生成这个目录；
   仓库里不提交任何曲包内容。

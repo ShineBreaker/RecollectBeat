@@ -110,6 +110,16 @@ pub struct SongManifest {
     pub cover: Option<String>,
     #[serde(default)]
     pub audio: Option<String>,
+    /// Song genre index, 0..=6 (`exporter` taxonomy). Absent in custom and older packages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub genre_id: Option<u8>,
+    /// Song genre name as exported; the client falls back to its own taxonomy table.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub genre: Option<String>,
+    /// Song BPM (the HARD chart's startbpm), fractional on the arcade. Files can be
+    /// reread, so this is metadata for browsing, never gameplay input.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bpm: Option<f64>,
 }
 
 impl SongManifest {
@@ -164,7 +174,10 @@ mod tests {
             "w": "notes_white_hard.json"
         },
         "cover": "cover.png",
-        "audio": "audio.ogg"
+        "audio": "audio.ogg",
+        "genre_id": 3,
+        "genre": "原创",
+        "bpm": 148.28
     }"#;
 
     #[test]
@@ -180,6 +193,9 @@ mod tests {
         assert!(manifest.type4[&Difficulty::WhiteHard]);
         assert_eq!(manifest.cover.as_deref(), Some("cover.png"));
         assert_eq!(manifest.audio.as_deref(), Some("audio.ogg"));
+        assert_eq!(manifest.genre_id, Some(3));
+        assert_eq!(manifest.genre.as_deref(), Some("原创"));
+        assert_eq!(manifest.bpm, Some(148.28));
         assert_eq!(Difficulty::Special.file_name(), "notes_special.json");
     }
 
@@ -217,6 +233,8 @@ mod tests {
         manifest.type4.clear();
         manifest.cover = Some("../cover.png".to_owned());
         manifest.audio = Some("/tmp/audio.ogg".to_owned());
+        manifest.genre_id = Some(7);
+        manifest.bpm = Some(f64::NAN);
         let problems = manifest.validate();
         assert!(problems
             .iter()
@@ -226,5 +244,9 @@ mod tests {
             .any(|problem| problem.contains("at least one")));
         assert!(problems.iter().any(|problem| problem.contains("cover")));
         assert!(problems.iter().any(|problem| problem.contains("audio")));
+        assert!(problems
+            .iter()
+            .any(|problem| problem.contains("genre_id 7")));
+        assert!(problems.iter().any(|problem| problem.contains("bpm")));
     }
 }

@@ -1,0 +1,21 @@
+{
+  "_comment": "Single source of the generation and genre names. Read by viewer/scripts/export_library.py (which writes them into song.json) and by the Android client (folder names and labels). Generation names follow the arcade version list; genre names are inferred from the members of static MusicInfo +0x00c (ledger K213) and confirmed by the user on 2026-12-12 — the cabinet's own labels were not found in the data.",
+  "generations": [
+    "",
+    "REFLEC BEAT",
+    "limelight",
+    "colette",
+    "groovin'!!",
+    "VOLZZA",
+    "悠久のリフレシア"
+  ],
+  "genres": [
+    "动画",
+    "联动",
+    "古典",
+    "原创",
+    "东方",
+    "VOCALOID",
+    "ひなビタ"
+  ]
+}
