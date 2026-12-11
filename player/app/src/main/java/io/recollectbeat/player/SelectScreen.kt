@@ -569,11 +569,6 @@ fun SelectScreen(
                                     if (next != null) {
                                         sfx?.play("select")
                                         browse = song.id to next
-                                        val item = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == song.dir.absolutePath }
-                                        if (item != null) scope.launch {
-                                            val offset = item.offset.x + (item.size.width - gridState.layoutInfo.viewportSize.width) / 2f
-                                            gridState.scroll { settleColumn(offset) }
-                                        }
                                     }
                                 },
                                 modifier = Modifier.width(width).height(cardHf.dp),
