@@ -359,6 +359,7 @@ fun SelectScreen(
     onDecide: (SongEntry, String) -> Unit,
 ) {
     val context = LocalContext.current
+    val taxonomy = remember { Taxonomy.load(context) }
     val scope = rememberCoroutineScope()
     var songs by remember { mutableStateOf<List<SongEntry>?>(null) }
     var showSettings by remember { mutableStateOf(false) }
@@ -380,7 +381,9 @@ fun SelectScreen(
 
     fun rescan() {
         scope.launch {
-            songs = withContext(Dispatchers.IO) { scanLibrary(songsDir(context)) }
+            songs = withContext(Dispatchers.IO) {
+                scanLibrary(songsDir(context), taxonomy).allSongs
+            }
         }
     }
 
@@ -1127,7 +1130,7 @@ private fun SettingsDialog(
                     ImportCenter.version,
                 ) {
                     value = withContext(Dispatchers.IO) {
-                        val songCount = scanLibrary(songsDir(context)).size
+                        val songCount = scanLibrary(songsDir(context), Taxonomy.load(context)).songCount
                         val skinCount = skinDir(context).walk().count { it.isFile }
                         val hitRoot = File(sfxDir(context), "hit")
                         val hitCount = hitRoot.listFiles()?.size ?: 0
