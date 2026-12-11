@@ -131,7 +131,7 @@ impl Playback {
         let frame = self.frame();
         let step_fraction = self.step_fraction();
         let show_opponent = self.options.shows_opponent();
-        for actor in self.engine.actors() {
+        for (actor_index, actor) in self.engine.actors().iter().enumerate() {
             let note = self.runtime.note(actor.note_index);
             let visual = &self.visuals[actor.note_index];
             let visible = if game_mode {
@@ -151,6 +151,13 @@ impl Playback {
             } else {
                 None
             };
+            // The judgement's own rectangle, for the draw-your-own-area feature. Computing it
+            // here (once, from the engine) keeps the highlight and the judgement from drifting
+            // apart; the renderer only paints what it is given.
+            let judge_rect = self
+                .engine
+                .touch_rect(actor_index)
+                .map(|rect| [rect.x0, rect.x1, rect.y0, rect.y1]);
             notes.push(scene_note(
                 actor,
                 visual,
@@ -159,6 +166,7 @@ impl Playback {
                 frame,
                 point_events,
                 step_fraction,
+                judge_rect,
             ));
         }
         let line_entry = self.judge_line_entry_percent();

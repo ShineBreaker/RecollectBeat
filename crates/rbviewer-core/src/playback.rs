@@ -84,7 +84,13 @@ impl Playback {
             .iter()
             .map(|note| NoteVisual::new(note, runtime.bpm_at(note.arrival())))
             .collect();
-        let engine = Engine::build(&runtime, first_frame, options.mode, options.gauge_mode);
+        let engine = Engine::build(
+            &runtime,
+            first_frame,
+            options.mode,
+            options.gauge_mode,
+            options.judge_area(),
+        );
         let finish_beams = scene::finish_beam_positions(&runtime);
 
         let mut playback = Playback {
@@ -228,6 +234,7 @@ impl Playback {
             self.first_frame,
             self.options.mode,
             self.options.gauge_mode,
+            self.options.judge_area(),
         );
         self.set_difficulty(self.difficulty);
         self.motion.clear();
@@ -502,6 +509,7 @@ mod tests {
                         frame,
                         Some(&[]),
                         0.0,
+                        None,
                     );
                     let (vx, vy) = actor.velocity();
                     let expected = if note.top {
@@ -581,8 +589,16 @@ mod tests {
             actor.advance(frame, runtime.bpm_at(note.arrival()), false);
             motion.record(frame, std::slice::from_ref(&actor), &runtime);
             if let Some((c0, head, tail)) = samples.next_if(|row| row.0 == actor.c0) {
-                let actual =
-                    scene_render::scene_note(&actor, &visual, note, &motion, frame, Some(&[]), 0.0);
+                let actual = scene_render::scene_note(
+                    &actor,
+                    &visual,
+                    note,
+                    &motion,
+                    frame,
+                    Some(&[]),
+                    0.0,
+                    None,
+                );
                 assert_eq!(
                     ((actual.x, actual.y), actual.tail_pos),
                     (head, tail),
@@ -628,8 +644,16 @@ mod tests {
             }
             motion.record(frame, std::slice::from_ref(&actor), &runtime);
             if let Some((_, y, tail_y)) = samples.next_if(|row| row.0 == frame) {
-                let head =
-                    scene_render::scene_note(&actor, &visual, note, &motion, frame, Some(&[]), 0.0);
+                let head = scene_render::scene_note(
+                    &actor,
+                    &visual,
+                    note,
+                    &motion,
+                    frame,
+                    Some(&[]),
+                    0.0,
+                    None,
+                );
                 assert_eq!(
                     (head.y, head.tail_pos),
                     (y as f32, Some((192.0, tail_y as f32))),
@@ -659,14 +683,23 @@ mod tests {
             actor.advance(frame, runtime.bpm_at(note.arrival()), false);
             motion.record(frame, std::slice::from_ref(&actor), &runtime);
             if actor.c0 == 0 {
-                let head =
-                    scene_render::scene_note(&actor, &visual, note, &motion, frame, Some(&[]), 0.0);
+                let head = scene_render::scene_note(
+                    &actor,
+                    &visual,
+                    note,
+                    &motion,
+                    frame,
+                    Some(&[]),
+                    0.0,
+                    None,
+                );
                 assert_eq!(head.tail_pos, Some((87.0, 735.0)));
             }
         }
         // The non-atomic snap has c0=-56 but shrinking-state age 55 and
         // remaining=45. Compare the pose at that state age (K106).
-        let head = scene_render::scene_note(&actor, &visual, note, &motion, 920, Some(&[]), 0.0);
+        let head =
+            scene_render::scene_note(&actor, &visual, note, &motion, 920, Some(&[]), 0.0, None);
         assert_eq!((head.c0, head.x, head.y), (-55, 192.0, 1098.0));
         assert_eq!(head.body_window_steps, 73.0);
         assert_eq!(head.tail_pos, Some((146.0, 937.0)));

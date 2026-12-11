@@ -73,6 +73,9 @@ fn main() {
             "hard" => rbsim::GaugeMode::Hard,
             _ => rbsim::GaugeMode::Standard,
         },
+        // Dumps written before the judgement-area feature carry no value; they were recorded
+        // with the arcade rectangle.
+        judge_area_percent: session["judge_area_percent"].as_u64().unwrap_or(100) as u16,
     };
 
     let chart_text = fs::read_to_string(chart_path).unwrap_or_else(|error| {

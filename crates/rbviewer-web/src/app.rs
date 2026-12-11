@@ -314,6 +314,7 @@ impl Viewer {
             mode,
             hi_speed,
             gauge_mode: self.options.gauge_mode,
+            judge_area_percent: self.options.judge_area_percent,
         };
         options.validate().map_err(js_error)?;
         if let Some(playback) = &mut self.playback {

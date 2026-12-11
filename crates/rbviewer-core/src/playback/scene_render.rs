@@ -312,6 +312,7 @@ impl MotionHistory {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn scene_note(
     actor: &Actor,
     visual: &NoteVisual,
@@ -320,6 +321,7 @@ pub(super) fn scene_note(
     frame: i32,
     point_events: Option<&[(bool, i32)]>,
     step_fraction: f32,
+    judge_rect: Option<[i32; 4]>,
 ) -> SceneNote {
     // 0x10158f20 only allocates bodies for playable records. Preview exposes
     // both complete chart parts.
@@ -565,6 +567,7 @@ pub(super) fn scene_note(
         counter: actor.route_counter(),
         waiting: actor.waiting,
         head_done: actor.head_done,
+        judge_rect,
         source: note.source,
         chain_next: if note.is_chained() {
             note.chain_next

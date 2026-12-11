@@ -5,6 +5,8 @@
 
 use serde::Serialize;
 
+use rbsim::JUDGE_AREA_DEFAULT_PERCENT;
+
 /// Seed used by the RecollectBeat verification runs. Random-lane assignment is a load-time
 /// function of the seed; the same seed reproduces the same lanes.
 pub const DEFAULT_SEED: u32 = 0x6b04_d9dc;
@@ -56,6 +58,14 @@ pub struct Options {
     /// Gauge rule of the play request (`+0x434`). `Standard` is the CLEAR GAUGE; `Hard` shows
     /// the HP readouts and the DANGER layer. It is a play option, never derived from difficulty.
     pub gauge_mode: rbsim::GaugeMode,
+    /// Size of every touch judgement rectangle in percent of the arcade rectangle
+    /// (`50..=150`, default 100). Product extension: the arcade has no such setting.
+    ///
+    /// It is a load-time option (contract F17): the same touches must produce the same judgement
+    /// log, so the area is part of the play configuration, never a live toggle. It scales the
+    /// half width and half height together and leaves the timing windows alone
+    /// (`rbsim::JudgeArea`).
+    pub judge_area_percent: u16,
 }
 
 /// Stable serialized view of playback options shared by native and web callers.
@@ -68,6 +78,7 @@ pub struct OptionsSnapshot {
     pub mode: &'static str,
     pub hi_speed: f32,
     pub gauge: &'static str,
+    pub judge_area_percent: u16,
 }
 
 impl Default for Options {
@@ -79,6 +90,7 @@ impl Default for Options {
             mode: Mode::Game,
             hi_speed: 1.0,
             gauge_mode: rbsim::GaugeMode::Standard,
+            judge_area_percent: JUDGE_AREA_DEFAULT_PERCENT,
         }
     }
 }
@@ -90,6 +102,13 @@ impl Options {
         self.show_opponent || matches!(self.mode, Mode::Preview)
     }
 
+    /// The judgement area scale handed to the simulation. [`Options::validate`] has already
+    /// rejected out-of-range values; a caller that skipped it gets the arcade area rather than a
+    /// panic.
+    pub fn judge_area(self) -> rbsim::JudgeArea {
+        rbsim::JudgeArea::from_percent(self.judge_area_percent).unwrap_or_default()
+    }
+
     pub fn snapshot(self) -> OptionsSnapshot {
         OptionsSnapshot {
             seed: self.seed,
@@ -99,6 +118,7 @@ impl Options {
             mode: self.mode.as_str(),
             hi_speed: self.hi_speed,
             gauge: self.gauge_mode.as_str(),
+            judge_area_percent: self.judge_area_percent,
         }
     }
 
@@ -118,6 +138,16 @@ impl Options {
         if (tenths - tenths.round()).abs() > 1e-4 {
             return Err("hi_speed must be on the arcade 0.1 grid".to_owned());
         }
+        // The judgement area is a product extension with one accepted range; `rbsim::JudgeArea`
+        // rejects the same values, so a bad setting must fail here instead of silently playing
+        // with the arcade rectangle.
+        if rbsim::JudgeArea::from_percent(self.judge_area_percent).is_err() {
+            return Err(format!(
+                "judge_area_percent must be in {}..={} percent",
+                rbsim::JUDGE_AREA_MIN_PERCENT,
+                rbsim::JUDGE_AREA_MAX_PERCENT
+            ));
+        }
         Ok(())
     }
 }
@@ -135,6 +165,7 @@ mod tests {
             mode: Mode::Preview,
             hi_speed: 2.0,
             gauge_mode: rbsim::GaugeMode::Hard,
+            judge_area_percent: 125,
         }
         .snapshot();
         assert_eq!(snapshot.seed_hex, "0x12ab34cd");
@@ -143,6 +174,34 @@ mod tests {
         assert!(snapshot.show_opponent);
         assert_eq!(snapshot.hi_speed, 2.0);
         assert_eq!(snapshot.gauge, "hard");
+        assert_eq!(snapshot.judge_area_percent, 125);
+    }
+
+    #[test]
+    fn judge_area_percent_is_validated_and_defaults_to_the_arcade_area() {
+        assert_eq!(Options::default().judge_area_percent, 100);
+        assert_eq!(
+            Options::default().judge_area(),
+            rbsim::JudgeArea::from_percent(100).unwrap()
+        );
+        for percent in [50, 100, 150] {
+            assert!(Options {
+                judge_area_percent: percent,
+                ..Options::default()
+            }
+            .validate()
+            .is_ok());
+        }
+        for percent in [0, 49, 151, u16::MAX] {
+            assert_eq!(
+                Options {
+                    judge_area_percent: percent,
+                    ..Options::default()
+                }
+                .validate(),
+                Err("judge_area_percent must be in 50..=150 percent".to_owned())
+            );
+        }
     }
 
     #[test]

@@ -14,11 +14,14 @@ pub(super) enum Engine {
 }
 
 impl Engine {
+    /// Build the engine of one playback configuration. `judge_area` is the product extension
+    /// that scales every touch judgement rectangle; Preview never judges and ignores it.
     pub(super) fn build(
         runtime: &Runtime,
         first_frame: i32,
         mode: Mode,
         gauge_mode: rbsim::GaugeMode,
+        judge_area: rbsim::JudgeArea,
     ) -> Engine {
         let mut engine = match mode {
             Mode::Game => Engine::Game(Box::new(Sim::new(
@@ -31,8 +34,19 @@ impl Engine {
         };
         if let Engine::Game(sim) = &mut engine {
             sim.set_gauge_mode(gauge_mode);
+            sim.set_judge_area(judge_area);
         }
         engine
+    }
+
+    /// The rectangle a new press would be judged in for `actor_index`, or `None` when this object
+    /// cannot be hit by a touch any more (`rbsim::Sim::touch_rect`). Preview has no judgement, so
+    /// it never reports one.
+    pub(super) fn touch_rect(&self, actor_index: usize) -> Option<rbsim::Rect> {
+        match self {
+            Engine::Game(sim) => sim.touch_rect(actor_index),
+            Engine::Preview(_) => None,
+        }
     }
 
     pub(super) fn frame(&self) -> i32 {

@@ -961,3 +961,36 @@ fn seeking_backwards_resets_the_tracker() {
     playback.advance_to_with_input(4.0, Some(&mut tracker));
     assert_eq!(local_grade(&playback, 0), Some(Grade::Miss));
 }
+
+#[test]
+fn the_judge_area_decides_whether_the_same_press_hits() {
+    // Product extension: one factor scales both half extents of every judgement rectangle. A
+    // press 140 px beside the local target lies outside the arcade 130 px half width, so it is
+    // not judged at all, and inside the 195 px half width at 150 %, where it is a JUST hit. Both
+    // presses land on the arrival step, so only the spatial rectangle decides.
+    let grade = |percent: u16| {
+        let mut playback = Playback::new(
+            tap_chart(),
+            Options {
+                judge_area_percent: percent,
+                ..game(0)
+            },
+        )
+        .unwrap();
+        let note = playback.runtime().note(0);
+        let arrival = note.arrival();
+        let (x, y) = note.target_point();
+        let mut input = PointerTracker::new();
+        input.push(PointerEvent {
+            pointer: 3,
+            action: PointerAction::Down,
+            x: x + 140,
+            y,
+            time_s: time_at_frame(arrival),
+        });
+        playback.advance_to_with_input(time_at_frame(arrival), Some(&mut input));
+        local_grade(&playback, 0)
+    };
+    assert_eq!(grade(100), None, "140 px is outside the 130 px half width");
+    assert_eq!(grade(150), Some(Grade::Just));
+}

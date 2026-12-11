@@ -5,8 +5,8 @@ use rbchart::Kind;
 use super::{EventKind, JudgementEvent, Sim, Touch};
 use crate::actor::Actor;
 use crate::judge::{
-    bucket_for, grade_for_hit, point_in_rect_with_width, Grade, LONG_HEAD_MISS_C0,
-    SWITCH_POINT_WINDOW, WINDOWS_A, WINDOWS_B,
+    bucket_for, grade_for_hit, judge_rect, point_in_rect_with_area, Grade, JudgeArea, Rect,
+    LONG_HEAD_MISS_C0, SWITCH_POINT_WINDOW, WINDOWS_A, WINDOWS_B,
 };
 use crate::runtime::{hold_tick_c0, hold_tick_count, tail_keep_c0, tail_miss_c0, RuntimeNote};
 
@@ -88,6 +88,44 @@ impl Sim {
         1
     }
 
+    /// The rectangle a new press would be judged in for `actor_index` at this step, or `None`
+    /// when a touch can no longer hit that object.
+    ///
+    /// Product extension (the arcade has no such query): the render scene draws "where a touch
+    /// counts", and that must be the judgement's own rectangle rather than a second formula. This
+    /// is the same `judge_rect` call `judge_actor` and `judge_long_body` use, with the
+    /// simulation's area scale, at the actor's stepped integer position (not the render
+    /// interpolation).
+    ///
+    /// `None` means the object is not touch-judgeable here: opponent objects, actors that are
+    /// already dead, taps/slides after their head was judged, and every object under AutoPlay
+    /// (touch input is ignored there, so there is no rectangle a press would be judged in).
+    /// A long or switch-long body keeps returning its rectangle after the head because the hold
+    /// uses the same rectangle.
+    pub fn touch_rect(&self, actor_index: usize) -> Option<Rect> {
+        if self.autoplay {
+            return None;
+        }
+        let actor = self.actors.get(actor_index)?;
+        if !actor.alive {
+            return None;
+        }
+        let note = self.runtime.note(actor.note_index);
+        if !note.is_local() || (!note.is_long() && actor.head_done) {
+            return None;
+        }
+        judge_rect(
+            note.kind,
+            note.top,
+            note.t190,
+            note.isset,
+            actor.x,
+            actor.y,
+            note.geo.judge_line(note.route_side),
+            self.judge_area,
+        )
+    }
+
     /// Judge one actor on the local side. Returns the number of events produced.
     pub(super) fn judge_actor(
         &mut self,
@@ -101,6 +139,7 @@ impl Sim {
         let is_local = note.is_local();
         let is_long = note.is_long();
         let line_y = note.geo.judge_line(note.route_side);
+        let area = self.judge_area;
         let mut events = 0;
 
         if !is_local {
@@ -153,7 +192,7 @@ impl Sim {
                 return events;
             }
             if let Some(touch_index) =
-                first_press(&self.actors[actor_index], note, touches, used, line_y)
+                first_press(&self.actors[actor_index], note, touches, used, line_y, area)
             {
                 used[touch_index] = true;
                 let actor = &self.actors[actor_index];
@@ -189,7 +228,7 @@ impl Sim {
                 actor.long.head_missed = true;
                 actor.long.switch_off_frame = Some(frame);
             } else if let Some(touch_index) =
-                first_press(&self.actors[actor_index], note, touches, used, line_y)
+                first_press(&self.actors[actor_index], note, touches, used, line_y, area)
             {
                 used[touch_index] = true;
                 let actor = &self.actors[actor_index];
@@ -228,6 +267,7 @@ impl Sim {
         let body_frames = note.body_frames();
         let is_local = matches!(policy, BodyPolicy::Local { .. });
         let autoplay = matches!(policy, BodyPolicy::Auto);
+        let area = self.judge_area;
         let (held, new_press, mut switch_press) = match policy {
             BodyPolicy::Local {
                 touches,
@@ -236,9 +276,9 @@ impl Sim {
             } => {
                 let actor = &self.actors[actor_index];
                 let contact = touches.iter().any(|t| {
-                    point_in_rect_with_width(
+                    point_in_rect_with_area(
                         note.kind, note.top, note.t190, note.isset, actor.x, actor.y, t.x, t.y,
-                        *line_y,
+                        *line_y, area,
                     )
                 });
                 // K147: switch actions share the per-step press claims with note heads.
@@ -248,7 +288,7 @@ impl Sim {
                 } else {
                     &[]
                 };
-                let press = first_press(actor, note, touches, claims, *line_y);
+                let press = first_press(actor, note, touches, claims, *line_y, area);
                 (
                     contact,
                     press.is_some(),
@@ -548,6 +588,7 @@ fn first_press(
     touches: &[Touch],
     used: &[bool],
     line_y: i32,
+    area: JudgeArea,
 ) -> Option<usize> {
     touches
         .iter()
@@ -556,8 +597,9 @@ fn first_press(
             if used.get(i).copied().unwrap_or(false) || !t.is_new {
                 return None;
             }
-            if point_in_rect_with_width(
+            if point_in_rect_with_area(
                 note.kind, note.top, note.t190, note.isset, actor.x, actor.y, t.x, t.y, line_y,
+                area,
             ) {
                 let dx = i64::from(t.x) - i64::from(actor.x);
                 let dy = i64::from(t.y) - i64::from(actor.y);
@@ -568,4 +610,91 @@ fn first_press(
         })
         .min()
         .map(|(_, i)| i)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rbchart::{BpmChange, Chart, Note};
+
+    /// One local tap: 1000 ms in, 1000 ms of flight, 120 BPM (arrival step 120).
+    fn tap_chart() -> Chart {
+        Chart {
+            header: rbchart::HEADER_MAGIC,
+            format_type: rbchart::FORMAT_VERSION_CURRENT,
+            startbpm: 120.0,
+            length: 60_000,
+            numnotes: 1,
+            numbpmchanges: 0,
+            numgeneratednotes: 1,
+            numsopoints: 0,
+            notes: vec![Note {
+                starttime: 1000,
+                flytime: 1000,
+                id: 0,
+                source: -1,
+                numreflectnotes: 0,
+                reflectnotes: Vec::new(),
+                numalsoreflectednotes: 0,
+                side: 0,
+                istop: 0,
+                kind: 0,
+                lolength: 0,
+                position: 0,
+                isset: 0,
+                magicnumber: 0x10,
+                param36: 0,
+                chainlastid: -1,
+                chainnextid: -1,
+                chainid: 0,
+                chaindeltatime: 0,
+            }],
+            bpmchanges: Vec::<BpmChange>::new(),
+            sopoints: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn touch_rect_stops_for_a_tap_whose_head_is_done() {
+        // Query contract: a tap that was already judged reports no rectangle. `judge_actor` kills
+        // the actor in the same step, so play never reaches this combination; the rule is kept
+        // (and pinned here) because the renderer must never light up a judged tap.
+        let runtime = crate::Runtime::build(&tap_chart(), 1, 0);
+        let arrival = runtime.note(0).arrival();
+        let mut sim = Sim::new(runtime, -10, Box::new(crate::sim::OnTimeOpponent));
+        while sim.frame() < arrival - 1 {
+            sim.step(&[]);
+        }
+        let index = sim
+            .actors
+            .iter()
+            .position(|actor| actor.note_index == 0 && actor.alive)
+            .expect("tap in flight");
+        assert!(sim.touch_rect(index).is_some());
+        sim.actors[index].head_done = true;
+        assert!(sim.actors[index].alive, "the tap is still alive");
+        assert_eq!(
+            sim.touch_rect(index),
+            None,
+            "a judged tap is not hittable any more"
+        );
+    }
+
+    #[test]
+    fn touch_rect_is_none_under_autoplay() {
+        // AutoPlay ignores touch input: there is no rectangle a press would be judged in, and
+        // the scene derives its highlight from this query, so the highlight stays off.
+        let runtime = crate::Runtime::build(&tap_chart(), 1, 0);
+        let arrival = runtime.note(0).arrival();
+        let mut sim = Sim::new_autoplay(runtime, -10);
+        while sim.frame() < arrival - 1 {
+            sim.step(&[]);
+        }
+        let index = sim
+            .actors
+            .iter()
+            .position(|actor| actor.note_index == 0 && actor.alive)
+            .expect("tap in flight");
+        assert_eq!(sim.touch_rect(index), None);
+    }
 }

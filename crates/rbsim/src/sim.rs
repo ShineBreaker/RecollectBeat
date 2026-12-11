@@ -21,7 +21,7 @@
 //! only on the sequence of (step, touches) pairs — never on the wall clock or the render rate.
 
 use crate::actor::Actor;
-use crate::judge::Grade;
+use crate::judge::{Grade, JudgeArea};
 
 use crate::runtime::Runtime;
 use crate::score::{end_bonus, gauge_tier, PlayerState};
@@ -66,6 +66,8 @@ pub struct Sim {
     /// Gauge rule carried by the play request (`+0x434`). It never follows the difficulty;
     /// the HUD and the HARD/HP life readouts select on it (K204).
     gauge_mode: crate::GaugeMode,
+    /// Scale of every touch judgement rectangle (`judge::JudgeArea`), a load-time play option.
+    judge_area: JudgeArea,
     finalized: bool,
 }
 
@@ -134,6 +136,7 @@ impl Sim {
             difficulty: rbchart::Difficulty::Basic,
             tiers,
             gauge_mode: crate::GaugeMode::default(),
+            judge_area: JudgeArea::default(),
             finalized: false,
         }
     }
@@ -167,6 +170,15 @@ impl Sim {
 
     pub fn gauge_mode(&self) -> crate::GaugeMode {
         self.gauge_mode
+    }
+
+    /// Set the scale of every touch judgement rectangle. It is a load-time play option (contract
+    /// F17: the same touches must produce the same log, so the area never changes mid-play).
+    ///
+    /// The rectangle is a product extension; [`judge_rect`](crate::judge::judge_rect) documents
+    /// how the scale applies.
+    pub fn set_judge_area(&mut self, judge_area: JudgeArea) {
+        self.judge_area = judge_area;
     }
 
     pub fn log(&self) -> &JudgementLog {

@@ -316,6 +316,7 @@ impl Session {
             mode: if autoplay { Mode::Auto } else { Mode::Game },
             hi_speed: if dual { 1.0 } else { hi_speed },
             gauge_mode,
+            judge_area_percent: 100,
         };
         let mut playback = Playback::new(loaded.chart, options)?;
         playback.set_ready_frames(ready_frames);

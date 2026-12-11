@@ -1216,3 +1216,90 @@ fn dual_hard_play_drains_both_lives_and_ends_on_the_first_zero() {
     assert!(scene.failed_age.is_some(), "the first zero ends the round");
     assert!(!playback.game_state().unwrap().normal_clear);
 }
+
+#[test]
+fn local_objects_report_the_judgement_rectangle_once_they_can_be_hit() {
+    // Product extension: the scene exposes the judgement's own rectangle so a renderer can draw
+    // "where a touch counts". Note 0 is the fixture's local tap.
+    let mut playback = Playback::new(
+        chart(),
+        Options {
+            show_opponent: true,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    let arrival = playback.runtime().note(0).arrival();
+    let mut first_some = None;
+    for frame in playback.first_frame()..=arrival {
+        playback.advance_to(time_at_frame(frame));
+        let scene = playback.scene();
+        for other in scene.notes.iter().filter(|note| !note.local) {
+            assert_eq!(
+                other.judge_rect, None,
+                "opponent note {} is never touch-judged",
+                other.index
+            );
+        }
+        let Some(note) = scene.notes.iter().find(|note| note.index == 0) else {
+            continue;
+        };
+        match note.judge_rect {
+            None => assert!(
+                first_some.is_none(),
+                "the rectangle must not disappear again (frame {frame})"
+            ),
+            Some([x0, x1, y0, y1]) => {
+                // The rectangle is the local object's own: centred on the stepped integer
+                // position the judgement uses, with the arcade 130 px tap half width.
+                let (x, y) = (note.x as i32, note.y as i32);
+                assert_eq!(
+                    (x0, x1),
+                    (x - 130, x + 130),
+                    "default half width at frame {frame}"
+                );
+                assert!(
+                    y0 <= y && y <= y1,
+                    "the object's own pixel is inside the rectangle at frame {frame}"
+                );
+                assert!(
+                    y >= 976,
+                    "a bottom object is hittable only from y = 976 (frame {frame}, y {y})"
+                );
+                first_some.get_or_insert(frame);
+            }
+        }
+    }
+    assert!(
+        first_some.is_some(),
+        "the local tap becomes hittable before its arrival"
+    );
+}
+
+#[test]
+fn the_judge_rect_half_extents_follow_the_configured_area() {
+    let half_width = |percent: u16| {
+        let mut playback = Playback::new(
+            chart(),
+            Options {
+                judge_area_percent: percent,
+                ..Options::default()
+            },
+        )
+        .unwrap();
+        let arrival = playback.runtime().note(0).arrival();
+        playback.advance_to(time_at_frame(arrival));
+        let note = playback
+            .scene()
+            .notes
+            .into_iter()
+            .find(|note| note.index == 0)
+            .expect("local tap visible");
+        let [x0, x1, y0, y1] = note.judge_rect.expect("hittable at its arrival");
+        assert!(y0 <= y1);
+        (x1 - x0) / 2
+    };
+    assert_eq!(half_width(100), 130, "arcade tap half width");
+    assert_eq!(half_width(50), 65);
+    assert_eq!(half_width(150), 195);
+}

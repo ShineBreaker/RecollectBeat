@@ -74,6 +74,16 @@ pub struct SceneNote {
     /// Source object still waiting at its entry point.
     pub waiting: bool,
     pub head_done: bool,
+    /// Rectangle a new press at this step would be judged in, as inclusive pixels
+    /// `[x0, x1, y0, y1]`, or `None` when no touch can hit the object any more.
+    ///
+    /// Product extension: the arcade never draws its judgement rectangle. It is the judgement's
+    /// own rectangle (`rbsim::Sim::touch_rect`), computed from the actor's stepped integer
+    /// position, the judgement line and the configured area scale — *not* from `x`/`y`, which are
+    /// the interpolated render positions. The renderer draws it as given and must not recompute
+    /// it, or the highlight could disagree with what the judgement accepts.
+    #[serde(skip_serializing)]
+    pub judge_rect: Option<[i32; 4]>,
     /// Source note index for a reflected object, or -1 for a chart source.
     pub source: i32,
     /// Successor in a chain, or -1 when this object has no successor.
@@ -478,6 +488,7 @@ mod tests {
             counter: 0,
             waiting: false,
             head_done: false,
+            judge_rect: None,
             source: -1,
             chain_next: -1,
             gold: false,

@@ -151,6 +151,137 @@ pub fn half_height(kind: Kind) -> i32 {
 /// Lowest object y at which a bottom object can be hit (`0x3d0`).
 pub const MIN_BOTTOM_HIT_Y: i32 = 976;
 
+/// Default judgement area, in percent of the arcade rectangle.
+pub const JUDGE_AREA_DEFAULT_PERCENT: u16 = 100;
+/// Smallest accepted judgement area, in percent of the arcade rectangle.
+pub const JUDGE_AREA_MIN_PERCENT: u16 = 50;
+/// Largest accepted judgement area, in percent of the arcade rectangle.
+pub const JUDGE_AREA_MAX_PERCENT: u16 = 150;
+
+/// Scale of the touch judgement rectangle, in percent of the arcade size.
+///
+/// **Product extension.** The arcade rectangle is a fixed per-kind measurement with no player
+/// setting for "where a touch counts". This simulator exposes one uniform factor that scales the
+/// half width and the half height of every rectangle together (one factor, no per-axis split) and
+/// leaves the timing windows untouched.
+///
+/// Only the half extents scale. The `976` gate and the `108` band constant inside the rectangle
+/// formulas keep their measured values: they say where the judgement band starts, not how large
+/// the object's own receipt area is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct JudgeArea(u16);
+
+impl Default for JudgeArea {
+    fn default() -> JudgeArea {
+        JudgeArea(JUDGE_AREA_DEFAULT_PERCENT)
+    }
+}
+
+impl JudgeArea {
+    /// Percent -> scale, checked instead of clamped: an out-of-range value must fail at the
+    /// playback option boundary (`rbviewer_core::Options::validate`) rather than silently play
+    /// with an area the caller did not ask for.
+    pub fn from_percent(percent: u16) -> Result<JudgeArea, String> {
+        if (JUDGE_AREA_MIN_PERCENT..=JUDGE_AREA_MAX_PERCENT).contains(&percent) {
+            Ok(JudgeArea(percent))
+        } else {
+            Err(format!(
+                "judge area must be in {JUDGE_AREA_MIN_PERCENT}..={JUDGE_AREA_MAX_PERCENT} percent"
+            ))
+        }
+    }
+
+    pub const fn percent(self) -> u16 {
+        self.0
+    }
+
+    /// Scale a half extent, rounding half away from zero. Half extents are always positive.
+    fn scale_half(self, half: i32) -> i32 {
+        let scaled = i64::from(half) * i64::from(self.0);
+        ((scaled + 50) / 100) as i32
+    }
+}
+
+/// An inclusive axis-aligned pixel rectangle: the region a touch is judged in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Rect {
+    pub x0: i32,
+    pub x1: i32,
+    pub y0: i32,
+    pub y1: i32,
+}
+
+impl Rect {
+    pub fn contains(self, x: i32, y: i32) -> bool {
+        (self.x0..=self.x1).contains(&x) && (self.y0..=self.y1).contains(&y)
+    }
+}
+
+/// The object's judgement rectangle at `(x, y)` with the given area scale.
+///
+/// The rectangle is centred on the object's *current integer pixel position*. For bottom objects
+/// the vertical range is clamped to the judge line band: top edge `line_y - 108 - half_h`, bottom
+/// edge mirrored around the object's y, so the window grows downwards as the object passes the
+/// line. An object whose y is above 976 is not hittable at all and yields `None`.
+///
+/// The original game only ever touch-judges objects of the lower half, so the single-sided rules
+/// above are an arcade measurement. Dual play (player_side 2) needs the same window on the upper
+/// half, whose objects fly *towards* their judgement line; that variant mirrors every vertical
+/// constant of the lower half through the screen centre — a product extension, not an arcade fact.
+/// Its band can be empty (the object has not entered the band, which the high HI-SPEED levels make
+/// reachable); that also yields `None`, so "no rectangle" and the arcade's "empty range" answer
+/// agree.
+///
+/// `area` is the product extension described on [`JudgeArea`]; [`JudgeArea::default`] reproduces
+/// the arcade rectangle exactly.
+#[allow(clippy::too_many_arguments)]
+pub fn judge_rect(
+    kind: Kind,
+    top: bool,
+    t190: i32,
+    isset: u8,
+    x: i32,
+    y: i32,
+    line_y: i32,
+    area: JudgeArea,
+) -> Option<Rect> {
+    let half_w = area.scale_half(half_width_with_width(kind, t190, isset));
+    let half_h = area.scale_half(half_height(kind));
+    let (y0, y1) = if top {
+        (y - half_h, y + half_h)
+    } else {
+        // The line below the screen centre uses the measured lower-half window; the upper half
+        // (dual play only) uses its exact vertical mirror through the screen centre
+        // `(LINE_1P + LINE_2P) / 2`: the earliest-hittable y 976 mirrors to 326, and the band
+        // opens towards the flight direction.
+        let lower_half = line_y > (crate::geometry::LINE_1P + crate::geometry::LINE_2P) / 2;
+        if lower_half {
+            if y < MIN_BOTTOM_HIT_Y {
+                return None;
+            }
+            let upper = line_y - 108 - half_h;
+            (upper, 2 * y - upper)
+        } else {
+            let mirrored_gate =
+                crate::geometry::LINE_1P + crate::geometry::LINE_2P - MIN_BOTTOM_HIT_Y;
+            if y > mirrored_gate {
+                return None;
+            }
+            let lower_edge = line_y + 108 + half_h;
+            (2 * y - lower_edge, lower_edge)
+        }
+    };
+    if y0 > y1 {
+        return None;
+    }
+    Some(Rect {
+        x0: x - half_w,
+        x1: x + half_w,
+        y0,
+        y1,
+    })
+}
+
 /// Is the point inside the object's judgement rectangle?
 ///
 /// The rectangle is centred on the object's *current pixel position*. For bottom objects the
@@ -177,7 +308,10 @@ pub fn point_in_rect(
     point_in_rect_with_width(kind, top, t190, 0, x, y, tap_x, tap_y, line_y)
 }
 
-/// Is the point inside the object's judgement rectangle, including the chart width flag.
+/// Is the point inside the object's judgement rectangle, including the chart width flag?
+///
+/// Uses the arcade rectangle (`JudgeArea::default()`). Callers that carry a player setting use
+/// [`point_in_rect_with_area`].
 #[allow(clippy::too_many_arguments)]
 pub fn point_in_rect_with_width(
     kind: Kind,
@@ -190,35 +324,36 @@ pub fn point_in_rect_with_width(
     tap_y: i32,
     line_y: i32,
 ) -> bool {
-    let half_w = half_width_with_width(kind, t190, isset);
-    let half_h = half_height(kind);
-    if (tap_x - x).abs() > half_w {
-        return false;
-    }
-    if top {
-        return (tap_y - y).abs() <= half_h;
-    }
-    // The line below the screen centre uses the measured lower-half window; the upper half
-    // (dual play only) uses its exact vertical mirror through the screen centre
-    // `(LINE_1P + LINE_2P) / 2`: the earliest-hittable y 976 mirrors to 326, and the band
-    // opens towards the flight direction.
-    let lower_half = line_y > (crate::geometry::LINE_1P + crate::geometry::LINE_2P) / 2;
-    if lower_half {
-        if y < MIN_BOTTOM_HIT_Y {
-            return false;
-        }
-        let upper = line_y - 108 - half_h;
-        let lower = 2 * y - upper;
-        (upper..=lower).contains(&tap_y)
-    } else {
-        let mirrored_gate = crate::geometry::LINE_1P + crate::geometry::LINE_2P - MIN_BOTTOM_HIT_Y;
-        if y > mirrored_gate {
-            return false;
-        }
-        let lower_edge = line_y + 108 + half_h;
-        let upper_edge = 2 * y - lower_edge;
-        (upper_edge..=lower_edge).contains(&tap_y)
-    }
+    point_in_rect_with_area(
+        kind,
+        top,
+        t190,
+        isset,
+        x,
+        y,
+        tap_x,
+        tap_y,
+        line_y,
+        JudgeArea::default(),
+    )
+}
+
+/// Is the point inside the object's judgement rectangle at `area`?
+#[allow(clippy::too_many_arguments)]
+pub fn point_in_rect_with_area(
+    kind: Kind,
+    top: bool,
+    t190: i32,
+    isset: u8,
+    x: i32,
+    y: i32,
+    tap_x: i32,
+    tap_y: i32,
+    line_y: i32,
+    area: JudgeArea,
+) -> bool {
+    judge_rect(kind, top, t190, isset, x, y, line_y, area)
+        .is_some_and(|rect| rect.contains(tap_x, tap_y))
 }
 
 // The pass-line rules (`y + 36 > bottom border + 18`, ledger K52: still alive at y = 1200,
@@ -361,5 +496,255 @@ mod tests {
             500,
             1098
         ));
+    }
+
+    /// The pre-refactor point test, kept verbatim. The default scale must agree with it
+    /// everywhere, so the reference must not be `point_in_rect` (which now delegates to
+    /// `judge_rect` and would pass by construction).
+    #[allow(clippy::too_many_arguments)]
+    fn arcade_point_in_rect(
+        kind: Kind,
+        top: bool,
+        t190: i32,
+        isset: u8,
+        x: i32,
+        y: i32,
+        tap_x: i32,
+        tap_y: i32,
+        line_y: i32,
+    ) -> bool {
+        let half_w = half_width_with_width(kind, t190, isset);
+        let half_h = half_height(kind);
+        if (tap_x - x).abs() > half_w {
+            return false;
+        }
+        if top {
+            return (tap_y - y).abs() <= half_h;
+        }
+        let lower_half = line_y > (crate::geometry::LINE_1P + crate::geometry::LINE_2P) / 2;
+        if lower_half {
+            if y < MIN_BOTTOM_HIT_Y {
+                return false;
+            }
+            let upper = line_y - 108 - half_h;
+            let lower = 2 * y - upper;
+            (upper..=lower).contains(&tap_y)
+        } else {
+            let mirrored_gate =
+                crate::geometry::LINE_1P + crate::geometry::LINE_2P - MIN_BOTTOM_HIT_Y;
+            if y > mirrored_gate {
+                return false;
+            }
+            let lower_edge = line_y + 108 + half_h;
+            let upper_edge = 2 * y - lower_edge;
+            (upper_edge..=lower_edge).contains(&tap_y)
+        }
+    }
+
+    /// A contiguous window plus the three integers around each rectangle edge, so the sweep
+    /// covers interior, exterior and both sides of every boundary.
+    fn sweep_axis(base: i32, radius: i32, edges: [i32; 2]) -> Vec<i32> {
+        let mut values: Vec<i32> = (base - radius..=base + radius).collect();
+        for edge in edges {
+            for delta in -1..=1 {
+                values.push(edge + delta);
+            }
+        }
+        values.sort_unstable();
+        values.dedup();
+        values
+    }
+
+    #[test]
+    fn default_area_matches_the_arcade_point_test_on_a_full_grid() {
+        // Product extension (`JudgeArea`): at the default scale the rectangle must accept
+        // exactly the points the arcade predicate accepted, including the empty mirrored band.
+        let positions = [(192, 1101), (384, 204), (640, 976)];
+        let line_ys = [1098, 204, 26];
+        let mut compared = 0usize;
+        for kind in [Kind::Tap, Kind::Long, Kind::Slide, Kind::SwitchLong] {
+            for top in [false, true] {
+                for t190 in [-1, 0, 1] {
+                    for isset in [0u8, 1, 2] {
+                        for line_y in line_ys {
+                            for (x, y) in positions {
+                                let rect = judge_rect(
+                                    kind,
+                                    top,
+                                    t190,
+                                    isset,
+                                    x,
+                                    y,
+                                    line_y,
+                                    JudgeArea::default(),
+                                );
+                                let (x_edges, y_edges) =
+                                    rect.map_or(([x, x], [y, y]), |r| ([r.x0, r.x1], [r.y0, r.y1]));
+                                let xs = sweep_axis(x, 200, x_edges);
+                                let ys = sweep_axis(y, 120, y_edges);
+                                for &tap_x in &xs {
+                                    for &tap_y in &ys {
+                                        let expected = arcade_point_in_rect(
+                                            kind, top, t190, isset, x, y, tap_x, tap_y, line_y,
+                                        );
+                                        assert_eq!(
+                                            rect.is_some_and(|r| r.contains(tap_x, tap_y)),
+                                            expected,
+                                            "{kind:?} top={top} t190={t190} isset={isset} \
+                                             line={line_y} obj=({x},{y}) tap=({tap_x},{tap_y})"
+                                        );
+                                        compared += 1;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            compared > 10_000_000,
+            "the sweep must compare a dense grid, compared {compared} points"
+        );
+    }
+
+    #[test]
+    fn area_scales_half_extents_but_not_the_gate_or_the_band_constant() {
+        let rect = |percent: u16, y: i32| {
+            judge_rect(
+                Kind::Tap,
+                false,
+                -1,
+                0,
+                192,
+                y,
+                1098,
+                JudgeArea::from_percent(percent).expect("valid percent"),
+            )
+        };
+        // Tap: half width 130, half height 97. 50 % rounds 48.5 to 49 and 150 % 145.5 to 146;
+        // the 108 band constant and the 976 gate are not scaled.
+        let band = |half_h: i32| (1098 - 108 - half_h, 1101);
+        for (percent, half_w, half_h) in [(50, 65, 49), (100, 130, 97), (150, 195, 146)] {
+            let (y0, y) = band(half_h);
+            let expected = Rect {
+                x0: 192 - half_w,
+                x1: 192 + half_w,
+                y0,
+                y1: 2 * y - y0,
+            };
+            assert_eq!(rect(percent, 1101), Some(expected), "area {percent} %");
+        }
+        assert!(rect(150, MIN_BOTTOM_HIT_Y).is_some());
+        assert_eq!(rect(150, MIN_BOTTOM_HIT_Y - 1), None);
+        assert_eq!(rect(50, MIN_BOTTOM_HIT_Y - 1), None);
+
+        // The chart width flag (120 / 180 px half widths) takes the same factor.
+        let wide = |percent: u16, isset: u8| {
+            judge_rect(
+                Kind::Tap,
+                true,
+                -1,
+                isset,
+                500,
+                500,
+                1098,
+                JudgeArea::from_percent(percent).expect("valid percent"),
+            )
+            .expect("top rect")
+        };
+        assert_eq!(wide(50, 1).x1 - wide(50, 1).x0, 2 * 60);
+        assert_eq!(wide(150, 2).x1 - wide(150, 2).x0, 2 * 270);
+        assert_eq!(wide(100, 1).x1 - wide(100, 1).x0, 2 * 120);
+        // Long notes keep their longer half extents (144 / 108), scaled the same way.
+        let long = judge_rect(
+            Kind::Long,
+            true,
+            -1,
+            0,
+            500,
+            500,
+            1098,
+            JudgeArea::from_percent(50).expect("valid percent"),
+        )
+        .expect("top rect");
+        assert_eq!((long.x1 - long.x0, long.y1 - long.y0), (2 * 72, 2 * 54));
+    }
+
+    #[test]
+    fn judge_area_rejects_out_of_range_percentages() {
+        for percent in [
+            JUDGE_AREA_MIN_PERCENT,
+            JUDGE_AREA_DEFAULT_PERCENT,
+            JUDGE_AREA_MAX_PERCENT,
+        ] {
+            assert_eq!(
+                JudgeArea::from_percent(percent).expect("valid").percent(),
+                percent
+            );
+        }
+        for percent in [
+            0,
+            JUDGE_AREA_MIN_PERCENT - 1,
+            JUDGE_AREA_MAX_PERCENT + 1,
+            u16::MAX,
+        ] {
+            assert!(
+                JudgeArea::from_percent(percent).is_err(),
+                "{percent} % accepted"
+            );
+        }
+        assert_eq!(JudgeArea::default().percent(), JUDGE_AREA_DEFAULT_PERCENT);
+    }
+
+    #[test]
+    fn high_hi_speed_can_make_the_mirrored_band_empty() {
+        // x2.0 is raw level 10: the upper judge line recedes to 204 - 894 = -690, so the mirrored
+        // band's lower edge is -690 + 108 + half_h (< 0). An object at y = 300 is above the
+        // mirrored gate (326) but has not entered the band: the interval is empty.
+        for percent in [50, 100, 150] {
+            let area = JudgeArea::from_percent(percent).expect("valid percent");
+            assert_eq!(
+                judge_rect(Kind::Tap, false, -1, 0, 384, 300, -690, area),
+                None,
+                "empty mirrored band at {percent} %"
+            );
+            for tap_y in [0, 100, 300, 500, 1026] {
+                assert!(!point_in_rect_with_area(
+                    Kind::Tap,
+                    false,
+                    -1,
+                    0,
+                    384,
+                    300,
+                    384,
+                    tap_y,
+                    -690,
+                    area
+                ));
+            }
+        }
+        // Inside the band the rectangle exists again (y = -600 lies between -715 and -485).
+        assert!(judge_rect(
+            Kind::Tap,
+            false,
+            -1,
+            0,
+            384,
+            -600,
+            -690,
+            JudgeArea::default()
+        )
+        .is_some());
+        // The 326 mirrored gate itself is unscaled: at the arcade line the band is wide enough,
+        // so only the gate can reject y = 327.
+        assert!(
+            judge_rect(Kind::Tap, false, -1, 0, 384, 326, 204, JudgeArea::default()).is_some(),
+            "y = 326 is on the mirrored gate"
+        );
+        assert_eq!(
+            judge_rect(Kind::Tap, false, -1, 0, 384, 327, 204, JudgeArea::default()),
+            None
+        );
     }
 }

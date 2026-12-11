@@ -48,6 +48,8 @@ fn web_viewer_core_matches_the_arcade_run4_capture() {
                 hi_speed: 1.0,
 
                 gauge_mode: Default::default(),
+                // The capture was recorded with the arcade rectangle.
+                judge_area_percent: 100,
             },
         )
         .expect("playback");

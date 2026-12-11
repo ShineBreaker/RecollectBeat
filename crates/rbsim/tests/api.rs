@@ -5,7 +5,7 @@ use rbchart::{BpmChange, Chart, Kind, Note};
 
 use rbsim::sim::{EventKind, OnTimeOpponent, OpponentOutcome, OpponentPolicy, Sim, Touch};
 use rbsim::Grade;
-use rbsim::{Runtime, RuntimeNote};
+use rbsim::{JudgeArea, Runtime, RuntimeNote};
 
 #[allow(clippy::too_many_arguments)]
 fn note(
@@ -1467,4 +1467,117 @@ fn dual_play_routes_the_hard_life_by_chart_half() {
         players[1].counters, [0; 5],
         "score stays merged into player 0"
     );
+}
+
+/// Index of the live actor flying `note_index`.
+fn live_actor(sim: &Sim, note_index: usize) -> Option<usize> {
+    sim.actors()
+        .iter()
+        .position(|actor| actor.note_index == note_index && actor.alive)
+}
+
+#[test]
+fn judge_area_decides_whether_the_same_press_hits() {
+    // Product extension (`JudgeArea`): one factor scales the half width and the half height.
+    // A tap's arcade half width is 130 px (`t190 = -1`), so a press 140 px beside the object
+    // misses at 100 % and hits at 150 % (half width 195). Both presses land on the arrival step,
+    // so the grade is JUST either way and only the spatial rectangle decides.
+    let press = |percent: u16| {
+        let runtime = Runtime::build(&tap_chart(), 1, 0);
+        let arrival = runtime.note(0).arrival();
+        let mut sim = Sim::new(runtime, -10, Box::new(OnTimeOpponent));
+        sim.set_judge_area(JudgeArea::from_percent(percent).expect("valid percent"));
+        while sim.frame() < arrival - 1 {
+            sim.step(&[]);
+        }
+        let actor = sim
+            .actors()
+            .iter()
+            .find(|actor| actor.note_index == 0 && actor.alive)
+            .expect("local tap in flight");
+        sim.step(&[Touch::new_press(actor.x + 140, actor.y)]);
+        sim.log()
+            .events()
+            .iter()
+            .find(|event| event.note_index == 0)
+            .map(|event| (event.kind, event.grade))
+    };
+    assert_eq!(press(100), None, "140 px beside a 130 px half width");
+    assert_eq!(press(150), Some((EventKind::Hit, Grade::Just)));
+}
+
+#[test]
+fn touch_rect_reports_only_objects_a_touch_can_still_hit() {
+    let runtime = Runtime::build(&mixed_chart(), 1, 0);
+    let arrival = runtime.note(0).arrival();
+    let mut sim = Sim::new(runtime, -10, Box::new(OnTimeOpponent));
+    while sim.frame() < arrival - 1 {
+        sim.step(&[]);
+    }
+    // mixed_chart: 0 local tap, 1 opponent tap, 2 local long note.
+    let local_tap = live_actor(&sim, 0).expect("local tap in flight");
+    let opponent = live_actor(&sim, 1).expect("opponent tap in flight");
+    let local_long = live_actor(&sim, 2).expect("local long in flight");
+    let tap_rect = sim.touch_rect(local_tap).expect("unjudged tap is hittable");
+    let tap_x = sim.actors()[local_tap].x;
+    assert_eq!(
+        (tap_rect.x0, tap_rect.x1),
+        (tap_x - 130, tap_x + 130),
+        "the default rectangle is the arcade 130 px half width"
+    );
+    assert_eq!(
+        sim.touch_rect(opponent),
+        None,
+        "opponent objects are never touch-judged"
+    );
+    assert!(
+        sim.touch_rect(local_long).is_some(),
+        "an unjudged long head is hittable"
+    );
+
+    let (x, y) = (sim.actors()[local_tap].x, sim.actors()[local_tap].y);
+    sim.step(&[Touch::new_press(x, y)]);
+    assert_eq!(
+        sim.touch_rect(local_tap),
+        None,
+        "a judged tap cannot be hit again"
+    );
+}
+
+#[test]
+fn touch_rect_survives_the_long_head_because_the_body_uses_it() {
+    let chart = chart(vec![note(0, 0, 1000, 1000, 1, 0, 0x10, 1000)]);
+    let runtime = Runtime::build(&chart, 1, 0);
+    let arrival = runtime.note(0).arrival();
+    let mut sim = Sim::new(runtime, -10, Box::new(OnTimeOpponent));
+    while sim.frame() < arrival - 1 {
+        sim.step(&[]);
+    }
+    let long = live_actor(&sim, 0).expect("local long in flight");
+    assert!(
+        sim.touch_rect(long).is_some(),
+        "the head is still undecided"
+    );
+    let (x, y) = (sim.actors()[long].x, sim.actors()[long].y);
+    sim.step(&[Touch::new_press(x, y)]);
+    assert_eq!(
+        sim.actors()[long].long.head,
+        Some(Grade::Just.index() as u8),
+        "the head press is JUST on the arrival step"
+    );
+    let body_rect = sim
+        .touch_rect(long)
+        .expect("the body hold is judged with the same rectangle");
+    let pos = (sim.actors()[long].x, sim.actors()[long].y);
+    assert_eq!(
+        (body_rect.x0, body_rect.x1),
+        (pos.0 - 144, pos.0 + 144),
+        "long notes keep their own 144 px half width"
+    );
+    // Without a hold the tail misses and the object dies; nothing touch-driven is left.
+    for _ in 0..120 {
+        sim.step(&[]);
+    }
+    assert!(!sim.actors()[long].alive, "the tail already missed");
+    assert_eq!(sim.touch_rect(long), None);
 }
