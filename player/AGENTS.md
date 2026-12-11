@@ -69,6 +69,7 @@ minSdk 31 下 AGP 只打 v2/v3 签名，`jarsigner` 看到的“未签名”是�
 | `nativeTouch(event: MotionEvent)` | 整个事件传入；Rust 用 `AMotionEvent_fromJava` 读 action/指针/坐标/`eventTimeNanos` |
 | `nativeSetSkin(atlasPng: ByteArray, manifestJson: String): String` | 装皮肤 atlas；PNG 必须 8bit RGBA（否则拒绝，保留几何回退）。应用到当前与未来所有 presenter（surface 重建不丢）。返回 `{"ok":true,width,height}` 或错误 |
 | `nativeSetPlayfieldDecor(enabled)` | 程序化场地装饰开关（车道分隔线、外框、判定区染色、入场线）；纯色底板不是装饰，恒在 |
+| `nativeSetBigbangShake(enabled)` | 画面震动开关（原版自定义页 4 的「ビッグバンオブジェクト演出」）：本地击中 bigbang（slide）对象时 HUD 横向摆动一次；只改渲染，重载谱面与 surface 重建后保留 |
 
 改名必须两侧同步。渲染线程自带 `ALooper`，`AChoreographer_postFrameCallback64` 节拍；命令走 mpsc，
 唤醒走管道。所有进入 Rust 的时间戳统一为 `CLOCK_MONOTONIC` 纳秒。游玩会话（`session.rs`）在渲染线程上：
@@ -109,7 +110,8 @@ preferred h,w,m,b,s）。等级数字字形 `main_difas_*_NN` 以 0 起算，Lv.
 
 - **设置**（`PlayerSettings.kt`）：hi-speed 1.0–3.0 步进 0.1（原版档位，核心校验范围），UI 音效开关，
   AUTOPLAY（机器全 JUST、不写成绩与 Just Collection，全局设置与 READY 面板同改一项），
-  游玩场地装饰（车道分隔线/外框/判定区染色/入场线，底板保留）；
+  游玩场地装饰（车道分隔线/外框/判定区染色/入场线，底板保留）；画面震动（原版自定义页 4 的
+  「ビッグバンオブジェクト演出」，READY 面板上切换，只改渲染、不重载谱面）；
   SharedPreferences 持久化。音频偏移 ±100ms 已接入 `ClockModel.user_offset_s`
   （正值 = 音符更晚到达），进游玩即应用、改动实时生效；设备延迟本身仍靠锚点，校准语义靠用户手感。
 - **音效**（`SfxPlayer`）：SoundPool 播 Kenney UI 音（`assets/sfx/ui/`）与合成提示音

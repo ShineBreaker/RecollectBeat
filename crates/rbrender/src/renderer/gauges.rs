@@ -173,8 +173,8 @@ impl NoteClips<'_> {
     /// The layout is the original's HP presentation: the versus bar at y=615 (frame
     /// `reflesia_life_gauge_line`, fills anchored on the centre), the two Just Reflec
     /// panels at y=360/956, YOUR/RIVAL HP digits at y=711/518, combos at y=783/300 and
-    /// the HARD judge row at y=973. The body follows `gmbase_01`'s entrance; the bar
-    /// keeps its own 0.35/0.65/0.95 px overshoot on frames 5-7.
+    /// the HARD judge row at y=973. The body shakes with `gmbase_01`; the bar rides its
+    /// own curve, 0.35/0.65/0.95 px right of the body on frames 5-7.
     #[allow(clippy::too_many_arguments)]
     pub fn hard_hud(
         self,

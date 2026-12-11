@@ -351,6 +351,9 @@ fun PlayScreen(
     LaunchedEffect(songReady, settings.playfieldDecor) {
         if (songReady) RbPlayer.nativeSetPlayfieldDecor(settings.playfieldDecor)
     }
+    LaunchedEffect(songReady, settings.bigbangShake) {
+        if (songReady) RbPlayer.nativeSetBigbangShake(settings.bigbangShake)
+    }
     LaunchedEffect(songReady, settings.simBeam, settings.simBeamColor) {
         if (songReady) {
             RbPlayer.nativeSetBeam(
@@ -831,6 +834,28 @@ private fun ReadyPanel(
             }
             Text(
                 "机器全 JUST 演示游玩；照常进结算但不写入成绩与 Just Collection",
+                fontFamily = GameSerif,
+                color = GameTheme.InkMuted,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.align(Alignment.End),
+            )
+            // 画面震动 is the arcade's bigbang object effect switch (customize page 4). It is
+            // renderer-only, so it applies at once and needs no reload.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "画面震动",
+                    fontFamily = GameSerif,
+                    color = GameTheme.InkMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f),
+                )
+                androidx.compose.material3.Switch(
+                    checked = settings.bigbangShake,
+                    onCheckedChange = { onSettings(settings.copy(bigbangShake = it)) },
+                )
+            }
+            Text(
+                "击中 bigbang（横条）对象时界面震动",
                 fontFamily = GameSerif,
                 color = GameTheme.InkMuted,
                 style = MaterialTheme.typography.labelSmall,

@@ -306,6 +306,7 @@ mod tests {
             gauge_mode: rbviewer_core::scene::GaugeMode::Standard,
             life: [rbviewer_core::scene::Life::default(); 2],
             failed_age: None,
+            bigbang_hit_age: None,
             score_readouts: [None; 2],
             clear_display: 0,
             judge_counts: [0; 5],

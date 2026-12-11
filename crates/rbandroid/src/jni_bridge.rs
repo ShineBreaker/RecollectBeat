@@ -427,6 +427,16 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetPlayfieldDecor
     shell::send(Command::SetPlayfieldDecor(enabled));
 }
 
+/// Switch of the bigbang HUD shake (the arcade's customize page 4 option).
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetBigbangShake<'local>(
+    _env: EnvUnowned<'_>,
+    _this: JObject<'_>,
+    enabled: jboolean,
+) {
+    shell::send(Command::SetBigbangShake(enabled));
+}
+
 /// Simultaneous-beam visibility and colour (RGB in 0-255). Hidden when `enabled` is false.
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetBeam<'local>(

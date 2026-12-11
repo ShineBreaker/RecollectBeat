@@ -278,9 +278,9 @@ pub const BINDINGS: &[(Role, &str, &str)] = &[
 pub struct AnimationAssets {
     clips: BTreeMap<Role, AnimationAsset>,
     pub hud_swing: Option<HudSwing>,
-    /// `gmparts/gmbase_01` horizontal entrance of the HARD HUD body.
+    /// Bigbang shake of the HARD HUD body (`gmparts/gmbase_01`).
     pub hard_hud_swing: Option<HudSwing>,
-    /// The versus HP bar of `gmbase_01` overshoots the body by up to 0.95 px on frames 5-7.
+    /// The same shake for `gmbase_01`'s versus HP bar, which rides a curve of its own.
     pub hard_bar_swing: Option<HudSwing>,
 }
 
@@ -316,16 +316,32 @@ impl<'a> IntoIterator for &'a AnimationAssets {
 /// Horizontal motion of the ten HUD children placed by `gmparts/gmbase_00`.
 ///
 /// CStage creates this layer during stage setup (REA 0x10153e80). The layer is a
-/// normal AFP movie, so its root advances once per display step. The original
-/// has 36 steps: five at x=384, a 31-step entrance swing, then a hold at
-/// 381.55. It must not loop; the last sample is the settled HUD position.
+/// normal AFP movie, so its root advances once per display step. The authored
+/// root timeline has 36 steps: five at x=384, then a decaying swing that reaches
+/// 344 on step 8, 420 on step 15 and 381.55 on step 35. A `do_action` on root
+/// frame 2 stops the timeline there, so none of the swing plays by itself; the
+/// labels `off` (frame 1) and `on` (frame 4) are its jump targets. A shake is a
+/// jump to `on`: the swing plays once, the timeline wraps onto the stopped frame
+/// and the HUD is back at rest. That reading follows from the timeline alone and
+/// is not sampled on the cabinet.
+///
+/// The shake is the cabinet's "bigbang object effect (screen shake)", the switch
+/// of customize page 4 (docs/ui-design.md). It plays for a local bigbang hit and
+/// at no other time (user ruling, 2026-12-11); the routine that issues the jump
+/// is not located. The playback scene reports the age of the latest such hit as
+/// `bigbang_hit_age`. A hit that lands mid-swing restarts the sequence, as a second
+/// jump to `on` would; whether the cabinet restarts or ignores it is not sampled.
 ///
 /// The HARD layout (`gmparts/gmbase_01`, REA 0x10153e80 `obj+0x00 == 2`) tracks
 /// `reflesia_gauge_you` for the body. Its versus bar (`reflesia_life_gauge_line`)
-/// overshoots the body by 0.35/0.65/0.95 px on frames 5-7, so it has its own
-/// sample list.
+/// is placed on a curve of its own: 0.35/0.65/0.95 px right of the body on frames
+/// 5-7, then never more than 0.55 px off it for the rest of the swing, so it has
+/// its own sample list.
 #[derive(Clone, Debug)]
 pub struct HudSwing {
+    /// Translation at the `off` label: the centre while no shake runs.
+    rest: f32,
+    /// Translations from the `on` label to the end of the timeline.
     xs: Vec<f32>,
 }
 
@@ -333,36 +349,42 @@ impl HudSwing {
     const MOVIE: &'static str = "cl_gauge_you";
     pub const HARD_MOVIE: &'static str = "reflesia_gauge_you";
     pub const HARD_BAR_MOVIE: &'static str = "reflesia_life_gauge_line";
+    /// Labels of `gmbase_00`/`gmbase_01` (`off: 1, on: 4`).
+    const OFF: usize = 1;
+    const ON: usize = 4;
+    /// Whole root timelines of the reference material, frame 0 to 35.
     const BUILTIN_X: [f32; 36] = [
         384.0, 384.0, 384.0, 384.0, 384.0, 373.65, 363.35, 353.05, 344.0, 354.85, 365.7, 376.55,
         387.4, 398.25, 409.1, 420.0, 411.65, 402.95, 394.2, 385.45, 376.7, 368.0, 372.5, 377.6,
         382.7, 387.8, 392.9, 398.0, 393.45, 388.85, 384.2, 379.6, 375.0, 376.7, 379.1, 381.55,
     ];
-    /// gmbase_01 places the bar at the authored 374/364/354 on the first three swing steps.
+    /// `gmbase_01`'s versus bar: 374/364/354 on frames 5-7, then a decay of its own
+    /// from frame 16 that ends at 381.75.
     const BUILTIN_BAR_X: [f32; 36] = [
         384.0, 384.0, 384.0, 384.0, 384.0, 374.0, 364.0, 354.0, 344.0, 354.85, 365.7, 376.55,
-        387.4, 398.25, 409.1, 420.0, 411.65, 402.95, 394.2, 385.45, 376.7, 368.0, 372.5, 377.6,
-        382.7, 387.8, 392.9, 398.0, 393.45, 388.85, 384.2, 379.6, 375.0, 376.7, 379.1, 381.55,
+        387.4, 398.25, 409.1, 420.0, 411.3, 402.65, 394.0, 385.3, 376.65, 368.0, 373.0, 378.0,
+        383.0, 388.0, 393.0, 398.0, 393.35, 388.75, 384.2, 379.6, 375.0, 377.25, 379.5, 381.75,
     ];
 
-    pub fn builtin() -> Self {
+    fn from_timeline(timeline: &[f32]) -> Self {
         Self {
-            xs: Self::BUILTIN_X.to_vec(),
+            rest: timeline[Self::OFF],
+            xs: timeline[Self::ON..].to_vec(),
         }
     }
 
-    /// The HARD HUD body shares gmbase_00's entrance, but the sample list comes from
+    pub fn builtin() -> Self {
+        Self::from_timeline(&Self::BUILTIN_X)
+    }
+
+    /// The HARD HUD body shares gmbase_00's swing, but the sample list comes from
     /// `gmbase_01` so an external skin can author a different one.
     pub fn builtin_hard() -> Self {
-        Self {
-            xs: Self::BUILTIN_X.to_vec(),
-        }
+        Self::from_timeline(&Self::BUILTIN_X)
     }
 
     pub fn builtin_hard_bar() -> Self {
-        Self {
-            xs: Self::BUILTIN_BAR_X.to_vec(),
-        }
+        Self::from_timeline(&Self::BUILTIN_BAR_X)
     }
 
     pub fn compile(scene: &Scene) -> Result<Self, String> {
@@ -371,10 +393,10 @@ impl HudSwing {
 
     /// Sample the authored translation of `movie` once per frame.
     ///
-    /// The entrance is a plain TRANSFORM sequence in the authored frame rows. It is read
+    /// The swing is a plain TRANSFORM sequence in the authored frame rows. It is read
     /// statically instead of from a running `SceneInstance`: gmbase_00/01 carry a
-    /// `do_action` that stops their root timeline at frame 3 (the HUD entrance is driven
-    /// from the authored timeline), so a stepped movie reports the start pose only.
+    /// `do_action` that stops their root timeline at frame 3, so a stepped movie reports
+    /// the rest pose only.
     pub fn compile_movie(scene: &Scene, movie_name: &str) -> Result<Self, String> {
         use rbafp::IrTag;
         let frame_tags = |index: usize| {
@@ -388,6 +410,16 @@ impl HudSwing {
                 })
                 .unwrap_or_default()
         };
+        let label = |name: &str| {
+            scene
+                .labels
+                .get(name)
+                .copied()
+                .map(usize::from)
+                .filter(|&frame| frame < scene.frames.len())
+                .ok_or_else(|| format!("{} lacks the {name:?} label", scene.name))
+        };
+        let (on, off) = (label("on")?, label("off")?);
         let mut depth = None;
         let mut tx = 0.0;
         for tag in frame_tags(0) {
@@ -399,7 +431,7 @@ impl HudSwing {
             }
         }
         let depth = depth.ok_or_else(|| format!("{} lacks {movie_name}", scene.name))?;
-        let mut xs = Vec::with_capacity(scene.frames.len());
+        let mut timeline = Vec::with_capacity(scene.frames.len());
         for index in 0..scene.frames.len() {
             for tag in frame_tags(index) {
                 if let IrTag::PlaceObject(place) = tag {
@@ -408,22 +440,22 @@ impl HudSwing {
                     }
                 }
             }
-            xs.push(tx);
+            timeline.push(tx);
         }
-        if xs.is_empty() {
-            return Err(format!("{} has no frames", scene.name));
-        }
-        Ok(Self { xs })
+        Ok(Self {
+            rest: timeline[off],
+            xs: timeline[on..].to_vec(),
+        })
     }
 
-    /// HUD centre x for a stage tick. Negative ticks use the first sample and
-    /// ticks beyond the authored entrance hold the last one.
+    /// HUD centre x `tick` steps after a shake started. A negative tick (no shake yet)
+    /// and ticks past the last sample are the resting position.
     pub fn at(&self, tick: i32) -> f32 {
-        let index = tick.max(0) as usize;
-        self.xs
-            .get(index.min(self.xs.len().saturating_sub(1)))
+        usize::try_from(tick)
+            .ok()
+            .and_then(|index| self.xs.get(index))
             .copied()
-            .unwrap_or(384.0)
+            .unwrap_or(self.rest)
     }
 
     pub fn len(&self) -> usize {
@@ -546,7 +578,7 @@ pub fn compile_archive(json: &str, archive: &str) -> Result<CompiledArchive, Str
     } else {
         None
     };
-    // The HARD layout is a separate movie; a skin without it keeps the builtin entrance.
+    // The HARD layout is a separate movie; a skin without it keeps the builtin shake.
     let (hard_hud_swing, hard_bar_swing) = if archive == "gmparts" {
         match package.scene("gmbase_01") {
             Some(scene) => (
@@ -1081,21 +1113,25 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn builtin_hud_swing_matches_the_authored_entrance_and_settles() {
+    fn builtin_hud_swing_shakes_from_the_on_label_and_returns_to_rest() {
         let swing = HudSwing::builtin();
-        assert_eq!(swing.len(), 36);
+        assert_eq!(swing.len(), 32);
+        // Root frames 5, 8, 15, 19, 21 and 35 of the reference timeline.
         for (tick, expected) in [
-            (0, 384.0),
-            (8, 344.0),
-            (15, 420.0),
-            (19, 385.45),
-            (21, 368.0),
-            (35, 381.55),
-            (100, 381.55),
+            (1, 373.65),
+            (4, 344.0),
+            (11, 420.0),
+            (15, 385.45),
+            (17, 368.0),
+            (31, 381.55),
         ] {
             assert_eq!(swing.at(tick), expected, "tick {tick}");
         }
-        assert_eq!(swing.at(-1), 384.0);
+        // The `on` frame itself is still the rest pose, and so is everything after the
+        // last sample: no shake and a finished shake both read as centred.
+        for tick in [0, 32, 100, -1] {
+            assert_eq!(swing.at(tick), 384.0, "tick {tick}");
+        }
     }
 
     #[test]
@@ -1107,7 +1143,7 @@ mod tests {
         let package = AnimPackage::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
         let scene = package.scene("gmbase_00").unwrap();
         let swing = HudSwing::compile(scene).unwrap();
-        assert_eq!(swing.len(), 36);
+        assert_eq!(swing.len(), 32);
         const HUD_MOVIES: [&str; 10] = [
             "jr_gauge_rival",
             "cl_gauge_you",
@@ -1120,32 +1156,35 @@ mod tests {
             "combo_as_you",
             "combo_you",
         ];
-        // All children share the authored entrance. The root timeline stops at frame 3
+        // All children share the authored swing. The root timeline stops at frame 3
         // because of the scene's `do_action`, so the sample comes from the authored rows.
-        for tick in 0..swing.len() {
+        for tick in -1..=swing.len() as i32 {
             for name in HUD_MOVIES {
                 let child = HudSwing::compile_movie(scene, name)
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
-                assert_eq!(
-                    child.at(tick as i32),
-                    swing.at(tick as i32),
-                    "{name} tick {tick}"
-                );
+                assert_eq!(child.at(tick), swing.at(tick), "{name} tick {tick}");
             }
+            // The builtin table is the reference timeline value for value.
+            assert_eq!(swing.at(tick), HudSwing::builtin().at(tick), "tick {tick}");
         }
-        assert_eq!((swing.at(5), swing.at(35)), (373.65, 381.55));
     }
 
     #[test]
-    fn hard_hud_swing_keeps_the_gmbase_01_bar_overshoot() {
+    fn hard_bar_swing_rides_its_own_curve() {
         let body = HudSwing::builtin_hard();
         let bar = HudSwing::builtin_hard_bar();
-        for tick in [0, 4, 8, 15, 35, 60] {
+        // Root frames 5, 6 and 7: the bar starts 0.35/0.65/0.95 px right of the body.
+        assert_eq!((body.at(1), bar.at(1)), (373.65, 374.0));
+        assert_eq!((body.at(2), bar.at(2)), (363.35, 364.0));
+        assert_eq!((body.at(3), bar.at(3)), (353.05, 354.0));
+        // From root frame 16 the bar decays on its own and ends at 381.75, not 381.55.
+        assert_eq!((body.at(12), bar.at(12)), (411.65, 411.3));
+        assert_eq!((body.at(18), bar.at(18)), (372.5, 373.0));
+        assert_eq!((body.at(31), bar.at(31)), (381.55, 381.75));
+        // Where the two curves meet, and after the swing.
+        for tick in [0, 4, 8, 11, 32, 60] {
             assert_eq!(body.at(tick), bar.at(tick), "tick {tick}");
         }
-        assert_eq!((body.at(5), bar.at(5)), (373.65, 374.0));
-        assert_eq!((body.at(6), bar.at(6)), (363.35, 364.0));
-        assert_eq!((body.at(7), bar.at(7)), (353.05, 354.0));
     }
 
     #[test]
@@ -1158,12 +1197,43 @@ mod tests {
         let scene = package.scene("gmbase_01").unwrap();
         let body = HudSwing::compile_movie(scene, HudSwing::HARD_MOVIE).unwrap();
         let bar = HudSwing::compile_movie(scene, HudSwing::HARD_BAR_MOVIE).unwrap();
-        assert_eq!(body.len(), 36);
-        assert_eq!(bar.len(), 36);
-        assert_eq!((body.at(5), bar.at(5)), (373.65, 374.0));
-        assert_eq!((body.at(6), bar.at(6)), (363.35, 364.0));
-        assert_eq!((body.at(7), bar.at(7)), (353.05, 354.0));
-        assert_eq!(body.at(35), 381.55);
+        assert_eq!((body.len(), bar.len()), (32, 32));
+        // Both builtin tables are the authored timelines value for value.
+        for tick in -1..=body.len() as i32 {
+            assert_eq!(
+                body.at(tick),
+                HudSwing::builtin_hard().at(tick),
+                "body tick {tick}"
+            );
+            assert_eq!(
+                bar.at(tick),
+                HudSwing::builtin_hard_bar().at(tick),
+                "bar tick {tick}"
+            );
+        }
+    }
+
+    #[test]
+    fn gmbase_without_the_jump_labels_is_rejected() {
+        let scene = |labels: serde_json::Value| {
+            serde_json::from_value::<Scene>(json!({
+                "name":"gmbase_00","exported_name":"gmbase_00","fps":60,
+                "rect":[0,768,0,1360],"width":768,"height":1360,"labels":labels,
+                "frames":[{"start":0,"count":1}],
+                "tags":[{"kind":"place_object","tag_id":127,"index":0,"object_id":1,"depth":10,
+                    "update":false,"source_tag_id":1,"label_name":null,"blend":null,
+                    "movie_name":HudSwing::MOVIE,"projection":"none",
+                    "transform":{"a":1,"b":0,"c":0,"d":1,"tx":384,"ty":0,"tz":0},
+                    "mult_color":[1,1,1,1],"add_color":[0,0,0,0],"color_present":false,
+                    "has_transform":true,"has_color":false,"has_blend":false,
+                    "has_rotation_origin":false,"unhandled_flags":0}]
+            }))
+            .unwrap()
+        };
+        let error = HudSwing::compile(&scene(json!({}))).unwrap_err();
+        assert!(error.contains("\"on\" label"), "{error}");
+        let error = HudSwing::compile(&scene(json!({"on": 0}))).unwrap_err();
+        assert!(error.contains("\"off\" label"), "{error}");
     }
 
     fn nested_color_scene() -> Scene {

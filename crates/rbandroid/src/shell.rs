@@ -68,6 +68,8 @@ pub enum Command {
     SetLaneGuide(bool),
     /// Procedural playfield decor (lane dividers, outer border, hit-zone tint, entry lines).
     SetPlayfieldDecor(bool),
+    /// Switch of the bigbang HUD shake (the arcade's customize page 4 option).
+    SetBigbangShake(bool),
     SetBeam {
         enabled: bool,
         color: [f32; 3],
@@ -152,6 +154,7 @@ impl Default for VisualConfig {
             frame_style: 0,
             lane_guide: true,
             playfield_decor: true,
+            bigbang_shake: true,
             beam_enabled: true,
             beam_color: [1.0, 0.78, 0.20],
         }
@@ -168,6 +171,8 @@ pub struct VisualConfig {
     pub frame_style: u32,
     pub lane_guide: bool,
     pub playfield_decor: bool,
+    /// Bigbang HUD shake; off keeps the HUD at rest.
+    pub bigbang_shake: bool,
     pub beam_enabled: bool,
     pub beam_color: [f32; 3],
 }
@@ -181,6 +186,7 @@ static VISUAL_CONFIG: Mutex<VisualConfig> = Mutex::new(VisualConfig {
     frame_style: 0,
     lane_guide: true,
     playfield_decor: true,
+    bigbang_shake: true,
     beam_enabled: true,
     beam_color: [1.0, 0.78, 0.20],
 });
@@ -199,6 +205,7 @@ fn install_visual_config(presenter: &mut Presenter) {
     presenter
         .renderer
         .set_playfield_decor(config.playfield_decor);
+    presenter.renderer.set_bigbang_shake(config.bigbang_shake);
     let [lower, upper] = config.alternate_hits;
     presenter.renderer.set_hit_styles(lower, upper);
     presenter
@@ -804,6 +811,14 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                     }
                     if let Some(current) = presenter.as_mut() {
                         current.renderer.set_playfield_decor(enabled);
+                    }
+                }
+                Ok(Command::SetBigbangShake(enabled)) => {
+                    if let Ok(mut guard) = VISUAL_CONFIG.lock() {
+                        guard.bigbang_shake = enabled;
+                    }
+                    if let Some(current) = presenter.as_mut() {
+                        current.renderer.set_bigbang_shake(enabled);
                     }
                 }
                 Ok(Command::SetBeam { enabled, color }) => {

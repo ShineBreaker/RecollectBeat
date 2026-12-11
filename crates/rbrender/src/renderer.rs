@@ -231,10 +231,12 @@ pub struct Renderer {
     pipeline: wgpu::RenderPipeline,
     animations: std::collections::BTreeMap<u32, animation::AnimationLayer>,
     hud_swing: crate::animation::HudSwing,
-    /// `gmbase_01` body entrance, used when the gauge rule is HARD (K211).
+    /// `gmbase_01` body shake, used when the gauge rule is HARD (K211).
     hard_hud_swing: crate::animation::HudSwing,
     /// The versus HP bar follows its own authored sample list inside `gmbase_01`.
     hard_bar_swing: crate::animation::HudSwing,
+    /// Switch of the bigbang HUD shake: off keeps every HUD child at rest.
+    bigbang_shake: bool,
     /// DANGER layer state (0x1014c2a0 / 0x1014c120 / 0x1014cce0).
     danger: DangerState,
     preview: Option<result::PreviewLayer>,
@@ -518,6 +520,7 @@ impl Renderer {
             hud_swing: crate::animation::HudSwing::builtin(),
             hard_hud_swing: crate::animation::HudSwing::builtin_hard(),
             hard_bar_swing: crate::animation::HudSwing::builtin_hard_bar(),
+            bigbang_shake: true,
             danger: DangerState::default(),
             preview: None,
             animation_pipelines: None,
@@ -625,6 +628,11 @@ impl Renderer {
 
     pub fn set_playfield_decor(&mut self, enabled: bool) {
         self.playfield_decor = enabled;
+    }
+
+    /// Switch of the bigbang HUD shake, the arcade's customize page 4 option.
+    pub fn set_bigbang_shake(&mut self, enabled: bool) {
+        self.bigbang_shake = enabled;
     }
 
     /// Player caption scale and fraction from the line towards the ring. The
@@ -900,13 +908,16 @@ impl Renderer {
             );
             // K128: the six glows advance with the stage background even during READY.
             let tick = scene.map_or(0, |s| s.stage_tick);
+            // The HUD shake counts from the latest local bigbang hit, never from the stage
+            // clock: a disabled switch reads as no shake at all.
+            let shake = shake_tick(self.bigbang_shake, scene.and_then(|s| s.bigbang_hit_age));
             let hard = scene.is_some_and(|s| s.gauge_mode.is_hard());
             let hud_x = if hard {
-                self.hard_hud_swing.at(tick)
+                self.hard_hud_swing.at(shake)
             } else {
-                self.hud_swing.at(tick)
+                self.hud_swing.at(shake)
             };
-            let bar_x = self.hard_bar_swing.at(tick);
+            let bar_x = self.hard_bar_swing.at(shake);
             if let Some(scene) = scene {
                 if hard {
                     clips.hard_hud(
@@ -1295,6 +1306,28 @@ fn create_bind_group(
             },
         ],
     })
+}
+
+/// Steps since the bigbang hit that drives the HUD shake. Negative when the switch is
+/// off or no local bigbang was hit yet, which `HudSwing::at` reads as the rest pose.
+fn shake_tick(enabled: bool, hit_age: Option<i32>) -> i32 {
+    hit_age.filter(|_| enabled).unwrap_or(-1)
+}
+
+#[cfg(test)]
+mod shake_tests {
+    use super::shake_tick;
+    use crate::animation::HudSwing;
+
+    #[test]
+    fn a_disabled_switch_keeps_the_hud_at_rest_whatever_the_scene_reports() {
+        assert_eq!(shake_tick(true, Some(4)), 4);
+        assert_eq!(shake_tick(false, Some(4)), -1);
+        assert_eq!(shake_tick(true, None), -1);
+        assert_eq!(shake_tick(false, None), -1);
+        assert_eq!(HudSwing::builtin().at(shake_tick(false, Some(4))), 384.0);
+        assert_eq!(HudSwing::builtin().at(shake_tick(true, Some(4))), 344.0);
+    }
 }
 
 #[cfg(test)]

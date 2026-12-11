@@ -68,6 +68,9 @@ data class PlayerSettings(
      *  not decor, and stays.
      */
     val playfieldDecor: Boolean = true,
+    /** Bigbang HUD shake (the arcade's "bigbang object effect: screen shake" option): the
+     *  HUD swings when the local player hits a bigbang (slide) object. Renderer-only. */
+    val bigbangShake: Boolean = true,
     /** AutoPlay: the engine judges both halves perfectly. The result screen still plays, but
      *  neither the score record nor the Just Collection progress is persisted. */
     val autoplay: Boolean = false,
@@ -138,6 +141,7 @@ data class PlayerSettings(
                 lowLatencyAudio = prefs.getBoolean("low_latency_audio", false),
                 laneGuide = prefs.getBoolean("lane_guide", true),
                 playfieldDecor = prefs.getBoolean("playfield_decor", true),
+                bigbangShake = prefs.getBoolean("bigbang_shake", true),
                 autoplay = prefs.getBoolean("autoplay", false),
                 dualPlay = prefs.getBoolean("dual_play", false),
                 showOpponent = prefs.getBoolean("show_opponent", false),
@@ -178,6 +182,7 @@ data class PlayerSettings(
             .putBoolean("low_latency_audio", lowLatencyAudio)
             .putBoolean("lane_guide", laneGuide)
             .putBoolean("playfield_decor", playfieldDecor)
+            .putBoolean("bigbang_shake", bigbangShake)
             .putBoolean("autoplay", autoplay)
             .putBoolean("dual_play", dualPlay)
             .putBoolean("show_opponent", showOpponent)

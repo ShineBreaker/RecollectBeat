@@ -413,6 +413,10 @@ pub struct Scene {
     /// under the standard CLEAR gauge. Draws `gmparts/shutter` (`FUN_10160620`, K211).
     #[serde(skip_serializing)]
     pub failed_age: Option<i32>,
+    /// Chart steps since the local player last hit a bigbang (slide) object, the trigger of
+    /// the HUD shake. `None` until the first one.
+    #[serde(skip_serializing)]
+    pub bigbang_hit_age: Option<i32>,
     #[serde(skip_serializing)]
     pub score_readouts: [Option<ScoreReadout>; 2],
     pub clear_display: i32,

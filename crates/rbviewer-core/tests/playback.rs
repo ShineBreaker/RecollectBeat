@@ -332,6 +332,52 @@ fn judgement_events_are_exposed_for_sound() {
 }
 
 #[test]
+fn bigbang_hit_age_counts_from_the_latest_local_slide_hit() {
+    // `player` is the judge's own side marker (0 = local), independent of the scene rule.
+    let slide_hits = |playback: &Playback, player: u8| -> Vec<i32> {
+        playback
+            .judgement_events()
+            .iter()
+            .filter(|event| {
+                event.player == player
+                    && event.kind == rbsim::EventKind::Hit
+                    && playback.runtime().note(event.note_index).kind == rbchart::Kind::Slide
+            })
+            .map(|event| event.frame)
+            .collect()
+    };
+    // AutoPlay lands everything on both halves, and an AutoPlay run always shows the rival
+    // half (as `Session::new` requests it), so the rival slide does reach the impact pool.
+    // The fixture has two local slides and one rival slide: only the local ones start the
+    // counter, and each restarts it.
+    let mut playback = Playback::new(chart(), options(Mode::Auto, true)).unwrap();
+    assert_eq!(playback.scene().bigbang_hit_age, None);
+    playback.run_to_end();
+    let hits = slide_hits(&playback, 0);
+    assert_eq!(hits.len(), 2);
+    let rival_hits = slide_hits(&playback, 1);
+    assert_eq!(rival_hits.len(), 1);
+    // The rival hit lands between the two local ones, i.e. while a shake is running.
+    assert!(hits[0] < rival_hits[0] && rival_hits[0] < hits[1]);
+    let mut playback = Playback::new(chart(), options(Mode::Auto, true)).unwrap();
+    while playback.time_s() < playback.end_time() {
+        playback.advance_to(time_at_frame(playback.frame() + 1));
+        let frame = playback.frame();
+        let expected = hits
+            .iter()
+            .rev()
+            .find(|&&hit| hit <= frame)
+            .map(|hit| frame - hit);
+        assert_eq!(playback.scene().bigbang_hit_age, expected, "frame {frame}");
+    }
+    // An untouched chart never shakes: misses are not hits.
+    let mut playback = Playback::new(chart(), options(Mode::Game, false)).unwrap();
+    playback.run_to_end();
+    assert!(slide_hits(&playback, 0).is_empty());
+    assert_eq!(playback.scene().bigbang_hit_age, None);
+}
+
+#[test]
 fn timeline_density_covers_every_runtime_note() {
     let playback = Playback::new(chart(), options(Mode::Preview, true)).unwrap();
     for bins in [1, 7, 64, 512] {

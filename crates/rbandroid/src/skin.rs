@@ -201,8 +201,8 @@ mod tests {
             .assets
             .hud_swing
             .as_ref()
-            .is_some_and(|s| s.len() == 36));
-        // The HARD layout ships its own entrance and versus-bar samples (K211).
+            .is_some_and(|s| s.len() == 32));
+        // The HARD layout ships its own swing and versus-bar samples (K211).
         let hard = loaded
             .assets
             .hard_hud_swing
@@ -213,8 +213,8 @@ mod tests {
             .hard_bar_swing
             .as_ref()
             .expect("gmbase_01 bar swing");
-        assert_eq!((hard.len(), bar.len()), (36, 36));
-        assert_eq!((hard.at(5), bar.at(5)), (373.65, 374.0));
+        assert_eq!((hard.len(), bar.len()), (32, 32));
+        assert_eq!((hard.at(1), bar.at(1)), (373.65, 374.0));
         for panel in loaded.result_layouts.values() {
             assert!(panel.period >= panel.frames.len());
         }

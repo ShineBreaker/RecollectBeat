@@ -14,6 +14,8 @@ pub(super) struct ImpactPool {
     slots: [[[Option<usize>; 2]; 10]; 5],
     /// One independently restarted field layer on each half (0x10150670).
     field_miss: [Option<usize>; 2],
+    /// Latest local bigbang (slide) hit, whatever its grade; restarts the HUD shake.
+    bigbang_hit: Option<usize>,
     captions: [[Option<usize>; 6]; 2],
 }
 
@@ -38,6 +40,15 @@ impl ImpactPool {
         *slot = (*slot + 1) % 10;
         if event.grade == Grade::Miss {
             self.field_miss[half] = Some(index);
+        }
+        // Only the local player's hit shakes the HUD. Which cabinet routine raises it is not
+        // located yet; the trigger follows the arcade's "bigbang object effect (screen
+        // shake)" option (docs/ui-design.md, customize page 4).
+        if note.is_local()
+            && event.kind == rbsim::EventKind::Hit
+            && note.kind == rbchart::Kind::Slide
+        {
+            self.bigbang_hit = Some(index);
         }
     }
 }
@@ -212,6 +223,10 @@ impl Playback {
                     }
                 })
                 .map(|failed| frame - failed),
+            bigbang_hit_age: self
+                .impact_pool
+                .bigbang_hit
+                .map(|index| frame - self.engine.judgement_events()[index].frame),
             judge_counts: players.map_or([0; 5], |p| p[0].counters),
             achievement_tenths: players
                 .map_or(0, |p| (f64::from(p[0].achievement()) * 1000.0) as u32),
