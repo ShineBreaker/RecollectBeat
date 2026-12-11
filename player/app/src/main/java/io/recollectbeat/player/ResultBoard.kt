@@ -53,7 +53,7 @@ internal fun ResultBoard(
     // AutoPlay is machine play: the result screen still plays, but nothing is written to the
     // score or skill records.
     val newRecord = remember(entry.id, song.difficulty, state.resultStartNs) {
-        !state.autoplay && Records.submit(context, entry.id, song.difficulty, state.score, state.resultRate)
+        !state.autoplay && Records.submit(context, entry.id, song.difficulty, state.score, state.resultRate, state.judgeAreaPercent)
     }
     val skill = remember(entry.id, song.difficulty, state.resultStartNs) {
         Records.skill(context, entry, song.difficulty, state)
@@ -82,6 +82,9 @@ internal fun ResultBoard(
             BoardText("RESULT", unit * 28, GameTheme.GoldBright, frame(unit, 116, 35, 162, 46))
             if (state.autoplay) {
                 BoardText("AUTOPLAY — 成绩不记录", unit * 18, GameTheme.Gold, frame(unit, 384, 35, 260, 46), true)
+            }
+            if (state.judgeAreaPercent != 100) {
+                BoardText("自定义判定 ${state.judgeAreaPercent}%", unit * 18, GameTheme.Gold, frame(unit, 650, 35, 220, 46), true)
             }
             ResultPlacement(layout, pose, "music", unit, 384, 247, 752, 270) {
                 @Composable fun At(key: String, x: Int, y: Int, w: Int, h: Int, body: @Composable () -> Unit) =

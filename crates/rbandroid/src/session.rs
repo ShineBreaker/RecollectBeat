@@ -163,6 +163,9 @@ pub struct Session {
     sfx: SfxConfig,
     /// Number of judgement events already scanned for sound triggers.
     sfx_cursor: usize,
+    /// Effective judgement area scale of this load, echoed in the HUD snapshot so the result
+    /// screen can mark a run played at a non-arcade area.
+    judge_area_percent: u16,
     /// Active hold keeps keyed by note index: (frame the keep started, frame the body ends).
     /// Drives keep loop sounds and the persistent switch caption. Ordinary hold captions
     /// follow contact in the simulation, including release grace and late re-grabs.
@@ -278,6 +281,7 @@ impl Session {
             rbsim::GaugeMode::Standard,
             true,
             false,
+            rbsim::JUDGE_AREA_DEFAULT_PERCENT,
             ready_frames,
             make_audio,
         )
@@ -297,6 +301,7 @@ impl Session {
         gauge_mode: rbsim::GaugeMode,
         show_opponent: bool,
         autoplay: bool,
+        judge_area_percent: u16,
         ready_frames: i32,
         make_audio: impl FnOnce(f64) -> Box<dyn AudioSink>,
     ) -> Result<Session, String> {
@@ -316,7 +321,7 @@ impl Session {
             mode: if autoplay { Mode::Auto } else { Mode::Game },
             hi_speed: if dual { 1.0 } else { hi_speed },
             gauge_mode,
-            judge_area_percent: 100,
+            judge_area_percent,
         };
         let mut playback = Playback::new(loaded.chart, options)?;
         playback.set_ready_frames(ready_frames);
@@ -342,6 +347,7 @@ impl Session {
             sfx_telemetry: SfxTelemetry::default(),
             sfx: SfxConfig::default(),
             sfx_cursor: 0,
+            judge_area_percent,
             active_holds: std::collections::HashMap::new(),
             title: loaded.summary.title,
             artist: loaded.summary.artist,
@@ -962,6 +968,7 @@ impl Session {
             "keeps": keeps,
         });
         state["session"] = session.into();
+        state["judge_area_percent"] = self.judge_area_percent.into();
         state.to_string()
     }
 }

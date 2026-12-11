@@ -854,6 +854,28 @@ private fun SettingsDialog(
                     steps = 11,
                 )
 
+                // Judgement area: one factor scales every touch rectangle (width and height
+                // together); timing windows are untouched. Applies to the next song loaded;
+                // a run away from 100% is marked on the result screen and in the record.
+                SettingsLabel("判定区域 ${settings.judgeAreaPercent}%")
+                SettingsHint("点击范围按此比例缩放（100% 为原版）；游玩场地装饰开启时画面上会画出判定框")
+                Slider(
+                    value = settings.judgeAreaPercent.toFloat(),
+                    onValueChange = { raw ->
+                        onChange(
+                            settings.copy(
+                                judgeAreaPercent = raw.roundToInt().coerceIn(
+                                    PlayerSettings.JUDGE_AREA_MIN,
+                                    PlayerSettings.JUDGE_AREA_MAX,
+                                ),
+                            ),
+                        )
+                    },
+                    valueRange =
+                        PlayerSettings.JUDGE_AREA_MIN.toFloat()..PlayerSettings.JUDGE_AREA_MAX.toFloat(),
+                    steps = 19,
+                )
+
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     SettingsLabel("Just Collection · 标记未达 JUST 的音符", Modifier.weight(1f))
                     Switch(
@@ -938,7 +960,7 @@ private fun SettingsDialog(
                         onCheckedChange = { onChange(settings.copy(playfieldDecor = it)) },
                     )
                 }
-                SettingsHint("程序绘制的场地装饰：车道分隔线、白色外框、判定区染色与入场线；关闭后只剩纯色场地与判定线")
+                SettingsHint("程序绘制的场地装饰：车道分隔线、白色外框、入场线，以及每个音符的判定框（按判定区域设置缩放）；关闭后只剩纯色场地与判定线")
 
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     SettingsLabel("同押连线", Modifier.weight(1f))

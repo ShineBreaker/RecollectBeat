@@ -256,6 +256,7 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeLoadSong<'local>(
     gauge_mode: JString<'local>,
     show_opponent: jboolean,
     autoplay: jboolean,
+    judge_area_percent: jint,
 ) -> JString<'local> {
     let dir = PathBuf::from(java_string(&mut env, &dir));
     let difficulty = java_string(&mut env, &difficulty);
@@ -301,6 +302,10 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeLoadSong<'local>(
             gauge_mode,
             show_opponent: show_opponent == JNI_TRUE,
             autoplay: autoplay == JNI_TRUE,
+            judge_area_percent: judge_area_percent.clamp(
+                i32::from(rbsim::JUDGE_AREA_MIN_PERCENT),
+                i32::from(rbsim::JUDGE_AREA_MAX_PERCENT),
+            ) as u16,
             pcm,
         })));
         Ok(if delivered {

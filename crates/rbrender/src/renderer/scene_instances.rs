@@ -76,6 +76,13 @@ impl SceneInstanceBuilder {
                 group.clear();
             }
         }
+        if style.judge_area_overlay {
+            for note in &scene.notes {
+                if let Some(rect) = note.judge_rect {
+                    push_judge_rect(out, rect, surface_srgb);
+                }
+            }
+        }
         for note in &scene.notes {
             push_note(out, note, surface_srgb, skin, style.object_scale, clips);
             push_douji_rings(
@@ -118,6 +125,37 @@ impl SceneInstanceBuilder {
         }
         clips.stage_overlays(out, scene, style.frame_style, skin, surface_srgb)
     }
+}
+
+/// Outline of one object's judgement rectangle (`SceneNote::judge_rect`, pixels `[x0, x1, y0,
+/// y1]`): a faint fill with a gold edge, drawn under the notes. Product extension — the arcade
+/// never draws this box; the rectangle itself comes from the judgement, so the box cannot drift
+/// from what a touch is accepted in.
+fn push_judge_rect(out: &mut Vec<Instance>, rect: [i32; 4], surface_srgb: bool) {
+    let [x0, x1, y0, y1] = rect;
+    let (x0, x1, y0, y1) = (x0 as f32, x1 as f32, y0 as f32, y1 as f32);
+    let (cx, cy, w, h) = (
+        (x0 + x1) * 0.5,
+        (y0 + y1) * 0.5,
+        x1 - x0 + 1.0,
+        y1 - y0 + 1.0,
+    );
+    push_rect(
+        out,
+        cx,
+        cy,
+        w,
+        h,
+        0.0,
+        [1.0, 0.78, 0.20, 0.08],
+        surface_srgb,
+    );
+    let edge = 3.0;
+    let line = [1.0, 0.78, 0.20, 0.85];
+    push_rect(out, cx, y0 + edge * 0.5, w, edge, 0.0, line, surface_srgb);
+    push_rect(out, cx, y1 - edge * 0.5, w, edge, 0.0, line, surface_srgb);
+    push_rect(out, x0 + edge * 0.5, cy, edge, h, 0.0, line, surface_srgb);
+    push_rect(out, x1 - edge * 0.5, cy, edge, h, 0.0, line, surface_srgb);
 }
 
 fn push_lane_guides(
@@ -351,6 +389,22 @@ mod tests {
                 assert_eq!(arrow.flags, 9);
             }
         }
+    }
+
+    #[test]
+    fn judge_rect_outline_covers_the_reported_pixels() {
+        let mut out = Vec::new();
+        push_judge_rect(&mut out, [100, 360, 900, 1100], false);
+        // One fill plus four edges.
+        assert_eq!(out.len(), 5);
+        assert_eq!(out[0].center, [230.0, 1000.0]);
+        assert_eq!(out[0].half, [130.5, 100.5]);
+        // Edge centres sit on the rectangle's boundary rows and columns.
+        assert_eq!(out[1].center, [230.0, 901.5]);
+        assert_eq!(out[2].center, [230.0, 1098.5]);
+        assert_eq!(out[3].center, [101.5, 1000.0]);
+        assert_eq!(out[4].center, [358.5, 1000.0]);
+        assert_eq!(out[1].half, [130.5, 1.5]);
     }
 
     #[test]

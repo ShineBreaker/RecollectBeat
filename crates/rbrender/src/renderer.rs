@@ -147,6 +147,8 @@ pub(super) struct VisualStyle {
     /// Hit pack selection for the lower and upper playfields (0x10164a10).
     pub alternate_hits: [bool; 2],
     pub lane_guide: bool,
+    /// Outline every hittable object's judgement rectangle (`SceneNote::judge_rect`).
+    pub judge_area_overlay: bool,
     /// Simultaneous-press connecting beam color, `None` hides the beam entirely. The arcade
     /// draws no such beam — it is a project extension — so it is opt-in, defaulting to gold
     /// (the user-facing default; pink matches the original chain-link palette).
@@ -266,6 +268,10 @@ pub struct Renderer {
     /// Procedural playfield decor (lane dividers, outer border, hit-zone tint, entry
     /// lines); the base panel stays because it is the background itself, not decor.
     playfield_decor: bool,
+    /// Draw each hittable object's judgement rectangle. Kept separate from `playfield_decor`
+    /// here so the web viewer can leave it off; the Android shell drives it from the decor
+    /// switch. Defaults to off.
+    judge_area_overlay: bool,
     fit: Fit,
     /// X positions of the judgement-point rings on the auxiliary line. BASIC/MEDIUM use the
     /// two outer slots, HARD/WHITE HARD all three (measured on the original, docs/ui-design.md);
@@ -547,6 +553,7 @@ impl Renderer {
             frame_style: 0,
             lane_guide: true,
             playfield_decor: true,
+            judge_area_overlay: false,
             fit: Fit::default(),
             ring_xs: vec![128.0, 384.0, 640.0],
             half_red: (false, true),
@@ -628,6 +635,11 @@ impl Renderer {
 
     pub fn set_playfield_decor(&mut self, enabled: bool) {
         self.playfield_decor = enabled;
+    }
+
+    /// Show the judgement rectangle of every hittable object (product extension).
+    pub fn set_judge_area_overlay(&mut self, enabled: bool) {
+        self.judge_area_overlay = enabled;
     }
 
     /// Switch of the bigbang HUD shake, the arcade's customize page 4 option.
@@ -1020,6 +1032,7 @@ impl Renderer {
                         multi_fx: self.multi_fx,
                         alternate_hits: self.alternate_hits,
                         lane_guide: self.lane_guide,
+                        judge_area_overlay: self.judge_area_overlay,
                         beam_color: self.beam_color,
                     },
                 );

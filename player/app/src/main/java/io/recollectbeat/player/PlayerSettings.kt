@@ -95,6 +95,10 @@ data class PlayerSettings(
      *  line toward the ring line: 50 = centred with equal margins. */
     val judgeTextSize: Int = 100,
     val judgeTextPos: Int = 50,
+    /** Judgement rectangle scale in percent (50..=150, 100 = the arcade rectangle). One factor
+     *  scales width and height together; timing windows are untouched. Product extension:
+     *  applied when a song loads, and a run away from 100 is marked in the record. */
+    val judgeAreaPercent: Int = 100,
 ) {
     /** Renderer scale for [noteSizeSteps]; viewer rule: scale = 1 + steps * 0.1. */
     val noteScale: Float
@@ -110,6 +114,8 @@ data class PlayerSettings(
         const val JUDGE_TEXT_SIZE_MAX = 200
         const val JUDGE_TEXT_POS_MIN = 20
         const val JUDGE_TEXT_POS_MAX = 80
+        const val JUDGE_AREA_MIN = 50
+        const val JUDGE_AREA_MAX = 150
         const val NOTE_SIZE_MIN = -3
         const val NOTE_SIZE_MAX = 1
         const val NOTE_SIZE_STEP = 0.1f
@@ -154,6 +160,8 @@ data class PlayerSettings(
                     .coerceIn(JUDGE_TEXT_SIZE_MIN, JUDGE_TEXT_SIZE_MAX),
                 judgeTextPos = prefs.getInt("judge_text_pos", 50)
                     .coerceIn(JUDGE_TEXT_POS_MIN, JUDGE_TEXT_POS_MAX),
+                judgeAreaPercent = prefs.getInt("judge_area_percent", 100)
+                    .coerceIn(JUDGE_AREA_MIN, JUDGE_AREA_MAX),
             )
         }
 
@@ -193,6 +201,7 @@ data class PlayerSettings(
             .putString("hit_sound", hitSound)
             .putInt("judge_text_size", judgeTextSize)
             .putInt("judge_text_pos", judgeTextPos)
+            .putInt("judge_area_percent", judgeAreaPercent)
             .apply()
     }
 }
@@ -378,19 +387,41 @@ object Records {
         return Skill(best, sum, chartUp, totalUp)
     }
 
+    /** Judgement area percent of the run that set the best score, or null for a record taken
+     *  at the arcade area (100) or before areas were recorded. */
+    fun bestJudgeArea(context: Context, songId: String, diff: String): Int? {
+        val judgeKey = "${key(songId, diff)}:judge"
+        val prefs = prefs(context)
+        return if (prefs.contains(judgeKey)) prefs.getInt(judgeKey, 100) else null
+    }
+
     /** 0x1015f3e0 updates the two records independently. Only the score gain
-     * drives NEW RECORD (0x100f6890). Old score-only records acquire a rate on replay. */
+     *  drives NEW RECORD (0x100f6890). Old score-only records acquire a rate on replay.
+     *  The custom-area mark follows the best score: it is rewritten only when this run sets
+     *  it, and cleared when the new best was played at the arcade area. */
     @Synchronized
-    fun submit(context: Context, songId: String, diff: String, score: Int, rate: Int): Boolean {
+    fun submit(
+        context: Context,
+        songId: String,
+        diff: String,
+        score: Int,
+        rate: Int,
+        judgeAreaPercent: Int = 100,
+    ): Boolean {
         val key = key(songId, diff)
         val prefs = prefs(context)
         val oldScore = prefs.getInt(key, -1)
         val oldRate = prefs.getInt("$key:rate", -1)
         if (score > oldScore || rate > oldRate) {
-            prefs.edit()
+            val edit = prefs.edit()
                 .putInt(key, maxOf(score, oldScore))
                 .putInt("$key:rate", maxOf(rate, oldRate))
-                .apply()
+            if (score > oldScore) {
+                val judgeKey = "$key:judge"
+                if (judgeAreaPercent == 100) edit.remove(judgeKey)
+                else edit.putInt(judgeKey, judgeAreaPercent)
+            }
+            edit.apply()
         }
         return score > maxOf(0, oldScore)
     }

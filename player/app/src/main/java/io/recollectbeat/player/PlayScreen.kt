@@ -154,6 +154,9 @@ internal data class HudState(
     val total: Int,
     val judgements: List<JudgementFlash> = emptyList(),
     val keeps: List<KeepCaption> = emptyList(),
+    /** Effective judgement area scale of this load (percent); the result screen marks any
+     *  run away from the arcade 100. */
+    val judgeAreaPercent: Int = 100,
 ) {
     companion object {
         fun parse(json: String): HudState? = runCatching {
@@ -163,6 +166,7 @@ internal data class HudState(
                 phase = runCatching { Phase.valueOf(o.getString("phase").uppercase()) }
                     .getOrDefault(Phase.READY),
                 autoplay = o.optBoolean("autoplay", false),
+                judgeAreaPercent = o.optInt("judge_area_percent", 100),
                 frame = o.optInt("frame", 0),
                 t = o.optDouble("t", 0.0),
                 score = o.optInt("score", 0),
@@ -275,7 +279,7 @@ fun PlayScreen(
     var reloadId by remember { mutableIntStateOf(0) }
     // Read the same settings that Compose displays. A READY button can change
     // them and request another load in the same UI event.
-    LaunchedEffect(songDir, difficulty, settings.playColor, settings.hiSpeed, settings.gaugeRule, settings.dualPlay, settings.justCollection, settings.showOpponent, settings.autoplay, reloadId) {
+    LaunchedEffect(songDir, difficulty, settings.playColor, settings.hiSpeed, settings.gaugeRule, settings.dualPlay, settings.justCollection, settings.showOpponent, settings.autoplay, settings.judgeAreaPercent, reloadId) {
         load = LoadState.Loading
         hud = null
         val reply = withContext(songLoadDispatcher) {
@@ -290,6 +294,7 @@ fun PlayScreen(
                     settings.gaugeRule.nativeName,
                     settings.showOpponent,
                     settings.autoplay,
+                    settings.judgeAreaPercent,
                 )
             }.getOrElse { "{\"ok\":false,\"error\":\"${it.message}\"}" }
         }

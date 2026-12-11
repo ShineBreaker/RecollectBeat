@@ -99,6 +99,8 @@ pub struct LoadSong {
     pub show_opponent: bool,
     /// AutoPlay: the engine judges both halves perfectly; no records are persisted.
     pub autoplay: bool,
+    /// Judgement rectangle scale in percent (50..=150), a load-time play option.
+    pub judge_area_percent: u16,
     pub pcm: Option<Arc<Pcm>>,
 }
 
@@ -206,6 +208,11 @@ fn install_visual_config(presenter: &mut Presenter) {
         .renderer
         .set_playfield_decor(config.playfield_decor);
     presenter.renderer.set_bigbang_shake(config.bigbang_shake);
+    // The judgement-rectangle highlight belongs to the decor switch in this client; the
+    // renderer keeps it a separate flag so the web viewer can leave it off.
+    presenter
+        .renderer
+        .set_judge_area_overlay(config.playfield_decor);
     let [lower, upper] = config.alternate_hits;
     presenter.renderer.set_hit_styles(lower, upper);
     presenter
@@ -660,6 +667,7 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                         gauge_mode,
                         show_opponent,
                         autoplay,
+                        judge_area_percent,
                         pcm,
                     } = *load;
                     if let Some(active) = session.as_mut() {
@@ -699,6 +707,7 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                         gauge_mode,
                         show_opponent,
                         autoplay,
+                        judge_area_percent,
                         ready_frames,
                         |lead| audio::sink_for(pcm, lead, sfx_bank()),
                     ) {
@@ -811,6 +820,7 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                     }
                     if let Some(current) = presenter.as_mut() {
                         current.renderer.set_playfield_decor(enabled);
+                        current.renderer.set_judge_area_overlay(enabled);
                     }
                 }
                 Ok(Command::SetBigbangShake(enabled)) => {

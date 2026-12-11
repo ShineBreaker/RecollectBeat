@@ -109,6 +109,7 @@ fn rival_hits_sound_whether_or_not_the_opponent_half_is_drawn() {
         rbsim::GaugeMode::Standard,
         false,
         false,
+        100,
         30,
         sink,
     )
@@ -145,6 +146,7 @@ fn rival_hits_fall_back_to_the_graded_tap_without_a_rival_voice() {
         rbsim::GaugeMode::Standard,
         false,
         false,
+        100,
         30,
         sink,
     )
@@ -183,6 +185,7 @@ fn autoplay_sounds_both_halves_and_keeps_the_just_accent_local() {
         rbsim::GaugeMode::Standard,
         false,
         true,
+        100,
         30,
         sink,
     )
@@ -291,6 +294,7 @@ fn the_show_opponent_setting_hides_the_upper_half_in_single_play_only() {
         rbsim::GaugeMode::Standard,
         false,
         false,
+        100,
         30,
         |_| Box::new(SilentSink::new(48_000)),
     )
@@ -313,6 +317,7 @@ fn the_show_opponent_setting_hides_the_upper_half_in_single_play_only() {
         rbsim::GaugeMode::Standard,
         false,
         false,
+        100,
         30,
         |_| Box::new(SilentSink::new(48_000)),
     )
@@ -674,6 +679,7 @@ fn a_hard_failure_ends_the_session_after_the_shutter() {
         rbsim::GaugeMode::Hard,
         true,
         false,
+        100,
         30,
         |_| Box::new(SilentSink::new(48_000)),
     )
@@ -707,6 +713,7 @@ fn hard_gauge_is_a_play_option_and_misses_drain_the_local_life() {
         rbsim::GaugeMode::Hard,
         true,
         false,
+        100,
         30,
         |_| Box::new(SilentSink::new(48_000)),
     )
@@ -737,6 +744,7 @@ fn autoplay_never_misses_and_never_persists_results() {
         rbsim::GaugeMode::Standard,
         false,
         true,
+        100,
         30,
         |_| Box::new(SilentSink::new(48_000)),
     )
