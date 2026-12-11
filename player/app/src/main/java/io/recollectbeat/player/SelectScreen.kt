@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
@@ -33,6 +34,8 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -267,35 +270,95 @@ enum class SongSortMode(val menuLabel: String, val shortLabel: String) {
     Title("标题", "标题"),
     Artist("曲师", "曲师"),
     Level("等级（当前难度）", "等级"),
+    Record("成绩评价", "评价"),
+    Bpm("BPM", "BPM"),
 }
 
-/** Filters for the song grid, all relative to the active browse difficulty. */
-enum class SongFilterMode(val menuLabel: String, val shortLabel: String) {
-    All("全部", "全部"),
-    Playable("仅当前难度可玩", "可玩"),
-    Level10("等级≥10", "≥10"),
-    Level12("等级≥12", "≥12"),
+/** Record condition of the filter panel; [rank] applies only to [RankAtLeast]. */
+enum class RecordKind(val label: String) {
+    Any("任意"),
+    Unplayed("未游玩"),
+    Played("已游玩"),
+    RankAtLeast("评价 ≥"),
+}
+
+/** Rank labels by `nativeRankIndex` (rbsim `ResultRate::rank`). */
+private val RANK_LABELS = listOf("C", "B", "A", "AA", "AAA", "AAA+", "S")
+
+/**
+ * Soft filter of the song grid: everything here is package/record data, no folder structure.
+ * A single bound is a degenerate interval (that exact value); an empty pair is unbounded.
+ * Unknown values (level, BPM, record) never satisfy a bound that is set.
+ */
+data class SongFilter(
+    val playableOnly: Boolean = false,
+    val levelMin: Int? = null,
+    val levelMax: Int? = null,
+    val bpmMin: Double? = null,
+    val bpmMax: Double? = null,
+    val generations: Set<Int> = emptySet(),
+    val genres: Set<Int> = emptySet(),
+    val artistQuery: String = "",
+    val recordKind: RecordKind = RecordKind.Any,
+    val recordRank: Int = 4,
+) {
+    /** How many conditions differ from the default; drives the 筛选 button badge. */
+    fun activeCount(): Int =
+        listOf(
+            playableOnly,
+            levelMin != null || levelMax != null,
+            bpmMin != null || bpmMax != null,
+            generations.isNotEmpty(),
+            genres.isNotEmpty(),
+            artistQuery.isNotBlank(),
+            recordKind != RecordKind.Any,
+        ).count { it }
+
+    /** [rate] is the best achievement basis points at [diff], null when never played. */
+    fun matches(song: SongEntry, diff: String, rate: Int?, rankIndex: (Int) -> Int): Boolean {
+        if (playableOnly && diff !in song.charts) return false
+        if (levelMin != null || levelMax != null) {
+            val level = song.levelAt(diff) ?: return false
+            val lo = levelMin ?: levelMax!!
+            val hi = levelMax ?: levelMin!!
+            if (level < minOf(lo, hi) || level > maxOf(lo, hi)) return false
+        }
+        if (bpmMin != null || bpmMax != null) {
+            val bpm = song.bpm ?: return false
+            val lo = bpmMin ?: bpmMax!!
+            val hi = bpmMax ?: bpmMin!!
+            if (bpm < minOf(lo, hi) || bpm > maxOf(lo, hi)) return false
+        }
+        if (generations.isNotEmpty() && song.version !in generations) return false
+        if (genres.isNotEmpty() && song.genreId !in genres) return false
+        if (artistQuery.isNotBlank() &&
+            !song.artist.contains(artistQuery.trim(), ignoreCase = true)
+        ) {
+            return false
+        }
+        return when (recordKind) {
+            RecordKind.Any -> true
+            RecordKind.Unplayed -> rate == null
+            RecordKind.Played -> rate != null
+            RecordKind.RankAtLeast -> rate != null && rankIndex(rate) >= recordRank
+        }
+    }
 }
 
 /** Level at [diff], but only when the song actually carries a chart for that difficulty. */
 private fun SongEntry.levelAt(diff: String): Int? =
     if (charts.containsKey(diff)) levels[diff] else null
 
-private fun SongEntry.matchesFilter(filter: SongFilterMode, diff: String): Boolean {
-    val level = levelAt(diff)
-    return when (filter) {
-        SongFilterMode.All -> true
-        SongFilterMode.Playable -> charts.containsKey(diff)
-        SongFilterMode.Level10 -> level != null && level >= 10
-        SongFilterMode.Level12 -> level != null && level >= 12
-    }
-}
-
 /**
- * Title and artist sort ascending; level sorts descending (matching the web viewer's level sort,
- * `library.mjs` `filtered()`), with songs missing the active difficulty last.
+ * Title and artist sort ascending; level and record sort descending (matching the web viewer's
+ * level sort, `library.mjs` `filtered()`), with unknown values last; BPM ascends.
+ * [rates] maps package path to best-rate basis points at [diff] (absent = unplayed).
  */
-private fun songComparator(sort: SongSortMode, diff: String): Comparator<SongEntry> {
+private fun songComparator(
+    sort: SongSortMode,
+    diff: String,
+    rates: Map<String, Int>,
+): Comparator<SongEntry> {
     val byTitle = compareBy(String.CASE_INSENSITIVE_ORDER) { song: SongEntry -> song.title }
     return when (sort) {
         SongSortMode.Title -> byTitle
@@ -311,6 +374,30 @@ private fun songComparator(sort: SongSortMode, diff: String): Comparator<SongEnt
                     levelA == null -> 1
                     levelB == null -> -1
                     else -> levelB.compareTo(levelA)
+                }
+            }.then(byTitle)
+
+        SongSortMode.Record ->
+            Comparator<SongEntry> { a, b ->
+                val rateA = rates[a.dir.absolutePath]
+                val rateB = rates[b.dir.absolutePath]
+                when {
+                    rateA == null && rateB == null -> 0
+                    rateA == null -> 1
+                    rateB == null -> -1
+                    else -> rateB.compareTo(rateA)
+                }
+            }.then(byTitle)
+
+        SongSortMode.Bpm ->
+            Comparator<SongEntry> { a, b ->
+                val bpmA = a.bpm
+                val bpmB = b.bpm
+                when {
+                    bpmA == null && bpmB == null -> 0
+                    bpmA == null -> 1
+                    bpmB == null -> -1
+                    else -> bpmA.compareTo(bpmB)
                 }
             }.then(byTitle)
     }
@@ -330,7 +417,7 @@ class SelectUiState {
     /** Search and filtering span the whole library instead of the current folder. */
     var allLibrary by mutableStateOf(false)
     var sortMode by mutableStateOf(SongSortMode.Title)
-    var filterMode by mutableStateOf(SongFilterMode.All)
+    var filter by mutableStateOf(SongFilter())
 }
 
 /**
@@ -352,6 +439,7 @@ fun SelectScreen(
     val scope = rememberCoroutineScope()
     var library by remember { mutableStateOf<Library?>(null) }
     var showSettings by remember { mutableStateOf(false) }
+    var showFilter by remember { mutableStateOf(false) }
 
     fun rescan() {
         scope.launch {
@@ -393,9 +481,16 @@ fun SelectScreen(
                 song.id.lowercase() == needle
         }
     }
+    // Best-rate basis points per package at the browse difficulty, for the record sort and
+    // filter. Rebuilt when the library or the difficulty changes; reads are in-memory prefs.
+    val rates = remember(lib, activeDiff) {
+        lib?.allSongs?.mapNotNull { song ->
+            Records.bestRate(context, song.id, activeDiff)?.let { song.dir.absolutePath to it }
+        }?.toMap().orEmpty()
+    }
     val list = searched
-        .filter { it.matchesFilter(state.filterMode, activeDiff) }
-        .sortedWith(songComparator(state.sortMode, activeDiff))
+        .filter { state.filter.matches(it, activeDiff, rates[it.dir.absolutePath]) { rate -> RbPlayer.nativeRankIndex(rate) } }
+        .sortedWith(songComparator(state.sortMode, activeDiff, rates))
     // Folder cards matching a root-view search (the songs themselves come from `list`).
     val matchingFolders = if (state.folder == null && !state.allLibrary && state.query.isNotBlank()) {
         val needle = state.query.trim().lowercase()
@@ -469,16 +564,17 @@ fun SelectScreen(
                     sfx?.play("cycle")
                 },
             )
-            SelectMenuButton(
-                label = "筛选",
-                value = state.filterMode.shortLabel,
-                options = SongFilterMode.entries.map { it to it.menuLabel },
-                selected = state.filterMode,
-                onSelect = {
-                    state.filterMode = it
-                    sfx?.play("cycle")
-                },
-            )
+            TextButton(onClick = {
+                showFilter = true
+                sfx?.play("open")
+            }) {
+                val count = state.filter.activeCount()
+                Text(
+                    if (count == 0) "筛选" else "筛选 ($count)",
+                    color = if (count == 0) GameTheme.Gold else GameTheme.GoldBright,
+                    fontFamily = GameSerif,
+                )
+            }
         }
         // Browse difficulty for the whole grid: switching it here re-skins every card.
         Row(
@@ -671,6 +767,19 @@ fun SelectScreen(
                 }
             }
         }
+    }
+
+    if (showFilter) {
+        FilterDialog(
+            initial = state.filter,
+            taxonomy = taxonomy,
+            onConfirm = { filter ->
+                state.filter = filter
+                showFilter = false
+                sfx?.play("close")
+            },
+            onDismiss = { showFilter = false },
+        )
     }
 
     if (showSettings) {
@@ -1381,6 +1490,197 @@ private fun SettingChoice(
             fontFamily = GameSerif,
         )
     }
+}
+
+/**
+ * Soft-filter editor: everything is package/record data, independent of folders. Bounds are
+ * typed as text; one bound alone means that exact value (a degenerate interval).
+ */
+@Composable
+private fun FilterDialog(
+    initial: SongFilter,
+    taxonomy: Taxonomy,
+    onConfirm: (SongFilter) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var playableOnly by remember { mutableStateOf(initial.playableOnly) }
+    var levelMin by remember { mutableStateOf(initial.levelMin?.toString() ?: "") }
+    var levelMax by remember { mutableStateOf(initial.levelMax?.toString() ?: "") }
+    var bpmMin by remember { mutableStateOf(initial.bpmMin?.toString() ?: "") }
+    var bpmMax by remember { mutableStateOf(initial.bpmMax?.toString() ?: "") }
+    var generations by remember { mutableStateOf(initial.generations) }
+    var genres by remember { mutableStateOf(initial.genres) }
+    var artistQuery by remember { mutableStateOf(initial.artistQuery) }
+    var recordKind by remember { mutableStateOf(initial.recordKind) }
+    var recordRank by remember { mutableIntStateOf(initial.recordRank) }
+
+    fun confirm() {
+        fun intOf(text: String): Int? = text.trim().toIntOrNull()
+        fun doubleOf(text: String): Double? = text.trim().toDoubleOrNull()?.takeIf { it.isFinite() }
+        onConfirm(
+            SongFilter(
+                playableOnly = playableOnly,
+                levelMin = intOf(levelMin),
+                levelMax = intOf(levelMax),
+                bpmMin = doubleOf(bpmMin),
+                bpmMax = doubleOf(bpmMax),
+                generations = generations,
+                genres = genres,
+                artistQuery = artistQuery,
+                recordKind = recordKind,
+                recordRank = recordRank,
+            ),
+        )
+    }
+
+    @Composable
+    fun chipRow(labels: List<Pair<String, Boolean>>, onToggle: (Int) -> Unit) {
+        labels.chunked(3).forEach { row ->
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                row.forEachIndexed { offset, (label, selected) ->
+                    SettingChoice(
+                        label = label,
+                        selected = selected,
+                        onClick = { onToggle(labels.indexOf(row[offset]) ) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("筛选", fontFamily = GameSerif, color = GameTheme.GoldBright) },
+        text = {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SettingsLabel("仅当前难度可玩", Modifier.weight(1f))
+                    Switch(checked = playableOnly, onCheckedChange = { playableOnly = it })
+                }
+                SettingsLabel("谱面等级（当前难度）")
+                SettingsHint("填一个数即该等级；都空为不限")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = levelMin,
+                        onValueChange = { levelMin = it },
+                        label = { Text("下限") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = levelMax,
+                        onValueChange = { levelMax = it },
+                        label = { Text("上限") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                SettingsLabel("BPM")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = bpmMin,
+                        onValueChange = { bpmMin = it },
+                        label = { Text("下限") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = bpmMax,
+                        onValueChange = { bpmMax = it },
+                        label = { Text("上限") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                SettingsLabel("我的成绩")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    RecordKind.entries.forEach { kind ->
+                        SettingChoice(
+                            label = kind.label,
+                            selected = recordKind == kind,
+                            onClick = { recordKind = kind },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                if (recordKind == RecordKind.RankAtLeast) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        RANK_LABELS.forEachIndexed { index, label ->
+                            SettingChoice(
+                                label = label,
+                                selected = recordRank == index,
+                                onClick = { recordRank = index },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+                SettingsLabel("作品世代")
+                chipRow(
+                    labels = (1..6).map { version ->
+                        (taxonomy.generationName(version) ?: "世代 $version") to (version in generations)
+                    },
+                ) { index ->
+                    val version = index + 1
+                    generations = if (version in generations) generations - version else generations + version
+                }
+                SettingsLabel("乐曲种类")
+                chipRow(
+                    labels = taxonomy.genres.mapIndexed { id, name -> name to (id in genres) },
+                ) { index -> genres = if (index in genres) genres - index else genres + index }
+                SettingsLabel("曲师包含")
+                OutlinedTextField(
+                    value = artistQuery,
+                    onValueChange = { artistQuery = it },
+                    singleLine = true,
+                    placeholder = { Text("不填为不限") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = ::confirm) {
+                Text("确定", color = GameTheme.GoldBright, fontFamily = GameSerif)
+            }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = {
+                    playableOnly = false
+                    levelMin = ""
+                    levelMax = ""
+                    bpmMin = ""
+                    bpmMax = ""
+                    generations = emptySet()
+                    genres = emptySet()
+                    artistQuery = ""
+                    recordKind = RecordKind.Any
+                }) {
+                    Text("清除", color = GameTheme.InkMuted, fontFamily = GameSerif)
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("取消", color = GameTheme.Gold, fontFamily = GameSerif)
+                }
+            }
+        },
+    )
 }
 
 /** One classification folder on the root view: name plus its package count. */
