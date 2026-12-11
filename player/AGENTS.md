@@ -63,9 +63,9 @@ minSdk 31 下 AGP 只打 v2/v3 签名，`jarsigner` 看到的“未签名”是�
 | `nativeVersion(): String` | 构建标识 |
 | `nativeInit(context)` | 装 `android_logger`、初始化 ndk-context（cpal 需要）、启动渲染线程；`RbApp.onCreate` 调一次 |
 | `nativeSetSurface(Surface?)` | `SurfaceView` 创建/销毁时传窗口或 `null` |
-| `nativeLoadSong(dir, difficulty, playerSide, hiSpeed, recordsDir, justCollection, gaugeMode, showOpponent, autoplay): String` | 读 `song.json` 与谱面、解码音频（调用线程，放 `Dispatchers.IO`）；`gaugeMode` 是 `standard`/`hard`，默认 `standard`；`showOpponent` 是单人游玩的对手半场显示开关（双人忽略，强制显示）；`autoplay` 装载成 AutoPlay 模式：机器全 JUST、忽略输入、不写成绩与 Just Collection 记录，对手半场强制显示；返回 `{"ok":true,title,artist,difficulty,level,notes,duration_s}` 或 `{"ok":false,error}`
+| `nativeLoadSong(dir, difficulty, playerSide, hiSpeed, recordsDir, justCollection, gaugeMode, showOpponent, autoplay): String` | 读 `song.json` 与谱面、解码音频（调用线程，放 `Dispatchers.IO`）；`gaugeMode` 是 `standard`/`hard`，默认 `standard`；`showOpponent` 是单人游玩的对手半场显示开关（双人忽略，强制显示）；`autoplay` 装载成 AutoPlay 模式：机器全 JUST、忽略输入、不写成绩与 Just Collection 记录，对手半场强制显示；返回 `{"ok":true,session,title,artist,difficulty,level,notes,duration_s}` 或 `{"ok":false,error}`；`session` 是这次装载的流水号
 | `nativePlay(): Boolean` / `nativePause()` / `nativeResume()` / `nativeStop()` | 传输控制；`Play` 从 Ready/Ended 从头开始、从 Paused 继续 |
-| `nativeState(): String` | 最近一帧的 HUD 快照：`phase,playing,ended,autoplay,t,frame,score,combo,max_combo,gauge,gauge_max,just,great,good,keep,miss,objects,total`（`autoplay` 供结算豁免与界面标记）
+| `nativeState(): String` | 最近一帧的 HUD 快照：`session,phase,playing,ended,autoplay,t,frame,score,combo,max_combo,gauge,gauge_max,just,great,good,keep,miss,objects,total`（`autoplay` 供结算豁免与界面标记）。渲染线程采用新装载之前它仍报上一局，只有 `session` 等于 `nativeLoadSong` 返回的流水号的快照才代表当前这一局
 | `nativeTouch(event: MotionEvent)` | 整个事件传入；Rust 用 `AMotionEvent_fromJava` 读 action/指针/坐标/`eventTimeNanos` |
 | `nativeSetSkin(atlasPng: ByteArray, manifestJson: String): String` | 装皮肤 atlas；PNG 必须 8bit RGBA（否则拒绝，保留几何回退）。应用到当前与未来所有 presenter（surface 重建不丢）。返回 `{"ok":true,width,height}` 或错误 |
 | `nativeSetPlayfieldDecor(enabled)` | 程序化场地装饰开关（车道分隔线、外框、判定区染色、入场线）；纯色底板不是装饰，恒在 |
@@ -98,7 +98,9 @@ docs/chart-format.md §2.6）。曲库、皮肤、打击音都用私有目录：
 Import 走 SAF `OpenDocumentTree` 整树复制（单包或一包一目录的容器）；卡片网格 322:152、详情面板
 752:270，槽位百分比与难度循环语义复刻 `viewer/www/library.mjs`（`cycleBrowseDiff`/`availableDiffs`/
 preferred h,w,m,b,s）。等级数字字形 `main_difas_*_NN` 以 0 起算，Lv.1 取 `_00`，Lv.13 取 `_12`。曲卡和详情面板共用 `levelGlyph`（K187）。
-`PlayScreen(songDir, difficulty)` 参数化；Back 键停止播放并返回。
+`PlayScreen(songDir, difficulty)` 参数化；Back 键停止播放并返回。`PlayScreen` 只接受 `session` 与当前
+装载一致的 HUD 快照，并在收到第一份之前用不透明遮罩盖住 `SurfaceView`：渲染线程采用新会话之前，表面
+上仍是上一局的最后一帧（场地、暂停或结算）。
 
 进入曲库的唯一通道是设置 → 导入（SAF 选目录或 zip）；`adb push` 无法写入私有目录，调试构建可用
 `adb shell run-as io.recollectbeat.player` 读写，但 Waydroid 上 `run-as` 的 `setegid` 被拒，只能走 SAF。

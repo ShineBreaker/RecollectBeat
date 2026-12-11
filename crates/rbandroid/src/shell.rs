@@ -9,7 +9,7 @@ use std::fs::File;
 use std::io::{pipe, Read, Write};
 use std::mem::ManuallyDrop;
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
@@ -82,6 +82,9 @@ pub enum Command {
 
 /// Payload of [`Command::LoadSong`].
 pub struct LoadSong {
+    /// Number handed out by [`next_session_serial`]; every HUD snapshot written after this
+    /// command carries it, so the UI can tell the snapshots of this load from the previous one.
+    pub serial: u64,
     pub record_path: std::path::PathBuf,
     pub other_record: Option<std::path::PathBuf>,
     pub collection_enabled: bool,
@@ -241,6 +244,14 @@ pub fn init() {
         wake: File::from(OwnedFd::from(wake_write)),
         state,
     });
+}
+
+/// Monotonic count of song loads, started at 1 so that 0 never names a load.
+static SESSION_SERIAL: AtomicU64 = AtomicU64::new(0);
+
+/// Reserve the serial of the load about to be sent with [`Command::LoadSong`].
+pub fn next_session_serial() -> u64 {
+    SESSION_SERIAL.fetch_add(1, Ordering::Relaxed) + 1
 }
 
 /// Latest HUD snapshot as JSON; empty object before `init`.
@@ -508,6 +519,8 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
     let monotonic = SystemMonotonic;
     let mut presenter: Option<Presenter> = None;
     let mut session: Option<Session> = None;
+    // Serial of the load the rendered session belongs to (0: none loaded in this process).
+    let mut session_serial = 0u64;
     let mut card: Option<(i64, Presenter)> = None;
     let mut plates = std::collections::BTreeMap::<i64, CardWindow>::new();
     let mut result_windows: [Option<(i64, NativeWindow)>; RESULT_SURFACES] =
@@ -630,6 +643,7 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                 }
                 Ok(Command::LoadSong(load)) => {
                     let LoadSong {
+                        serial,
                         loaded,
                         record_path,
                         other_record,
@@ -644,6 +658,9 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                     if let Some(active) = session.as_mut() {
                         active.stop();
                     }
+                    // From here on the snapshots describe this load, whether a session comes
+                    // out of it or not: the previous session is already back in Ready.
+                    session_serial = serial;
                     let ready_frames = ANIMATIONS
                         .lock()
                         .ok()
@@ -976,6 +993,7 @@ fn run(rx: Receiver<Command>, wake_read: OwnedFd, state: StateCell) {
                 }
                 if let Ok(mut guard) = state.lock() {
                     *guard = active.state_json_for_field(
+                        session_serial,
                         current.renderer.draws_judge_counts(),
                         rows,
                         available,

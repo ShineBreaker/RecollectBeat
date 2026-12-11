@@ -270,8 +270,10 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeLoadSong<'local>(
         let record_path = paths[usize::from(player_side)].clone();
         let other_record = (player_side < 2).then(|| paths[usize::from(1 - player_side)].clone());
         let info = rbviewer_core::ChartInfo::from_chart(&loaded.chart);
+        let serial = shell::next_session_serial();
         let summary = serde_json::json!({
             "ok": true,
+            "session": serial,
             "min_bpm": info.min_bpm.round() as i32,
             "max_bpm": info.max_bpm.round() as i32,
             "title": loaded.summary.title,
@@ -289,6 +291,7 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeLoadSong<'local>(
             None => None,
         };
         let delivered = shell::send(Command::LoadSong(Box::new(shell::LoadSong {
+            serial,
             loaded,
             record_path,
             other_record,

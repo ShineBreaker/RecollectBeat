@@ -80,7 +80,10 @@ data class SongInfo(
 
 sealed interface LoadState {
     data object Loading : LoadState
-    data class Ready(val song: SongInfo) : LoadState
+
+    /** [session] tags this load in `nativeState`; snapshots of any other session are ignored. */
+    data class Ready(val song: SongInfo, val session: Long) : LoadState
+
     data class Failed(val message: String) : LoadState
 }
 
@@ -112,6 +115,8 @@ data class KeepCaption(
 
 /** Latest `nativeState` snapshot; fields default when the native side omits them. */
 internal data class HudState(
+    /** Load this snapshot belongs to; see [LoadState.Ready.session]. */
+    val session: Long,
     val phase: Phase,
     /** AutoPlay run: machine-judged; records and collection are never persisted. */
     val autoplay: Boolean,
@@ -154,6 +159,7 @@ internal data class HudState(
         fun parse(json: String): HudState? = runCatching {
             val o = JSONObject(json)
             HudState(
+                session = o.optLong("session", 0L),
                 phase = runCatching { Phase.valueOf(o.getString("phase").uppercase()) }
                     .getOrDefault(Phase.READY),
                 autoplay = o.optBoolean("autoplay", false),
@@ -237,6 +243,7 @@ private fun parseLoadReply(json: String): LoadState = runCatching {
                 bpm = listOf(o.getInt("min_bpm"), o.getInt("max_bpm")).distinct().joinToString("–"),
                 durationS = o.optDouble("duration_s", 0.0),
             ),
+            session = o.optLong("session", 0L),
         )
     }
 }.getOrElse { LoadState.Failed(it.message ?: "parse error") }
@@ -312,9 +319,10 @@ fun PlayScreen(
     // Renderer/session commands only land once the song is loaded; re-run when values change.
     val songReady = load is LoadState.Ready
     // "下次不再提醒" for the READY panel: once the chart is loaded, start playback immediately.
+    // `retryAutoPlay` stays set until native reports PLAYING, which keeps the READY panel from
+    // flashing during the polls in between.
     LaunchedEffect(songReady, settings.skipReadyPanel, hud?.phase, retryAutoPlay) {
         if (songReady && (settings.skipReadyPanel || retryAutoPlay) && hud?.phase == Phase.READY) {
-            retryAutoPlay = false
             sfx?.play("countdown")
             RbPlayer.nativePlay()
         }
@@ -360,10 +368,12 @@ fun PlayScreen(
     }
 
     // Poll the native snapshot while anything is on screen; it is a cached string, so 20 Hz is cheap.
+    // Until the render thread adopts a load, `nativeState` still reports the previous session, so
+    // only snapshots tagged with the loaded session become `hud`.
     LaunchedEffect(Unit) {
         while (true) {
             val next = withContext(Dispatchers.Default) { HudState.parse(RbPlayer.nativeState()) }
-            if (next != null) hud = next
+            if (next != null && next.session == (load as? LoadState.Ready)?.session) hud = next
             delay(HUD_POLL_MS)
         }
     }
@@ -371,6 +381,7 @@ fun PlayScreen(
     // The playfield only takes touches while the chart runs.
     LaunchedEffect(hud?.phase) {
         surfaceView?.acceptTouch = hud?.phase == Phase.PLAYING
+        if (hud?.phase == Phase.PLAYING) retryAutoPlay = false
         if (hud?.phase == Phase.ENDED) sfx?.play("result_in")
     }
 
@@ -512,23 +523,38 @@ fun PlayScreen(
             }
         }
         when (val state = load) {
-            is LoadState.Loading -> LoadingIndicator(Modifier.align(Alignment.Center))
             is LoadState.Failed -> FailureCard(state.message, Modifier.align(Alignment.Center).padding(24.dp), onRetry = { reloadId++ })
-            is LoadState.Ready -> when (hud?.phase ?: Phase.READY) {
-                Phase.READY -> ReadyPanel(
-                    song = song,
-                    settings = settings,
-                    onSettings = onSettings,
-                    onReload = { reloadId++ },
-                    onPlay = { sfx?.play("countdown"); RbPlayer.nativePlay() },
-                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 24.dp),
-                )
+            // `hud != null` is the first snapshot of the loaded session: the surface still shows
+            // the previous session's last frame until then, so nothing is drawn over it before.
+            is LoadState.Ready -> if (hud != null) when (hud?.phase ?: Phase.READY) {
+                Phase.READY -> if (!settings.skipReadyPanel && !retryAutoPlay) {
+                    ReadyPanel(
+                        song = song,
+                        settings = settings,
+                        onSettings = onSettings,
+                        onReload = { reloadId++ },
+                        onPlay = { sfx?.play("countdown"); RbPlayer.nativePlay() },
+                        modifier = Modifier.align(Alignment.Center).padding(horizontal = 24.dp),
+                    )
+                }
                 Phase.ENDED -> hud?.let {
                     ResultEntrance(it) { numberTick ->
                         ResultBoard(it, numberTick, entry, state.song, sfx, onExit)
                     }
                 }
                 Phase.PLAYING, Phase.PAUSED -> Unit
+            }
+            LoadState.Loading -> Unit
+        }
+        // The render thread keeps presenting the previous session while a load decodes and
+        // until it adopts the new one: cover the surface for that whole gap, or the last frame
+        // of the previous chart (its field, pause or result) shows at the start of the next one.
+        if (load !is LoadState.Failed && hud == null) {
+            Box(
+                Modifier.fillMaxSize().background(GameTheme.PanelDarkSolid),
+                contentAlignment = Alignment.Center,
+            ) {
+                LoadingIndicator()
             }
         }
         if (hud?.phase == Phase.PAUSED) {

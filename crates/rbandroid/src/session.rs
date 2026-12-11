@@ -769,11 +769,13 @@ impl Session {
         counts_in_field: bool,
         rendered: impl Fn(Grade) -> bool,
     ) -> String {
-        self.state_json_for_field(counts_in_field, (false, false), [false; 4], 0, rendered)
+        self.state_json_for_field(0, counts_in_field, (false, false), [false; 4], 0, rendered)
     }
 
+    /// `session` is the load serial the shell reports with every snapshot.
     pub(crate) fn state_json_for_field(
         &self,
+        session: u64,
         counts_in_field: bool,
         (score_in_field, combo_in_field): (bool, bool),
         [rank_art, record_art, title_art, rival_art]: [bool; 4],
@@ -853,7 +855,9 @@ impl Session {
                 "rate": r.opponent_rate.basis_points(), "rank": r.opponent_rate.rank_name(),
                 "rank_art": rival_art,
             }));
-        serde_json::json!({
+        // The serial is written after the literal: one more key in it overflows the
+        // recursion budget of the `json!` macro.
+        let mut state = serde_json::json!({
             "collection": self.result.and_then(|r| r.collection),
             "autoplay": self.playback.options().mode == Mode::Auto,
             "phase": self.phase,
@@ -897,7 +901,8 @@ impl Session {
             "total": local_objects,
             "judgements": judgements,
             "keeps": keeps,
-        })
-        .to_string()
+        });
+        state["session"] = session.into();
+        state.to_string()
     }
 }
