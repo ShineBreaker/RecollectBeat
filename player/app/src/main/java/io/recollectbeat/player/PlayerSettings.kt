@@ -99,6 +99,9 @@ data class PlayerSettings(
      *  scales width and height together; timing windows are untouched. Product extension:
      *  applied when a song loads, and a run away from 100 is marked in the record. */
     val judgeAreaPercent: Int = 100,
+    /** Browse difficulty of the song-select grid: every card shows this difficulty, so it is
+     *  the one piece of browse state persisted across navigation. */
+    val currentDifficulty: String = "h",
 ) {
     /** Renderer scale for [noteSizeSteps]; viewer rule: scale = 1 + steps * 0.1. */
     val noteScale: Float
@@ -116,6 +119,7 @@ data class PlayerSettings(
         const val JUDGE_TEXT_POS_MAX = 80
         const val JUDGE_AREA_MIN = 50
         const val JUDGE_AREA_MAX = 150
+        val DIFFICULTY_KEYS = setOf("b", "m", "h", "s", "w")
         const val NOTE_SIZE_MIN = -3
         const val NOTE_SIZE_MAX = 1
         const val NOTE_SIZE_STEP = 0.1f
@@ -162,6 +166,8 @@ data class PlayerSettings(
                     .coerceIn(JUDGE_TEXT_POS_MIN, JUDGE_TEXT_POS_MAX),
                 judgeAreaPercent = prefs.getInt("judge_area_percent", 100)
                     .coerceIn(JUDGE_AREA_MIN, JUDGE_AREA_MAX),
+                currentDifficulty = prefs.getString("current_difficulty", "h")
+                    ?.takeIf { it in DIFFICULTY_KEYS } ?: "h",
             )
         }
 
@@ -202,6 +208,7 @@ data class PlayerSettings(
             .putInt("judge_text_size", judgeTextSize)
             .putInt("judge_text_pos", judgeTextPos)
             .putInt("judge_area_percent", judgeAreaPercent)
+            .putString("current_difficulty", currentDifficulty)
             .apply()
     }
 }

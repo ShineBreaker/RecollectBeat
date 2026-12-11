@@ -45,6 +45,9 @@ fun RecollectBeatApp() {
     val context = LocalContext.current
     var screen by remember { mutableStateOf<Screen>(Screen.Select) }
     var settings by remember { mutableStateOf(PlayerSettings.load(context)) }
+    // Held here, above the screen switch, so the song-select browse state survives a round
+    // trip through the play screen (the select tree itself is disposed on navigation).
+    val selectState = remember { SelectUiState() }
     val sfx = remember { SfxPlayer(context) { settings.uiSounds } }
     DisposableEffect(Unit) {
         onDispose { sfx.release() }
@@ -52,6 +55,7 @@ fun RecollectBeatApp() {
 
     when (val current = screen) {
         Screen.Select -> SelectScreen(
+            state = selectState,
             settings = settings,
             onSettings = { next ->
                 settings = next

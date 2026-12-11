@@ -32,6 +32,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -259,47 +260,17 @@ internal fun DifficultyOrb(
     }
 }
 
-/**
- * First BPM in a chart file. The dispatch names a `bpm` field; charts in this repository expose
- * `startbpm` (docs/chart-format.md §2.1), so accept both and prefer `bpm` when present.
- */
-private fun readChartBpm(file: File): Int? = runCatching {
-    val json = JSONObject(file.readText())
-    val first = when (val value = json.opt("bpm")) {
-        is Number -> value.toDouble()
-        is JSONArray -> (0 until value.length())
-            .mapNotNull { index -> (value.opt(index) as? Number)?.toDouble() }
-            .firstOrNull()
-        is String -> value.toDoubleOrNull()
-        else -> null
-    }
-    (first ?: (json.opt("startbpm") as? Number)?.toDouble())?.roundToInt()
-}.getOrNull()
-
-/** Browse difficulty after (re)selecting a card — a port of viewer `cycleBrowseDiff`. */
-fun cycleBrowseDiff(song: SongEntry, browse: Pair<String, String>?, selectionDiff: String?): String? {
-    val diffs = song.availableDiffs
-    if (diffs.isEmpty()) return null
-    if (browse?.first == song.id) {
-        val index = diffs.indexOf(browse.second)
-        return diffs[(index + 1) % diffs.size]
-    }
-    if (selectionDiff != null && diffs.contains(selectionDiff)) return selectionDiff
-    val preferred = song.preferredDiff()
-    return if (preferred != null && diffs.contains(preferred)) preferred else diffs.first()
-}
-
 data class BrowsePick(val song: SongEntry, val diff: String)
 
 /** Sort orders for the song grid; [SongSortMode.Level] uses the active browse difficulty. */
-private enum class SongSortMode(val menuLabel: String, val shortLabel: String) {
+enum class SongSortMode(val menuLabel: String, val shortLabel: String) {
     Title("标题", "标题"),
     Artist("曲师", "曲师"),
     Level("等级（当前难度）", "等级"),
 }
 
 /** Filters for the song grid, all relative to the active browse difficulty. */
-private enum class SongFilterMode(val menuLabel: String, val shortLabel: String) {
+enum class SongFilterMode(val menuLabel: String, val shortLabel: String) {
     All("全部", "全部"),
     Playable("仅当前难度可玩", "可玩"),
     Level10("等级≥10", "≥10"),
@@ -346,6 +317,23 @@ private fun songComparator(sort: SongSortMode, diff: String): Comparator<SongEnt
 }
 
 /**
+ * Browse state of the song select, held by the app root so it survives select→play→select
+ * navigation (the select tree is disposed on the way out). The browse difficulty is not here:
+ * it is a persisted setting ([PlayerSettings.currentDifficulty]).
+ */
+class SelectUiState {
+    /** Current classification folder; null = the library root (folder cards + root songs). */
+    var folder by mutableStateOf<String?>(null)
+    /** Selected package by directory path (ids repeat across folders). */
+    var browsePath by mutableStateOf<String?>(null)
+    var query by mutableStateOf("")
+    /** Search and filtering span the whole library instead of the current folder. */
+    var allLibrary by mutableStateOf(false)
+    var sortMode by mutableStateOf(SongSortMode.Title)
+    var filterMode by mutableStateOf(SongFilterMode.All)
+}
+
+/**
  * Song-select screen (A2): detail panel over a card grid. Layout proportions follow the arcade
  * structure documented in `.agents/workfile/main/analysis/web-select-layout.md` §6: card 322:152,
  * detail panel 752:270, H/WH share the third slot.
@@ -353,6 +341,7 @@ private fun songComparator(sort: SongSortMode, diff: String): Comparator<SongEnt
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SelectScreen(
+    state: SelectUiState,
     settings: PlayerSettings,
     onSettings: (PlayerSettings) -> Unit,
     sfx: SfxPlayer?,
@@ -361,77 +350,72 @@ fun SelectScreen(
     val context = LocalContext.current
     val taxonomy = remember { Taxonomy.load(context) }
     val scope = rememberCoroutineScope()
-    var songs by remember { mutableStateOf<List<SongEntry>?>(null) }
+    var library by remember { mutableStateOf<Library?>(null) }
     var showSettings by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
-    var sortMode by androidx.compose.runtime.saveable.rememberSaveable {
-        mutableStateOf(SongSortMode.Title)
-    }
-    var filterMode by androidx.compose.runtime.saveable.rememberSaveable {
-        mutableStateOf(SongFilterMode.All)
-    }
-
-    // (song id, browse diff) — survives select→play→select navigation.
-    var browse by androidx.compose.runtime.saveable.rememberSaveable {
-        mutableStateOf<Pair<String, String>?>(null)
-    }
-    var lastDecidedDiff by androidx.compose.runtime.saveable.rememberSaveable {
-        mutableStateOf<String?>(null)
-    }
 
     fun rescan() {
         scope.launch {
-            songs = withContext(Dispatchers.IO) {
-                scanLibrary(songsDir(context), taxonomy).allSongs
+            library = withContext(Dispatchers.IO) {
+                scanLibrary(songsDir(context), taxonomy)
             }
         }
     }
 
-
     androidx.compose.runtime.LaunchedEffect(Unit) { rescan() }
 
-    val all = songs.orEmpty()
-    val browseSong = browse?.let { (id, _) -> all.firstOrNull { it.id == id } }
-    val browseDiff = browse?.second
-    // Before the first card is selected there is no browse difficulty; use the last decided one,
-    // then HARD (head of the catalog preference order) so level sort/filter stays well-defined.
-    val activeDiff = browseDiff ?: lastDecidedDiff ?: "h"
-    val searched = if (query.isBlank()) {
-        all
+    val lib = library
+    val all = lib?.allSongs.orEmpty()
+    val browseSong = state.browsePath?.let { path -> all.firstOrNull { it.dir.absolutePath == path } }
+    // One browse difficulty for the whole grid, persisted in settings: every card shows it.
+    val activeDiff = settings.currentDifficulty
+    // Folder of each package by path, for search-result badges outside their folder.
+    val folderOf = remember(lib) {
+        buildMap<String, String?> {
+            lib?.rootSongs?.forEach { put(it.dir.absolutePath, null) }
+            lib?.folders?.forEach { folder -> folder.songs.forEach { put(it.dir.absolutePath, folder.name) } }
+        }
+    }
+    val scoped = when {
+        state.allLibrary -> all
+        state.folder == UNCLASSIFIED_FOLDER -> lib?.rootSongs.orEmpty()
+        state.folder != null -> lib?.folders?.firstOrNull { it.name == state.folder }?.songs.orEmpty()
+        else -> lib?.rootSongs.orEmpty()
+    }
+    val searched = if (state.query.isBlank()) {
+        scoped
     } else {
-        val needle = query.trim().lowercase()
-        all.filter { song ->
+        val needle = state.query.trim().lowercase()
+        scoped.filter { song ->
             song.title.lowercase().contains(needle) ||
                 song.artist.lowercase().contains(needle) ||
                 song.versionName.lowercase().contains(needle) ||
+                song.genre.lowercase().contains(needle) ||
                 song.id.lowercase() == needle
         }
     }
     val list = searched
-        .filter { it.matchesFilter(filterMode, activeDiff) }
-        .sortedWith(songComparator(sortMode, activeDiff))
+        .filter { it.matchesFilter(state.filterMode, activeDiff) }
+        .sortedWith(songComparator(state.sortMode, activeDiff))
+    // Folder cards matching a root-view search (the songs themselves come from `list`).
+    val matchingFolders = if (state.folder == null && !state.allLibrary && state.query.isNotBlank()) {
+        val needle = state.query.trim().lowercase()
+        lib?.folders?.filter { it.name.lowercase().contains(needle) }.orEmpty()
+    } else {
+        emptyList()
+    }
 
-    var detailBpm by remember { mutableStateOf<Int?>(null) }
-    var bpmLoading by remember { mutableStateOf(false) }
     // K194. The detail panel's coefficient/level toggle is a browse-time display mode.
     var skillRateMode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(browseSong?.dir?.absolutePath, browseDiff) {
-        detailBpm = null
-        val song = browseSong
-        val chart = if (song != null && browseDiff != null) song.charts[browseDiff] else null
-        if (song == null || chart == null) {
-            bpmLoading = false
-        } else {
-            bpmLoading = true
-            detailBpm = withContext(Dispatchers.IO) { readChartBpm(File(song.dir, chart)) }
-            bpmLoading = false
-        }
-    }
     // The main_base bitmap prints its own "BPM" label, so the slot carries the value only.
-    val bpmText = when {
-        bpmLoading -> "…"
-        detailBpm != null -> "$detailBpm"
-        else -> "—"
+    // The scan already resolved each package's BPM (package field or chart head).
+    val bpmText = browseSong?.bpm?.let { bpm ->
+        if (bpm == bpm.toInt().toDouble()) bpm.toInt().toString()
+        else String.format(java.util.Locale.ROOT, "%.1f", bpm)
+    } ?: "—"
+
+    fun cycleDifficulty() {
+        val next = DIFFS[(DIFFS.indexOf(activeDiff) + 1) % DIFFS.size]
+        onSettings(settings.copy(currentDifficulty = next))
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -457,44 +441,136 @@ fun SelectScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
+                value = state.query,
+                onValueChange = { state.query = it },
                 modifier = Modifier.weight(1f),
                 singleLine = true,
                 label = { Text("搜索") },
             )
+            TextButton(
+                onClick = {
+                    state.allLibrary = !state.allLibrary
+                    sfx?.play("cycle")
+                },
+            ) {
+                Text(
+                    "全库",
+                    color = if (state.allLibrary) GameTheme.GoldBright else GameTheme.InkMuted,
+                    fontFamily = GameSerif,
+                )
+            }
             SelectMenuButton(
                 label = "排序",
-                value = sortMode.shortLabel,
+                value = state.sortMode.shortLabel,
                 options = SongSortMode.entries.map { it to it.menuLabel },
-                selected = sortMode,
+                selected = state.sortMode,
                 onSelect = {
-                    sortMode = it
+                    state.sortMode = it
                     sfx?.play("cycle")
                 },
             )
             SelectMenuButton(
                 label = "筛选",
-                value = filterMode.shortLabel,
+                value = state.filterMode.shortLabel,
                 options = SongFilterMode.entries.map { it to it.menuLabel },
-                selected = filterMode,
+                selected = state.filterMode,
                 onSelect = {
-                    filterMode = it
+                    state.filterMode = it
                     sfx?.play("cycle")
                 },
             )
         }
+        // Browse difficulty for the whole grid: switching it here re-skins every card.
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (diff in DIFFS) {
+                val selected = diff == activeDiff
+                TextButton(
+                    onClick = {
+                        if (!selected) {
+                            onSettings(settings.copy(currentDifficulty = diff))
+                            sfx?.play("cycle")
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        DIFF_NAMES[diff] ?: diff,
+                        color = if (selected) GameTheme.GoldBright else GameTheme.InkMuted,
+                        fontFamily = GameSerif,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+        }
+        if (state.folder != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = {
+                    state.folder = null
+                    sfx?.play("back")
+                }) {
+                    Text("‹ 全部", color = GameTheme.Gold, fontFamily = GameSerif)
+                }
+                Text(
+                    "/ ${state.folder}",
+                    color = GameTheme.InkMuted,
+                    fontFamily = GameSerif,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
         OrnamentDivider(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
 
         when {
-            songs == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            library == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
-            list.isEmpty() -> EmptyLibrary()
+            lib != null && lib.songCount == 0 -> EmptyLibrary()
             else -> {
+                if (state.folder == null) {
+                    val shownFolders = if (state.query.isNotBlank() && !state.allLibrary) {
+                        matchingFolders
+                    } else {
+                        lib?.folders.orEmpty()
+                    }
+                    if (shownFolders.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 12.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (lib != null && lib.rootSongs.isNotEmpty() &&
+                                (state.query.isBlank() || !state.allLibrary)
+                            ) {
+                                FolderChip(
+                                    name = UNCLASSIFIED_FOLDER,
+                                    count = lib.rootSongs.size,
+                                    selected = false,
+                                ) {
+                                    state.folder = UNCLASSIFIED_FOLDER
+                                    sfx?.play("open")
+                                }
+                            }
+                            shownFolders.forEach { folder ->
+                                FolderChip(name = folder.name, count = folder.songs.size, selected = false) {
+                                    state.folder = folder.name
+                                    sfx?.play("open")
+                                }
+                            }
+                        }
+                    }
+                }
                 DetailPanel(
                     song = browseSong,
-                    diff = browseDiff,
+                    diff = browseSong?.takeIf { activeDiff in it.charts }?.let { activeDiff },
                     bpmText = bpmText,
                     skillRateMode = skillRateMode,
                     onToggleSkillRate = { sfx?.play("cycle"); skillRateMode = !skillRateMode },
@@ -502,24 +578,34 @@ fun SelectScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
                         .aspectRatio(752f / 270f),
-                    onSelect = { key -> browseSong?.let { sfx?.play("cycle"); browse = it.id to key } },
+                    onSelect = { key ->
+                        sfx?.play("cycle")
+                        onSettings(settings.copy(currentDifficulty = key))
+                    },
                     onCycle = {
-                        browseSong?.let { song ->
-                            val next = cycleBrowseDiff(song, browse, lastDecidedDiff)
-                            if (next != null) {
-                                sfx?.play("cycle")
-                                browse = song.id to next
-                            }
-                        }
+                        sfx?.play("cycle")
+                        cycleDifficulty()
                     },
                     onDecide = {
-                        if (browseSong != null && browseDiff != null) {
+                        val song = browseSong
+                        if (song != null && activeDiff in song.charts) {
                             sfx?.play("decide")
-                            lastDecidedDiff = browseDiff
-                            onDecide(browseSong, browseDiff)
+                            onDecide(song, activeDiff)
                         }
                     },
                 )
+                if (list.isEmpty()) {
+                    Box(
+                        Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "没有符合条件的曲目",
+                            color = GameTheme.InkMuted,
+                            fontFamily = GameSerif,
+                        )
+                    }
+                }
                 val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
                 BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 12.dp).clipToBounds()) {
                     val (columnPitch, rowPitch) = MenuMovies.cardPitch
@@ -560,18 +646,22 @@ fun SelectScreen(
                         verticalArrangement = Arrangement.spacedBy(cardScale * (rowPitch - 152f)),
                     ) {
                         items(list, key = { it.dir.absolutePath }) { song ->
+                            val selected = state.browsePath == song.dir.absolutePath
                             SongCard(
                                 song = song,
-                                selected = browse?.first == song.id,
+                                selected = selected,
                                 dual = settings.dualPlay,
                                 cardOrigin = cardOrigin,
-                                browseDiff = if (browse?.first == song.id) browseDiff else null,
+                                browseDiff = activeDiff,
                                 skillMode = skillRateMode,
+                                folderName = if (state.allLibrary) folderOf[song.dir.absolutePath] else null,
                                 onClick = {
-                                    val next = cycleBrowseDiff(song, browse, lastDecidedDiff)
-                                    if (next != null) {
+                                    if (selected) {
+                                        sfx?.play("cycle")
+                                        cycleDifficulty()
+                                    } else {
                                         sfx?.play("select")
-                                        browse = song.id to next
+                                        state.browsePath = song.dir.absolutePath
                                     }
                                 },
                                 modifier = Modifier.width(width).height(cardHf.dp),
@@ -1293,6 +1383,27 @@ private fun SettingChoice(
     }
 }
 
+/** One classification folder on the root view: name plus its package count. */
+@Composable
+private fun FolderChip(name: String, count: Int, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .border(1.dp, GameTheme.Gold, RoundedCornerShape(8.dp))
+            .background(GameTheme.PanelDarkSolid, RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            "$name · $count 首",
+            color = if (selected) GameTheme.GoldBright else GameTheme.Gold,
+            fontFamily = GameSerif,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 1,
+        )
+    }
+}
+
 @Composable
 private fun EmptyLibrary() {
     Column(
@@ -1533,6 +1644,8 @@ private fun SongCard(
     cardOrigin: Long,
     browseDiff: String?,
     skillMode: Boolean = false,
+    /** Folder the song lives in, shown as a badge when the grid spans folders. */
+    folderName: String? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1557,8 +1670,11 @@ private fun SongCard(
         skillGlyph(orbDiff, 'b', coefficient % 10)
     } else null
     var touches by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    // No chart at the browse difficulty: the card dims and carries no digits.
+    val playable = orbDiff in song.charts
     BoxWithConstraints(
         modifier
+            .alpha(if (playable) 1f else 0.45f)
             .clickable(interactionSource = null, indication = null) {
                 touches++
                 onClick()
@@ -1574,6 +1690,20 @@ private fun SongCard(
         val artistSize = with(androidx.compose.ui.platform.LocalDensity.current) { (h * 0.104f).toSp() }
         val bpmSize = with(androidx.compose.ui.platform.LocalDensity.current) { (h * 0.048f).toSp() }
         CardBase(song, orbDiff, family, dual, cardOrigin, w, h)
+        if (folderName != null) {
+            Text(
+                folderName,
+                color = GameTheme.GoldBright,
+                fontFamily = GameSerif,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = w * 0.03f, top = h * 0.04f)
+                    .width(w * 0.4f),
+            )
+        }
         // Jacket inside the bitmap's red frame (measured x 5.1-43.5%, y 10.2-91.4%), inset
         // by the frame stroke so the art does not cover the border.
         Box(

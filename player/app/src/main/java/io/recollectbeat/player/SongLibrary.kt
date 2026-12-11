@@ -14,7 +14,7 @@ import java.util.zip.ZipInputStream
  * Difficulty semantics replicate `viewer/www/library.mjs`: availability in DIFFS order, catalog
  * preference h,w,m,b,s, browse cycling per `cycleBrowseDiff`.
  */
-private val DIFFS = listOf("b", "m", "h", "s", "w")
+internal val DIFFS = listOf("b", "m", "h", "s", "w")
 private val PREFERRED_DIFFS = listOf("h", "w", "m", "b", "s")
 
 val DIFF_NAMES = mapOf(
