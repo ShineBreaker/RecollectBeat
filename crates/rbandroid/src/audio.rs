@@ -63,24 +63,25 @@ impl Sink {
 }
 
 impl AudioSink for Sink {
-    fn trigger_sfx(&self, key: &str, gain: f32) {
-        let pcm = self
+    fn trigger_sfx(&self, key: &str, gain: f32) -> bool {
+        // A bank lock poisoned by a failed install must not silence every later hit.
+        let bank = self
             .sfx_bank
             .read()
-            .ok()
-            .and_then(|bank| bank.get(key).cloned());
-        if let Some(pcm) = pcm {
-            self.mixer.trigger_gain(pcm, gain);
-        }
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let Some(pcm) = bank.get(key).cloned() else {
+            return false;
+        };
+        self.mixer.trigger_gain(pcm, gain);
+        true
     }
 
     fn loop_sfx(&self, loop_id: &str, key: &str, gain: f32) {
-        let pcm = self
+        let bank = self
             .sfx_bank
             .read()
-            .ok()
-            .and_then(|bank| bank.get(key).cloned());
-        if let Some(pcm) = pcm {
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(pcm) = bank.get(key).cloned() {
             self.mixer.trigger_loop(loop_id, pcm, gain);
         }
     }

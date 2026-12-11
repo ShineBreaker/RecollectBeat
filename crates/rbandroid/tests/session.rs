@@ -44,6 +44,171 @@ fn state(session: &Session) -> serde_json::Value {
     serde_json::from_str(&session.state_json()).unwrap()
 }
 
+type SoundLog = std::sync::Arc<std::sync::Mutex<Vec<(String, f32)>>>;
+
+/// A bank-backed sink without a device: every key the session asks for is answered from
+/// `bank`, and the ones it provides are logged. Returns the log and the sink factory a session
+/// takes.
+fn recorder(bank: &[&'static str]) -> (SoundLog, impl FnOnce(f64) -> Box<dyn session::AudioSink>) {
+    struct RecordingSink {
+        bank: Vec<&'static str>,
+        sounds: SoundLog,
+    }
+    impl session::AudioSink for RecordingSink {
+        fn trigger_sfx(&self, key: &str, gain: f32) -> bool {
+            if !self.bank.contains(&key) {
+                return false;
+            }
+            self.sounds.lock().unwrap().push((key.to_owned(), gain));
+            true
+        }
+        fn sample_rate(&self) -> u32 {
+            48_000
+        }
+        fn begin(&mut self, now_ns: MonotonicNs) -> rbtime::Anchor {
+            rbtime::Anchor {
+                monotonic_ns: now_ns,
+                audio_frames: 0,
+            }
+        }
+        fn latest_anchor(&self) -> Option<rbtime::Anchor> {
+            None
+        }
+        fn pause(&mut self) {}
+        fn resume(&mut self, now_ns: MonotonicNs, chart_frames: u64) -> rbtime::Anchor {
+            rbtime::Anchor {
+                monotonic_ns: now_ns,
+                audio_frames: chart_frames,
+            }
+        }
+        fn stop(&mut self) {}
+    }
+    let sounds: SoundLog = Default::default();
+    let sink = RecordingSink {
+        bank: bank.to_vec(),
+        sounds: std::sync::Arc::clone(&sounds),
+    };
+    (sounds, |_| Box::new(sink))
+}
+
+const LOCAL_BANK: [&str; 4] = ["hit_just", "hit_great", "hit_good", "hit_correct"];
+
+#[test]
+fn rival_hits_sound_whether_or_not_the_opponent_half_is_drawn() {
+    let dir = write_song_dir("rival_hits_sound_whether_or_not_the_opponent_half_is_drawn");
+    let mut bank = LOCAL_BANK.to_vec();
+    bank.push("rival");
+    let (sounds, sink) = recorder(&bank);
+    let loaded = song::load_dir(&dir, "m").unwrap();
+    // Game mode without input: the local half misses everything, so only the rival half hits.
+    // The opponent half is hidden (`show_opponent` false) and must still be heard.
+    let mut session = Session::with_audio_gauge(
+        loaded,
+        0,
+        1.0,
+        rbsim::GaugeMode::Standard,
+        false,
+        false,
+        30,
+        sink,
+    )
+    .unwrap();
+    session.set_sfx_config(session::SfxConfig {
+        hit_gain: 1.0,
+        correct_gain: 1.0,
+    });
+    session.play(0);
+    session.advance(12_000_000_000);
+    let sounds = sounds.lock().unwrap().clone();
+    // The fixture's rival half holds nine objects, all landed on time by the CPU.
+    assert!(
+        sounds.iter().all(|(key, _)| key == "rival"),
+        "the hidden rival half still sounds, and nothing else does: {sounds:?}"
+    );
+    assert!(sounds.len() >= 9, "every rival object sounds: {sounds:?}");
+    assert!(
+        sounds.iter().all(|(_, gain)| (gain - 0.6).abs() < 1.0e-6),
+        "the rival voice rides at RIVAL_GAIN: {sounds:?}"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn rival_hits_fall_back_to_the_graded_tap_without_a_rival_voice() {
+    let dir = write_song_dir("rival_hits_fall_back_to_the_graded_tap_without_a_rival_voice");
+    let (sounds, sink) = recorder(&LOCAL_BANK);
+    let loaded = song::load_dir(&dir, "m").unwrap();
+    let mut session = Session::with_audio_gauge(
+        loaded,
+        0,
+        1.0,
+        rbsim::GaugeMode::Standard,
+        false,
+        false,
+        30,
+        sink,
+    )
+    .unwrap();
+    session.set_sfx_config(session::SfxConfig {
+        hit_gain: 1.0,
+        correct_gain: 1.0,
+    });
+    session.play(0);
+    session.advance(12_000_000_000);
+    let sounds = sounds.lock().unwrap().clone();
+    // The CPU lands on time, so the graded tap is the JUST one; no accent for the rival half.
+    assert!(
+        sounds.iter().all(|(key, _)| key == "hit_just"),
+        "no rival voice means the graded tap: {sounds:?}"
+    );
+    assert!(sounds.len() >= 9, "every rival object sounds: {sounds:?}");
+    assert!(
+        sounds.iter().all(|(_, gain)| (gain - 0.6).abs() < 1.0e-6),
+        "the fallback keeps the rival gain: {sounds:?}"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn autoplay_sounds_both_halves_and_keeps_the_just_accent_local() {
+    let dir = write_song_dir("autoplay_sounds_both_halves_and_keeps_the_just_accent_local");
+    let mut bank = LOCAL_BANK.to_vec();
+    bank.push("rival");
+    let (sounds, sink) = recorder(&bank);
+    let loaded = song::load_dir(&dir, "m").unwrap();
+    let mut session = Session::with_audio_gauge(
+        loaded,
+        0,
+        1.0,
+        rbsim::GaugeMode::Standard,
+        false,
+        true,
+        30,
+        sink,
+    )
+    .unwrap();
+    session.set_sfx_config(session::SfxConfig {
+        hit_gain: 1.0,
+        correct_gain: 1.0,
+    });
+    session.play(0);
+    session.advance(12_000_000_000);
+    let sounds = sounds.lock().unwrap().clone();
+    let count = |name: &str| sounds.iter().filter(|(key, _)| key == name).count();
+    assert!(count("hit_just") > 0, "the local half sounds: {sounds:?}");
+    assert!(
+        count("rival") >= 9,
+        "the rival half sounds beside the local one: {sounds:?}"
+    );
+    // Every local JUST (taps and switch points alike) layers the accent; rival JUSTs do not.
+    assert_eq!(
+        count("hit_just"),
+        count("hit_correct"),
+        "only the local half gets the accent: {sounds:?}"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn ready_plays_before_the_chart_clock_and_resumes_at_the_same_tick() {
     let dir = write_song_dir("ready-motion");

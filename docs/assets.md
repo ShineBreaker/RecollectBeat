@@ -292,7 +292,8 @@ files/sfx/ui/select.ogg                      UI 覆盖：文件名（去后缀�
 ```
 
 - **打击音效**：扫描 `sfx/hit/`。子目录按原版家族规则读取（`just/great/good` 三档，
-  缺失的档位回退 `just`）；单文件视为三档同音。原版 14 族对应
+  缺失的档位回退 `just`）；单文件视为三档同音。`rival` 是对手半场的命中音：缺失时回退同等级音，
+  音量为本地的 0.6 倍（沿用 viewer 的混音，原版的对手音量未实测）。原版 14 族对应
   `clap/default1/electro2/hockey/japan/jinglebell/legacy1-5/pawapuro/tabletennis/tennis`。
   `hit_correct`（JUST 正解音）与 `hit_damage` 不是原版家族的一部分，沿用合成音。
 - **UI 音效**：逻辑键 `select cycle confirm back error open close decide countdown result_in`。

@@ -117,8 +117,13 @@ preferred h,w,m,b,s）。等级数字字形 `main_difas_*_NN` 以 0 起算，Lv.
 - **音效**（`SfxPlayer`）：SoundPool 播 Kenney UI 音（`assets/sfx/ui/`）与合成提示音
   （`assets/sfx/game/`，`synth.py` 确定性合成：hit_just/great/good、long_hold、countdown、
   result_in、decide）。aapt 会压缩 ogg，SoundPool 不能 openFd 直读——首次解压到 cacheDir 再 load。
-  **判定打击音尚未接入播放**——需要在 Rust 混音器侧做 keyed sfx 触发（A5 剩余项）。
-  原版多数机型实际不开打击音，产品默认关闭；后续作为独立功能评估，不阻塞动画/玩法板块。
+  **判定打击音**走 Rust 混音器（`installHitSfx` → `nativeInstallHitSfx` 装音库，`nativeSetHitSfxConfig`
+  设音量，`Session::sound_new_judgements` 触发）：本地命中按等级 one-shot，JUST 再叠 `hit_correct`，长条头
+  开 `long_on`/keyed `long_loop`、尾释放并放 `long_end`。对手半场（`player == 1`）的命中同样发声，且不受
+  「显示对手半场」影响：取音色家族的 `rival`，没有则回退同等级音，音量为本地的 0.6 倍（沿用 viewer，K84），
+  不叠正解音、不开长条音。混音器声部表（64）满时淘汰最老的一次性声部，新触发的打击音不会被丢弃。
+  每 64 次本地命中以 `rbtelemetry` 汇总一次发声数，用于在设备上区分「没判成命中」和「音库缺音色」。
+  默认开启（音量 70）。
 - **结算**：判定分布条、NEW RECORD；`Records` 按 (曲ID,难度) 存最好分。
 
 ## 双人模式与调试链（2026-12-02 起）

@@ -31,9 +31,11 @@ pub const GAUGE_MAX: i32 = 500;
 /// What the session needs from an audio output. Implementations: [`SilentSink`] and, once the
 /// audio crate is wired in, the real mixer/output pair.
 pub trait AudioSink {
-    /// Queue a judgement sound effect at the given linear gain. Silent sinks ignore it.
-    fn trigger_sfx(&self, key: &str, gain: f32) {
+    /// Queue a judgement sound effect at the given linear gain; returns whether the output's
+    /// bank holds `key`. Silent sinks have no bank and return false.
+    fn trigger_sfx(&self, key: &str, gain: f32) -> bool {
         let _ = (key, gain);
+        false
     }
     /// Start a keyed looping effect (long-note keeps); re-keying an active loop is a no-op.
     fn loop_sfx(&self, loop_id: &str, key: &str, gain: f32) {
@@ -105,6 +107,10 @@ pub enum Phase {
     Ended,
 }
 
+/// Gain of the rival half's hit sound relative to the local one. The viewer mixes the
+/// opponent at 0.45 against 0.75 (K84); the cabinet's own balance is not measured.
+const RIVAL_GAIN: f32 = 0.6;
+
 /// Hit/correct judgement sound configuration, shared with the JNI layer.
 ///
 /// `hit_gain <= 0` mutes the percussive tap sound (hit_just/great/good by grade);
@@ -153,6 +159,7 @@ pub struct Session {
     /// span (`Playback::advance_to` clamps its own cursor, so it cannot report this).
     chart_t: Option<f64>,
     telemetry: TouchTelemetry,
+    sfx_telemetry: SfxTelemetry,
     sfx: SfxConfig,
     /// Number of judgement events already scanned for sound triggers.
     sfx_cursor: usize,
@@ -190,6 +197,39 @@ impl TouchTelemetry {
             );
             self.lag_sum = 0;
             self.lag_max = 0;
+        }
+    }
+}
+
+/// Counts of judgement sounds, logged every 64 local hits. On the device this tells a silent
+/// stretch apart: hits that produced no trigger mean the bank lacks the voice (or sound is
+/// off), while a run without hits means nothing was judged in the first place.
+#[derive(Debug, Default)]
+struct SfxTelemetry {
+    local_hits: u64,
+    local_sounded: u64,
+    rival_hits: u64,
+    rival_sounded: u64,
+}
+
+impl SfxTelemetry {
+    fn record(&mut self, rival: bool, sounded: bool) {
+        if rival {
+            self.rival_hits += 1;
+            self.rival_sounded += u64::from(sounded);
+        } else {
+            self.local_hits += 1;
+            self.local_sounded += u64::from(sounded);
+        }
+        if self.local_hits == 64 {
+            log::info!(
+                target: "rbtelemetry",
+                "sfx over the last 64 local hits: local {}/64 sounded, rival {}/{} sounded",
+                self.local_sounded,
+                self.rival_sounded,
+                self.rival_hits
+            );
+            *self = Self::default();
         }
     }
 }
@@ -298,6 +338,7 @@ impl Session {
             surface: (1, 1),
             chart_t: None,
             telemetry: TouchTelemetry::default(),
+            sfx_telemetry: SfxTelemetry::default(),
             sfx: SfxConfig::default(),
             sfx_cursor: 0,
             active_holds: std::collections::HashMap::new(),
@@ -498,11 +539,32 @@ impl Session {
         self.sfx = sfx;
     }
 
-    /// Scan new judgement events: trigger sounds for the local player and maintain the
+    /// Sound a tap or a switch point. The rival half takes the family's `rival` voice when the
+    /// bank has one, else the graded tap, at `RIVAL_GAIN`; the JUST accent stays local.
+    /// Returns whether the bank provided the tap.
+    fn sound_tap(&self, key: &'static str, grade: Grade, rival: bool) -> bool {
+        let sounded = self.sfx.hit_gain > 0.0 && {
+            let gain = self.sfx.hit_gain * if rival { RIVAL_GAIN } else { 1.0 };
+            if rival && self.audio.trigger_sfx("rival", gain) {
+                true
+            } else {
+                self.audio.trigger_sfx(key, gain)
+            }
+        };
+        if !rival && grade == Grade::Just && self.sfx.correct_gain > 0.0 {
+            self.audio.trigger_sfx("hit_correct", self.sfx.correct_gain);
+        }
+        sounded
+    }
+
+    /// Scan new judgement events: trigger sounds for both halves and maintain the local
     /// active-hold table that drives keep loops and the KEEP caption.
     ///
     /// Sound policy (approximations marked, since the original's exact mixing is unknown):
     /// - tap/slide/head hits: graded one-shot hit_just/great/good, plus hit_correct on JUST;
+    /// - the rival half sounds whether it is drawn or not: its hits take the family's `rival`
+    ///   voice when the bank has one, else the graded tap, at `RIVAL_GAIN`, and never the
+    ///   accent or the long-note voices (the viewer's rule, K84);
     /// - long-note heads additionally open the `long_on` accent and the keyed `long_loop`
     ///   voice when the family ships them (exported arcade families do);
     /// - switch-point keeps replay the graded one-shot (the families ship no point sound);
@@ -525,9 +587,8 @@ impl Session {
         };
         let events = self.playback.judgement_events();
         for event in events.iter().skip(self.sfx_cursor) {
-            if event.player != 0 {
-                continue;
-            }
+            // The rival half only sounds its taps: the hold table and its loops are local.
+            let rival = event.player != 0;
             let hit_key = match event.grade {
                 Grade::Just => Some("hit_just"),
                 Grade::Great => Some("hit_great"),
@@ -537,23 +598,24 @@ impl Session {
             match event.kind {
                 EventKind::Hit => {
                     if let Some(key) = hit_key {
-                        if self.sfx.hit_gain > 0.0 {
-                            self.audio.trigger_sfx(key, self.sfx.hit_gain);
-                        }
-                        if event.grade == Grade::Just && self.sfx.correct_gain > 0.0 {
-                            self.audio.trigger_sfx("hit_correct", self.sfx.correct_gain);
-                        }
+                        let sounded = self.sound_tap(key, event.grade, rival);
+                        self.sfx_telemetry.record(rival, sounded);
                     }
-                    if let Some((is_long, end_frame, _)) = note_meta(event.note_index) {
-                        if is_long && hit_key.is_some() {
-                            let loop_id = format!("keep{}", event.note_index);
-                            if self.sfx.hit_gain > 0.0 {
-                                self.audio.trigger_sfx("long_on", self.sfx.hit_gain);
-                                self.audio
-                                    .loop_sfx(&loop_id, "long_loop", self.sfx.hit_gain * 0.8);
+                    if !rival && hit_key.is_some() {
+                        if let Some((is_long, end_frame, _)) = note_meta(event.note_index) {
+                            if is_long {
+                                let loop_id = format!("keep{}", event.note_index);
+                                if self.sfx.hit_gain > 0.0 {
+                                    self.audio.trigger_sfx("long_on", self.sfx.hit_gain);
+                                    self.audio.loop_sfx(
+                                        &loop_id,
+                                        "long_loop",
+                                        self.sfx.hit_gain * 0.8,
+                                    );
+                                }
+                                self.active_holds
+                                    .insert(event.note_index, (event.frame, end_frame));
                             }
-                            self.active_holds
-                                .insert(event.note_index, (event.frame, end_frame));
                         }
                     }
                 }
@@ -562,12 +624,8 @@ impl Session {
                     // graded one-shot (the families ship no dedicated point sound). The keep
                     // loop and caption continue; a point never ends them.
                     if let Some(key) = hit_key {
-                        if self.sfx.hit_gain > 0.0 {
-                            self.audio.trigger_sfx(key, self.sfx.hit_gain);
-                        }
-                        if event.grade == Grade::Just && self.sfx.correct_gain > 0.0 {
-                            self.audio.trigger_sfx("hit_correct", self.sfx.correct_gain);
-                        }
+                        let sounded = self.sound_tap(key, event.grade, rival);
+                        self.sfx_telemetry.record(rival, sounded);
                     }
                 }
                 EventKind::TickKeep => {

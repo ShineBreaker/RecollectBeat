@@ -252,8 +252,9 @@ private fun hitVariant(root: File, name: String, grade: String): File? {
 /**
  * Installs judgement sounds in the native mixer: the selected family from `files/sfx/hit/`
  * when set and present, otherwise the bundled synthesized WAVs. `hit_correct` always comes
- * from the synth bank (the arcade families have no such layer, docs/assets.md). Native
- * decoding happens on the calling thread, so call this from an IO dispatcher.
+ * from the synth bank (the arcade families have no such layer, docs/assets.md). A family also
+ * brings its `rival` voice for the opponent half. Native decoding happens on the calling
+ * thread, so call this from an IO dispatcher.
  */
 fun installHitSfx(context: Context, hitSound: String = ""): String {
     val keys = ArrayList<String>()
@@ -278,6 +279,11 @@ fun installHitSfx(context: Context, hitSound: String = ""): String {
                 keys += grade
                 paths += it.absolutePath
             }
+        }
+        // The rival half's own voice; without one the session falls back to the graded tap.
+        hitVariant(hitRoot, family, "rival")?.let {
+            keys += "rival"
+            paths += it.absolutePath
         }
     }
     if (keys.size < 3) {
