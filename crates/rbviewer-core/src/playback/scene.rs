@@ -304,6 +304,12 @@ impl Playback {
                 .into_iter()
                 .map(crate::scene::SceneJudgeZone::from)
                 .collect(),
+            judge_outlines: self
+                .engine
+                .judge_outlines()
+                .into_iter()
+                .map(crate::scene::SceneJudgeOutline::from)
+                .collect(),
         }
     }
     fn impacts(&self, frame: i32) -> Vec<SceneImpact> {

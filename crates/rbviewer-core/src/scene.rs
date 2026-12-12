@@ -392,6 +392,30 @@ impl From<rbsim::JudgeZone> for SceneJudgeZone {
     }
 }
 
+/// One dashed outline (`rbsim::judge_outlines`): the rectangle a press is judged in for a long
+/// note or a slide standing on its arrival point. Product extension.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SceneJudgeOutline {
+    /// A long note's rectangle; otherwise a slide's.
+    pub long: bool,
+    /// Inclusive playfield pixels `[x0, x1, y0, y1]`.
+    pub rect: [i32; 4],
+}
+
+impl From<rbsim::JudgeOutline> for SceneJudgeOutline {
+    fn from(outline: rbsim::JudgeOutline) -> SceneJudgeOutline {
+        SceneJudgeOutline {
+            long: outline.shape == rbsim::OutlineShape::Long,
+            rect: [
+                outline.rect.x0,
+                outline.rect.x1,
+                outline.rect.y0,
+                outline.rect.y1,
+            ],
+        }
+    }
+}
+
 /// Everything a renderer needs for one frame.
 #[derive(Debug, Clone, Serialize)]
 pub struct Scene {
@@ -472,6 +496,10 @@ pub struct Scene {
     /// disagree with what the judgement accepts. Preview judges nothing and reports none.
     #[serde(skip_serializing)]
     pub judge_zones: Vec<SceneJudgeZone>,
+    /// The long-note and slide rectangles of the same halves, drawn as dashed outlines next to
+    /// the zones. Product extension: [`SceneJudgeOutline`] says what one is. Empty in Preview.
+    #[serde(skip_serializing)]
+    pub judge_outlines: Vec<SceneJudgeOutline>,
 }
 
 #[cfg(test)]

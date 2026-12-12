@@ -5,7 +5,7 @@ use rbchart::{BpmChange, Chart, Kind, Note};
 
 use rbsim::sim::{EventKind, OnTimeOpponent, OpponentOutcome, OpponentPolicy, Sim, Touch};
 use rbsim::Grade;
-use rbsim::{JudgeArea, Runtime, RuntimeNote};
+use rbsim::{JudgeArea, OutlineShape, Runtime, RuntimeNote};
 
 #[allow(clippy::too_many_arguments)]
 fn note(
@@ -1542,5 +1542,96 @@ fn judge_zones_are_what_a_press_is_judged_in_at_the_arrival_step() {
                 "{percent} %: ({x}, {y}) is one pixel outside the zone"
             );
         }
+    }
+}
+
+#[test]
+fn judge_outlines_are_what_presses_judge_slides_and_long_notes_in() {
+    // Product extension: the outlines must be the touch truth for the other two shapes. A slide
+    // is judged on its arrival step like a tap, in the rectangle of its remap marker; the chart
+    // positions 0..=6 are the five slide shapes. A long note reaches its arrival point one step
+    // after its head is due and pins there: from that step its head, and its body for the whole
+    // hold, are judged in the outline.
+    let press = |kind: u8, position: i16, percent: u16, pinned: bool, x: i32, y: i32| {
+        let lolength = if kind == 1 { 1000 } else { 0 };
+        let chart = chart(vec![note(0, 0, 1000, 1000, kind, position, 0x10, lolength)]);
+        let runtime = Runtime::build(&chart, 1, 0);
+        let arrival = runtime.note(0).arrival();
+        let mut sim = Sim::new(runtime, -10, Box::new(OnTimeOpponent));
+        sim.set_judge_area(JudgeArea::from_percent(percent).expect("valid percent"));
+        while sim.frame() < arrival - 1 {
+            sim.step(&[]);
+        }
+        if pinned {
+            sim.step(&[]);
+        }
+        let target = sim.runtime().note(0).target_point();
+        let shape = if kind == 1 {
+            OutlineShape::Long
+        } else {
+            OutlineShape::Slide
+        };
+        let outline = sim
+            .judge_outlines()
+            .into_iter()
+            .find(|outline| {
+                outline.shape == shape
+                    && !outline.top
+                    && (outline.rect.x0 + outline.rect.x1) / 2 == target.0
+            })
+            .unwrap_or_else(|| panic!("no {shape:?} outline standing on {target:?}"));
+        sim.step(&[Touch::new_press(x, y)]);
+        let hit = sim
+            .log()
+            .events()
+            .iter()
+            .any(|event| event.note_index == 0 && event.kind == EventKind::Hit);
+        (outline.rect, hit)
+    };
+    for percent in [50, 100, 150] {
+        for position in 0..=6 {
+            let (rect, _) = press(3, position, percent, false, 0, 0);
+            let [x0, x1, y0, y1] = [rect.x0, rect.x1, rect.y0, rect.y1];
+            let (cx, cy) = ((x0 + x1) / 2, (y0 + y1) / 2);
+            assert!(
+                press(3, position, percent, false, cx, cy).1,
+                "slide position {position}, {percent} %: the arrival point hits"
+            );
+            for (x, y) in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
+                assert!(
+                    press(3, position, percent, false, x, y).1,
+                    "slide position {position}, {percent} %: inside corner ({x}, {y}) hits"
+                );
+            }
+            for (x, y) in [(x0 - 1, cy), (x1 + 1, cy), (cx, y0 - 1), (cx, y1 + 1)] {
+                assert!(
+                    !press(3, position, percent, false, x, y).1,
+                    "slide position {position}, {percent} %: ({x}, {y}) is outside the outline"
+                );
+            }
+        }
+        let (rect, _) = press(1, 3, percent, true, 0, 0);
+        let [x0, x1, y0, y1] = [rect.x0, rect.x1, rect.y0, rect.y1];
+        assert!(
+            press(1, 3, percent, true, 384, 1098).1,
+            "{percent} %: the pinned long head hits"
+        );
+        for (x, y) in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
+            assert!(
+                press(1, 3, percent, true, x, y).1,
+                "{percent} %: inside corner ({x}, {y}) hits the long head"
+            );
+        }
+        for (x, y) in [(x0 - 1, 1098), (x1 + 1, 1098), (384, y0 - 1), (384, y1 + 1)] {
+            assert!(
+                !press(1, 3, percent, true, x, y).1,
+                "{percent} %: ({x}, {y}) is outside the long outline"
+            );
+        }
+        // One step earlier, before the head has pinned, the edge away from the line is higher.
+        assert!(
+            !press(1, 3, percent, false, 384, y1).1,
+            "{percent} %: the bottom edge does not hit a long head on its due step"
+        );
     }
 }

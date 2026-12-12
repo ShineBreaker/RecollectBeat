@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use rbviewer_core::Scene;
+use rbviewer_core::{Scene, SceneJudgeOutline};
 
 use super::note_animation::NoteClips;
 use super::notes::{note_position, push_chain_links, push_douji_rings, push_note};
@@ -79,6 +79,9 @@ impl SceneInstanceBuilder {
         if style.judge_area_overlay {
             for zone in &scene.judge_zones {
                 push_judge_zone(out, zone.rect, surface_srgb);
+            }
+            for outline in &scene.judge_outlines {
+                push_judge_outline(out, outline, surface_srgb);
             }
         }
         for note in &scene.notes {
@@ -186,6 +189,72 @@ fn push_judge_zone(out: &mut Vec<Instance>, rect: [i32; 4], surface_srgb: bool) 
         ZONE_EDGE,
         surface_srgb,
     );
+}
+
+/// Colour and stroke of the dashed outlines: a long note's rectangle, a slide's.
+const OUTLINE_LONG: [f32; 4] = [1.0, 1.0, 1.0, 0.6];
+const OUTLINE_SLIDE: [f32; 4] = [0.62, 0.86, 1.0, 0.6];
+const OUTLINE_WIDTH: f32 = 2.0;
+const OUTLINE_DASH: f32 = 12.0;
+const OUTLINE_GAP: f32 = 9.0;
+
+/// A thin dashed line along an axis-aligned edge from `from` to `to`: whole dashes with equal
+/// gaps, the first and the last flush with the ends of the edge.
+fn push_dashes(
+    out: &mut Vec<Instance>,
+    from: [f32; 2],
+    to: [f32; 2],
+    color: [f32; 4],
+    surface_srgb: bool,
+) {
+    let [dx, dy] = [to[0] - from[0], to[1] - from[1]];
+    let length = dx.hypot(dy);
+    if length <= 0.0 {
+        return;
+    }
+    let [ux, uy] = [dx / length, dy / length];
+    let count = ((length + OUTLINE_GAP) / (OUTLINE_DASH + OUTLINE_GAP))
+        .floor()
+        .max(1.0) as usize;
+    let pitch = if count > 1 {
+        (length - OUTLINE_DASH) / (count - 1) as f32
+    } else {
+        0.0
+    };
+    for index in 0..count {
+        let middle = index as f32 * pitch + OUTLINE_DASH * 0.5;
+        push_rect(
+            out,
+            from[0] + ux * middle,
+            from[1] + uy * middle,
+            (ux * OUTLINE_DASH).abs().max(OUTLINE_WIDTH),
+            (uy * OUTLINE_DASH).abs().max(OUTLINE_WIDTH),
+            0.0,
+            color,
+            surface_srgb,
+        );
+    }
+}
+
+/// One dashed outline (`Scene::judge_outlines`): the rectangle a press is judged in for a long
+/// note or a slide standing on its arrival point. A long note's box is drawn whole. A slide is
+/// as tall as an ordinary tap, so its top and bottom edges lie under the solid zone edges and
+/// only its two side edges are drawn. Product extension — the arcade never draws these;
+/// `rbsim::judge_outlines` derives each from the judgement.
+fn push_judge_outline(out: &mut Vec<Instance>, outline: &SceneJudgeOutline, surface_srgb: bool) {
+    let [x0, x1, y0, y1] = outline.rect;
+    let (x0, x1, y0, y1) = (x0 as f32, x1 as f32, y0 as f32, y1 as f32);
+    let color = if outline.long {
+        OUTLINE_LONG
+    } else {
+        OUTLINE_SLIDE
+    };
+    if outline.long {
+        push_dashes(out, [x0, y0], [x1, y0], color, surface_srgb);
+        push_dashes(out, [x0, y1], [x1, y1], color, surface_srgb);
+    }
+    push_dashes(out, [x0, y0], [x0, y1], color, surface_srgb);
+    push_dashes(out, [x1, y0], [x1, y1], color, surface_srgb);
 }
 
 fn push_lane_guides(
@@ -396,6 +465,7 @@ mod tests {
             top_assists,
             captions: Vec::new(),
             judge_zones: Vec::new(),
+            judge_outlines: Vec::new(),
         }
     }
 
@@ -457,8 +527,8 @@ mod tests {
 
     #[test]
     fn judge_zones_are_drawn_only_while_the_overlay_is_on() {
-        // Product extension: the overlay switch gates every zone of the scene, lane and TOP
-        // alike.
+        // Product extension: the overlay switch gates every zone and outline of the scene, lane
+        // and TOP alike.
         let mut scene = scene_with(Vec::new());
         scene.judge_zones = [
             SceneJudgeZone {
@@ -470,6 +540,17 @@ mod tests {
                 upper: false,
                 top: true,
                 rect: [254, 514, 774, 968],
+            },
+        ]
+        .to_vec();
+        scene.judge_outlines = [
+            SceneJudgeOutline {
+                long: true,
+                rect: [240, 528, 882, 1314],
+            },
+            SceneJudgeOutline {
+                long: false,
+                rect: [520, 760, 893, 1303],
             },
         ]
         .to_vec();
@@ -509,12 +590,72 @@ mod tests {
             8,
             "four edges per zone"
         );
+        assert_eq!(
+            on.iter()
+                .filter(|instance| instance.color == OUTLINE_LONG)
+                .count(),
+            2 * 14 + 2 * 21,
+            "the long outline follows the switch"
+        );
+        assert_eq!(
+            on.iter()
+                .filter(|instance| instance.color == OUTLINE_SLIDE)
+                .count(),
+            2 * 19,
+            "the slide outline follows the switch"
+        );
         let off = build(false);
         assert!(
-            off.iter()
-                .all(|instance| instance.color != ZONE_FILL && instance.color != ZONE_EDGE),
-            "switched off draws no zone"
+            off.iter().all(|instance| {
+                instance.color != ZONE_FILL
+                    && instance.color != ZONE_EDGE
+                    && instance.color != OUTLINE_LONG
+                    && instance.color != OUTLINE_SLIDE
+            }),
+            "switched off draws neither zone nor outline"
         );
+    }
+
+    #[test]
+    fn judge_outlines_are_thin_dashed_boxes() {
+        // Product extension: a long note's outline, 288 x 432 px at the arcade scale. Each
+        // edge carries whole 12 px dashes with equal gaps, the first and the last flush with
+        // the ends of the edge: 14 along 288 px, 21 along 432 px.
+        let mut out = Vec::new();
+        push_judge_outline(
+            &mut out,
+            &SceneJudgeOutline {
+                long: true,
+                rect: [240, 528, 882, 1314],
+            },
+            false,
+        );
+        assert_eq!(out.len(), 2 * 14 + 2 * 21);
+        assert_eq!(out[0].center, [246.0, 882.0]);
+        assert_eq!(out[0].half, [6.0, 1.0]);
+        assert_eq!(out[13].center, [522.0, 882.0]);
+        assert_eq!(out[28].center, [240.0, 888.0]);
+        assert_eq!(out[28].half, [1.0, 6.0]);
+        assert_eq!(out[48].center, [240.0, 1308.0]);
+        assert!(out.iter().all(|instance| instance.color == OUTLINE_LONG));
+
+        // A slide is as tall as a tap: only its two side edges are drawn, 19 dashes each.
+        let mut out = Vec::new();
+        push_judge_outline(
+            &mut out,
+            &SceneJudgeOutline {
+                long: false,
+                rect: [520, 760, 893, 1303],
+            },
+            false,
+        );
+        assert_eq!(out.len(), 2 * 19);
+        assert!(out
+            .iter()
+            .all(|instance| instance.color == OUTLINE_SLIDE && instance.half[0] == 1.0));
+        assert_eq!(out[0].center, [520.0, 899.0]);
+        assert_eq!(out[18].center, [520.0, 1297.0]);
+        assert_eq!(out[19].center, [760.0, 899.0]);
     }
 
     #[test]

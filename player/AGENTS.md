@@ -68,7 +68,7 @@ minSdk 31 下 AGP 只打 v2/v3 签名，`jarsigner` 看到的“未签名”是�
 | `nativeState(): String` | 最近一帧的 HUD 快照：`session,phase,playing,ended,autoplay,judge_area_percent,t,frame,score,combo,max_combo,gauge,gauge_max,just,great,good,keep,miss,objects,total`（`autoplay` 供结算豁免与界面标记，`judge_area_percent` 是本局生效的判定倍率）。渲染线程采用新装载之前它仍报上一局，只有 `session` 等于 `nativeLoadSong` 返回的流水号的快照才代表当前这一局
 | `nativeTouch(event: MotionEvent)` | 整个事件传入；Rust 用 `AMotionEvent_fromJava` 读 action/指针/坐标/`eventTimeNanos` |
 | `nativeSetSkin(atlasPng: ByteArray, manifestJson: String): String` | 装皮肤 atlas；PNG 必须 8bit RGBA（否则拒绝，保留几何回退）。应用到当前与未来所有 presenter（surface 重建不丢）。返回 `{"ok":true,width,height}` 或错误 |
-| `nativeSetPlayfieldDecor(enabled)` | 程序化场地装饰开关（车道分隔线、外框、入场线）；纯色底板不是装饰，恒在。本客户端同一时刻还打开判定区域显示（`Scene::judge_zones`）：本地半场每条车道在判定线上、TOP 音符在每个判定环上（BASIC/MEDIUM 两个外环，其余难度三环）各一块，取普通音符到达判定点时的判定矩形，按判定倍率缩放。区域只对普通音符精确，长条头与滑动音符按各自尺寸的矩形判定（数值见 `docs/tech-profile.md`） |
+| `nativeSetPlayfieldDecor(enabled)` | 程序化场地装饰开关（车道分隔线、外框、入场线）；纯色底板不是装饰，恒在。本客户端同一时刻还打开判定区域显示（`Scene::judge_zones`）：本地半场每条车道在判定线上、TOP 音符在每个判定环上（BASIC/MEDIUM 两个外环，其余难度三环）各一块，取普通音符到达判定点时的判定矩形，按判定倍率缩放。同一开关还用细虚线画出长条（每条车道、每个判定环）与滑动横条（装载器重映射出的五种形态）的判定矩形（`Scene::judge_outlines`，同一判定函数） |
 | `nativeSetBigbangShake(enabled)` | 画面震动开关（原版自定义页 4 的「ビッグバンオブジェクト演出」）：本地击中 bigbang（slide）对象时 HUD 横向摆动一次；只改渲染，重载谱面与 surface 重建后保留 |
 
 改名必须两侧同步。渲染线程自带 `ALooper`，`AChoreographer_postFrameCallback64` 节拍；命令走 mpsc，
@@ -123,7 +123,7 @@ Import 走 SAF：目录导入在所选树下 3 层内找曲包，zip 按 `song.j
 
 - **设置**（`PlayerSettings.kt`）：hi-speed 1.0–3.0 步进 0.1（原版档位，核心校验范围），UI 音效开关，
   AUTOPLAY（机器全 JUST、不写成绩与 Just Collection，全局设置与 READY 面板同改一项），
-  游玩场地装饰（车道分隔线/外框/入场线与判定区域，底板保留）；判定区域倍率（50–150%，设置「判定」页滑块，只改空间范围不改时间窗，进曲生效，画面上的判定区域随同一矩形缩放（区域按普通音符绘制，长条头与滑动音符的判定范围与之不同），非 100% 的最好分在记录里带 `:judge` 标记）；画面震动（原版自定义页 4 的
+  游玩场地装饰（车道分隔线/外框/入场线与判定区域，底板保留）；判定区域倍率（50–150%，设置「判定」页滑块，只改空间范围不改时间窗，进曲生效，画面上的判定区域随同一矩形缩放（金色实线为普通音符，白色细虚线为长条，青色细虚线为滑动横条），非 100% 的最好分在记录里带 `:judge` 标记）；画面震动（原版自定义页 4 的
   「ビッグバンオブジェクト演出」，READY 面板上切换，只改渲染、不重载谱面）；
   SharedPreferences 持久化。音频偏移 ±100ms 已接入 `ClockModel.user_offset_s`
   （正值 = 音符更晚到达），进游玩即应用、改动实时生效；设备延迟本身仍靠锚点，校准语义靠用户手感。

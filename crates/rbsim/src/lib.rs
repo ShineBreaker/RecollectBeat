@@ -50,8 +50,9 @@ pub mod sim;
 pub use actor::Actor;
 pub use geometry::{lane_slot_from_x, xslot, Geo, LINE_1P, LINE_2P, SCREEN_H, SCREEN_W};
 pub use judge::{
-    judge_zones, Grade, JudgeArea, JudgeZone, Rect, Windows, JUDGE_AREA_DEFAULT_PERCENT,
-    JUDGE_AREA_MAX_PERCENT, JUDGE_AREA_MIN_PERCENT, WINDOWS_A, WINDOWS_B,
+    judge_outlines, judge_zones, Grade, JudgeArea, JudgeOutline, JudgeZone, OutlineShape, Rect,
+    Windows, JUDGE_AREA_DEFAULT_PERCENT, JUDGE_AREA_MAX_PERCENT, JUDGE_AREA_MIN_PERCENT, WINDOWS_A,
+    WINDOWS_B,
 };
 pub use rng::{AreaMaker, Rng};
 pub use runtime::{BpmPoint, Runtime, RuntimeNote};

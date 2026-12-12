@@ -48,6 +48,15 @@ impl Engine {
         }
     }
 
+    /// The long-note and slide rectangles of the same halves
+    /// (`rbsim::Sim::judge_outlines`); empty in Preview for the same reason.
+    pub(super) fn judge_outlines(&self) -> Vec<rbsim::JudgeOutline> {
+        match self {
+            Engine::Game(sim) => sim.judge_outlines(),
+            Engine::Preview(_) => Vec::new(),
+        }
+    }
+
     pub(super) fn frame(&self) -> i32 {
         match self {
             Engine::Game(sim) => sim.frame(),

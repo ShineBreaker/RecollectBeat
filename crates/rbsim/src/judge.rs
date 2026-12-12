@@ -294,6 +294,20 @@ pub struct JudgeZone {
     pub rect: Rect,
 }
 
+/// `(slot, is TOP)` of every arrival point of one screen half: the seven lanes (slots 9..=15)
+/// and the judgement rings the difficulty shows. Slots 25 and 26 are the outer rings
+/// (x = 128 / 640), 27 the centre one (x = 384).
+fn arrival_slots(difficulty: rbchart::Difficulty) -> impl Iterator<Item = (i32, bool)> {
+    let ring_slots: &'static [i32] = if difficulty > rbchart::Difficulty::Medium {
+        &[25, 26, 27]
+    } else {
+        &[25, 26]
+    };
+    (9..=15)
+        .map(|slot| (slot, false))
+        .chain(ring_slots.iter().copied().map(|slot| (slot, true)))
+}
+
 /// The touch-judgement zones of the screen halves: seven lane zones on the judgement line and
 /// the TOP zones on the judgement rings of every half whose `[upper, lower]` entry in
 /// `local_halves` is true.
@@ -309,9 +323,8 @@ pub struct JudgeZone {
 /// exact for a tap on its arrival step; until then only its edge away from the line has moved. A
 /// TOP zone is the tap's own box, which travels with the object until it lands on the ring.
 ///
-/// The zones describe ordinary taps only. Long notes, slides and the chart width flag are judged
-/// in rectangles of their own size, and a slide with the remap marker also arrives 64 px beside
-/// the lane centre. The lane zone is drawn on their lane all the same; it is not their rectangle.
+/// The zones describe ordinary taps only. [`judge_outlines`] adds the rectangles long notes and
+/// slides are judged in; the chart width flag only widens a tap's rectangle past its zone.
 ///
 /// Lanes are 96 px apart and a zone is wider than that, so neighbouring lane zones overlap: a
 /// press there is inside both rectangles, and one press still judges one object.
@@ -322,20 +335,12 @@ pub fn judge_zones(
     difficulty: rbchart::Difficulty,
 ) -> Vec<JudgeZone> {
     let mut zones = Vec::with_capacity(20);
-    // Slots 25 and 26 are the outer rings (x = 128 / 640), 27 the centre one (x = 384).
-    let ring_slots: &[i32] = if difficulty > rbchart::Difficulty::Medium {
-        &[25, 26, 27]
-    } else {
-        &[25, 26]
-    };
     for side in [0, 1] {
         if !local_halves[side] {
             continue;
         }
         // `-1` is the plain-object marker; a slide remaps the outer lanes by 64 px.
-        let lanes = (9..=15).map(|slot| (slot, false));
-        let rings = ring_slots.iter().copied().map(|slot| (slot, true));
-        for (slot, top) in lanes.chain(rings) {
+        for (slot, top) in arrival_slots(difficulty) {
             let (x, y) = geo.slot_point(slot, side, -1);
             if let Some(rect) = judge_rect(Kind::Tap, top, -1, 0, x, y, y, area) {
                 zones.push(JudgeZone {
@@ -347,6 +352,83 @@ pub fn judge_zones(
         }
     }
     zones
+}
+
+/// The object shape a dashed judgement outline belongs to. Product extension, see
+/// [`judge_outlines`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OutlineShape {
+    /// A long note, ordinary or switch.
+    Long,
+    /// A slide.
+    Slide,
+}
+
+/// One dashed outline: the judgement rectangle of a long note or a slide standing on its
+/// arrival point, on one screen half. Product extension, see [`judge_outlines`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct JudgeOutline {
+    /// Screen half the outline lies in (`RuntimeNote::route_side`): 0 upper, 1 lower.
+    pub route_side: usize,
+    /// The outline stands on a judgement ring (a TOP long note) instead of the judgement line.
+    pub top: bool,
+    pub shape: OutlineShape,
+    pub rect: Rect,
+}
+
+/// The rectangles long notes and slides are judged in, on the screen halves whose `[upper,
+/// lower]` entry in `local_halves` is true: a long note on every lane and every ring of
+/// [`judge_zones`], and the five slide shapes of the loader's lane remap (`runtime::loader`).
+/// Slides land on lanes 1/3/5 only: position 0 and 6 give the wide slide on lane 1 and 5, every
+/// other position the narrow one, which also arrives 64 px beside the lane centre.
+///
+/// **Product extension.** The zones show where a touch counts for an ordinary tap; these are the
+/// same [`judge_rect`] call for the other two shapes, standing on the same arrival points with
+/// the same `area`. A slide is judged exactly like a tap, in its own rectangle on its arrival
+/// step. A long note reaches its arrival point one step after its head is due and pins there
+/// (K62, K106): the outline is the head's rectangle from that step on and the body's for the
+/// whole hold. Pressed earlier, the head's edge away from the line is higher.
+///
+/// The chart width flag selects the rectangle by itself (120 or 180 px half width, whichever
+/// shape carries it); that variant is not drawn.
+pub fn judge_outlines(
+    geo: crate::geometry::Geo,
+    area: JudgeArea,
+    local_halves: [bool; 2],
+    difficulty: rbchart::Difficulty,
+) -> Vec<JudgeOutline> {
+    let mut outlines = Vec::with_capacity(32);
+    for side in [0, 1] {
+        if !local_halves[side] {
+            continue;
+        }
+        // `-1` is the plain-object marker: long notes are never remapped.
+        for (slot, top) in arrival_slots(difficulty) {
+            let (x, y) = geo.slot_point(slot, side, -1);
+            if let Some(rect) = judge_rect(Kind::Long, top, -1, 0, x, y, y, area) {
+                outlines.push(JudgeOutline {
+                    route_side: side,
+                    top,
+                    shape: OutlineShape::Long,
+                    rect,
+                });
+            }
+        }
+        // (lane, remap marker) after `loader`: position 0 → (1, 0), 1|2 → (1, 1), 3 → (3, 1),
+        // 4|5 → (5, 1), 6 → (5, 0).
+        for (lane, marker) in [(1, 0), (1, 1), (3, 1), (5, 0), (5, 1)] {
+            let (x, y) = geo.slot_point(9 + lane, side, marker);
+            if let Some(rect) = judge_rect(Kind::Slide, false, marker, 0, x, y, y, area) {
+                outlines.push(JudgeOutline {
+                    route_side: side,
+                    top: false,
+                    shape: OutlineShape::Slide,
+                    rect,
+                });
+            }
+        }
+    }
+    outlines
 }
 
 /// Is the point inside the object's judgement rectangle?
@@ -1008,5 +1090,178 @@ mod tests {
             .find(|zone| zone.route_side == 0 && zone.top && centre(zone).0 == 384)
             .expect("the upper centre ring");
         assert_eq!(centre(upper_ring), (384, 431 - 894));
+    }
+
+    fn outlines_at(
+        percent: u16,
+        local_halves: [bool; 2],
+        difficulty: rbchart::Difficulty,
+    ) -> Vec<JudgeOutline> {
+        judge_outlines(
+            crate::geometry::Geo::arcade(),
+            JudgeArea::from_percent(percent).expect("valid percent"),
+            local_halves,
+            difficulty,
+        )
+    }
+
+    /// The outline of `shape` standing on x = 384.
+    fn centre_outline(outlines: &[JudgeOutline], shape: OutlineShape, top: bool) -> Rect {
+        outlines
+            .iter()
+            .find(|outline| {
+                outline.shape == shape
+                    && outline.top == top
+                    && (outline.rect.x0 + outline.rect.x1) / 2 == 384
+            })
+            .unwrap_or_else(|| panic!("no {shape:?} outline on x = 384 (top = {top})"))
+            .rect
+    }
+
+    #[test]
+    fn judge_outlines_cover_lanes_rings_and_the_slide_shapes() {
+        // Product extension: a long note on every lane and ring of the zones, plus the five
+        // slide shapes of the loader's lane remap. Side 1 mirrors the lane table, so lane 1
+        // (slot 10) is on the right at x = 576 / 640 and lane 5 (slot 14) on the left.
+        let outlines = outlines_at(100, [false, true], rbchart::Difficulty::Hard);
+        assert_eq!(
+            outlines
+                .iter()
+                .filter(|outline| outline.shape == OutlineShape::Long)
+                .count(),
+            7 + 3
+        );
+        assert!(outlines.iter().all(|outline| outline.route_side == 1));
+        assert!(outlines
+            .iter()
+            .filter(|outline| outline.shape == OutlineShape::Slide)
+            .all(|outline| !outline.top));
+        // A long note on the line: 144 px either side, 108 + 108 above and below it. On a ring
+        // it is judged in its own 144 x 108 box.
+        assert_eq!(
+            centre_outline(&outlines, OutlineShape::Long, false),
+            Rect {
+                x0: 240,
+                x1: 528,
+                y0: 882,
+                y1: 1314
+            }
+        );
+        assert_eq!(
+            centre_outline(&outlines, OutlineShape::Long, true),
+            Rect {
+                x0: 240,
+                x1: 528,
+                y0: 763,
+                y1: 979
+            }
+        );
+        // Slides are as tall as a tap; the remap marker picks the width and shifts the arrival
+        // point: narrow (half width 120) on x = 128 / 640, wide (180) on x = 192 / 576.
+        let mut slides: Vec<_> = outlines
+            .iter()
+            .filter(|outline| outline.shape == OutlineShape::Slide)
+            .map(|outline| {
+                (
+                    outline.rect.x0,
+                    outline.rect.x1,
+                    outline.rect.y0,
+                    outline.rect.y1,
+                )
+            })
+            .collect();
+        slides.sort_unstable();
+        assert_eq!(
+            slides,
+            [
+                (8, 248, 893, 1303),
+                (12, 372, 893, 1303),
+                (264, 504, 893, 1303),
+                (396, 756, 893, 1303),
+                (520, 760, 893, 1303)
+            ]
+        );
+
+        // BASIC has no centre ring, so no outline for a TOP long note there either.
+        let outlines = outlines_at(100, [false, true], rbchart::Difficulty::Basic);
+        assert_eq!(
+            outlines.len(),
+            7 + 2 + 5,
+            "BASIC: seven lanes, two rings, five slides"
+        );
+        assert!(outlines
+            .iter()
+            .filter(|outline| outline.top)
+            .all(|outline| (outline.rect.x0 + outline.rect.x1) / 2 != 384));
+        assert_eq!(
+            outlines_at(100, [true, true], rbchart::Difficulty::Hard).len(),
+            2 * (7 + 3 + 5),
+            "dual play has both halves"
+        );
+    }
+
+    #[test]
+    fn judge_outlines_follow_the_area_scale() {
+        // The scale widens the half width and the half height of these rectangles like every
+        // other one: a long note 144 / 108 px, the narrow centre slide 120 / 97 px.
+        for (percent, long, slide) in [
+            (
+                50,
+                Rect {
+                    x0: 312,
+                    x1: 456,
+                    y0: 936,
+                    y1: 1260,
+                },
+                Rect {
+                    x0: 324,
+                    x1: 444,
+                    y0: 941,
+                    y1: 1255,
+                },
+            ),
+            (
+                100,
+                Rect {
+                    x0: 240,
+                    x1: 528,
+                    y0: 882,
+                    y1: 1314,
+                },
+                Rect {
+                    x0: 264,
+                    x1: 504,
+                    y0: 893,
+                    y1: 1303,
+                },
+            ),
+            (
+                150,
+                Rect {
+                    x0: 168,
+                    x1: 600,
+                    y0: 828,
+                    y1: 1368,
+                },
+                Rect {
+                    x0: 204,
+                    x1: 564,
+                    y0: 844,
+                    y1: 1352,
+                },
+            ),
+        ] {
+            let outlines = outlines_at(percent, [false, true], rbchart::Difficulty::Hard);
+            assert_eq!(
+                centre_outline(&outlines, OutlineShape::Long, false),
+                long,
+                "{percent} %"
+            );
+            assert_eq!(
+                centre_outline(&outlines, OutlineShape::Slide, false),
+                slide,
+                "{percent} %"
+            );
+        }
     }
 }

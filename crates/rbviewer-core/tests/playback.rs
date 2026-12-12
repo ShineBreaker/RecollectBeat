@@ -1354,3 +1354,80 @@ fn dual_play_has_judgement_zones_on_both_halves() {
         );
     }
 }
+
+#[test]
+fn the_scene_lists_the_outlines_of_longs_and_slides() {
+    // Product extension: next to the zones the scene carries the rectangles long notes and
+    // slides are judged in — a long note on every lane and on every ring of the zones, plus
+    // the five slide shapes — on the same halves, with the same difficulty rings.
+    use rbchart::Difficulty;
+    let outlines = |player_side: u8, difficulty: Difficulty, percent: u16| {
+        let mut playback = Playback::new(
+            chart(),
+            Options {
+                player_side,
+                judge_area_percent: percent,
+                ..Options::default()
+            },
+        )
+        .unwrap();
+        playback.set_difficulty(difficulty);
+        playback.scene().judge_outlines
+    };
+    let basic = outlines(0, Difficulty::Basic, 100);
+    assert_eq!(
+        basic.len(),
+        7 + 2 + 5,
+        "BASIC: seven lanes, two rings, five slides"
+    );
+    assert!(basic
+        .iter()
+        .all(|outline| !outline.long || outline.rect[1] - outline.rect[0] == 288));
+    let hard = outlines(0, Difficulty::Hard, 100);
+    assert_eq!(
+        hard.len(),
+        7 + 3 + 5,
+        "HARD adds the centre ring's long note"
+    );
+    assert_eq!(hard.iter().filter(|outline| outline.long).count(), 7 + 3);
+    // The centre lane's long note: 144 px either side, 108 + 108 above and below the line.
+    assert!(hard
+        .iter()
+        .any(|outline| outline.long && outline.rect == [240, 528, 882, 1314]));
+    // The five slides, narrow ones on the outer lanes' far side, sorted by left edge.
+    let mut slides: Vec<_> = hard
+        .iter()
+        .filter(|outline| !outline.long)
+        .map(|outline| outline.rect)
+        .collect();
+    slides.sort_unstable();
+    assert_eq!(
+        slides,
+        [
+            [8, 248, 893, 1303],
+            [12, 372, 893, 1303],
+            [264, 504, 893, 1303],
+            [396, 756, 893, 1303],
+            [520, 760, 893, 1303]
+        ]
+    );
+    assert_eq!(outlines(2, Difficulty::Hard, 100).len(), 2 * (7 + 3 + 5));
+    assert!(
+        outlines(0, Difficulty::Hard, 150)
+            .iter()
+            .any(|outline| outline.long && outline.rect == [168, 600, 828, 1368]),
+        "the outlines take the area scale"
+    );
+    for mode in [Mode::Game, Mode::Auto] {
+        let playback = Playback::new(chart(), options(mode, true)).unwrap();
+        assert_eq!(playback.scene().judge_outlines.len(), 7 + 2 + 5, "{mode:?}");
+    }
+    assert!(
+        Playback::new(chart(), options(Mode::Preview, true))
+            .unwrap()
+            .scene()
+            .judge_outlines
+            .is_empty(),
+        "Preview judges nothing and shows no outline"
+    );
+}

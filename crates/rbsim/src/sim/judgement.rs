@@ -5,8 +5,9 @@ use rbchart::Kind;
 use super::{EventKind, JudgementEvent, Sim, Touch};
 use crate::actor::Actor;
 use crate::judge::{
-    bucket_for, grade_for_hit, judge_zones, point_in_rect_with_area, Grade, JudgeArea, JudgeZone,
-    LONG_HEAD_MISS_C0, SWITCH_POINT_WINDOW, WINDOWS_A, WINDOWS_B,
+    bucket_for, grade_for_hit, judge_outlines, judge_zones, point_in_rect_with_area, Grade,
+    JudgeArea, JudgeOutline, JudgeZone, LONG_HEAD_MISS_C0, SWITCH_POINT_WINDOW, WINDOWS_A,
+    WINDOWS_B,
 };
 use crate::runtime::{hold_tick_c0, hold_tick_count, tail_keep_c0, tail_miss_c0, RuntimeNote};
 
@@ -93,6 +94,17 @@ impl Sim {
     /// see [`judge_zones`](crate::judge::judge_zones).
     pub fn judge_zones(&self) -> Vec<JudgeZone> {
         judge_zones(
+            self.runtime.geo(),
+            self.judge_area,
+            [self.runtime.player_side() == 2, true],
+            self.difficulty,
+        )
+    }
+
+    /// The long-note and slide rectangles of the same halves, for the dashed outlines. Product
+    /// extension, see [`judge_outlines`](crate::judge::judge_outlines).
+    pub fn judge_outlines(&self) -> Vec<JudgeOutline> {
+        judge_outlines(
             self.runtime.geo(),
             self.judge_area,
             [self.runtime.player_side() == 2, true],
@@ -589,7 +601,7 @@ fn first_press(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::judge::{judge_rect, Rect};
+    use crate::judge::{judge_rect, OutlineShape, Rect};
     use rbchart::{BpmChange, Chart, Note};
 
     /// One tap: 1000 ms in, 1000 ms of flight, 120 BPM (arrival step 120).
@@ -721,5 +733,90 @@ mod tests {
             zones.iter().filter(|zone| zone.route_side == 0).count(),
             7 + 2
         );
+    }
+
+    #[test]
+    fn judge_outlines_cover_the_halves_the_local_player_touches() {
+        // Product extension: the outlines cover the same halves as the zones. The simulation
+        // starts at BASIC: seven lanes, two rings, five slides.
+        let notes = || vec![tap(0, 0, 0, 3), tap(1, 1, 0, 3)];
+        let outlines = |player_side: u8| {
+            Sim::new(
+                crate::Runtime::build(&chart(notes()), 1, player_side),
+                -10,
+                Box::new(crate::sim::OnTimeOpponent),
+            )
+            .judge_outlines()
+        };
+        for player_side in [0, 1] {
+            let outlines = outlines(player_side);
+            assert_eq!(outlines.len(), 7 + 2 + 5, "solo, chart half {player_side}");
+            assert!(
+                outlines.iter().all(|outline| outline.route_side == 1),
+                "solo outlines stay on the lower half"
+            );
+        }
+        assert_eq!(outlines(2).len(), 2 * (7 + 2 + 5), "dual play");
+    }
+
+    #[test]
+    fn judge_outlines_are_what_presses_judge_top_long_notes_in() {
+        // Product extension: a TOP long note on each of the three rings (HARD). It pins on its
+        // ring one step after its head is due; from there its outline is its own box and a
+        // press inside any corner hits, one pixel outside any edge misses.
+        let press = |position: i16, percent: u16, x: i32, y: i32| {
+            let mut head = tap(0, 0, 1, position);
+            head.kind = 1;
+            head.lolength = 1000;
+            let runtime = crate::Runtime::build(&chart(vec![head]), 1, 0);
+            let arrival = runtime.note(0).arrival();
+            let mut sim = Sim::new(runtime, -10, Box::new(crate::sim::OnTimeOpponent));
+            sim.set_difficulty(rbchart::Difficulty::Hard);
+            sim.set_judge_area(JudgeArea::from_percent(percent).expect("valid percent"));
+            while sim.frame() < arrival {
+                sim.step(&[]);
+            }
+            let target = sim.runtime().note(0).target_point();
+            assert_eq!(
+                (sim.actors()[0].x, sim.actors()[0].y),
+                target,
+                "a TOP long head pins on its ring"
+            );
+            let outline = sim
+                .judge_outlines()
+                .into_iter()
+                .find(|outline| {
+                    outline.shape == OutlineShape::Long
+                        && outline.top
+                        && (outline.rect.x0 + outline.rect.x1) / 2 == target.0
+                })
+                .unwrap_or_else(|| panic!("no TOP long outline on {target:?}"));
+            sim.step(&[Touch::new_press(x, y)]);
+            let hit = sim
+                .log()
+                .events()
+                .iter()
+                .any(|event| event.note_index == 0 && event.kind == EventKind::Hit);
+            (outline.rect, hit)
+        };
+        for percent in [50, 100, 150] {
+            for position in 0..=2 {
+                let (rect, _) = press(position, percent, 0, 0);
+                let [x0, x1, y0, y1] = [rect.x0, rect.x1, rect.y0, rect.y1];
+                let (cx, cy) = ((x0 + x1) / 2, (y0 + y1) / 2);
+                for (x, y) in [(cx, cy), (x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
+                    assert!(
+                        press(position, percent, x, y).1,
+                        "TOP long position {position}, {percent} %: ({x}, {y}) hits"
+                    );
+                }
+                for (x, y) in [(x0 - 1, cy), (x1 + 1, cy), (cx, y0 - 1), (cx, y1 + 1)] {
+                    assert!(
+                        !press(position, percent, x, y).1,
+                        "TOP long position {position}, {percent} %: ({x}, {y}) is outside"
+                    );
+                }
+            }
+        }
     }
 }
