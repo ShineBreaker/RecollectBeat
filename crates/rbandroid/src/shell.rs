@@ -208,8 +208,8 @@ fn install_visual_config(presenter: &mut Presenter) {
         .renderer
         .set_playfield_decor(config.playfield_decor);
     presenter.renderer.set_bigbang_shake(config.bigbang_shake);
-    // The judgement-rectangle highlight belongs to the decor switch in this client; the
-    // renderer keeps it a separate flag so the web viewer can leave it off.
+    // The touch-judgement zones belong to the decor switch in this client; the renderer keeps
+    // them a separate flag so the web viewer can leave them off.
     presenter
         .renderer
         .set_judge_area_overlay(config.playfield_decor);

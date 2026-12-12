@@ -5,7 +5,7 @@ use rbchart::Kind;
 use super::{EventKind, JudgementEvent, Sim, Touch};
 use crate::actor::Actor;
 use crate::judge::{
-    bucket_for, grade_for_hit, judge_rect, point_in_rect_with_area, Grade, JudgeArea, Rect,
+    bucket_for, grade_for_hit, judge_zones, point_in_rect_with_area, Grade, JudgeArea, JudgeZone,
     LONG_HEAD_MISS_C0, SWITCH_POINT_WINDOW, WINDOWS_A, WINDOWS_B,
 };
 use crate::runtime::{hold_tick_c0, hold_tick_count, tail_keep_c0, tail_miss_c0, RuntimeNote};
@@ -88,41 +88,15 @@ impl Sim {
         1
     }
 
-    /// The rectangle a new press would be judged in for `actor_index` at this step, or `None`
-    /// when a touch can no longer hit that object.
-    ///
-    /// Product extension (the arcade has no such query): the render scene draws "where a touch
-    /// counts", and that must be the judgement's own rectangle rather than a second formula. This
-    /// is the same `judge_rect` call `judge_actor` and `judge_long_body` use, with the
-    /// simulation's area scale, at the actor's stepped integer position (not the render
-    /// interpolation).
-    ///
-    /// `None` means the object is not touch-judgeable here: opponent objects, actors that are
-    /// already dead, taps/slides after their head was judged, and every object under AutoPlay
-    /// (touch input is ignored there, so there is no rectangle a press would be judged in).
-    /// A long or switch-long body keeps returning its rectangle after the head because the hold
-    /// uses the same rectangle.
-    pub fn touch_rect(&self, actor_index: usize) -> Option<Rect> {
-        if self.autoplay {
-            return None;
-        }
-        let actor = self.actors.get(actor_index)?;
-        if !actor.alive {
-            return None;
-        }
-        let note = self.runtime.note(actor.note_index);
-        if !note.is_local() || (!note.is_long() && actor.head_done) {
-            return None;
-        }
-        judge_rect(
-            note.kind,
-            note.top,
-            note.t190,
-            note.isset,
-            actor.x,
-            actor.y,
-            note.geo.judge_line(note.route_side),
+    /// The fixed touch-judgement zones of the halves the local player plays: the lower half,
+    /// and in dual play both. The TOP zones follow this play's difficulty. Product extension,
+    /// see [`judge_zones`](crate::judge::judge_zones).
+    pub fn judge_zones(&self) -> Vec<JudgeZone> {
+        judge_zones(
+            self.runtime.geo(),
             self.judge_area,
+            [self.runtime.player_side() == 2, true],
+            self.difficulty,
         )
     }
 
@@ -615,86 +589,137 @@ fn first_press(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::judge::{judge_rect, Rect};
     use rbchart::{BpmChange, Chart, Note};
 
-    /// One local tap: 1000 ms in, 1000 ms of flight, 120 BPM (arrival step 120).
-    fn tap_chart() -> Chart {
+    /// One tap: 1000 ms in, 1000 ms of flight, 120 BPM (arrival step 120).
+    fn tap(id: u16, side: u8, istop: u8, position: i16) -> Note {
+        Note {
+            starttime: 1000,
+            flytime: 1000,
+            id,
+            source: -1,
+            numreflectnotes: 0,
+            reflectnotes: Vec::new(),
+            numalsoreflectednotes: 0,
+            side,
+            istop,
+            kind: 0,
+            lolength: 0,
+            position,
+            isset: 0,
+            magicnumber: 0x10,
+            param36: 0,
+            chainlastid: -1,
+            chainnextid: -1,
+            chainid: 0,
+            chaindeltatime: 0,
+        }
+    }
+
+    fn chart(notes: Vec<Note>) -> Chart {
         Chart {
             header: rbchart::HEADER_MAGIC,
             format_type: rbchart::FORMAT_VERSION_CURRENT,
             startbpm: 120.0,
             length: 60_000,
-            numnotes: 1,
+            numnotes: notes.len() as u32,
             numbpmchanges: 0,
-            numgeneratednotes: 1,
+            numgeneratednotes: notes.len() as u32,
             numsopoints: 0,
-            notes: vec![Note {
-                starttime: 1000,
-                flytime: 1000,
-                id: 0,
-                source: -1,
-                numreflectnotes: 0,
-                reflectnotes: Vec::new(),
-                numalsoreflectednotes: 0,
-                side: 0,
-                istop: 0,
-                kind: 0,
-                lolength: 0,
-                position: 0,
-                isset: 0,
-                magicnumber: 0x10,
-                param36: 0,
-                chainlastid: -1,
-                chainnextid: -1,
-                chainid: 0,
-                chaindeltatime: 0,
-            }],
+            notes,
             bpmchanges: Vec::<BpmChange>::new(),
             sopoints: Vec::new(),
         }
     }
 
     #[test]
-    fn touch_rect_stops_for_a_tap_whose_head_is_done() {
-        // Query contract: a tap that was already judged reports no rectangle. `judge_actor` kills
-        // the actor in the same step, so play never reaches this combination; the rule is kept
-        // (and pinned here) because the renderer must never light up a judged tap.
-        let runtime = crate::Runtime::build(&tap_chart(), 1, 0);
-        let arrival = runtime.note(0).arrival();
-        let mut sim = Sim::new(runtime, -10, Box::new(crate::sim::OnTimeOpponent));
+    fn judge_zones_are_the_rectangles_of_taps_on_their_arrival_step() {
+        // Product extension: a zone is the rectangle the judgement uses while the object is
+        // where the player aims. One local tap per lane and per TOP ring, plus an opponent tap
+        // that must not add a zone. Long notes are left out on purpose: their head is judged a
+        // flight step above the line (K106), in a rectangle of their own size.
+        let mut notes: Vec<Note> = (0..7i16).map(|lane| tap(lane as u16, 0, 0, lane)).collect();
+        notes.extend((0..3i16).map(|slot| tap(10 + slot as u16, 0, 1, slot)));
+        notes.push(tap(20, 1, 0, 0));
+        let mut sim = Sim::new(
+            crate::Runtime::build(&chart(notes), 1, 0),
+            -10,
+            Box::new(crate::sim::OnTimeOpponent),
+        );
+        // The simulation starts at BASIC, which has no centre ring; HARD has all three.
+        assert_eq!(sim.judge_zones().len(), 7 + 2);
+        sim.set_difficulty(rbchart::Difficulty::Hard);
+        let zones = sim.judge_zones();
+        assert_eq!(
+            zones.len(),
+            7 + 3,
+            "seven lanes and three rings, lower half only"
+        );
+        assert!(zones.iter().all(|zone| zone.route_side == 1));
+
+        let arrival = sim.runtime.note(0).arrival();
         while sim.frame() < arrival - 1 {
             sim.step(&[]);
         }
-        let index = sim
-            .actors
-            .iter()
-            .position(|actor| actor.note_index == 0 && actor.alive)
-            .expect("tap in flight");
-        assert!(sim.touch_rect(index).is_some());
-        sim.actors[index].head_done = true;
-        assert!(sim.actors[index].alive, "the tap is still alive");
-        assert_eq!(
-            sim.touch_rect(index),
-            None,
-            "a judged tap is not hittable any more"
-        );
+        let centre = |rect: Rect| ((rect.x0 + rect.x1) / 2, (rect.y0 + rect.y1) / 2);
+        let mut checked = 0;
+        for actor in sim.actors.iter().filter(|actor| actor.alive) {
+            let note = sim.runtime.note(actor.note_index);
+            if !note.is_local() {
+                continue;
+            }
+            let target = note.target_point();
+            let zone = zones
+                .iter()
+                .find(|zone| zone.top == note.top && centre(zone.rect) == target)
+                .unwrap_or_else(|| panic!("no zone at the arrival point {target:?}"));
+            assert_eq!(
+                judge_rect(
+                    note.kind,
+                    note.top,
+                    note.t190,
+                    note.isset,
+                    actor.x,
+                    actor.y,
+                    note.geo.judge_line(note.route_side),
+                    sim.judge_area,
+                ),
+                Some(zone.rect),
+                "note {} on its arrival step",
+                note.index
+            );
+            checked += 1;
+        }
+        assert_eq!(checked, 10, "every lane and ring tap was compared");
     }
 
     #[test]
-    fn touch_rect_is_none_under_autoplay() {
-        // AutoPlay ignores touch input: there is no rectangle a press would be judged in, and
-        // the scene derives its highlight from this query, so the highlight stays off.
-        let runtime = crate::Runtime::build(&tap_chart(), 1, 0);
-        let arrival = runtime.note(0).arrival();
-        let mut sim = Sim::new_autoplay(runtime, -10);
-        while sim.frame() < arrival - 1 {
-            sim.step(&[]);
+    fn judge_zones_cover_the_halves_the_local_player_touches() {
+        // Product extension: solo play touches the lower half whichever chart half it plays;
+        // dual play touches both.
+        let notes = || vec![tap(0, 0, 0, 3), tap(1, 1, 0, 3)];
+        let zones = |player_side: u8| {
+            Sim::new(
+                crate::Runtime::build(&chart(notes()), 1, player_side),
+                -10,
+                Box::new(crate::sim::OnTimeOpponent),
+            )
+            .judge_zones()
+        };
+        for player_side in [0, 1] {
+            let zones = zones(player_side);
+            assert_eq!(zones.len(), 7 + 2, "solo, chart half {player_side}");
+            assert!(
+                zones.iter().all(|zone| zone.route_side == 1),
+                "solo zones stay on the lower half"
+            );
         }
-        let index = sim
-            .actors
-            .iter()
-            .position(|actor| actor.note_index == 0 && actor.alive)
-            .expect("tap in flight");
-        assert_eq!(sim.touch_rect(index), None);
+        let zones = zones(2);
+        assert_eq!(zones.len(), 2 * (7 + 2), "dual play");
+        assert_eq!(
+            zones.iter().filter(|zone| zone.route_side == 0).count(),
+            7 + 2
+        );
     }
 }

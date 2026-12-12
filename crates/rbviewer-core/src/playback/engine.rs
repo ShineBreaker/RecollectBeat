@@ -39,13 +39,12 @@ impl Engine {
         engine
     }
 
-    /// The rectangle a new press would be judged in for `actor_index`, or `None` when this object
-    /// cannot be hit by a touch any more (`rbsim::Sim::touch_rect`). Preview has no judgement, so
-    /// it never reports one.
-    pub(super) fn touch_rect(&self, actor_index: usize) -> Option<rbsim::Rect> {
+    /// The fixed touch-judgement zones of the local halves
+    /// (`rbsim::Sim::judge_zones`). Preview judges nothing, so it reports none.
+    pub(super) fn judge_zones(&self) -> Vec<rbsim::JudgeZone> {
         match self {
-            Engine::Game(sim) => sim.touch_rect(actor_index),
-            Engine::Preview(_) => None,
+            Engine::Game(sim) => sim.judge_zones(),
+            Engine::Preview(_) => Vec::new(),
         }
     }
 

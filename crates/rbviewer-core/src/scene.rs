@@ -74,16 +74,6 @@ pub struct SceneNote {
     /// Source object still waiting at its entry point.
     pub waiting: bool,
     pub head_done: bool,
-    /// Rectangle a new press at this step would be judged in, as inclusive pixels
-    /// `[x0, x1, y0, y1]`, or `None` when no touch can hit the object any more.
-    ///
-    /// Product extension: the arcade never draws its judgement rectangle. It is the judgement's
-    /// own rectangle (`rbsim::Sim::touch_rect`), computed from the actor's stepped integer
-    /// position, the judgement line and the configured area scale — *not* from `x`/`y`, which are
-    /// the interpolated render positions. The renderer draws it as given and must not recompute
-    /// it, or the highlight could disagree with what the judgement accepts.
-    #[serde(skip_serializing)]
-    pub judge_rect: Option<[i32; 4]>,
     /// Source note index for a reflected object, or -1 for a chart source.
     pub source: i32,
     /// Successor in a chain, or -1 when this object has no successor.
@@ -379,6 +369,29 @@ pub struct ScoreReadout {
     pub unbroken: bool,
 }
 
+/// One fixed touch-judgement zone (`rbsim::judge_zones`): the rectangle a press is judged in
+/// for an ordinary tap standing on its arrival point. Product extension.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SceneJudgeZone {
+    /// The zone lies on the upper half of the screen; solo play only ever has the lower half.
+    pub upper: bool,
+    /// The zone of the TOP objects, standing on a judgement ring instead of a lane on the
+    /// judgement line.
+    pub top: bool,
+    /// Inclusive playfield pixels `[x0, x1, y0, y1]`.
+    pub rect: [i32; 4],
+}
+
+impl From<rbsim::JudgeZone> for SceneJudgeZone {
+    fn from(zone: rbsim::JudgeZone) -> SceneJudgeZone {
+        SceneJudgeZone {
+            upper: zone.route_side == 0,
+            top: zone.top,
+            rect: [zone.rect.x0, zone.rect.x1, zone.rect.y0, zone.rect.y1],
+        }
+    }
+}
+
 /// Everything a renderer needs for one frame.
 #[derive(Debug, Clone, Serialize)]
 pub struct Scene {
@@ -453,6 +466,12 @@ pub struct Scene {
     pub top_assists: Vec<TopAssist>,
     #[serde(skip_serializing)]
     pub captions: Vec<SceneCaption>,
+    /// Fixed touch-judgement zones of the halves the local player plays, for the renderer's
+    /// judgement-area overlay. Product extension: [`SceneJudgeZone`] says what a zone is. The
+    /// renderer paints them as given and must not recompute them, or the drawn area could
+    /// disagree with what the judgement accepts. Preview judges nothing and reports none.
+    #[serde(skip_serializing)]
+    pub judge_zones: Vec<SceneJudgeZone>,
 }
 
 #[cfg(test)]
@@ -488,7 +507,6 @@ mod tests {
             counter: 0,
             waiting: false,
             head_done: false,
-            judge_rect: None,
             source: -1,
             chain_next: -1,
             gold: false,

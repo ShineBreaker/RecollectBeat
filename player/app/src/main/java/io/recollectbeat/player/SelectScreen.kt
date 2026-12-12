@@ -1158,7 +1158,7 @@ private fun SettingsDialog(
                 // together); timing windows are untouched. Applies to the next song loaded;
                 // a run away from 100% is marked on the result screen and in the record.
                 SettingsLabel("判定区域 ${settings.judgeAreaPercent}%")
-                SettingsHint("点击范围按此比例缩放（100% 为原版）；游玩场地装饰开启时画面上会画出判定框")
+                SettingsHint("点击范围按此比例缩放（100% 为原版）；游玩场地装饰开启时，判定线上各车道与判定环上会画出判定区域")
                 Slider(
                     value = settings.judgeAreaPercent.toFloat(),
                     onValueChange = { raw ->
@@ -1260,7 +1260,7 @@ private fun SettingsDialog(
                         onCheckedChange = { onChange(settings.copy(playfieldDecor = it)) },
                     )
                 }
-                SettingsHint("程序绘制的场地装饰：车道分隔线、白色外框、入场线，以及每个音符的判定框（按判定区域设置缩放）；关闭后只剩纯色场地与判定线")
+                SettingsHint("程序绘制的场地装饰：车道分隔线、白色外框、入场线，以及各车道在判定线上、TOP 音符在判定环上的判定区域（按普通音符的判定范围绘制，随判定区域设置缩放）；关闭后只剩纯色场地与判定线")
 
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     SettingsLabel("同押连线", Modifier.weight(1f))

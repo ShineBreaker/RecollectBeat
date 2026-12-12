@@ -282,6 +282,73 @@ pub fn judge_rect(
     })
 }
 
+/// One fixed touch-judgement zone of a screen half: the judgement rectangle of an ordinary tap
+/// standing on its arrival point. Product extension, see [`judge_zones`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct JudgeZone {
+    /// Screen half the zone lies in (`RuntimeNote::route_side`): 0 upper, 1 lower.
+    pub route_side: usize,
+    /// A TOP object's zone stands on a judgement ring (the auxiliary line); otherwise it is a
+    /// lane's zone on the judgement line.
+    pub top: bool,
+    pub rect: Rect,
+}
+
+/// The touch-judgement zones of the screen halves: seven lane zones on the judgement line and
+/// the TOP zones on the judgement rings of every half whose `[upper, lower]` entry in
+/// `local_halves` is true.
+///
+/// The rings follow the difficulty the way the drawn rings do (`0x10150260`: the two outer ones,
+/// plus the centre one above difficulty index 1, ledger K214): BASIC and MEDIUM get two TOP
+/// zones, HARD, SPECIAL and WHITE HARD three.
+///
+/// **Product extension.** The arcade judges a touch against the rectangle around the object's
+/// *current* pixel position, so "where a touch counts" moves with every object. These zones pin
+/// that rectangle where the player aims: each is [`judge_rect`] for an ordinary tap standing on
+/// its arrival point (`Geo::slot_point`), with the same `area` the judgement uses. A lane zone is
+/// exact for a tap on its arrival step; until then only its edge away from the line has moved. A
+/// TOP zone is the tap's own box, which travels with the object until it lands on the ring.
+///
+/// The zones describe ordinary taps only. Long notes, slides and the chart width flag are judged
+/// in rectangles of their own size, and a slide with the remap marker also arrives 64 px beside
+/// the lane centre. The lane zone is drawn on their lane all the same; it is not their rectangle.
+///
+/// Lanes are 96 px apart and a zone is wider than that, so neighbouring lane zones overlap: a
+/// press there is inside both rectangles, and one press still judges one object.
+pub fn judge_zones(
+    geo: crate::geometry::Geo,
+    area: JudgeArea,
+    local_halves: [bool; 2],
+    difficulty: rbchart::Difficulty,
+) -> Vec<JudgeZone> {
+    let mut zones = Vec::with_capacity(20);
+    // Slots 25 and 26 are the outer rings (x = 128 / 640), 27 the centre one (x = 384).
+    let ring_slots: &[i32] = if difficulty > rbchart::Difficulty::Medium {
+        &[25, 26, 27]
+    } else {
+        &[25, 26]
+    };
+    for side in [0, 1] {
+        if !local_halves[side] {
+            continue;
+        }
+        // `-1` is the plain-object marker; a slide remaps the outer lanes by 64 px.
+        let lanes = (9..=15).map(|slot| (slot, false));
+        let rings = ring_slots.iter().copied().map(|slot| (slot, true));
+        for (slot, top) in lanes.chain(rings) {
+            let (x, y) = geo.slot_point(slot, side, -1);
+            if let Some(rect) = judge_rect(Kind::Tap, top, -1, 0, x, y, y, area) {
+                zones.push(JudgeZone {
+                    route_side: side,
+                    top,
+                    rect,
+                });
+            }
+        }
+    }
+    zones
+}
+
 /// Is the point inside the object's judgement rectangle?
 ///
 /// The rectangle is centred on the object's *current pixel position*. For bottom objects the
@@ -746,5 +813,200 @@ mod tests {
             judge_rect(Kind::Tap, false, -1, 0, 384, 327, 204, JudgeArea::default()),
             None
         );
+    }
+
+    fn centre(zone: &JudgeZone) -> (i32, i32) {
+        (
+            (zone.rect.x0 + zone.rect.x1) / 2,
+            (zone.rect.y0 + zone.rect.y1) / 2,
+        )
+    }
+
+    /// The zone standing on x = 384 of screen half `side`.
+    fn lane_zone(zones: &[JudgeZone], side: usize) -> Rect {
+        zones
+            .iter()
+            .find(|zone| zone.route_side == side && !zone.top && centre(zone).0 == 384)
+            .expect("a lane zone on x = 384")
+            .rect
+    }
+
+    #[test]
+    fn judge_zones_stand_on_every_lane_and_ring_of_the_local_halves() {
+        // Product extension: solo play has the lower half only. Side 1 mirrors the lane table
+        // (slots 9..=15 read right to left); the TOP slots 25/26/27 are x = 128/640/384
+        // before that mirror.
+        use rbchart::Difficulty;
+        let solo = |difficulty| {
+            judge_zones(
+                crate::geometry::Geo::arcade(),
+                JudgeArea::default(),
+                [false, true],
+                difficulty,
+            )
+        };
+        let ring_centres = |zones: &[JudgeZone]| {
+            zones
+                .iter()
+                .filter(|zone| zone.top)
+                .map(centre)
+                .collect::<Vec<_>>()
+        };
+        let zones = solo(Difficulty::Hard);
+        assert_eq!(
+            zones
+                .iter()
+                .filter(|zone| !zone.top)
+                .map(centre)
+                .collect::<Vec<_>>(),
+            [
+                (672, 1098),
+                (576, 1098),
+                (480, 1098),
+                (384, 1098),
+                (288, 1098),
+                (192, 1098),
+                (96, 1098)
+            ]
+        );
+        assert_eq!(ring_centres(&zones), [(640, 871), (128, 871), (384, 871)]);
+        // An ordinary tap on its arrival point: 130 px either side, 108 + 97 above and below
+        // the judgement line; a TOP tap is judged in its own box around the ring.
+        assert_eq!(
+            zones[0].rect,
+            Rect {
+                x0: 542,
+                x1: 802,
+                y0: 893,
+                y1: 1303
+            }
+        );
+        assert_eq!(
+            zones[7].rect,
+            Rect {
+                x0: 510,
+                x1: 770,
+                y0: 774,
+                y1: 968
+            }
+        );
+
+        // The rings follow the difficulty (`0x10150260`): the two outer ones only up to
+        // MEDIUM, the centre one from HARD on. The seven lane zones never change.
+        for (difficulty, rings) in [
+            (Difficulty::Basic, 2),
+            (Difficulty::Medium, 2),
+            (Difficulty::Hard, 3),
+            (Difficulty::Special, 3),
+            (Difficulty::WhiteHard, 3),
+        ] {
+            let zones = solo(difficulty);
+            assert_eq!(zones.len(), 7 + rings, "{difficulty:?}");
+            let mut centres = ring_centres(&zones);
+            centres.sort_unstable();
+            let mut expected = vec![(128, 871), (640, 871)];
+            if rings == 3 {
+                expected.push((384, 871));
+            }
+            expected.sort_unstable();
+            assert_eq!(centres, expected, "{difficulty:?}");
+        }
+    }
+
+    #[test]
+    fn judge_zones_follow_the_area_scale_and_the_hi_speed_lines() {
+        // Product extension: dual play has both halves, twenty zones in all.
+        let both = |geo, area| judge_zones(geo, area, [true, true], rbchart::Difficulty::Hard);
+        assert_eq!(
+            both(crate::geometry::Geo::arcade(), JudgeArea::default()).len(),
+            20
+        );
+        assert_eq!(
+            judge_zones(
+                crate::geometry::Geo::arcade(),
+                JudgeArea::default(),
+                [true, true],
+                rbchart::Difficulty::Basic
+            )
+            .len(),
+            18,
+            "BASIC has no centre ring on either half"
+        );
+
+        // 50 %: half width 65, half height 49. The upper half is the lower one mirrored.
+        let zones = both(
+            crate::geometry::Geo::arcade(),
+            JudgeArea::from_percent(50).expect("valid percent"),
+        );
+        assert_eq!(
+            lane_zone(&zones, 1),
+            Rect {
+                x0: 319,
+                x1: 449,
+                y0: 941,
+                y1: 1255
+            }
+        );
+        assert_eq!(
+            lane_zone(&zones, 0),
+            Rect {
+                x0: 319,
+                x1: 449,
+                y0: 47,
+                y1: 361
+            }
+        );
+
+        // 150 %: half width 195, half height 146.
+        let zones = both(
+            crate::geometry::Geo::arcade(),
+            JudgeArea::from_percent(150).expect("valid percent"),
+        );
+        assert_eq!(
+            lane_zone(&zones, 1),
+            Rect {
+                x0: 189,
+                x1: 579,
+                y0: 844,
+                y1: 1352
+            }
+        );
+        assert_eq!(
+            lane_zone(&zones, 0),
+            Rect {
+                x0: 189,
+                x1: 579,
+                y0: -50,
+                y1: 458
+            }
+        );
+
+        // x2.0 (raw level 10): the upper judgement line recedes by 894 px and its ring by as
+        // much; the lower half does not move.
+        let zones = both(crate::geometry::Geo::new(2.0), JudgeArea::default());
+        assert_eq!(zones.len(), 20, "a zone never empties at any HI-SPEED");
+        assert_eq!(
+            lane_zone(&zones, 0),
+            Rect {
+                x0: 254,
+                x1: 514,
+                y0: -895,
+                y1: -485
+            }
+        );
+        assert_eq!(
+            lane_zone(&zones, 1),
+            Rect {
+                x0: 254,
+                x1: 514,
+                y0: 893,
+                y1: 1303
+            }
+        );
+        let upper_ring = zones
+            .iter()
+            .find(|zone| zone.route_side == 0 && zone.top && centre(zone).0 == 384)
+            .expect("the upper centre ring");
+        assert_eq!(centre(upper_ring), (384, 431 - 894));
     }
 }

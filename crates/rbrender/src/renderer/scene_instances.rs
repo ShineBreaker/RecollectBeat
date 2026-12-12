@@ -77,10 +77,8 @@ impl SceneInstanceBuilder {
             }
         }
         if style.judge_area_overlay {
-            for note in &scene.notes {
-                if let Some(rect) = note.judge_rect {
-                    push_judge_rect(out, rect, surface_srgb);
-                }
+            for zone in &scene.judge_zones {
+                push_judge_zone(out, zone.rect, surface_srgb);
             }
         }
         for note in &scene.notes {
@@ -127,11 +125,17 @@ impl SceneInstanceBuilder {
     }
 }
 
-/// Outline of one object's judgement rectangle (`SceneNote::judge_rect`, pixels `[x0, x1, y0,
-/// y1]`): a faint fill with a gold edge, drawn under the notes. Product extension — the arcade
-/// never draws this box; the rectangle itself comes from the judgement, so the box cannot drift
-/// from what a touch is accepted in.
-fn push_judge_rect(out: &mut Vec<Instance>, rect: [i32; 4], surface_srgb: bool) {
+/// Fill and edge colour of a judgement zone box.
+const ZONE_FILL: [f32; 4] = [1.0, 0.78, 0.20, 0.05];
+const ZONE_EDGE: [f32; 4] = [1.0, 0.78, 0.20, 0.85];
+
+/// One fixed touch-judgement zone (`Scene::judge_zones`, inclusive pixels `[x0, x1, y0, y1]`):
+/// a faint fill with a gold edge, drawn under the notes. Neighbouring lane zones overlap by
+/// design, so their edges cross and up to five fills stack at 150 %; the fill stays faint so the
+/// HUD underneath (CLEAR GAUGE, captions) stays readable. Product extension — the arcade never
+/// draws these zones. Each box is the judgement's own rectangle for an ordinary tap on its
+/// arrival point (`rbsim::judge_zones`); it is not the rectangle of a long note or a slide.
+fn push_judge_zone(out: &mut Vec<Instance>, rect: [i32; 4], surface_srgb: bool) {
     let [x0, x1, y0, y1] = rect;
     let (x0, x1, y0, y1) = (x0 as f32, x1 as f32, y0 as f32, y1 as f32);
     let (cx, cy, w, h) = (
@@ -140,22 +144,48 @@ fn push_judge_rect(out: &mut Vec<Instance>, rect: [i32; 4], surface_srgb: bool) 
         x1 - x0 + 1.0,
         y1 - y0 + 1.0,
     );
+    push_rect(out, cx, cy, w, h, 0.0, ZONE_FILL, surface_srgb);
+    let edge = 3.0;
     push_rect(
         out,
         cx,
-        cy,
+        y0 + edge * 0.5,
         w,
-        h,
+        edge,
         0.0,
-        [1.0, 0.78, 0.20, 0.08],
+        ZONE_EDGE,
         surface_srgb,
     );
-    let edge = 3.0;
-    let line = [1.0, 0.78, 0.20, 0.85];
-    push_rect(out, cx, y0 + edge * 0.5, w, edge, 0.0, line, surface_srgb);
-    push_rect(out, cx, y1 - edge * 0.5, w, edge, 0.0, line, surface_srgb);
-    push_rect(out, x0 + edge * 0.5, cy, edge, h, 0.0, line, surface_srgb);
-    push_rect(out, x1 - edge * 0.5, cy, edge, h, 0.0, line, surface_srgb);
+    push_rect(
+        out,
+        cx,
+        y1 - edge * 0.5,
+        w,
+        edge,
+        0.0,
+        ZONE_EDGE,
+        surface_srgb,
+    );
+    push_rect(
+        out,
+        x0 + edge * 0.5,
+        cy,
+        edge,
+        h,
+        0.0,
+        ZONE_EDGE,
+        surface_srgb,
+    );
+    push_rect(
+        out,
+        x1 - edge * 0.5,
+        cy,
+        edge,
+        h,
+        0.0,
+        ZONE_EDGE,
+        surface_srgb,
+    );
 }
 
 fn push_lane_guides(
@@ -325,8 +355,10 @@ fn push_beam(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::MultiFx;
     use rbviewer_core::scene::TopAssist;
     use rbviewer_core::scene::{Scene, SceneGeo};
+    use rbviewer_core::SceneJudgeZone;
 
     fn scene_with(top_assists: Vec<TopAssist>) -> Scene {
         Scene {
@@ -363,6 +395,7 @@ mod tests {
             wall_reflections: Vec::new(),
             top_assists,
             captions: Vec::new(),
+            judge_zones: Vec::new(),
         }
     }
 
@@ -392,9 +425,9 @@ mod tests {
     }
 
     #[test]
-    fn judge_rect_outline_covers_the_reported_pixels() {
+    fn judge_zone_outline_covers_the_reported_pixels() {
         let mut out = Vec::new();
-        push_judge_rect(&mut out, [100, 360, 900, 1100], false);
+        push_judge_zone(&mut out, [100, 360, 900, 1100], false);
         // One fill plus four edges.
         assert_eq!(out.len(), 5);
         assert_eq!(out[0].center, [230.0, 1000.0]);
@@ -405,6 +438,83 @@ mod tests {
         assert_eq!(out[3].center, [101.5, 1000.0]);
         assert_eq!(out[4].center, [358.5, 1000.0]);
         assert_eq!(out[1].half, [130.5, 1.5]);
+    }
+
+    #[test]
+    fn judge_zones_are_one_box_each_centred_where_the_player_aims() {
+        // Product extension: at the arcade area scale the centre lane zone is centred on the
+        // judgement line and the centre ring zone on the judgement ring.
+        let mut out = Vec::new();
+        for rect in [[254, 514, 893, 1303], [254, 514, 774, 968]] {
+            push_judge_zone(&mut out, rect, false);
+        }
+        assert_eq!(out.len(), 10, "a fill and four edges per zone");
+        assert_eq!(out[0].center, [384.0, 1098.0]);
+        assert_eq!(out[0].half, [130.5, 205.5]);
+        assert_eq!(out[5].center, [384.0, 871.0]);
+        assert_eq!(out[5].half, [130.5, 97.5]);
+    }
+
+    #[test]
+    fn judge_zones_are_drawn_only_while_the_overlay_is_on() {
+        // Product extension: the overlay switch gates every zone of the scene, lane and TOP
+        // alike.
+        let mut scene = scene_with(Vec::new());
+        scene.judge_zones = [
+            SceneJudgeZone {
+                upper: false,
+                top: false,
+                rect: [254, 514, 893, 1303],
+            },
+            SceneJudgeZone {
+                upper: false,
+                top: true,
+                rect: [254, 514, 774, 968],
+            },
+        ]
+        .to_vec();
+        let build = |overlay: bool| {
+            let mut out = Vec::new();
+            let _ = SceneInstanceBuilder::new().push_scene_instances(
+                &mut out,
+                &scene,
+                false,
+                None,
+                NoteClips(None),
+                VisualStyle {
+                    frame_style: 0,
+                    object_scale: 1.0,
+                    caption_layout: None,
+                    multi_fx: MultiFx::Standard,
+                    alternate_hits: [false; 2],
+                    lane_guide: false,
+                    judge_area_overlay: overlay,
+                    beam_color: None,
+                },
+            );
+            out
+        };
+        let on = build(true);
+        assert_eq!(
+            on.iter()
+                .filter(|instance| instance.color == ZONE_FILL)
+                .count(),
+            2,
+            "one fill per zone"
+        );
+        assert_eq!(
+            on.iter()
+                .filter(|instance| instance.color == ZONE_EDGE)
+                .count(),
+            8,
+            "four edges per zone"
+        );
+        let off = build(false);
+        assert!(
+            off.iter()
+                .all(|instance| instance.color != ZONE_FILL && instance.color != ZONE_EDGE),
+            "switched off draws no zone"
+        );
     }
 
     #[test]

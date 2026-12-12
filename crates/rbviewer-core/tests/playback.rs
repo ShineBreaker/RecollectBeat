@@ -4,7 +4,9 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use rbchart::Chart;
-use rbviewer_core::{frame_at_time, time_at_frame, Mode, Options, Playback, LOGIC_HZ};
+use rbviewer_core::{
+    frame_at_time, time_at_frame, Mode, Options, Playback, SceneJudgeZone, LOGIC_HZ,
+};
 
 const FIXTURE: &str = include_str!("../../../viewer/tests/fixtures/synthetic.json");
 const PINNED: &str = include_str!("../../../viewer/tests/fixtures/synthetic.game-hash.txt");
@@ -1217,89 +1219,138 @@ fn dual_hard_play_drains_both_lives_and_ends_on_the_first_zero() {
     assert!(!playback.game_state().unwrap().normal_clear);
 }
 
-#[test]
-fn local_objects_report_the_judgement_rectangle_once_they_can_be_hit() {
-    // Product extension: the scene exposes the judgement's own rectangle so a renderer can draw
-    // "where a touch counts". Note 0 is the fixture's local tap.
-    let mut playback = Playback::new(
-        chart(),
-        Options {
-            show_opponent: true,
-            ..Options::default()
-        },
-    )
-    .unwrap();
-    let arrival = playback.runtime().note(0).arrival();
-    let mut first_some = None;
-    for frame in playback.first_frame()..=arrival {
-        playback.advance_to(time_at_frame(frame));
-        let scene = playback.scene();
-        for other in scene.notes.iter().filter(|note| !note.local) {
-            assert_eq!(
-                other.judge_rect, None,
-                "opponent note {} is never touch-judged",
-                other.index
-            );
-        }
-        let Some(note) = scene.notes.iter().find(|note| note.index == 0) else {
-            continue;
-        };
-        match note.judge_rect {
-            None => assert!(
-                first_some.is_none(),
-                "the rectangle must not disappear again (frame {frame})"
-            ),
-            Some([x0, x1, y0, y1]) => {
-                // The rectangle is the local object's own: centred on the stepped integer
-                // position the judgement uses, with the arcade 130 px tap half width.
-                let (x, y) = (note.x as i32, note.y as i32);
-                assert_eq!(
-                    (x0, x1),
-                    (x - 130, x + 130),
-                    "default half width at frame {frame}"
-                );
-                assert!(
-                    y0 <= y && y <= y1,
-                    "the object's own pixel is inside the rectangle at frame {frame}"
-                );
-                assert!(
-                    y >= 976,
-                    "a bottom object is hittable only from y = 976 (frame {frame}, y {y})"
-                );
-                first_some.get_or_insert(frame);
-            }
-        }
-    }
-    assert!(
-        first_some.is_some(),
-        "the local tap becomes hittable before its arrival"
-    );
+fn zone_centres(zones: &[SceneJudgeZone], top: bool) -> Vec<(i32, i32)> {
+    let mut centres: Vec<_> = zones
+        .iter()
+        .filter(|zone| zone.top == top)
+        .map(|zone| {
+            let [x0, x1, y0, y1] = zone.rect;
+            ((x0 + x1) / 2, (y0 + y1) / 2)
+        })
+        .collect();
+    centres.sort_unstable();
+    centres
 }
 
 #[test]
-fn the_judge_rect_half_extents_follow_the_configured_area() {
-    let half_width = |percent: u16| {
-        let mut playback = Playback::new(
+fn the_scene_lists_the_judgement_zones_of_the_local_half() {
+    // Product extension: the zones are fixed where the player aims — seven lanes on the local
+    // judgement line and the rings on the local auxiliary line — and never move with an object
+    // or appear on the opponent half. The rings follow the difficulty (`0x10150260`): a
+    // playback starts at BASIC with the two outer rings; HARD adds the centre one.
+    let mut playback = Playback::new(chart(), options(Mode::Game, true)).unwrap();
+    let zones = playback.scene().judge_zones;
+    assert_eq!(zones.len(), 7 + 2, "BASIC: two rings");
+    assert_eq!(
+        zone_centres(&zones, true),
+        [(128, 871), (640, 871)],
+        "BASIC has no centre ring"
+    );
+
+    playback.set_difficulty(rbchart::Difficulty::Hard);
+    let zones = playback.scene().judge_zones;
+    assert_eq!(zones.len(), 7 + 3, "HARD: three rings");
+    assert!(zones.iter().all(|zone| !zone.upper));
+    assert_eq!(
+        zone_centres(&zones, false),
+        [
+            (96, 1098),
+            (192, 1098),
+            (288, 1098),
+            (384, 1098),
+            (480, 1098),
+            (576, 1098),
+            (672, 1098)
+        ]
+    );
+    assert_eq!(
+        zone_centres(&zones, true),
+        [(128, 871), (384, 871), (640, 871)]
+    );
+    // Every plain local tap of the fixture arrives on one of them.
+    for note in playback
+        .runtime()
+        .notes()
+        .iter()
+        .filter(|note| note.is_local() && note.kind == rbchart::Kind::Tap && note.t190 == -1)
+    {
+        let target = note.target_point();
+        assert!(
+            zone_centres(&zones, note.top).contains(&target),
+            "local tap {} arrives at {target:?}, outside every zone",
+            note.index
+        );
+    }
+}
+
+#[test]
+fn judge_zones_follow_the_configured_area_in_game_and_autoplay_modes() {
+    // One lane zone (x = 384 on the lower line) at each area scale: the tap's half width and
+    // the 108 px band plus its half height. AutoPlay judges by itself but shows the same zones.
+    let centre_lane = |mode: Mode, percent: u16| {
+        let playback = Playback::new(
             chart(),
             Options {
+                mode,
                 judge_area_percent: percent,
                 ..Options::default()
             },
         )
         .unwrap();
-        let arrival = playback.runtime().note(0).arrival();
-        playback.advance_to(time_at_frame(arrival));
-        let note = playback
-            .scene()
-            .notes
-            .into_iter()
-            .find(|note| note.index == 0)
-            .expect("local tap visible");
-        let [x0, x1, y0, y1] = note.judge_rect.expect("hittable at its arrival");
-        assert!(y0 <= y1);
-        (x1 - x0) / 2
+        let zones = playback.scene().judge_zones;
+        assert_eq!(zones.len(), 7 + 2, "{mode:?} at {percent} % (BASIC rings)");
+        zones
+            .iter()
+            .find(|zone| !zone.top && (zone.rect[0] + zone.rect[1]) / 2 == 384)
+            .expect("the centre lane zone")
+            .rect
     };
-    assert_eq!(half_width(100), 130, "arcade tap half width");
-    assert_eq!(half_width(50), 65);
-    assert_eq!(half_width(150), 195);
+    for mode in [Mode::Game, Mode::Auto] {
+        assert_eq!(centre_lane(mode, 50), [319, 449, 941, 1255]);
+        assert_eq!(centre_lane(mode, 100), [254, 514, 893, 1303]);
+        assert_eq!(centre_lane(mode, 150), [189, 579, 844, 1352]);
+    }
+    assert!(
+        Playback::new(chart(), options(Mode::Preview, true))
+            .unwrap()
+            .scene()
+            .judge_zones
+            .is_empty(),
+        "Preview judges nothing and shows no zone"
+    );
+}
+
+#[test]
+fn dual_play_has_judgement_zones_on_both_halves() {
+    let mut playback = Playback::new(
+        chart(),
+        Options {
+            player_side: 2,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    playback.set_difficulty(rbchart::Difficulty::Hard);
+    let zones = playback.scene().judge_zones;
+    assert_eq!(zones.len(), 2 * (7 + 3));
+    // Each half has its seven lanes on its judgement line and three rings on its auxiliary
+    // line: (upper, line, ring).
+    for (upper, line, ring) in [(true, 204, 431), (false, 1098, 871)] {
+        let half: Vec<_> = zones
+            .iter()
+            .filter(|zone| zone.upper == upper)
+            .copied()
+            .collect();
+        let lanes = zone_centres(&half, false);
+        let rings = zone_centres(&half, true);
+        assert_eq!(lanes.len(), 7);
+        assert_eq!(rings.len(), 3);
+        assert!(lanes.iter().all(|&(_, y)| y == line));
+        assert!(rings.iter().all(|&(_, y)| y == ring));
+        assert_eq!(
+            rings,
+            [(128, ring), (384, ring), (640, ring)],
+            "the upper half is not mirrored horizontally"
+        );
+    }
 }
