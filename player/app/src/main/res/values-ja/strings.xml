@@ -276,6 +276,10 @@
     <string name="settings_inventory_skin">スキン</string>
     <string name="settings_inventory_sfx">効果音</string>
     <string name="settings_section_import_actions">アセット読込</string>
+    <string name="settings_section_data_access">データフォルダ</string>
+    <string name="settings_data_access_hint">システムのファイル選択画面で楽曲パック、スキン、効果音を直接管理できます。</string>
+    <string name="settings_open_data_folder">データフォルダを開く</string>
+    <string name="data_root_summary">楽曲、スキン、効果音、デバッグファイル</string>
     <string name="settings_section_library_rules">フォルダと整理</string>
     <string name="settings_audio_offset_decrease_10">10 ms減らす</string>
     <string name="settings_audio_offset_increase_10">10 ms増やす</string>

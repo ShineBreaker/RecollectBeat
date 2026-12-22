@@ -34,10 +34,15 @@ internal object StartupAssets {
 class RbApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        UserDataStorage.start(this)
         RbPlayer.nativeInit(this)
         Log.i(TAG, "native ${RbPlayer.nativeVersion() ?: "unavailable"}")
         kotlin.concurrent.thread(name = "RecollectBeat-skin") {
             try {
+                val location = UserDataStorage.awaitReady()
+                if (!location.usesExternalStorage) {
+                    Log.w(TAG, "app-specific external storage unavailable; player files remain available through SAF")
+                }
                 logPreviousExit(this)
                 val result = runCatching { installSkin(this) }
                     .getOrElse { error ->
@@ -74,7 +79,7 @@ private fun logPreviousExit(context: Application) {
 }
 
 /**
- * Note/judgement atlas. An imported skin in private storage wins when present — the arcade
+ * Note/judgement atlas. An imported skin in the user data root wins when present — the arcade
  * export stays on the device only, never committed or bundled — and the committed self-drawn
  * atlas (`assets/skin/`) is the ship-safe fallback. Returns a log line; also used to hot-reload
  * right after a skin import.

@@ -243,7 +243,7 @@ private val HIT_SFX_KEYS = listOf("hit_just", "hit_great", "hit_good", "hit_corr
 private val AUDIO_EXTS = setOf("ogg", "wav", "mp3", "flac", "m4a", "aac")
 
 /** Directory contract root for user sounds (docs/assets.md). */
-fun sfxDir(context: Context): File = File(context.filesDir, "sfx")
+fun sfxDir(context: Context): File = File(UserDataStorage.directory(context), "sfx")
 
 /**
  * Hit sound choices in `files/sfx/hit/`: every entry — family directory or single audio
@@ -315,7 +315,7 @@ internal fun installHitSfx(context: Context, hitSound: String = ""): HitSfxInsta
     val keys = ArrayList<String>()
     val paths = ArrayList<String>()
     val fallbackPaths = HashMap<String, String>()
-    val defaultDir = File(context.filesDir, "hit_sfx").apply { mkdirs() }
+    val defaultDir = File(UserDataStorage.directory(context), "hit_sfx").apply { mkdirs() }
 
     fun unpackDefault(key: String): String? {
         val out = File(defaultDir, "$key.wav")
@@ -556,9 +556,9 @@ class SfxPlayer(context: Context, private val enabled: () -> Boolean) {
         // aapt compresses .ogg assets, so openFd cannot hand out a raw descriptor; unpack each
         // sound to the cache once (content-hash not needed: assets only change with the APK).
         val unpackDir = java.io.File(context.cacheDir, "sfx").apply { mkdirs() }
-        // User overrides in files/sfx/ui/<key>.<ext> win over the bundled sound
+        // User overrides in the external data root sfx/ui/<key>.<ext> win over the bundled sound
         // (docs/assets.md); any symphonia-free container SoundPool can decode works.
-        val overrideDir = java.io.File(context.filesDir, "sfx/ui")
+        val overrideDir = java.io.File(UserDataStorage.directory(context), "sfx/ui")
         val overrideExts = listOf("ogg", "wav", "mp3", "m4a", "aac", "flac")
         for ((key, file) in SFX_FILES) {
             runCatching {
@@ -703,7 +703,7 @@ object HitSoundPreview {
         val future = synchronized(cache) {
             cache[cacheKey] ?: run {
                 val file = if (hitSound.isEmpty()) {
-                    val out = File(appContext.filesDir, "hit_sfx/hit_just.wav")
+                    val out = File(UserDataStorage.directory(appContext), "hit_sfx/hit_just.wav")
                     if (!out.isFile) {
                         runCatching {
                             out.parentFile?.mkdirs()

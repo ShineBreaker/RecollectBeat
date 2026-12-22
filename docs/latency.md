@@ -362,6 +362,6 @@ adb logcat -s RecollectBeat
 - [ ] g) 覆盖 `insufficient` / `ok` / `limited` / `applied` / `dismissed`（通过命中数、边界偏移、
   忽略/应用），并确认游玩中只显示 HUD 最新/平均（无 caption 逐条偏差文本）。
   `mixed_offset` 在 Android 设备上 N/A（无单局中改偏移 UI；由主机测试与 Web e2e 覆盖）。
-- [ ] 测试曲经 SAF 导入（设置 → 导入 → 曲包目录/压缩包），而非 `adb push` 到私有目录。
+- [ ] 测试曲经 SAF 导入（设置 → 导入 → 曲包目录/压缩包），而非 `adb push` 到应用专属目录。
 - 若环境无 Waydroid/无法打包 APK，必须如实报告未验证/受阻，不得以 `build-kotlin` 或
   `clippy-android` 替代。

@@ -36,7 +36,7 @@ private val recordReads = Dispatchers.IO.limitedParallelism(2)
 /**The four difficulty bases share one 80-step clock. Their resting image is step zero. */
 @Composable
 internal fun CardBase(song: SongEntry, diff: String, family: String, dual: Boolean, origin: Long, w: Dp, h: Dp) {
-    val directory = LocalContext.current.filesDir.resolve("just_collection")
+    val directory = UserDataStorage.directory(LocalContext.current).resolve("just_collection")
     val slot = families.indexOf(family) + 1
     val imported = MenuMovies.cardMovies[slot]
     val complete by key(song.dir, diff, dual) {

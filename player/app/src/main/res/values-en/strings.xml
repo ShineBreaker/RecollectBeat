@@ -279,6 +279,10 @@
     <string name="settings_inventory_skin">Skin Files</string>
     <string name="settings_inventory_sfx">SFX Sets</string>
     <string name="settings_section_import_actions">Import Assets</string>
+    <string name="settings_section_data_access">Data Folder</string>
+    <string name="settings_data_access_hint">Browse and manage song packs, skins, and sound effects in the system file picker.</string>
+    <string name="settings_open_data_folder">Open Data Folder</string>
+    <string name="data_root_summary">Songs, skins, sounds, and debug files</string>
     <string name="settings_section_library_rules">Folders &amp; Sorting</string>
     <string name="settings_audio_offset_decrease_10">Decrease 10 ms</string>
     <string name="settings_audio_offset_increase_10">Increase 10 ms</string>

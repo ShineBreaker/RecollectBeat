@@ -1,6 +1,7 @@
 package io.recollectbeat.player
 
 import android.content.Context
+import android.provider.DocumentsContract
 import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -1559,6 +1560,18 @@ private fun LibraryTabContent(
             )
         }
     }
+    val dataFolderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) {
+        onLibraryChanged()
+        onClearBitmaps()
+    }
+    fun openDataFolder() {
+        dataFolderLauncher.launch(
+            DocumentsContract.buildRootUri(
+                context.packageName + ".data",
+                "recollectbeat_data",
+            ),
+        )
+    }
 
     // Inventory Dashboard Row (3 glass stat tiles)
     Row(
@@ -1656,6 +1669,26 @@ private fun LibraryTabContent(
             stringResource(R.string.import_overwrite_hint),
             style = MaterialTheme.typography.bodySmall.copy(fontFamily = GameSerif),
             color = GameTheme.InkMuted,
+        )
+    }
+
+    GameSectionCard(
+        title = stringResource(R.string.settings_section_data_access),
+        icon = Icons.Rounded.CreateNewFolder,
+    ) {
+        Text(
+            stringResource(R.string.settings_data_access_hint),
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = GameSerif),
+            color = GameTheme.InkMuted,
+        )
+        ImportTile(
+            icon = Icons.Rounded.CreateNewFolder,
+            label = stringResource(R.string.settings_open_data_folder),
+            running = false,
+            enabled = true,
+            accent = GameTheme.GoldBright,
+            onClick = ::openDataFolder,
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 

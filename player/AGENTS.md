@@ -119,11 +119,10 @@ Gradle 把仓库根 `assets/` 整体打进 APK assets（aapt ignore 掉皮肤构
 ## 屏幕结构（A2）
 
 `MainActivity` 用密封类 Screen 状态机（Select ↔ Play），不用 Navigation 库。`SelectScreen`：
-扫描应用私有目录 `files/songs/`（`context.filesDir/songs`）的曲包（`song.json` 目录，格式见
-docs/chart-format.md §2.6）。曲库、皮肤、打击音都用私有目录：HyperOS 3 对应用自己的
-`Android/data/<pkg>` 外部目录返回 EACCES，`getExternalFilesDir` 不可用（见 `SongLibrary.kt` 的
-`songsDir`）。
-曲库布局是固定一层文件夹：`files/songs/<分类>/<曲包>`；根目录下的曲包是「未分类」视图（没有
+扫描应用数据根的 `songs/`（Android 默认位于 `Android/data/<pkg>/files/songs`）曲包（`song.json` 目录，格式见
+docs/chart-format.md §2.6）。曲库、皮肤、打击音和调试导出都使用同一数据根。启动时会把旧的
+`context.filesDir` 内容迁移到该根，设置页和 SAF 文档根提供直接管理入口。
+曲库布局是固定一层文件夹：`songs/<分类>/<曲包>`；根目录下的曲包是「未分类」视图（没有
 物理文件夹），含 `song.json` 的目录优先算曲包而不是文件夹。扫描在根目录只看两层，损坏曲包
 跳过；`SongEntry` 带 `tags/bpm`（BPM 缺失时扫描从谱面头 4KB 惰性读出）。浏览元数据只有
 统一的 `tags`（世代名、种类名与自由标签同列），不再解析旧的 `version_name`/`genre`/`genre_id`。
@@ -144,7 +143,7 @@ Import 走 SAF：目录导入在所选树下 3 层内找曲包，zip 按 `song.j
 装载一致的 HUD 快照，并在收到第一份之前用不透明遮罩盖住 `SurfaceView`：渲染线程采用新会话之前，表面
 上仍是上一局的最后一帧（场地、暂停或结算）。
 
-进入曲库的唯一通道是设置 → 导入（SAF 选目录或 zip）；`adb push` 无法写入私有目录，调试构建（应用 ID
+进入曲库的唯一通道是设置 → 导入（SAF 选目录或 zip），设置页的「打开数据目录」可在 SAF 文档根中直接浏览；`adb push` 无法写入应用专属目录，调试构建（应用 ID
 `io.recollectbeat.player.debug`）可用 `adb shell run-as io.recollectbeat.player.debug` 读写，但 Waydroid 上
 `run-as` 的 `setegid` 被拒，只能走 SAF。
 
@@ -200,9 +199,8 @@ Import 走 SAF：目录导入在所选树下 3 层内找曲包，zip 按 `song.j
  判定上半对象）。HI-SPEED 锁定 1x。分数与量表合并进 player 0。
 - **调试模式**：设置里开「调试模式」后，游玩屏右上显示 `t/f/phase`、暂停键与 DUMP 键。DUMP 把
  会话场景快照（逐物件 index/位置/entry/target/final_slot/route_side、配置回声、渲染器诊断）写到
- 应用私有目录 `files/debug-dumps/`。拉取（调试构建）：`adb shell run-as io.recollectbeat.player.debug cat
- files/debug-dumps/dump-*.json`。**run-as 在 Waydroid 上不可用**（`setegid` 拒绝），应用私有目录对
- shell 用户不可读，Waydroid 上怎么取出快照尚未验证。
+ 数据根 `debug-dumps/`。快照可从设置页打开的 SAF 数据根读取。调试构建仍可用 `run-as`，但
+ Waydroid 上该命令可能因 `setegid` 被拒，优先使用 SAF。
 - **宿主对比**：`rbviewer-scenediff <dump.json> --chart <谱面.json>`（`cargo build -p rbviewer-core
  --bin rbviewer-scenediff`）按快照里的 seed/player_side/hi_speed/mode 在宿主重放到同一谱面时间，
  逐物件比对位置与路由。核心定步长确定：同输入必然同场景，`scene-match` 表示双端一致、剩余差异
@@ -254,8 +252,8 @@ adb logcat -s RecollectBeat # 看到 "presenter ready: Vulkan / … on WxH" 即�
 
 ## Waydroid 上的测试曲
 
-游玩屏从私有目录 `files/songs/<曲包>` 读取（A1/A2 之前用过 `getExternalFilesDir(null)/test/`，已移除）。
-部署测试曲：设置 → 导入 → 曲包（目录）或曲包（压缩包），任选 SAF 来源；`adb push` 写不进私有目录。
+游玩屏从数据根 `songs/<曲包>` 读取（默认对应 `getExternalFilesDir(null)/songs`）。
+部署测试曲：设置 → 导入 → 曲包（目录）或曲包（压缩包），任选 SAF 来源；`adb push` 不能直接写入应用专属目录。
 
 ## 目录
 

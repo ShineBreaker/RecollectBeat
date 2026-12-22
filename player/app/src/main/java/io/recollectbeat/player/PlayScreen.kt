@@ -415,7 +415,7 @@ fun PlayScreen(
                     difficulty,
                     if (settings.dualPlay) DUAL_PLAYER_SIDE else settings.playColor.chartSide(),
                     if (settings.dualPlay) 1.0f else settings.hiSpeed,
-                    context.filesDir.resolve("just_collection").path,
+                    UserDataStorage.directory(context).resolve("just_collection").path,
                     settings.justCollection,
                     settings.gaugeRule.nativeName,
                     settings.showOpponent,
@@ -1972,9 +1972,9 @@ private fun DebugOverlay(
                                 if (json == null) {
                                     UiText.Res(R.string.debug_snapshot_unavailable)
                                 } else {
-                                    // Private dir: the app-specific external dir is unwritable on
-                                    // HyperOS 3. Pull the file with `adb shell run-as` (debug builds).
-                                    val dir = java.io.File(context.filesDir, "debug-dumps").apply { mkdirs() }
+                                    // The dump is in the data root and can be read from the SAF entry.
+                                    val dir = java.io.File(UserDataStorage.directory(context), "debug-dumps")
+                                        .apply { mkdirs() }
                                     val file = java.io.File(dir, "dump-${System.currentTimeMillis()}.json")
                                     file.writeText(json)
                                     UiText.Raw(file.name)

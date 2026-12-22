@@ -69,15 +69,8 @@ data class SongEntry(
         if (requested != null && charts.containsKey(requested)) requested else preferredDiff()
 }
 
-/**
- * Root of the imported library; songs live in per-song subdirectories.
- *
- * Private storage on purpose: HyperOS 3 (Android 16) rejects an app writing its own
- * app-specific external dir (`Android/data/<pkg>`) with EACCES, so `getExternalFilesDir()`
- * is unusable there. The private dir works on every device; SAF import below is the only
- * sanctioned way in, which also matches how the arcade data is distributed.
- */
-fun songsDir(context: Context): File = File(context.filesDir, "songs")
+/** Root of the imported library; songs live in per-song subdirectories. */
+fun songsDir(context: Context): File = File(UserDataStorage.directory(context), "songs")
 
 /** Folder shown for packages that live directly under the library root (no physical folder). */
 const val UNCLASSIFIED_FOLDER = "未分类"
@@ -168,7 +161,7 @@ fun resolveImportFolder(target: ImportTarget, lite: ManifestLite): String? =
     }
 
 /** Skin root: `atlas.json`/`atlas.png` plus `ui/<name>.png`, imported through SAF. */
-fun skinDir(context: Context): File = File(context.filesDir, "skin")
+fun skinDir(context: Context): File = File(UserDataStorage.directory(context), "skin")
 
 private fun JSONObject.stringMap(key: String): Map<String, String> {
     val obj = optJSONObject(key) ?: return emptyMap()
