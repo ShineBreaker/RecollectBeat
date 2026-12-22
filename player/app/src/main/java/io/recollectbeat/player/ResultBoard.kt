@@ -100,7 +100,7 @@ internal fun ResultBoard(
         val currentReport = report ?: return@LaunchedEffect
         val result = runCatching {
             withContext(Dispatchers.IO) {
-                val store = RunStore(context.filesDir, entry.id, song.difficulty)
+                val store = RunStore(context.filesDir, entry.dir.absolutePath, song.difficulty)
                 store.append(state.resultStartNs, currentReport)
                 store.read(currentReport.chartHash)
             }
@@ -579,8 +579,8 @@ internal fun ResultAnalysisDialog(
         subtitle = "$title · $difficulty",
         actions = {
             if (report != null) {
-                GameGlassButton("PNG", { share(report, true) }, Modifier.weight(1f), enabled = !sharing)
-                GameGlassButton("JSON", { share(report, false) }, Modifier.weight(1f), enabled = !sharing)
+                GameGlassButton(stringResource(R.string.analysis_share_png), { share(report, true) }, Modifier.weight(1f), enabled = !sharing)
+                GameGlassButton(stringResource(R.string.analysis_share_json), { share(report, false) }, Modifier.weight(1f), enabled = !sharing)
             }
             GameGlassButton(stringResource(R.string.common_close), onDismiss, tone = GlassTone.Sapphire)
         },
@@ -632,7 +632,8 @@ internal fun ResultAnalysisDialog(
                 AnalysisSectionTitle(stringResource(R.string.analysis_distribution))
                 ReportCounterBars(report.counters)
                 AnalysisSectionTitle(stringResource(R.string.analysis_timing))
-                ReportTimingBars(report.buckets)
+                if (report.timingSamples > 0) ReportTimingBars(report.buckets)
+                else Text(stringResource(R.string.analysis_timing_none), color = GameTheme.InkMuted)
                 if (report.timingSamples > 0) {
                     Canvas(Modifier.fillMaxWidth().height(8.dp)) {
                         val unit = size.width / report.timingSamples
@@ -729,7 +730,7 @@ private fun AnalysisSectionTitle(label: String) {
     OrnamentDivider()
 }
 
-private fun chartAxisLabel(axis: String) = when (axis) {
+internal fun chartAxisLabel(axis: String) = when (axis) {
     "volume" -> R.string.analysis_axis_volume
     "peak" -> R.string.analysis_axis_peak
     "chord" -> R.string.analysis_axis_chord
@@ -740,12 +741,13 @@ private fun chartAxisLabel(axis: String) = when (axis) {
     else -> R.string.analysis_axis_visual
 }
 
-private fun chartTagLabel(tag: String) = when (tag) {
+internal fun chartTagLabel(tag: String) = when (tag) {
     "peak_density" -> R.string.analysis_tag_peak
     "same_side_stream" -> R.string.analysis_tag_stream
     "dense_chords" -> R.string.analysis_tag_chords
     "long_segments" -> R.string.analysis_tag_long
     "bpm_changes" -> R.string.analysis_tag_bpm
+    "top_majority" -> R.string.analysis_top_majority
     else -> R.string.analysis_tag_unknown
 }
 
@@ -813,17 +815,21 @@ private fun ReportLossTimeline(report: RunReport, selected: Int?, onSelect: (Int
 }
 
 @Composable
-private fun ReportHistoryLine(history: List<SavedRun>) {
+internal fun ReportHistoryLine(history: List<SavedRun>, score: Boolean = false) {
     val oldestFirst = history.take(12).reversed()
-    val low = oldestFirst.minOf { it.achievement }.toFloat()
-    val high = oldestFirst.maxOf { it.achievement }.toFloat().coerceAtLeast(low + 1f)
+    fun value(run: SavedRun) = if (score) run.score else run.achievement
+    val low = oldestFirst.minOf(::value).toFloat()
+    val high = oldestFirst.maxOf(::value).toFloat().coerceAtLeast(low + 1f)
     Canvas(Modifier.fillMaxWidth().height(62.dp)) {
         val lastIndex = (oldestFirst.size - 1).coerceAtLeast(1)
         val points = oldestFirst.mapIndexed { index, run ->
-            Offset(size.width * index / lastIndex, size.height - size.height * (run.achievement - low) / (high - low))
+            Offset(size.width * index / lastIndex, size.height - size.height * (value(run) - low) / (high - low))
         }
         points.zipWithNext().forEach { (a, b) -> drawLine(GameTheme.GoldBright, a, b, 2.dp.toPx()) }
-        points.forEach { drawCircle(Color(0xFF70D6A4), 3.dp.toPx(), it) }
+        points.forEachIndexed { index, point ->
+            val best = value(oldestFirst[index]) == history.maxOf(::value)
+            drawCircle(if (best) GameTheme.GoldBright else Color(0xFF70D6A4), (if (best) 5.dp else 3.dp).toPx(), point)
+        }
     }
 }
 

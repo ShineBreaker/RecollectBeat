@@ -7,8 +7,8 @@ import java.io.File
 internal data class SavedRun(val savedAt: Long, val chartHash: String, val score: Int, val achievement: Int, val rank: String, val report: RunReport)
 internal data class RunHistory(val matching: List<SavedRun>, val changedChartRuns: Int)
 
-internal class RunStore(root: File, songId: String, difficulty: String) {
-    private val folder = File(root, "runs/" + UUID.nameUUIDFromBytes(songId.toByteArray()))
+internal class RunStore(root: File, songKey: String, difficulty: String) {
+    private val folder = File(root, "runs/" + UUID.nameUUIDFromBytes(songKey.toByteArray()))
     private val file = File(folder, UUID.nameUUIDFromBytes(difficulty.toByteArray()).toString() + ".jsonl")
 
     private fun rows(): List<JSONObject> = if (!file.isFile) emptyList() else file.useLines { lines ->
@@ -37,6 +37,9 @@ internal class RunStore(root: File, songId: String, difficulty: String) {
         }
         check(temp.renameTo(file)) { "cannot replace run history" }
     }
+
+    fun best(chartHash: String): Int? = rows().asSequence().filter { it.optString("chartHash") == chartHash }
+        .maxOfOrNull { it.optInt("achievementBasisPoints") }
 
     fun read(chartHash: String): RunHistory {
         val (matching, other) = rows().partition { it.optString("chartHash") == chartHash }

@@ -354,4 +354,19 @@
     <string name="analysis_share_json">Share JSON</string>
     <string name="analysis_share_title">Share RecollectBeat run</string>
     <string name="analysis_history_delta">This run vs best: score %1$d · rate %2$s%%</string>
+    <string name="analysis_charts">Chart analysis</string>
+    <string name="analysis_runs">Play history</string>
+    <string name="analysis_top_majority">Mostly TOP</string>
+    <string name="analysis_study">Practice</string>
+    <string name="analysis_raw">Under 4 charts: raw values only</string>
+    <string name="analysis_corpus">%1$d charts · independent percentiles, not ratings</string>
+    <string name="analysis_player">Profile · weighted best AR across %1$d charts</string>
+    <string name="analysis_minimum">Play 4 distinct charts manually for your profile</string>
+    <string name="analysis_compare">Compare</string>
+    <string name="analysis_by_date">Recent</string>
+    <string name="analysis_by_rate">Best AR</string>
+    <string name="analysis_by_score">Best score</string>
+    <string name="analysis_skip">Skipped %1$d unreadable charts</string>
+    <string name="analysis_share_png">Share PNG</string>
+    <string name="analysis_timing_none">No valid manual timing samples</string>
 </resources>

@@ -56,7 +56,7 @@
 | 4 | 顶条放等级、曲名与难度；两方分数居中，场地直接给判定反馈 | 元数据分置侧栏，右侧两条 JR 槽，另可见 CLEAR ZONE 横条 | 沿用当前 HUD 和触区，不在物件路径叠图；不能据静帧推断槽位随屏幕变化的算法 |
 | 5 | 暗场上两层卡：上层 CLEAR、胜负、分数与增量、AR、评级；下层 YOU 和 RIVAL 夹着项目名，两点页标，分享与选曲独立 | 加高的下层在对照表后再列过去成绩、最佳分／AR、差值和评级 | 结算原动效和重试／返回不变；底部「详细成绩」打开总览、判定、分段。总览用对齐双列，保留本作 KEEP，隐藏对手时不补零。历史最佳分和最佳 AR 分开比较，不把缺记录当零分 |
 
-扩展部分不是 RB plus 原有功能：[osu! 判定误差](https://osu.ppy.sh/wiki/en/Gameplay/Accuracy) 的误差分布改为触屏可读的柱与数值；[IIDX Notes Radar](https://p.eagate.573.jp/game/2dx/27/howto/new/notes.html) 将谱面和个人分开；[McMai](https://mcmai.moev.cc/commands/analysis.html) 把同曲多难度放一起，库内分位不相加。这里按本作物件、谱面侧和 TOP 统计；分段按到达时间，不把总谱密度当本地玩家失分。静态图和个人曲线共用轴名但区分样本。只参考交互与信息层级，不内置第三方素材或联网服务。
+RB plus 版本记录还确认播放清单、随机选曲、等级排序、搜索、时机调整，以及竖直物件、滑动物件与 SPECIAL 支持。本项目已有本地曲包、搜索/筛选、等级排序、音频偏移、直落 Mod、AutoPlay、SPECIAL 谱型和双人模式；这些是与 RB plus 功能域相近的本作实现，未声称复制对方规则。联网榜、复现式 GHOST、RB plus 完整模式规则尚未实现或验证，不能由「竖直物件」条目推断官方整谱直落。扩展部分不是 RB plus 原有功能：[osu! 判定误差](https://osu.ppy.sh/wiki/en/Gameplay/Accuracy) 的误差分布改为触屏可读的柱与数值；[IIDX Notes Radar](https://p.eagate.573.jp/game/2dx/27/howto/new/notes.html) 将谱面和个人分开；[McMai](https://mcmai.moev.cc/commands/analysis.html) 把同曲多难度放一起，库内分位不相加。这里按本作物件、谱面侧和 TOP 统计；分段按到达时间，不把总谱密度当本地玩家失分。静态图和个人曲线共用轴名但区分样本。只参考交互与信息层级，不内置第三方素材或联网服务。
 
 ## 二、实施规格
 

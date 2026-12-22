@@ -351,4 +351,19 @@
     <string name="analysis_share_json">分享 JSON</string>
     <string name="analysis_share_title">分享 RecollectBeat 成绩</string>
     <string name="analysis_history_delta">本局相对最佳：分数 %1$d · 达成率 %2$s%%</string>
+    <string name="analysis_charts">谱面分析</string>
+    <string name="analysis_runs">历史成绩</string>
+    <string name="analysis_top_majority">TOP 主导</string>
+    <string name="analysis_study">练习推荐</string>
+    <string name="analysis_raw">曲库不足 4 谱，仅显示原始值</string>
+    <string name="analysis_corpus">本库 %1$d 谱 · 各轴独立分位，非定数</string>
+    <string name="analysis_player">个人倾向 · 各轴加权最佳 AR（%1$d 谱）</string>
+    <string name="analysis_minimum">手动游玩至少 4 谱后显示个人倾向</string>
+    <string name="analysis_compare">对比难度</string>
+    <string name="analysis_by_date">最近</string>
+    <string name="analysis_by_rate">按达成率</string>
+    <string name="analysis_by_score">按分数</string>
+    <string name="analysis_skip">已跳过 %1$d 张无法读取的谱面</string>
+    <string name="analysis_share_png">分享 PNG</string>
+    <string name="analysis_timing_none">无有效手动偏差样本</string>
 </resources>

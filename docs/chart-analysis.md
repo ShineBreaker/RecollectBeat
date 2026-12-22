@@ -1,8 +1,10 @@
 # 谱面原始特征
 
-Web wasm 的 Viewer 分析接口输出单谱原始特征，以及可选 normalized 分位。曲库每轴至少四个有效谱面时，使用含当前谱面的曲库样本按中间秩百分位，平手取中位名次；上下界映射到 0/100。没有样本或少于四谱时不输出分位。分位只用于各轴独立相对位置，不相加、不等于整体定数；Android 结算面板显示 Rust 原始特征与标签，不伪造曲库分位。Viewer 分析在用户点击后才读取当前可访问曲库谱面，不阻塞播放渲染。
+选曲「谱面分析」与 Web 共用 Rust。命令行运行 `cargo run -p rbtools -- analyze <chart.json>` 输出原始特征。分析上限为 24 小时。曲库至少 4 张有效谱才显示分位，各轴以中间秩（平手取平均名次）投影至 0–100；分位不可相加，也不是难度定数。雷达旁保留原始值，TOP 过半标记为 TOP 主导，时间线标出最早的峰值窗口和 BPM 事件。
 
-`rbchart::analysis::analyze_chart` 为一个已校验的社区谱面生成确定性的结构测量。它不使用成绩、玩家历史、外部曲库，也不伪装成官方定数。schema 为 `1`；公式变化时递增 `algorithmVersion`，缓存方应把它与谱面内容版本一起保存。时间使用谱面毫秒；计数单位是原谱面 note，不展开长条节拍、反射结果或模拟事件。
+个人倾向另需至少 4 谱的本地手动记录。按当前版本逐谱取最佳 AR，各轴以该谱该轴分位 + 1 加权，输出加权平均 AR 百分数，不代替技能分。若各轴不全同，取最低轴，推荐在该轴分位 ≥ 50 且尚未满 AR 的已玩谱中分位 × 距满 AR 差值最大的一张。不是基于群体数据拟合的难度。
+
+Web 每批最多读取 8 谱并缓存最多 512 份；目录/来源变化会清空缓存。Android 在 `Dispatchers.IO` 上分批读 24 谱。两端都在任务结束前校验上下文/关闭标记，过期请求不覆写新曲。`rbchart::analysis::analyze_chart` 为一个已校验的社区谱面生成确定性的结构测量。它不使用成绩、玩家历史、外部曲库，也不伪装成官方定数。schema 为 `1`；公式变化时递增 `algorithmVersion`，缓存方应把它与谱面内容版本一起保存。时间使用谱面毫秒；计数单位是原谱面 note，不展开长条节拍、反射结果或模拟事件。
 
 | 轴 | 原始口径 |
 |---|---|
@@ -17,6 +19,6 @@ Web wasm 的 Viewer 分析接口输出单谱原始特征，以及可选 normaliz
 
 `timeline` 按 1 秒桶计数，分类为 Tap/Long/Slide/SwitchLong；`maxConcurrent` 采用与 `visualLoad` 相同的包含端点定义，`nps` 为桶计数除以桶秒数。为容纳恰好落在歌曲长度边界的对象，会保留其起始时间所在的完整 1 秒末桶；因此最后一桶的 `endMs` 允许大于 `lengthMs`。负到达时间归入首桶。空谱也返回有限的零特征。
 
-结构标签只报告这些固定首版阈值：`peak_density` (4 秒峰值密度 >= 8 NPS)、`same_side_stream` (相邻同侧比例 >= 0.5)、`dense_chords` (同刻 note 占比 >= 0.25)、`long_segments` (Long/SwitchLong 占比 >= 0.25)、`bpm_changes` (至少一次 BPM change)。标签不表示难度等级。
+结构标签只报告这些固定首版阈值：`top_majority` (TOP 占比 > 50%)、`peak_density` (4 秒峰值密度 >= 8 NPS)、`same_side_stream` (相邻同侧比例 >= 0.5)、`dense_chords` (同刻 note 占比 >= 0.25)、`long_segments` (Long/SwitchLong 占比 >= 0.25)、`bpm_changes` (至少一次 BPM change)。标签不表示难度等级。
 
 单测以手工谱面覆盖空谱、同刻容差、类型轴、BPM change 与终点桶边界；对外稳定使用排序后的 axes 键值与 timeline，不依赖哈希映射插入顺序。

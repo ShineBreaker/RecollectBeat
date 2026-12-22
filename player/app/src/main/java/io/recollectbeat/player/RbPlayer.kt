@@ -105,6 +105,7 @@ object RbPlayer {
 
     /** Latest HUD snapshot; cheap enough to poll every frame. */
     external fun nativeState(): String?
+    external fun nativeAnalysis(input: String, mode: Int): String
     external fun nativeRunReport(session: Long, startedNs: Long): String?
 
     /** Full debug snapshot (scene + renderer diagnostics); blocks up to two seconds. */

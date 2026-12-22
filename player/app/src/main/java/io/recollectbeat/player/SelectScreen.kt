@@ -691,6 +691,7 @@ fun SelectScreen(
     // Long-press card menu: the song the menu is for, plus the dialogs it opens.
     var menuSong by remember { mutableStateOf<SongEntry?>(null) }
     var newFolderTarget by remember { mutableStateOf<SongEntry?>(null) }
+    var analysisTab by remember { mutableStateOf<Int?>(null) }
     var scoresSong by remember { mutableStateOf<SongEntry?>(null) }
     var confirmClearSong by remember { mutableStateOf<SongEntry?>(null) }
     var confirmDeleteSong by remember { mutableStateOf<SongEntry?>(null) }
@@ -1160,6 +1161,12 @@ fun SelectScreen(
                         }
                     },
                 )
+                if (browseSong != null && activeDiff in browseSong.charts) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        GameGlassButton(stringResource(R.string.analysis_charts), { analysisTab = 0 }, Modifier.weight(1f), height = 38.dp)
+                        GameGlassButton(stringResource(R.string.analysis_runs), { analysisTab = 1 }, Modifier.weight(1f), tone = GlassTone.Sapphire, height = 38.dp)
+                    }
+                }
                 libraryError?.let { error ->
                     Text(
                         error.resolve(context),
@@ -1330,6 +1337,17 @@ fun SelectScreen(
         )
     }
 
+    analysisTab?.let { tab ->
+        if (browseSong != null) LibraryAnalysis(all, browseSong, activeDiff, tab,
+            onDismiss = { analysisTab = null },
+            onPractice = { song, diff ->
+                state.browsePath = song.dir.absolutePath
+                onSettings(settings.copy(currentDifficulty = diff))
+                analysisTab = null
+            },
+        )
+    }
+
     scoresSong?.let { song ->
         SongScoresModal(
             song = song,
@@ -1342,6 +1360,7 @@ fun SelectScreen(
             songTitle = song.title,
             onConfirm = {
                 Records.clearSong(context, song.id)
+                scope.launch(Dispatchers.IO) { DIFFS.forEach { RunStore(context.filesDir, song.dir.absolutePath, it).clear() } }
                 recordsVersion++
                 confirmClearSong = null
                 sfx?.play("confirm")

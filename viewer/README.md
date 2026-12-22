@@ -26,6 +26,13 @@
 - 播放条：重播、播放/暂停、停止、A–B 循环、精确拖动 seek、0.25–2× 调速，以及按对象到达时刻
  计算的密度时间轴（已播放部分高亮）。
 
+### 谱面与成绩分析
+
+- 选曲详情的「分析」按需分批读取曲库谱面，经同一份 wasm 分析接口计算原始八轴及库内分位；同曲最多四档可选择叠加。原始轴值、谱面标签和按物件种类着色的时间线始终保留；分位只描述各轴在当前可访问曲库的位置，不是官方或整体定数。
+- 更换曲库来源或清单时使前端结构缓存失效；分析工作每批最多 8 张，并可按关闭弹窗或切换曲目取消旧 UI 更新。数据库无法使用时仅跳过历史/玩家样本，不影响读取原始谱面。
+- Web 结算报告在 Game 手动游玩自然到尾时生成；AutoPlay 和对手不保存到本机 IndexedDB。历史按谱面路径与 chartHash 分开，最近 200 局内保留该谱面最高分与最高达成率的独立记录，可回看报告 JSON 并由失误时间线 seek。
+- 分位样本不足时保留原始数值，不画伪分位。玩家雷达仅由至少四张有效谱面的手动最高成绩生成；AutoPlay 与对手报告不入个人历史。
+
 复用边界见 [docs/reuse.md](docs/reuse.md)。
 
 ## 快速开始
@@ -194,6 +201,7 @@ node tests/audio.mjs
 node tests/skin.mjs
 node tests/viewer.mjs
 node tests/timeline.mjs
+node tests/analysis.mjs
 node tests/options.mjs
 node tests/url.mjs
 node tests/loop.mjs
@@ -231,6 +239,7 @@ node tests/browser.mjs
 - `tests/skin.mjs` 使用注入式 fetch 验证 atlas/UI 资源读取、缓存策略和 `/skin` URL 边界；
 - `tests/viewer.mjs` 使用 fake wasm binding 验证 JSON 快照解析、可选导出回退和生成绑定边界；
 - `tests/timeline.mjs` 验证谱面密度回退、时间与像素换算、预卷和末端 bin 边界；
+- `tests/analysis.mjs` 验证曲库更换时缓存失效、单谱缓存复用、本地历史上限和 PB 保留，以及 AutoPlay/对手记录豁免；
 - `tests/options.mjs` 验证播放选项的种子解析、模式回退、HI-SPEED 转换和快照回填；
 - `tests/url.mjs` 验证 viewer 深链查询参数与歌曲历史 URL 的稳定契约；
 - `tests/loop.mjs` 验证 A–B 循环的设置、重设、清除和边界归一规则；

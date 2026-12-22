@@ -408,6 +408,10 @@ impl Viewer {
             .map_err(js_error)
     }
 
+    pub fn profile_json(&self, rows: &str) -> Result<String, JsValue> {
+        rbviewer_core::analysis::profile_json(rows).map_err(js_error)
+    }
+
     pub fn analyze_chart_json(&self, text: &str, corpus_json: &str) -> Result<String, JsValue> {
         rbviewer_core::analysis::analyze_chart_json(text, corpus_json).map_err(js_error)
     }

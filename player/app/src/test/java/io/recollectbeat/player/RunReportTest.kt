@@ -28,6 +28,9 @@ class RunReportTest {
         store.append(1, report)
         store.append(2, report.copy(autoplay = true))
         store.append(3, report)
+        val duplicateIdPackage = RunStore(directory.root, "folder/other/same-id", "h")
+        duplicateIdPackage.append(1, report)
+        assertEquals(1, duplicateIdPackage.read(report.chartHash).matching.size)
         directory.root.walk().first { it.extension == "jsonl" }.appendText("broken\n")
         val reopened = RunStore(directory.root, "song", "h")
         assertEquals(2, reopened.read(report.chartHash).matching.size)
@@ -35,6 +38,23 @@ class RunReportTest {
         assertEquals(0, reopened.read("different").matching.size)
         reopened.clear()
         assertEquals(0, store.read(report.chartHash).matching.size)
+    }
+
+    @Test
+    fun historyKeepsRecentRunsAndTheTwoIndependentPersonalBests() {
+        val chart = RunReport.parse("""{"schemaVersion":2,"chartAnalysis":{"axes":{"volume":1},"tags":[]},"score":921,"achievementBasisPoints":8765,"rank":"AA","playerSide":0,"clear":true,"chartHash":"same","difficulty":"h","autoplay":false,"counters":{"just":0,"great":0,"good":0,"keep":0,"miss":0},"timingBuckets":[0,0,0,0,0,0,0,0],"byNoteKind":[],"bySide":[],"byPosition":[],"sections":[],"lossBySection":[],"losses":[],"timing":{"samples":0,"mean_ms":0,"median_ms":0,"early":0,"on_time":0,"late":0}}""")!!
+        val store = RunStore(directory.root, "song", "h")
+        repeat(205) { index ->
+            val score = if (index == 0) 9999 else index
+            val achievement = if (index == 1) 10000 else 8000 + index
+            val payload = chart.payload.replace("\"score\":921", "\"score\":" + score)
+                .replace("\"achievementBasisPoints\":8765", "\"achievementBasisPoints\":" + achievement)
+            store.append(index.toLong(), chart.copy(score = score, achievement = achievement, payload = payload))
+        }
+        val runs = store.read("same").matching
+        assertEquals(202, runs.size)
+        assertEquals(9999, runs.maxOf(SavedRun::score))
+        assertEquals(10000, runs.maxOf(SavedRun::achievement))
     }
 
     @Test

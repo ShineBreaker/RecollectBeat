@@ -110,12 +110,13 @@ for (const [owner, expressions] of Object.entries(ownedByModules)) {
 
 assert.equal(main.includes('state.viewer.eventsPacked('), true, 'judgement polling uses the packed path');
 assert.equal(main.includes('audio.playEvents('), true, 'judgement polling batches SFX');
+assert.equal(main.includes("$('analyzeChart').addEventListener"), false, 'analysis click handling belongs to analysis.mjs');
 
 for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs', 'options.mjs', 'url.mjs', 'loop.mjs', 'transport.mjs', 'keyboard.mjs', 'files.mjs', 'i18n.mjs']) {
   assert.equal(read(module).includes('document'), false, `${module} must remain DOM-free`);
 }
 
-for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs', 'options.mjs', 'url.mjs', 'loop.mjs', 'transport.mjs', 'detail.mjs', 'cards.mjs', 'keyboard.mjs', 'timeline-view.mjs', 'library-view.mjs', 'audio-view.mjs', 'timing-view.mjs', 'options-view.mjs', 'layout-view.mjs', 'file-input-view.mjs', 'playback-view.mjs', 'skin-view.mjs', 'playback-controls-view.mjs', 'visual-settings-view.mjs', 'i18n.mjs', 'i18n-view.mjs']) {
+for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs', 'analysis.mjs', 'options.mjs', 'url.mjs', 'loop.mjs', 'transport.mjs', 'detail.mjs', 'cards.mjs', 'keyboard.mjs', 'timeline-view.mjs', 'library-view.mjs', 'audio-view.mjs', 'timing-view.mjs', 'options-view.mjs', 'layout-view.mjs', 'file-input-view.mjs', 'playback-view.mjs', 'skin-view.mjs', 'playback-controls-view.mjs', 'visual-settings-view.mjs', 'i18n.mjs', 'i18n-view.mjs']) {
   assert.equal(main.includes(`from './${module}'`), true, `main.js must import ${module}`);
 }
 

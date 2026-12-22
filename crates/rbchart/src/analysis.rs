@@ -34,12 +34,16 @@ pub struct ChartFeatures {
     pub algorithm_version: &'static str,
     pub length_ms: u32,
     pub note_count: usize,
+    pub top_count: usize,
+    pub side_counts: [usize; 2],
+    pub peak_start_ms: i32,
+    pub bpm_changes_ms: Vec<i32>,
     pub axes: BTreeMap<String, f64>,
     pub timeline: Vec<AnalysisBucket>,
     pub tags: Vec<String>,
 }
 
-pub const ALGORITHM_VERSION: &str = "chart-analysis-1";
+pub const ALGORITHM_VERSION: &str = "chart-analysis-2";
 
 /// Analyze one validated chart using the same derived note semantics as the runtime.
 pub fn analyze_chart(chart: &Chart) -> Result<ChartFeatures, String> {
@@ -52,7 +56,14 @@ pub fn analyze_chart(chart: &Chart) -> Result<ChartFeatures, String> {
             .max()
             .unwrap_or(0),
     );
-    let seconds = f64::from(length_ms.max(1)) / 1_000.0;
+    if length_ms > 86_400_000 {
+        return Err("chart exceeds the 24-hour analysis window".to_owned());
+    }
+    let seconds = if length_ms == 0 {
+        1.0
+    } else {
+        f64::from(length_ms) / 1_000.0
+    };
     let count = notes.len();
 
     let chord_groups = chord_groups(&notes);
@@ -61,7 +72,7 @@ pub fn analyze_chart(chart: &Chart) -> Result<ChartFeatures, String> {
         .filter(|group| group.len() >= 2)
         .map(Vec::len)
         .sum();
-    let peak = peak_density(&notes);
+    let (peak, peak_start_ms) = peak_density(&notes);
     let same_side_ratio = same_side_ratio(&notes);
     let long_count = notes.iter().filter(|note| note.kind == Kind::Long).count();
     let switch_count = notes
@@ -74,7 +85,16 @@ pub fn analyze_chart(chart: &Chart) -> Result<ChartFeatures, String> {
         .iter()
         .filter(|change| change.is_bpm_change())
         .count();
-    let visual_load = visual_load(&notes);
+    let timeline = timeline(&notes, length_ms);
+    let visual_load = f64::from(
+        timeline
+            .iter()
+            .map(|bin| bin.max_concurrent)
+            .max()
+            .unwrap_or_default(),
+    );
+    let top_count = notes.iter().filter(|note| note.top).count();
+    let blue = notes.iter().filter(|note| note.side.index() == 1).count();
 
     let mut axes = BTreeMap::new();
     axes.insert("volume".to_owned(), count as f64 / seconds);
@@ -117,13 +137,25 @@ pub fn analyze_chart(chart: &Chart) -> Result<ChartFeatures, String> {
         tags.push("bpm_changes".to_owned());
     }
 
+    if top_count > count / 2 {
+        tags.push("top_majority".to_owned());
+    }
     Ok(ChartFeatures {
+        top_count,
+        side_counts: [count - blue, blue],
+        peak_start_ms,
+        bpm_changes_ms: chart
+            .bpmchanges
+            .iter()
+            .filter(|change| change.is_bpm_change())
+            .map(|change| change.time)
+            .collect(),
         schema_version: 1,
         algorithm_version: ALGORITHM_VERSION,
         length_ms,
         note_count: count,
         axes,
-        timeline: timeline(&notes, length_ms),
+        timeline,
         tags,
     })
 }
@@ -167,7 +199,7 @@ fn chord_groups(notes: &[NoteView]) -> Vec<Vec<&NoteView>> {
     let mut groups: Vec<Vec<&NoteView>> = Vec::new();
     for note in notes {
         if let Some(group) = groups.last_mut() {
-            if note.arrival_ms - group[0].arrival_ms <= CHORD_TOLERANCE_MS {
+            if note.arrival_ms.saturating_sub(group[0].arrival_ms) <= CHORD_TOLERANCE_MS {
                 group.push(note);
                 continue;
             }
@@ -177,17 +209,21 @@ fn chord_groups(notes: &[NoteView]) -> Vec<Vec<&NoteView>> {
     groups
 }
 
-fn peak_density(notes: &[NoteView]) -> f64 {
-    let mut peak: f64 = 0.0;
+fn peak_density(notes: &[NoteView]) -> (f64, i32) {
+    let (mut end, mut peak, mut start) = (0, 0, 0);
     for (index, note) in notes.iter().enumerate() {
-        let end = note.arrival_ms + PEAK_WINDOW_MS;
-        let count = notes[index..]
-            .iter()
-            .take_while(|next| next.arrival_ms < end)
-            .count();
-        peak = peak.max(count as f64 / (f64::from(PEAK_WINDOW_MS) / 1_000.0));
+        while end < notes.len()
+            && i64::from(notes[end].arrival_ms) - i64::from(note.arrival_ms)
+                < i64::from(PEAK_WINDOW_MS)
+        {
+            end += 1;
+        }
+        if end - index > peak {
+            peak = end - index;
+            start = note.arrival_ms;
+        }
     }
-    peak
+    (peak as f64 / (f64::from(PEAK_WINDOW_MS) / 1_000.0), start)
 }
 
 fn same_side_ratio(notes: &[NoteView]) -> f64 {
@@ -227,23 +263,6 @@ fn slot(note: &NoteView) -> Option<i32> {
     }
 }
 
-fn visual_load(notes: &[NoteView]) -> f64 {
-    if notes.is_empty() {
-        return 0.0;
-    }
-    let mut max_active = 0usize;
-    for note in notes {
-        let active = notes
-            .iter()
-            .filter(|other| {
-                other.start_ms <= note.arrival_ms && note.arrival_ms <= other.arrival_ms
-            })
-            .count();
-        max_active = max_active.max(active);
-    }
-    max_active as f64
-}
-
 fn timeline(notes: &[NoteView], length_ms: u32) -> Vec<AnalysisBucket> {
     let bins = (length_ms as i32 / TIMELINE_BIN_MS).saturating_add(1) as usize;
     let mut buckets = (0..bins)
@@ -259,7 +278,16 @@ fn timeline(notes: &[NoteView], length_ms: u32) -> Vec<AnalysisBucket> {
             max_concurrent: 0,
         })
         .collect::<Vec<_>>();
+    let mut starts: Vec<_> = notes.iter().map(|note| note.start_ms).collect();
+    starts.sort_unstable();
+    let (mut entered, mut finished) = (0, 0);
     for note in notes {
+        while entered < starts.len() && starts[entered] <= note.arrival_ms {
+            entered += 1;
+        }
+        while finished < notes.len() && notes[finished].arrival_ms < note.arrival_ms {
+            finished += 1;
+        }
         let index = (note.arrival_ms.max(0) / TIMELINE_BIN_MS) as usize;
         let Some(bucket) = buckets.get_mut(index) else {
             continue;
@@ -271,14 +299,9 @@ fn timeline(notes: &[NoteView], length_ms: u32) -> Vec<AnalysisBucket> {
             Kind::Slide => bucket.slide += 1,
             Kind::SwitchLong => bucket.switch_long += 1,
         }
-        bucket.max_concurrent = bucket.max_concurrent.max(
-            notes
-                .iter()
-                .filter(|other| {
-                    other.start_ms <= note.arrival_ms && note.arrival_ms <= other.arrival_ms
-                })
-                .count() as u32,
-        );
+        bucket.max_concurrent = bucket
+            .max_concurrent
+            .max(entered.saturating_sub(finished) as u32);
     }
     for bucket in &mut buckets {
         let seconds = f64::from((bucket.end_ms - bucket.start_ms).max(1)) / 1_000.0;
@@ -360,6 +383,7 @@ mod tests {
         assert_eq!(features.axes["longSwitch"], 0.5);
         assert_eq!(features.axes["chord"], 0.5);
         assert_eq!(features.axes["rhythmChanges"], 1.0);
+        assert_eq!(features.peak_start_ms, 0);
         assert_eq!(features.timeline[0].tap, 1);
         assert_eq!(features.timeline[0].long, 1);
         assert!(features.tags.contains(&"dense_chords".to_owned()));
@@ -379,6 +403,10 @@ mod tests {
     #[test]
     fn percentile_normalization_uses_ties_and_requires_a_small_corpus() {
         let chart = |volume| ChartFeatures {
+            top_count: 0,
+            side_counts: [0; 2],
+            peak_start_ms: 0,
+            bpm_changes_ms: vec![],
             schema_version: 1,
             algorithm_version: ALGORITHM_VERSION,
             length_ms: 1_000,

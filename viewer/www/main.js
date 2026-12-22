@@ -53,6 +53,7 @@ import { PlaybackControlsView } from './playback-controls-view.mjs';
 import { VisualSettingsView } from './visual-settings-view.mjs';
 import { errorDescriptor, t } from './i18n.mjs';
 import { I18nView } from './i18n-view.mjs';
+import { bindAnalysis } from './analysis.mjs';
 
 const $ = (id) => document.getElementById(id);
 // 与 style.css 的移动端断点一致: 该宽度以下曲库是全屏覆盖抽屉,载入谱面后自动收起
@@ -60,6 +61,7 @@ const mobileQuery = window.matchMedia('(max-width: 900px)');
 const catalog = new LibraryCatalog();
 const audio = new AudioEngine(catalog);
 const skinCatalog = new SkinCatalog();
+let analysisFinished = () => {};
 const importStore = new ImportStore();
 let storedImports = null;
 
@@ -555,6 +557,14 @@ async function main() {
     OpponentVisibilityChoice,
   });
   state.viewer = viewer;
+  analysisFinished = bindAnalysis({
+    viewer,
+    catalog,
+    getBrowse: () => state.browse,
+    getLoadedPath: () => state.trackMeta?.path,
+    loadSong,
+    jump: seconds => seekTo(seconds),
+  });
   $('backend').textContent = viewer.backend();
   $('backend').title = viewer.backend();
 
@@ -565,95 +575,6 @@ async function main() {
   timelineView.resize();
   layoutView.measure();
   bindUi();
-  $('analyzeChart').addEventListener('click', async () => {
-    const dialog = $('chartAnalysis');
-    const body = $('chartAnalysisBody');
-    body.replaceChildren();
-    const loading = document.createElement('p');
-    loading.textContent = t('detail.analysis_loading');
-    body.append(loading);
-    dialog.showModal();
-    const browse = state.browse;
-    const selectedSong = browse ? catalog.findSong(browse.id) : null;
-    const chartPath = selectedSong?.charts?.[browse?.diff]?.path;
-    let report = null;
-    if (chartPath) {
-      try {
-        const text = await catalog.chartText(chartPath);
-        const paths = [...new Set(catalog.songs.flatMap((song) => Object.values(song.charts).map((chart) => chart.path).filter(Boolean)))];
-        const corpus = [];
-        for (let offset = 0; offset < paths.length; offset += 8) {
-          const chunk = await Promise.all(paths.slice(offset, offset + 8).map((path) =>
-            catalog.chartText(path).catch(() => null),
-          ));
-          corpus.push(...chunk.filter((value) => value != null));
-        }
-        report = viewer.analyzeChart(text, corpus);
-      } catch {
-        report = null;
-      }
-    }
-    body.replaceChildren();
-    if (!report) {
-      const empty = document.createElement('p');
-      empty.textContent = t('detail.analysis_unavailable');
-      body.append(empty);
-    } else {
-      const axes = document.createElement('div');
-      axes.className = 'analysis-axes';
-      for (const [key, value] of Object.entries(report.axes)) {
-        const item = document.createElement('div');
-        item.className = 'analysis-axis';
-        const label = document.createElement('span');
-        label.textContent = t('detail.axis.' + key);
-        const number = document.createElement('strong');
-        number.textContent = Number(value).toFixed(2);
-        if (report.normalized && Number.isInteger(report.normalized[key])) {
-          number.textContent += t('detail.percentile', { value: report.normalized[key] });
-        }
-        item.append(label, number);
-        axes.append(item);
-      }
-      body.append(axes);
-      if (report.tags?.length) {
-        const tags = document.createElement('p');
-        tags.className = 'analysis-tags';
-        tags.textContent = report.tags.map((tag) => t('detail.tag.' + tag)).join(' · ');
-        body.append(tags);
-      }
-      const canvas = document.createElement('canvas');
-      canvas.className = 'analysis-timeline';
-      canvas.height = 104;
-      canvas.width = Math.max(360, body.clientWidth * 2);
-      const ctx = canvas.getContext('2d');
-      const values = report.timeline ?? [];
-      const peak = Math.max(1, ...values.map((bucket) => bucket.count));
-      values.forEach((bucket, index) => {
-        const width = canvas.width / Math.max(1, values.length);
-        const heights = [bucket.tap, bucket.long, bucket.slide, bucket.switchLong];
-        const colors = ['#c9a84c', '#a03cc8', '#37a337', '#c22525'];
-        let bottom = canvas.height - 15;
-        heights.forEach((count, kind) => {
-          const height = (count / peak) * (canvas.height - 25);
-          ctx.fillStyle = colors[kind];
-          ctx.fillRect(index * width, bottom - height, Math.max(1, width - 1), height);
-          bottom -= height;
-        });
-      });
-      body.append(canvas);
-      const note = document.createElement('p');
-      note.textContent = t(
-        report.normalized ? 'detail.analysis_percentile_note' : 'detail.analysis_note',
-        {
-          count: report.noteCount,
-          length: (report.lengthMs / 1000).toFixed(0),
-          samples: report.corpusSize,
-          skipped: report.invalidCorpus,
-        },
-      );
-      body.append(note);
-    }
-  });
   updateModeUi();
   detailView.render();
   storedImports = await importStore.load().catch(() => null);
@@ -918,7 +839,10 @@ function stepFrame(now) {
     state.lastRenderedTime = state.time;
   }
   audio.pumpSfxSchedule(state.time, state.speed, state.playing);
-  if (finished) state.viewer.finishCollection();
+  if (finished) {
+    state.viewer.finishCollection();
+    analysisFinished(state.viewer.runReport(0));
+  }
   const timelineFrame = frameAtTime(state.time);
   if (timelineFrame !== state.lastTimelineTime) {
     timelineView.draw();

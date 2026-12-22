@@ -472,6 +472,15 @@ object Records {
         }
     }
 
+    private fun total(values: Map<String, Int>): Int {
+        val (new, old) = values.entries.partition { it.key.startsWith("current:") }
+        return new.map { it.value }.sortedDescending().take(20).sum() +
+            old.map { it.value }.sortedDescending().take(30).sum()
+    }
+
+    fun skillTotal(context: Context): Int = total(context.getSharedPreferences("skill_points", Context.MODE_PRIVATE)
+        .all.mapNotNull { (key, value) -> (value as? Int)?.let { key to it } }.toMap())
+
     internal data class Skill(val chart: Int?, val total: Int, val chartUp: Boolean, val totalUp: Boolean)
 
     /** retains twenty Reflesia and thirty legacy chart results. AutoPlay is machine
@@ -488,11 +497,6 @@ object Records {
         val combo = maxOf(state.maxCombo, recordPrefs.getInt(comboKey, 0))
         if (!state.autoplay) recordPrefs.edit().putInt(comboKey, combo).apply()
         val before = skillPrefs.all.mapNotNull { (k, v) -> (v as? Int)?.let { k to it } }.toMap()
-        fun total(values: Map<String, Int>): Int {
-            val (new, old) = values.entries.partition { it.key.startsWith("current:") }
-            return new.map { it.value }.sortedDescending().take(20).sum() +
-                old.map { it.value }.sortedDescending().take(30).sum()
-        }
         val previous = total(before)
         val coefficient = song.skillCoefficients[diff]?.takeIf { it in 1..65535 }
         val targets = state.collection?.total?.let { it.getOrNull(state.resultSide) ?: it.sum() }

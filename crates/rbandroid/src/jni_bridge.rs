@@ -601,6 +601,27 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeState<'local>(
 }
 
 #[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeAnalysis<'local>(
+    mut env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    input: JString<'local>,
+    mode: jni::sys::jint,
+) -> JString<'local> {
+    let Some(text) = java_string(&mut env, &input) else {
+        return string_error(&mut env, "invalid analysis input");
+    };
+    let result = match mode {
+        1 => rbviewer_core::analysis::profile_json(&text),
+        2 => rbviewer_core::analysis::analyze_charts_json(&text),
+        _ => rbviewer_core::analysis::analyze_chart_json(&text, "[]"),
+    };
+    match result {
+        Ok(value) => rust_string(&mut env, &value, "nativeAnalysis"),
+        Err(error) => string_error(&mut env, &error),
+    }
+}
+
+#[unsafe(no_mangle)]
 extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeRunReport<'local>(
     mut env: EnvUnowned<'local>,
     _this: JObject<'local>,

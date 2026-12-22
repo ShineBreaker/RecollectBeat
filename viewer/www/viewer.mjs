@@ -111,6 +111,11 @@ export class ViewerBridge {
     return parseJson(this.raw.run_report_json(player));
   }
 
+  profile(rows) {
+    if (typeof this.raw.profile_json !== 'function') return null;
+    return parseJson(this.raw.profile_json(JSON.stringify(rows)));
+  }
+
   analyzeChart(text, corpus = []) {
     if (typeof this.raw.analyze_chart_json !== 'function') return null;
     return parseJson(this.raw.analyze_chart_json(text, JSON.stringify(corpus)));

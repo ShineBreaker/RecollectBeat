@@ -351,4 +351,19 @@
     <string name="analysis_share_json">JSONを共有</string>
     <string name="analysis_share_title">RecollectBeatのプレー結果を共有</string>
     <string name="analysis_history_delta">自己ベストとの差：スコア%1$d · 達成率%2$s%%</string>
+    <string name="analysis_charts">譜面分析</string>
+    <string name="analysis_runs">プレー履歴</string>
+    <string name="analysis_top_majority">TOP主体</string>
+    <string name="analysis_study">練習候補</string>
+    <string name="analysis_raw">4譜面未満のため実測値のみ</string>
+    <string name="analysis_corpus">%1$d譜面・軸別の相対値、定数ではありません</string>
+    <string name="analysis_player">個人傾向・ベストARの加重平均（%1$d譜面）</string>
+    <string name="analysis_minimum">手動で4譜面プレーすると個人傾向を表示</string>
+    <string name="analysis_compare">比較</string>
+    <string name="analysis_by_date">最近</string>
+    <string name="analysis_by_rate">達成率順</string>
+    <string name="analysis_by_score">スコア順</string>
+    <string name="analysis_skip">読めない譜面を%1$d件除外</string>
+    <string name="analysis_share_png">PNGを共有</string>
+    <string name="analysis_timing_none">有効な手動タイミング記録なし</string>
 </resources>

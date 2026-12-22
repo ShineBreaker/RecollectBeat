@@ -61,6 +61,7 @@ viewer-dev:
 
 # Node test suites (viewer/README.md "验证" list, without the browser test).
 viewer-tests:
+    cd viewer && node tests/analysis.mjs
     cd viewer && node tests/library.mjs
     cd viewer && node tests/audio.mjs
     cd viewer && node tests/skin.mjs

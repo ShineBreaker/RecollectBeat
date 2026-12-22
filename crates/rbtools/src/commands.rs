@@ -15,6 +15,15 @@ fn read_json_chart(path: &Path) -> Result<Chart, String> {
     Chart::from_json(&text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+pub fn analyze(path: &Path) -> Result<(), String> {
+    let features = rbchart::analysis::analyze_chart(&read_json_chart(path)?)?;
+    println!(
+        "{}",
+        serde_json::to_string(&features).map_err(|error| error.to_string())?
+    );
+    Ok(())
+}
+
 pub fn verify(path: &Path) -> Result<(), String> {
     let chart = read_json_chart(path)?;
     println!("{}: OK", path.display());

@@ -2,7 +2,7 @@
 
 报告 schema 2 增加长度、失分时间点、算法版本与谱面侧/CLEAR 数据。Android 结算底部「详细成绩」可查看报告、点下一评级试算或点时间线查看分段，并通过系统分享 PNG 或 JSON 文件。
 
-历史在应用私有目录按曲目、难度、谱面 hash 分组，保留最近 200 局及最高分和最高达成率，跳过坏行。AutoPlay 不入库。
+Android JSONL 和 Web IndexedDB 各自按曲目/谱面路径、难度与谱面 hash 分组，保留最近 200 局及最高分、最高达成率（两项记录可独立保留），跳过坏行。AutoPlay 不入库。
 
 `Playback::run_report_json(player_index)` 和 Web 的 `ViewerBridge.runReport(player)` 按需读取当前进度，不推进时钟。Preview 没有报告；0 是本地玩家，1 是对手，不是谱面侧。双人模式的双方判定合并到玩家 0。`autoplay` 只标识自动演示，不应作为手动记录保存。
 
