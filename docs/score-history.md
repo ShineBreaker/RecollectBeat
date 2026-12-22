@@ -4,6 +4,8 @@
 
 Android JSONL 和 Web IndexedDB 各自按曲目/谱面路径、难度与谱面 hash 分组，保留最近 200 局及最高分、最高达成率（两项记录可独立保留），跳过坏行。AutoPlay 不入库。
 
+Web 端另外为手动 Game 记录本地触摸（画布归一坐标与谱面时刻；单局最多 100,000 个事件，最近 20 局保留回放），历史报告可将触摸按原时刻送回同一模拟核心。回放不再次入历史，重载内容或倒带会开启新输入流。它不是 RB plus 的 CPU GHOST；Android 本地历史目前不含触摸回放。
+
 `Playback::run_report_json(player_index)` 和 Web 的 `ViewerBridge.runReport(player)` 按需读取当前进度，不推进时钟。Preview 没有报告；0 是本地玩家，1 是对手，不是谱面侧。双人模式的双方判定合并到玩家 0。`autoplay` 只标识自动演示，不应作为手动记录保存。
 
 报告中的 `chartHash` 是谱面重新序列化后的 FNV-1a 64 位内容标记，用于区分修订。`score` 使用结算目标分，`achievementBasisPoints` 为已截断的万分比。`byNoteKind` 依次为普通、长条、滑动、切换长条；`bySide` 为谱面 0/1 侧，`byPosition` 为底部/TOP。每组各自合计等于五档判定总数。

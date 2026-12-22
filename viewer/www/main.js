@@ -62,6 +62,11 @@ const catalog = new LibraryCatalog();
 const audio = new AudioEngine(catalog);
 const skinCatalog = new SkinCatalog();
 let analysisFinished = () => {};
+let replayEvents = null;
+let replayIndex = 0;
+let recordedInputs = [];
+let inputOverflow = false;
+let replaying = false;
 const importStore = new ImportStore();
 let storedImports = null;
 
@@ -563,6 +568,19 @@ async function main() {
     getBrowse: () => state.browse,
     getLoadedPath: () => state.trackMeta?.path,
     loadSong,
+    replay: async (path, diff, events) => {
+      const match = catalog.findSongByPath(path);
+      if (!match) return;
+      stopClock();
+      optionsView.setValues({ mode: 'game' });
+      await applyOptions();
+      const loaded = await loadSong(match.song, diff);
+      if (!loaded) return;
+      replaying = true;
+      replayEvents = events;
+      replayIndex = 0;
+      startClock();
+    },
     jump: seconds => seekTo(seconds),
   });
   $('backend').textContent = viewer.backend();
@@ -834,6 +852,13 @@ function stepFrame(now) {
   // The scene interpolates object motion inside a logic step; rendering only at
   // step crossings would freeze that interpolation two frames out of three on a
   // display faster than 60 Hz. The wasm side no-ops when the time did not move.
+  if (replayEvents) {
+    while (replayIndex < replayEvents.length && replayEvents[replayIndex].time <= state.time) {
+      const item = replayEvents[replayIndex++];
+      state.viewer.pointer(item.id, item.kind, item.x * $('canvas').width, item.y * $('canvas').height, item.time);
+    }
+    if (replayIndex >= replayEvents.length) replayEvents = null;
+  }
   if (state.time !== state.lastRenderedTime || state.viewer.needsRender()) {
     state.viewer.advance(state.time, pollJudgements);
     state.lastRenderedTime = state.time;
@@ -841,7 +866,10 @@ function stepFrame(now) {
   audio.pumpSfxSchedule(state.time, state.speed, state.playing);
   if (finished) {
     state.viewer.finishCollection();
-    analysisFinished(state.viewer.runReport(0));
+    analysisFinished(replaying ? null : state.viewer.runReport(0), inputOverflow ? [] : recordedInputs);
+    recordedInputs = [];
+    inputOverflow = false;
+    replaying = false;
   }
   const timelineFrame = frameAtTime(state.time);
   if (timelineFrame !== state.lastTimelineTime) {
@@ -954,6 +982,8 @@ function seekTo(time, keepPlaying = false) {
   state.lastNow = performance.now();
   synchronizeViewerAt(state.time);
   if (rewound) {
+    recordedInputs = [];
+    inputOverflow = false;
     if (state.playing) {
       runState.startNew({
         offsetMs: audioView.offsetMs(),
@@ -1001,6 +1031,10 @@ async function loadChartText(text, name, identity = name, isCurrent = null) {
   if (!isCurrent) invalidatePendingLoads();
   if (isCurrent && !isCurrent()) return null;
   stopClock();
+  recordedInputs = [];
+  inputOverflow = false;
+  replayEvents = null;
+  replayIndex = 0;
   runState.reset();
   timingView.resetRun();
   audio.clear();
@@ -1325,6 +1359,9 @@ async function applyOptions() {
   const wasPlaying = state.playing;
   if (wasPlaying) stopClock();
   try {
+    recordedInputs = [];
+    inputOverflow = false;
+    replayEvents = null;
     state.viewer.setGaugeMode(options.gauge);
     let loaded = state.viewer.setOptions(
       options.seed,
@@ -1594,7 +1631,12 @@ function bindUi() {
     if (!state.playing || state.loaded?.options.mode !== 'game') return null;
     const now = performance.now();
     return sampleClock(now).time - Math.max(0, now - stamp) * state.speed / 1000;
-  }, () => flushLocalInput());
+  }, () => flushLocalInput(), input => {
+    if (!replaying && state.loaded?.options.mode === 'game') {
+      if (recordedInputs.length < 100000) recordedInputs.push(input);
+      else inputOverflow = true;
+    }
+  });
   libraryView.bind();
   audioView.bind();
   timingView.bind();

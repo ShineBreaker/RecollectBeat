@@ -18,6 +18,7 @@ Object.assign(canvas, {
   releasePointerCapture: id => captured.delete(id),
 });
 const queue = [];
+const recording = [];
 let presses = 0;
 const reset = bindPlayfieldInput(canvas, {
   pointer(...args) {
@@ -26,7 +27,7 @@ const reset = bindPlayfieldInput(canvas, {
     return true;
   },
   clearInput: () => { queue.length = 0; },
-}, stamp => stamp / 1000, () => { presses += 1; });
+}, stamp => stamp / 1000, () => { presses += 1; }, item => recording.push(item));
 
 function dispatch(type, pointerId, clientX, samples) {
   const event = Object.assign(new Event(type), { button: 0, buttons: 1, pointerId, clientX, clientY: 30 });
@@ -45,6 +46,14 @@ canvas.dispatchEvent(Object.assign(new Event('pointerdown'), {
 assert.equal(presses, 2, 'a non-primary press does not flush');
 const before = measurements;
 dispatch('pointermove', 1, 45, [[20, 10], [30, 28], [45, 53]]);
+assert.deepEqual(recording.slice(0, 5).map(({ id, kind, x, y }) => ({ id, kind, x, y })), [
+  { id: 1, kind: 'down', x: 0.01, y: 1 / 30 },
+  { id: 2, kind: 'down', x: 0.03, y: 1 / 30 },
+  { id: 1, kind: 'move', x: 0.05, y: 1 / 30 },
+  { id: 1, kind: 'move', x: 0.1, y: 1 / 30 },
+  { id: 1, kind: 'move', x: 0.175, y: 1 / 30 },
+]);
+assert.equal(recording.slice(0, 5).every(input => Number.isFinite(input.time)), true);
 assert.equal(measurements - before, 1);
 assert.deepEqual(queue.slice(2), [
   [1, 'move', 20, 20, 0.01],

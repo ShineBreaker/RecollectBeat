@@ -1,7 +1,7 @@
 // Pointer capture keeps each touch paired with its release across the canvas edge.
 // `onPress` lets the page advance judgement immediately on pointerdown; drawing can stay on
 // the animation-frame clock while the local attack sound does not wait for it.
-export function bindPlayfieldInput(canvas, viewer, chartTime, onPress = null) {
+export function bindPlayfieldInput(canvas, viewer, chartTime, onPress = null, onInput = null) {
   const active = new Map();
   function sample(event, kind, rect) {
     const time = chartTime(event.timeStamp);
@@ -10,6 +10,7 @@ export function bindPlayfieldInput(canvas, viewer, chartTime, onPress = null) {
     const pixelX = (event.clientX - rect.left) * canvas.width / rect.width;
     const pixelY = (event.clientY - rect.top) * canvas.height / rect.height;
     if (!viewer.pointer(event.pointerId, kind, pixelX, pixelY, time)) return false;
+    onInput?.({ id: event.pointerId, kind, x: pixelX / canvas.width, y: pixelY / canvas.height, time });
     const point = active.get(event.pointerId);
     if (point) {
       point[0] = pixelX;
@@ -23,7 +24,10 @@ export function bindPlayfieldInput(canvas, viewer, chartTime, onPress = null) {
     const id = event.pointerId;
     if (!active.has(id)) return;
     const time = chartTime(event.timeStamp);
-    if (time != null) viewer.pointer(id, 'up', ...active.get(id), time);
+    if (time != null && viewer.pointer(id, 'up', ...active.get(id), time)) {
+      const [x, y] = active.get(id);
+      onInput?.({ id, kind: 'up', x: x / canvas.width, y: y / canvas.height, time });
+    }
     active.delete(id);
     if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
   }
@@ -52,8 +56,13 @@ export function bindPlayfieldInput(canvas, viewer, chartTime, onPress = null) {
     canvas.addEventListener(type, finish);
   }
   function reset() {
+    const time = chartTime(performance.now());
     viewer.clearInput();
     for (const id of active.keys()) {
+      if (time != null) {
+        const [x, y] = active.get(id);
+        onInput?.({ id, kind: 'up', x: x / canvas.width, y: y / canvas.height, time });
+      }
       if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
     }
     active.clear();

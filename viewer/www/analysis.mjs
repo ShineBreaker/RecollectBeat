@@ -6,6 +6,12 @@ const pct = n => (n / 100).toFixed(2) + '%';
 const label = key => t('detail.axis.' + key);
 const name = row => DIFF_NAMES[row.diff] || row.diff;
 const keyFor = (path, hash) => JSON.stringify([path, hash]);
+const packageFor = path => path.slice(0, path.lastIndexOf('/')) || path;
+const validInputs = inputs => Array.isArray(inputs) && inputs.length > 0 && inputs.length <= 100000 &&
+  inputs.every((item,index) => item && typeof item === 'object' && Number.isSafeInteger(item.id) && item.id >= 0 && item.id <= 0xffffffff &&
+    ['down','move','up'].includes(item.kind) && Number.isFinite(item.x) && item.x >= 0 && item.x <= 1 &&
+    Number.isFinite(item.y) && item.y >= 0 && item.y <= 1 && Number.isFinite(item.time) &&
+    (index === 0 || inputs[index - 1].time <= item.time));
 function el(tag, text) {
   const node = document.createElement(tag);
   if (text != null) node.textContent = text;
@@ -20,7 +26,8 @@ export function retain(rows, report) {
   const kept = updated.slice(0,200);
   if (!kept.includes(bestAchievement)) kept.push(bestAchievement);
   if (!kept.includes(bestScore)) kept.push(bestScore);
-  return kept;
+  const replayable = new Set(updated.slice(0, 20));
+  return kept.map(run => replayable.has(run) || !run.inputs?.length ? run : { ...run, inputs: [] });
 }
 
 let database;
@@ -125,7 +132,7 @@ function radar(keys, series) {
   return canvas;
 }
 
-function result(parent, report, jump) {
+function result(parent, report, jump, replay) {
   parent.append(el('h3',[report.rank,pct(report.achievementBasisPoints),report.score,'×'+report.maxCombo,report.clear ? 'CLEAR' : 'FAILED'].join(' · ')));
   const gap = report.rankGap;
   if (gap) parent.append(el('p','→ '+gap.nextRank+' '+pct(gap.nextBasisPoints)+' · Δ'+gap.weightNeeded+' · '+
@@ -178,9 +185,15 @@ function result(parent, report, jump) {
   link.download = 'report.json';
   link.href = 'data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify(report));
   parent.append(link);
+  if (validInputs(report.inputs) && replay) {
+    const button = el('button',t('detail.replay'));
+    button.type = 'button';
+    button.onclick = () => replay(report.inputs);
+    parent.append(button);
+  }
 }
 
-function history(parent,runs,jump) {
+function history(parent,runs,jump,replay) {
   if (!runs.length) return;
   parent.append(el('h3',t('detail.history')+' · PB '+pct(Math.max(...runs.map(run=>run.achievementBasisPoints)))));
   const trend = el('canvas');
@@ -212,7 +225,7 @@ function history(parent,runs,jump) {
   runs.forEach((run,index) => picker.append(new Option(new Date(run.savedAt).toLocaleString()+' · '+pct(run.achievementBasisPoints),index)));
   picker.onchange = () => {
     panel.replaceChildren();
-    if (picker.value !== '') result(panel,runs[picker.value],jump);
+    if (picker.value !== '') result(panel,runs[picker.value],jump,replay);
   };
   parent.append(picker,panel);
 }
@@ -254,7 +267,7 @@ function renderTimeline(body, report, jump) {
   body.append(key,canvas);
 }
 
-export function bindAnalysis({viewer,catalog,getBrowse,getLoadedPath,jump,loadSong}) {
+export function bindAnalysis({viewer,catalog,getBrowse,getLoadedPath,jump,loadSong,replay}) {
   const button = document.getElementById('analyzeChart');
   const dialog = document.getElementById('chartAnalysis');
   const body = document.getElementById('chartAnalysisBody');
@@ -280,7 +293,7 @@ export function bindAnalysis({viewer,catalog,getBrowse,getLoadedPath,jump,loadSo
       body.replaceChildren();
       const progress = el('p',t('detail.analysis_progress',{done:0,total:catalog.chartCount()}));
       body.append(progress);
-      const paths = [...new Map(catalog.songs.flatMap(item=>Object.entries(item.charts).map(([diff,chart])=>({diff,path:chart.path,title:item.title,id:item.id})).filter(row=>row.path)).map(row=>[row.path,row])).values()];
+      const paths = [...new Map(catalog.songs.flatMap(item=>Object.entries(item.charts).map(([diff,chart])=>({diff,path:chart.path,packageKey:packageFor(chart.path),title:item.title,id:item.id})).filter(row=>row.path)).map(row=>[row.path,row])).values()];
       const all = [];
       for (let offset=0;offset<paths.length;offset+=8) {
         const chunk = await Promise.all(paths.slice(offset,offset+8).map(async row=>{
@@ -310,7 +323,7 @@ export function bindAnalysis({viewer,catalog,getBrowse,getLoadedPath,jump,loadSo
         runs.set(key,previous);
         const best = previous.reduce((max,item)=>Math.max(max,item.achievementBasisPoints),0);
         samples.push({axes:row.features.axes,achievement:previous.length ? best : null,hash:row.features.chartHash,
-          selected:row.id===song.id,level:catalog.findSong(row.id)?.charts[row.diff]?.level});
+          selected:row.packageKey===packageFor(path),level:catalog.findSongByPath(row.path)?.song.charts[row.diff]?.level});
       }
       const profile = viewer.profile ? viewer.profile(samples) : null;
       const compared = all.map((row,index)=>({row,index,percentile:profile?.normalized?.[index] ?? null}));
@@ -320,10 +333,10 @@ export function bindAnalysis({viewer,catalog,getBrowse,getLoadedPath,jump,loadSo
         const suggested = all[profile.practice];
         const practice = el('button',t('detail.practice',{title:suggested.title,difficulty:name(suggested)}));
         practice.type = 'button';
-        practice.onclick = () => { dialog.close(); loadSong(catalog.findSong(suggested.id),suggested.diff); };
+        practice.onclick = () => { dialog.close(); loadSong(catalog.findSongByPath(suggested.path)?.song,suggested.diff); };
         body.append(practice);
       }
-      const sameSong = compared.filter(({row})=>row.id===song.id);
+      const sameSong = compared.filter(({row})=>row.packageKey===packageFor(path));
       const currentChart = sameSong.find(item=>item.row.path===path);
       const selectedCharts = [currentChart,...sameSong.filter(item=>item!==currentChart)].filter(Boolean);
       const list = el('div');
@@ -361,7 +374,7 @@ export function bindAnalysis({viewer,catalog,getBrowse,getLoadedPath,jump,loadSo
       else body.append(el('p',t('detail.raw_note',{samples:profile?.samples ?? 0})));
       body.append(el('p',report.tags.map(tag=>t('detail.tag.'+tag)).join(' · ')));
       renderTimeline(body,report,locate);
-      history(body,runs.get(keyFor(path,report.chartHash)) || [],locate);
+      history(body,runs.get(keyFor(path,report.chartHash)) || [],locate,events=>{dialog.close();replay(path,browse.diff,events);});
       if (!saved) body.append(el('p',t('detail.history_unavailable')));
       displayedReport = report;
       displayedPath = path;
@@ -371,7 +384,7 @@ export function bindAnalysis({viewer,catalog,getBrowse,getLoadedPath,jump,loadSo
           const section = el('section');
           section.className = 'analysis-result';
           section.append(el('h2',t('detail.result')));
-          result(section,latest,locate);
+          result(section,latest,locate,events=>{dialog.close();replay(path,browse.diff,events);});
           body.append(section);
         }
       }
@@ -380,18 +393,18 @@ export function bindAnalysis({viewer,catalog,getBrowse,getLoadedPath,jump,loadSo
     }
   });
   dialog.addEventListener('close',()=>{token++;});
-  return report => {
+  return (report, inputs = []) => {
     if (!report || report.autoplay || report.playerIndex!==0) return;
     const path = getLoadedPath?.();
     if (!path) return;
-    records(path,report.chartHash,{...report,savedAt:Date.now()}).then(rows=>{
+    records(path,report.chartHash,{...report,savedAt:Date.now(),inputs}).then(rows=>{
       runs.set(keyFor(path,report.chartHash),rows);
       if (dialog.open && displayedPath===path && displayedReport?.chartHash===report.chartHash) {
         body.querySelector('.analysis-result')?.remove();
         const section = el('section');
         section.className = 'analysis-result';
         section.append(el('h2',t('detail.result')));
-        result(section,rows[0],seconds=>jump(seconds));
+        result(section,rows[0],seconds=>jump(seconds),events=>{dialog.close();replay(path,report.difficulty,events);});
         body.append(section);
       }
     }).catch(()=>{
