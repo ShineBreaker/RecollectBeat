@@ -81,6 +81,12 @@ v2 美术体系旨在彻底摆脱厚重 Web 2.0 塑料反光与生硬矢量剪�
 
 ---
 
+### 2.6 从选曲到复盘
+
+竖屏不把分析图压进游玩场地。选曲保留难度宝珠，曲目详情接同谱历史和画像；结算先呈现成绩、再展开复盘。借鉴 RB plus 的信息顺序而非配色与贴图，详见 [iOS 对照与 Android 适配](docs/ui-design.md#移动端成绩与谱面分析)。
+
+复盘沿用 Nocturne 金边弹层，标题保留曲名与难度，香槟金突出评级与目标，粉／青区分双方，同时明确标注 YOU / RIVAL。总览按同一行比较同一指标，偏差与失分用独立刻度，避免把时间、判定权重、技能分混成同一个量。主操作固定在内容滚动区之外。
+
 ## 三、五大资产域契约（保持完全向后兼容）
 
 1. **游玩区精灵图集**（`assets/skin/sprites/*.svg` → `assets/skin/atlas.{png,json}` & `viewer/www/ui/atlas.{svg,json}`）：83 张精灵 / 81 角色，严格遵守 `crates/rbrender` 行列切分（`hud_digits` 10×4、`hud_labels` 3×2、`life_labels` 4×1、`hit_sparks` 10×3、`hold_loop_sparks` 6×5、`slide_sparks` 10×6、`slide_burst_orbit` 7×2、`slide_burst_embers` 6×2、`miss_sparks` 7×2）。

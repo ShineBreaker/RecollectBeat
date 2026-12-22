@@ -419,15 +419,27 @@ impl Playback {
         struct Summary<'a> {
             #[serde(flatten)]
             report: rbsim::RunReport,
+            player_side: u8,
+            clear: bool,
             chart_hash: String,
             difficulty: &'a str,
+            chart_analysis: rbchart::analysis::ChartFeatures,
             timing: Option<crate::TimingSummary>,
         }
         let chart_json = self.chart.to_json().map_err(|error| error.to_string())?;
         serde_json::to_string(&Summary {
             report,
+            player_side: self.options.player_side,
+            clear: if index == 0 {
+                self.game_state().is_some_and(|state| state.normal_clear)
+            } else if self.options.gauge_mode.is_hard() {
+                player.life.current > 0
+            } else {
+                player.clear_basis_points(self.difficulty) >= 7000
+            },
             chart_hash: format!("fnv1a:{:016x}", fnv1a(chart_json.as_bytes())),
             difficulty: self.difficulty.key(),
+            chart_analysis: rbchart::analysis::analyze_chart(&self.chart)?,
             timing: (index == 0 && self.options.mode == Mode::Game).then(|| self.timing.summary()),
         })
         .map(Some)

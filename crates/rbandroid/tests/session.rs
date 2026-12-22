@@ -2963,6 +2963,15 @@ fn autoplay_never_misses_and_never_persists_results() {
     );
     let state: serde_json::Value = serde_json::from_str(&session.state_json().unwrap()).unwrap();
     assert_eq!(state["miss"], 0, "machine play never misses");
+    let start = state["result_start_ns"].as_u64().unwrap();
+    assert!(session.finished_report(start + 1).is_err());
+    let report: serde_json::Value =
+        serde_json::from_str(&session.finished_report(start).unwrap()).unwrap();
+    assert_eq!(report["autoplay"], true);
+    assert_eq!(report["achievementBasisPoints"], state["result_rate"]);
+    assert_eq!(report["score"], state["score"]);
+    assert_eq!(report["counters"]["just"], state["just"]);
+    assert_eq!(report["losses"], serde_json::json!([]));
     assert!(
         state["result_rate"].as_i64().is_some_and(|r| r > 0),
         "the result screen still has numbers to show"

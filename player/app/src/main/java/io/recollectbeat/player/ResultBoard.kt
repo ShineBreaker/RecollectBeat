@@ -7,21 +7,32 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -39,6 +50,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.Locale
+import kotlin.math.roundToInt
 
 /**result, music_main and result_score_00 place children by their centre
  * in cabinet pixels. Keep this aspect ratio on short displays as well. */
@@ -70,12 +85,29 @@ internal fun ResultBoard(
     timingState: State<TimingState?>,
     settings: PlayerSettings,
     onSettings: (PlayerSettings) -> Unit,
+    report: RunReport?,
+    reportFailed: Boolean,
 ) {
     val context = LocalContext.current
     val timing = timingState.value
     var applied by remember(state.resultStartNs) { mutableStateOf(false) }
     var dismissed by remember(state.resultStartNs) { mutableStateOf(false) }
     var pendingTarget by remember(state.resultStartNs) { mutableStateOf<Int?>(null) }
+    var analysisOpen by remember(state.resultStartNs) { mutableStateOf(false) }
+    var runHistory by remember(state.resultStartNs) { mutableStateOf<RunHistory?>(null) }
+    var historyFailed by remember(state.resultStartNs) { mutableStateOf(false) }
+    LaunchedEffect(state.resultStartNs, report?.chartHash) {
+        val currentReport = report ?: return@LaunchedEffect
+        val result = runCatching {
+            withContext(Dispatchers.IO) {
+                val store = RunStore(context.filesDir, entry.id, song.difficulty)
+                store.append(state.resultStartNs, currentReport)
+                store.read(currentReport.chartHash)
+            }
+        }
+        runHistory = result.getOrNull()
+        historyFailed = result.isFailure
+    }
     val panel = timingPanelState(
         timing = timing,
         showTiming = settings.showTiming,
@@ -231,7 +263,26 @@ internal fun ResultBoard(
                     onDismiss = { dismissed = true },
                 )
             }
+            Box(frame(unit, 384, 1314, 336, 80)) {
+                GameGlassButton(
+                    label = stringResource(R.string.analysis_open),
+                    tone = GlassTone.Amethyst,
+                    modifier = Modifier.fillMaxSize(),
+                    onClick = { analysisOpen = true },
+                )
+            }
         }
+    }
+    if (analysisOpen) {
+        ResultAnalysisDialog(
+            report = report,
+            failed = reportFailed,
+            title = song.title,
+            difficulty = song.difficulty,
+            history = runHistory,
+            historyFailed = historyFailed,
+            onDismiss = { analysisOpen = false },
+        )
     }
     val dialogTarget = pendingTarget
     if (dialogTarget != null) {
@@ -496,6 +547,283 @@ private fun ScoreBoard(
             if (recordArt) ResultMovieSurface(ResultSlot.Record, Modifier.fillMaxSize(), "NEW RECORD")
             else RecordBadge(startNs, Modifier.fillMaxSize())
         }
+    }
+}
+
+@Composable
+internal fun ResultAnalysisDialog(
+    report: RunReport?,
+    failed: Boolean,
+    title: String,
+    difficulty: String,
+    history: RunHistory?,
+    historyFailed: Boolean,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var sharing by remember { mutableStateOf(false) }
+    fun share(result: RunReport, image: Boolean) {
+        sharing = true
+        scope.launch {
+            try {
+                shareReport(context, title, result, image)
+            } finally {
+                sharing = false
+            }
+        }
+    }
+    GameModalDialog(
+        onDismissRequest = onDismiss,
+        title = stringResource(R.string.analysis_title),
+        subtitle = "$title · $difficulty",
+        actions = {
+            if (report != null) {
+                GameGlassButton("PNG", { share(report, true) }, Modifier.weight(1f), enabled = !sharing)
+                GameGlassButton("JSON", { share(report, false) }, Modifier.weight(1f), enabled = !sharing)
+            }
+            GameGlassButton(stringResource(R.string.common_close), onDismiss, tone = GlassTone.Sapphire)
+        },
+    ) {
+        Column(
+            Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (report == null) {
+                Text(
+                    stringResource(if (failed) R.string.analysis_unavailable else R.string.analysis_loading),
+                    color = GameTheme.InkLight,
+                    fontFamily = GameSerif,
+                )
+            } else {
+                Column(Modifier.fillMaxWidth().goldFrame(14.dp).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        stringResource(R.string.analysis_rank_summary, report.rank, formatDecimal(report.achievement / 100.0)),
+                        color = GameTheme.GoldBright,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontFamily = GameSerif,
+                    )
+                    Text(
+                        stringResource(if (report.clear) R.string.analysis_clear else R.string.analysis_failed),
+                        color = GameTheme.InkLight,
+                    )
+                    Text("SCORE  "+report.score, color = GameTheme.InkLight)
+                    report.gapRank?.let { target ->
+                        var expanded by remember { mutableStateOf(false) }
+                        Canvas(Modifier.fillMaxWidth().height(6.dp)) {
+                            drawRect(GameTheme.InkMuted.copy(alpha = 0.2f))
+                            drawRect(GameTheme.Gold, size = size.copy(width = size.width * report.achievement / (report.gapBasisPoints ?: 10000).coerceAtLeast(1)))
+                        }
+                        val gap = ((report.gapBasisPoints ?: 0) - report.achievement) / 100.0
+                        Text(
+                            stringResource(R.string.analysis_rank_gap, target, report.gapWeight ?: 0) + " · +${formatDecimal(gap)}%  " + if (expanded) "▴" else "▾",
+                            modifier = Modifier.clickable { expanded = !expanded }.padding(vertical = 6.dp),
+                            color = GameTheme.GoldBright,
+                        )
+                        if (expanded) {
+                            val labels = listOf("GREAT", "GOOD", "MISS")
+                            report.conversions.forEachIndexed { index, count ->
+                                Text("${labels[index]} → JUST  × ${count ?: "—"}", color = GameTheme.InkLight)
+                            }
+                        }
+                    }
+                }
+                AnalysisSectionTitle(stringResource(R.string.analysis_distribution))
+                ReportCounterBars(report.counters)
+                AnalysisSectionTitle(stringResource(R.string.analysis_timing))
+                ReportTimingBars(report.buckets)
+                if (report.timingSamples > 0) {
+                    Canvas(Modifier.fillMaxWidth().height(8.dp)) {
+                        val unit = size.width / report.timingSamples
+                        drawRect(Color(0xFF67B9ED))
+                        drawRect(Color(0xFF70D6A4), Offset(unit * report.timingEarly, 0f), size.copy(width = unit * report.timingOnTime))
+                        drawRect(Color(0xFFEF7886), Offset(size.width - unit * report.timingLate, 0f), size.copy(width = unit * report.timingLate))
+                    }
+                }
+                if (report.timingSamples > 0) Text(
+                    stringResource(
+                        R.string.analysis_timing_summary,
+                        report.timingSamples,
+                        formatDecimal(report.timingMeanMs),
+                        formatDecimal(report.timingMedianMs),
+                        report.timingEarly,
+                        report.timingOnTime,
+                        report.timingLate,
+                    ),
+                    color = GameTheme.InkLight,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                AnalysisSectionTitle(stringResource(R.string.analysis_miss_map))
+                var selected by remember(report) { mutableStateOf(report.lossBySection.firstOrNull()) }
+                ReportLossTimeline(report, selected) { selected = it }
+                AnalysisSectionTitle(stringResource(R.string.analysis_sections))
+                (listOfNotNull(selected) + report.lossBySection).distinct().forEach { index ->
+                    report.sections.getOrNull(index)?.let { section ->
+                        Text(
+                            stringResource(R.string.analysis_section_row, section.startMs / 8000 + 1, section.startMs / 1000, section.lostWeight, (section.accuracy * 100).roundToInt()),
+                            modifier = Modifier.clickable { selected = index }.padding(vertical = 6.dp),
+                            color = if (index == selected) GameTheme.GoldBright else GameTheme.InkLight,
+                        )
+                    }
+                }
+                AnalysisSectionTitle(stringResource(R.string.analysis_chart_profile))
+                Text(stringResource(R.string.analysis_chart_profile_note), color = GameTheme.InkMuted)
+                report.chartAxes.forEach { (axis, value) ->
+                    Text(
+                        context.getString(chartAxisLabel(axis), formatDecimal(value)),
+                        color = GameTheme.InkLight,
+                    )
+                }
+                if (report.chartTags.isNotEmpty()) {
+                    Text(report.chartTags.joinToString(" · ") { tag -> context.getString(chartTagLabel(tag)) }, color = GameTheme.GoldBright)
+                }
+                AnalysisSectionTitle(stringResource(R.string.analysis_kinds))
+                report.byKind.forEachIndexed { index, count ->
+                    val labels = listOf(R.string.analysis_tap, R.string.analysis_long, R.string.analysis_slide, R.string.analysis_switch_long)
+                    Text(stringResource(labels[index], count.total, count.miss), color = GameTheme.InkLight)
+                }
+                AnalysisSectionTitle(stringResource(R.string.analysis_sides))
+                report.bySide.forEachIndexed { index, count ->
+                    Text(
+                        stringResource(if (index == 0) R.string.analysis_side_zero else R.string.analysis_side_one, count.total, count.miss),
+                        color = GameTheme.InkLight,
+                    )
+                }
+                report.byPosition.forEachIndexed { index, count ->
+                    Text(
+                        stringResource(if (index == 0) R.string.analysis_bottom else R.string.analysis_top, count.total, count.miss),
+                        color = GameTheme.InkLight,
+                    )
+                }
+                AnalysisSectionTitle(stringResource(R.string.analysis_history))
+                when {
+                    historyFailed -> Text(stringResource(R.string.analysis_history_error), color = Color(0xFFEF7886))
+                    history == null -> Text(stringResource(R.string.analysis_history_loading), color = GameTheme.InkMuted)
+                    history.matching.isEmpty() -> Text(stringResource(R.string.analysis_history_empty), color = GameTheme.InkMuted)
+                    else -> {
+                        val bestScore = history.matching.maxOf(SavedRun::score)
+                        val bestRate = history.matching.maxOf(SavedRun::achievement)
+                        Text(
+                            stringResource(R.string.analysis_history_best, history.matching.size, bestScore, formatDecimal(bestRate / 100.0)),
+                            color = GameTheme.GoldBright,
+                        )
+                        Text(
+                            stringResource(R.string.analysis_history_delta, report.score - bestScore, formatSignedDecimal((report.achievement - bestRate) / 100.0)),
+                            color = GameTheme.InkLight,
+                        )
+                        ReportHistoryLine(history.matching)
+                        if (history.changedChartRuns > 0) {
+                            Text(stringResource(R.string.analysis_history_changed, history.changedChartRuns), color = GameTheme.InkMuted)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnalysisSectionTitle(label: String) {
+    Text(label, color = GameTheme.GoldBright, style = MaterialTheme.typography.titleMedium, fontFamily = GameSerif)
+    OrnamentDivider()
+}
+
+private fun chartAxisLabel(axis: String) = when (axis) {
+    "volume" -> R.string.analysis_axis_volume
+    "peak" -> R.string.analysis_axis_peak
+    "chord" -> R.string.analysis_axis_chord
+    "sameSideStream" -> R.string.analysis_axis_stream
+    "longSwitch" -> R.string.analysis_axis_long
+    "movement" -> R.string.analysis_axis_movement
+    "rhythmChanges" -> R.string.analysis_axis_rhythm
+    else -> R.string.analysis_axis_visual
+}
+
+private fun chartTagLabel(tag: String) = when (tag) {
+    "peak_density" -> R.string.analysis_tag_peak
+    "same_side_stream" -> R.string.analysis_tag_stream
+    "dense_chords" -> R.string.analysis_tag_chords
+    "long_segments" -> R.string.analysis_tag_long
+    "bpm_changes" -> R.string.analysis_tag_bpm
+    else -> R.string.analysis_tag_unknown
+}
+
+private fun formatDecimal(value: Double) = String.format(Locale.ROOT, "%.2f", value)
+
+private fun formatSignedDecimal(value: Double) = String.format(Locale.ROOT, "%+.2f", value)
+
+@Composable
+private fun ReportCounterBars(summary: ReportCounter) {
+    val counts = listOf(summary.just, summary.great, summary.good, summary.keep, summary.miss)
+    val names = listOf(R.string.analysis_just, R.string.analysis_great, R.string.analysis_good, R.string.analysis_keep, R.string.analysis_miss)
+    val colors = listOf(Color(0xFF70D6A4), Color(0xFF67B9ED), Color(0xFFE8C55A), Color(0xFFA899DB), Color(0xFFEF7886))
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        counts.forEachIndexed { index, count ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(names[index]), color = GameTheme.InkLight, modifier = Modifier.width(72.dp))
+                Canvas(Modifier.weight(1f).height(15.dp)) {
+                    val max = summary.total.coerceAtLeast(1)
+                    drawRoundRect(Color(0xFF354052), cornerRadius = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()))
+                    drawRoundRect(colors[index], size = size.copy(width = size.width * count / max), cornerRadius = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()))
+                }
+                Text("$count · ${formatDecimal(count * 100.0 / summary.total.coerceAtLeast(1))}%", color = GameTheme.InkLight, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReportTimingBars(buckets: List<Int>) {
+    val max = buckets.maxOrNull()?.coerceAtLeast(1) ?: 1
+    Row(Modifier.fillMaxWidth().height(92.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+        buckets.forEachIndexed { index, value ->
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
+                Text(value.toString(), color = GameTheme.InkLight, style = MaterialTheme.typography.labelSmall)
+                Canvas(Modifier.fillMaxWidth().height((52f * value / max).coerceAtLeast(3f).dp)) {
+                    drawRoundRect(if (index == 0) Color(0xFFEF7886) else GameTheme.Gold, cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
+                }
+                Text(if (index == 0) stringResource(R.string.analysis_miss_short) else (index - 4).toString(), color = GameTheme.InkMuted, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReportLossTimeline(report: RunReport, selected: Int?, onSelect: (Int) -> Unit) {
+    Canvas(Modifier.fillMaxWidth().height(52.dp).pointerInput(report) {
+        detectTapGestures { point ->
+            val time = point.x / size.width * report.lengthMs
+            report.sections.indices.minByOrNull { kotlin.math.abs(report.sections[it].startMs + 4000 - time) }?.let(onSelect)
+        }
+    }) {
+        drawLine(GameTheme.LineGold, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), 2.dp.toPx())
+        val duration = report.lengthMs.coerceAtLeast(1)
+        selected?.let { report.sections.getOrNull(it) }?.let { segment ->
+            val start = size.width * segment.startMs / duration
+            val end = size.width * segment.endMs.coerceAtMost(duration) / duration
+            drawRect(GameTheme.Gold.copy(alpha = 0.22f), Offset(start, 0f), size.copy(width = end - start))
+            drawLine(GameTheme.Gold, Offset(start, 0f), Offset(start, size.height), 2.dp.toPx())
+        }
+        report.losses.forEach { loss ->
+            val x = size.width * loss.arrivalMs.coerceIn(0, duration) / duration
+            drawLine(when (loss.grade) { "MISS" -> Color(0xFFEF7886); "GOOD" -> Color(0xFFE89C53); else -> Color(0xFFE8C55A) }, Offset(x, 6f), Offset(x, size.height - 6f), 2.dp.toPx())
+        }
+    }
+}
+
+@Composable
+private fun ReportHistoryLine(history: List<SavedRun>) {
+    val oldestFirst = history.take(12).reversed()
+    val low = oldestFirst.minOf { it.achievement }.toFloat()
+    val high = oldestFirst.maxOf { it.achievement }.toFloat().coerceAtLeast(low + 1f)
+    Canvas(Modifier.fillMaxWidth().height(62.dp)) {
+        val lastIndex = (oldestFirst.size - 1).coerceAtLeast(1)
+        val points = oldestFirst.mapIndexed { index, run ->
+            Offset(size.width * index / lastIndex, size.height - size.height * (run.achievement - low) / (high - low))
+        }
+        points.zipWithNext().forEach { (a, b) -> drawLine(GameTheme.GoldBright, a, b, 2.dp.toPx()) }
+        points.forEach { drawCircle(Color(0xFF70D6A4), 3.dp.toPx(), it) }
     }
 }
 

@@ -187,7 +187,7 @@ fn run_report_json_uses_the_same_playback_log_and_state() {
         .unwrap()
         .expect("game playback has a report");
     let report: serde_json::Value = serde_json::from_str(&report).unwrap();
-    assert_eq!(report["schemaVersion"], 1);
+    assert_eq!(report["schemaVersion"], 2);
     assert_eq!(report["autoplay"], true);
     assert!(report["chartHash"].as_str().unwrap().starts_with("fnv1a:"));
     assert_eq!(report["counters"]["miss"], 0);

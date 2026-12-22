@@ -90,6 +90,7 @@ pub enum Command {
     /// Build the full debug snapshot on the render thread (it owns the session and the
     /// presenter) and send it back over the attached channel.
     DebugDump(SyncSender<String>),
+    RunReport(u64, u64, SyncSender<String>),
 }
 
 /// Payload of [`Command::LoadSong`].
@@ -406,11 +407,15 @@ pub fn state_json() -> String {
 /// Full debug snapshot: session scene + renderer diagnostics, built on the render thread.
 /// Blocks the caller for at most two seconds; a missing render thread yields an error object.
 pub fn debug_json() -> String {
+    request_snapshot(Command::DebugDump)
+}
+
+pub fn request_snapshot(command: impl FnOnce(SyncSender<String>) -> Command) -> String {
     if SHELL.get().and_then(|shell| shell.as_ref().ok()).is_none() {
         return "{\"error\":\"nativeInit was not called\"}".to_owned();
     }
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
-    if !send(Command::DebugDump(tx)) {
+    if !send(command(tx)) {
         return "{\"error\":\"render thread unreachable\"}".to_owned();
     }
     match rx.recv_timeout(Duration::from_secs(2)) {

@@ -10,6 +10,17 @@ fn snap_to_judge_ring(x: i32) -> i32 {
 }
 
 impl Session {
+    pub fn finished_report(&self, started_ns: u64) -> Result<String, String> {
+        if self.phase != Phase::Ended
+            || self.result.map(|result| result.started_ns as u64) != Some(started_ns)
+        {
+            return Err("result no longer active".to_owned());
+        }
+        self.playback
+            .run_report_json(0)?
+            .ok_or_else(|| "missing result".to_owned())
+    }
+
     /// Full-fidelity snapshot for visual debugging: the playback inputs (they fully determine
     /// the deterministic scene), the chart time, and every visible object with its runtime
     /// entry/target points. A host-side replay with the same inputs must reproduce the same

@@ -521,6 +521,21 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                         }
                     }
                 }
+                Ok(Command::RunReport(serial, started_ns, reply)) => {
+                    let result = session
+                        .as_ref()
+                        .filter(|_| session_serial == serial)
+                        .ok_or_else(|| "session changed".to_owned())
+                        .and_then(|active| active.finished_report(started_ns));
+                    if reply
+                        .send(result.unwrap_or_else(|error| {
+                            serde_json::json!({"error": error}).to_string()
+                        }))
+                        .is_err()
+                    {
+                        warn!("result reader disconnected");
+                    }
+                }
                 Ok(Command::DebugDump(reply)) => {
                     let session_json = match session.as_ref().map(Session::debug_json) {
                         Some(Ok(json)) => json,

@@ -248,6 +248,67 @@ internal data class HudState(
     }
 }
 
+internal data class ReportCounter(val just: Int, val great: Int, val good: Int, val keep: Int, val miss: Int) {
+    val total get() = just + great + good + keep + miss
+    companion object {
+        fun parse(json: JSONObject) = ReportCounter(json.optInt("just"), json.optInt("great"), json.optInt("good"), json.optInt("keep"), json.optInt("miss"))
+    }
+}
+
+internal data class ReportSection(val startMs: Int, val endMs: Int, val lostWeight: Int, val accuracy: Double)
+internal data class ReportLoss(val arrivalMs: Int, val grade: String)
+internal data class RunReport(
+    val score: Int, val achievement: Int, val rank: String, val side: Int, val clear: Boolean,
+    val chartHash: String, val difficulty: String, val autoplay: Boolean,
+    val chartAxes: Map<String, Double>, val chartTags: List<String>,
+    val counters: ReportCounter, val buckets: List<Int>, val byKind: List<ReportCounter>,
+    val bySide: List<ReportCounter>, val byPosition: List<ReportCounter>,
+    val sections: List<ReportSection>, val lossBySection: List<Int>, val losses: List<ReportLoss>,
+    val conversions: List<Int?>, val lengthMs: Int, val gapRank: String?, val gapBasisPoints: Int?, val gapWeight: Int?,
+    val timingSamples: Int, val timingMeanMs: Double, val timingMedianMs: Double,
+    val timingEarly: Int, val timingOnTime: Int, val timingLate: Int,
+    val payload: String,
+) {
+    companion object {
+        fun parse(json: String): RunReport? = runCatching {
+            val root = JSONObject(json)
+            check(!root.has("error"))
+            fun counterArray(name: String) = (0 until root.getJSONArray(name).length()).map {
+                ReportCounter.parse(root.getJSONArray(name).getJSONObject(it))
+            }
+            val timing = root.optJSONObject("timing")
+            val gap = root.optJSONObject("rankGap")
+            val analysis = root.getJSONObject("chartAnalysis")
+            val axes = analysis.getJSONObject("axes")
+            val chartAxes = axes.keys().asSequence().associateWith { axes.getDouble(it) }
+            val tags = analysis.getJSONArray("tags")
+            RunReport(
+                root.optInt("score"), root.optInt("achievementBasisPoints"), root.optString("rank"),
+                root.optInt("playerSide"), root.optBoolean("clear"), root.optString("chartHash"),
+                root.optString("difficulty"), root.optBoolean("autoplay"), chartAxes,
+                (0 until tags.length()).map { tags.getString(it) }, ReportCounter.parse(root.getJSONObject("counters")),
+                (0 until root.getJSONArray("timingBuckets").length()).map { root.getJSONArray("timingBuckets").getInt(it) },
+                counterArray("byNoteKind"), counterArray("bySide"),
+                (0 until root.getJSONArray("byPosition").length()).map { ReportCounter.parse(root.getJSONArray("byPosition").getJSONObject(it)) },
+                (0 until root.getJSONArray("sections").length()).map {
+                    val value = root.getJSONArray("sections").getJSONObject(it)
+                    ReportSection(value.optInt("startMs"), value.optInt("endMs"), value.optInt("lostWeight"), value.optDouble("accuracy"))
+                },
+                (0 until root.getJSONArray("lossBySection").length()).map { root.getJSONArray("lossBySection").getInt(it) },
+                (0 until root.getJSONArray("losses").length()).map {
+                    val value = root.getJSONArray("losses").getJSONObject(it)
+                    ReportLoss(value.optInt("arrivalMs"), value.optString("grade"))
+                }, listOf("greatToJust", "goodToJust", "missToJust").map { key ->
+                    gap?.takeUnless { it.isNull(key) }?.getInt(key)
+                }, root.optInt("lengthMs"), gap?.optString("nextRank"), gap?.optInt("nextBasisPoints"), gap?.optInt("weightNeeded"),
+                timing?.optInt("samples") ?: 0, timing?.getDouble("mean_ms") ?: 0.0, timing?.getDouble("median_ms") ?: 0.0,
+                timing?.optInt("early") ?: 0, timing?.getInt("on_time") ?: 0, timing?.optInt("late") ?: 0,
+                json,
+            )
+        }.getOrNull()
+    }
+}
+
 /** Debug-overlay clock rounded once per poll so text updates avoid per-frame formatting. */
 internal data class HudClock(val frame: Int, val timeMillis: Long) {
     companion object {
@@ -387,6 +448,9 @@ fun PlayScreen(
     // Retrying from the pause menu reloads the chart and starts it straight away, skipping
     // the READY panel regardless of the "don't remind" setting.
     var retryAutoPlay by remember { mutableStateOf(false) }
+    val reportKey = hud?.takeIf { it.phase == Phase.ENDED }?.resultStartNs
+    var runReport by remember(reportKey) { mutableStateOf<RunReport?>(null) }
+    var reportFailure by remember(reportKey) { mutableStateOf(false) }
     var requestedPlay by remember { mutableStateOf(false) }
     var installedHitSound by remember { mutableStateOf<String?>(null) }
     var hitSfxFailure by remember { mutableStateOf<UiText?>(null) }
@@ -582,6 +646,15 @@ fun PlayScreen(
             }
             delay(HUD_POLL_MS)
         }
+    }
+
+    LaunchedEffect((load as? LoadState.Ready)?.session, hud?.phase, hud?.resultStartNs) {
+        val ended = hud?.takeIf { it.phase == Phase.ENDED } ?: return@LaunchedEffect
+        runReport = withContext(Dispatchers.IO) {
+            val payload = RbPlayer.nativeRunReport(ended.session, ended.resultStartNs)
+            payload?.let(RunReport::parse)
+        }
+        reportFailure = runReport == null
     }
 
     // The playfield only takes touches while the chart runs.
@@ -844,6 +917,8 @@ fun PlayScreen(
                                     hudTiming,
                                     settings,
                                     onSettings,
+                                    runReport,
+                                    reportFailure,
                                 )
                             }
                         }

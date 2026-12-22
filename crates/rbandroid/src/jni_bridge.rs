@@ -600,6 +600,19 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeState<'local>(
     rust_string(&mut env, &json, "nativeState")
 }
 
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeRunReport<'local>(
+    mut env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    session: jni::sys::jlong,
+    started_ns: jni::sys::jlong,
+) -> JString<'local> {
+    let json = shell::request_snapshot(|reply| {
+        Command::RunReport(session as u64, started_ns as u64, reply)
+    });
+    rust_string(&mut env, &json, "nativeRunReport")
+}
+
 /// Full-fidelity debug snapshot (session scene + renderer diagnostics) as JSON. Blocks up to
 /// two seconds while the render thread answers; meant for the debug-mode dump button only.
 #[unsafe(no_mangle)]

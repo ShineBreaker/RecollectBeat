@@ -58,7 +58,19 @@ pub struct RankGap {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct LossMark {
+    pub arrival_ms: i32,
+    pub grade: &'static str,
+    pub note_id: u16,
+    pub event_kind: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RunReport {
+    pub algorithm_version: &'static str,
+    pub length_ms: u32,
+    pub losses: Vec<LossMark>,
     pub schema_version: u16,
     pub player_index: u8,
     pub autoplay: bool,
@@ -103,6 +115,8 @@ impl RunReport {
             return Err("player_index must be 0 or 1".to_owned());
         }
         let mut full_weight_misses = 0;
+        let mut losses = Vec::new();
+        let mut length_ms = chart.length;
 
         let mut by_note_kind = [CounterSummary::default(); 4];
         let mut by_side = [CounterSummary::default(); 2];
@@ -118,6 +132,15 @@ impl RunReport {
             let kind = view.kind;
             let side = view.side.index();
             event_counters.add(event.grade);
+            length_ms = length_ms.max(view.arrival_ms.max(0) as u32);
+            if matches!(event.grade, Grade::Great | Grade::Good | Grade::Miss) {
+                losses.push(LossMark {
+                    arrival_ms: view.arrival_ms.max(0),
+                    grade: event.grade.as_str(),
+                    note_id: event.note_id,
+                    event_kind: event.kind.as_str(),
+                });
+            }
             by_note_kind[kind_index(kind)].add(event.grade);
             by_side[side].add(event.grade);
             by_position[usize::from(view.top)].add(event.grade);
@@ -182,7 +205,10 @@ impl RunReport {
 
         let rate = ResultRate::from_achievement(state.achievement());
         Ok(Self {
-            schema_version: 1,
+            schema_version: 2,
+            algorithm_version: "run-report-1",
+            length_ms,
+            losses,
             player_index,
             autoplay,
             score: state.score_target(),
