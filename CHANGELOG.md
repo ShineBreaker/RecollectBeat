@@ -5,6 +5,13 @@ the entry matching the pushed tag and publishes it as the GitHub release body.
 
 格式约定：每个版本一节 `## [vX.Y.Z] - YYYY-MM-DD`，方括号里写与 tag 同名的版本号，CI 按 tag 名精确匹配提取。
 
+## [v1.5.2] - 2026-12-22
+
+### 修复
+
+- 界面衬线字体改用完整版 LXGW Neo ZhiSong 字库，修复子集只按 JIS X 0208 采字导致大量 GB2312
+  简体字回落系统字体的问题，并移除字库不含的 `‹` 与 `⏸` 界面符号，调试时钟控制改用 Material 图标
+
 ## [v1.5.1] - 2026-12-22
 
 ### 修复
