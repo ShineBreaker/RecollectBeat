@@ -10,6 +10,7 @@
     <string name="common_back">返回</string>
     <string name="common_resume">继续</string>
     <string name="common_clear">清除</string>
+    <string name="common_delete">删除</string>
     <string name="error_failed_reason">失败：%1$s</string>
     <string name="error_parse_failed">解析失败</string>
     <string name="error_unknown">未知错误</string>
@@ -51,6 +52,8 @@
     <string name="select_clear_scores">清除成绩</string>
     <string name="select_scores_title">成绩记录</string>
     <string name="select_clear_scores_confirm">清除《%1$s》全部难度的成绩？此操作不可撤销。</string>
+    <string name="select_delete_song">删除歌曲</string>
+    <string name="select_delete_song_confirm">删除《%1$s》（%2$s）的曲包文件？成绩将保留，此操作不可撤销。</string>
     <string name="select_score_judge_area">判定范围 %1$d%%</string>
     <string name="select_filter_level">等级</string>
     <string name="select_filter_bounds_hint">单填一项精确匹配，留空不限</string>
@@ -202,6 +205,7 @@
     <string name="library_error_invalid_folder_name">文件夹名无效：%1$s</string>
     <string name="library_error_target_exists">目标已存在：%1$s/%2$s</string>
     <string name="library_error_move_failed">移动失败：%1$s</string>
+    <string name="library_error_delete_failed">删除失败：%1$s</string>
     <string name="library_error_organize_target_exists">%1$s：目标已存在</string>
     <string name="library_error_organize_move_failed">%1$s：移动失败</string>
     <string name="library_error_file_entry">%1$s：%2$s</string>

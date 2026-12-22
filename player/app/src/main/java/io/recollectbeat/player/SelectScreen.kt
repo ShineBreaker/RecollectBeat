@@ -689,12 +689,13 @@ fun SelectScreen(
     var showSettings by remember { mutableStateOf(false) }
     var settingsInitialTab by remember { mutableStateOf(CustomizeTab.Gameplay) }
     var showFilter by remember { mutableStateOf(false) }
-    var moveError by remember { mutableStateOf<UiText?>(null) }
+    var libraryError by remember { mutableStateOf<UiText?>(null) }
     // Long-press card menu: the song the menu is for, plus the dialogs it opens.
     var menuSong by remember { mutableStateOf<SongEntry?>(null) }
     var newFolderTarget by remember { mutableStateOf<SongEntry?>(null) }
     var scoresSong by remember { mutableStateOf<SongEntry?>(null) }
     var confirmClearSong by remember { mutableStateOf<SongEntry?>(null) }
+    var confirmDeleteSong by remember { mutableStateOf<SongEntry?>(null) }
     var recordsVersion by remember { mutableIntStateOf(0) }
 
     fun rescan() {
@@ -799,10 +800,10 @@ fun SelectScreen(
                 val parent = folder?.let { File(songsDir(context), it) } ?: songsDir(context)
                 val newPath = File(parent, song.dir.name).absolutePath
                 if (state.browsePath == song.dir.absolutePath) state.browsePath = newPath
-                moveError = null
+                libraryError = null
                 sfx?.play("confirm")
             } else {
-                moveError = problem
+                libraryError = problem
             }
             rescan()
         }
@@ -1161,9 +1162,9 @@ fun SelectScreen(
                         }
                     },
                 )
-                if (moveError != null) {
+                libraryError?.let { error ->
                     Text(
-                        moveError!!.resolve(context),
+                        error.resolve(context),
                         color = GameTheme.InkMuted,
                         fontFamily = GameSerif,
                         style = MaterialTheme.typography.bodySmall,
@@ -1319,6 +1320,11 @@ fun SelectScreen(
                 confirmClearSong = song
                 sfx?.play("open")
             },
+            onDeleteSong = {
+                menuSong = null
+                confirmDeleteSong = song
+                sfx?.play("open")
+            },
             onDismiss = { menuSong = null },
         )
     }
@@ -1341,6 +1347,28 @@ fun SelectScreen(
                 rescan()
             },
             onDismiss = { confirmClearSong = null },
+        )
+    }
+
+    confirmDeleteSong?.let { song ->
+        DeleteSongConfirmModal(
+            songTitle = song.title,
+            songLocation = song.dir.relativeTo(songsDir(context)).path,
+            onConfirm = {
+                confirmDeleteSong = null
+                scope.launch {
+                    val deleted = withContext(Dispatchers.IO) { deletePackage(songsDir(context), song) }
+                    if (deleted) {
+                        if (state.browsePath == song.dir.absolutePath) state.browsePath = null
+                        libraryError = null
+                        sfx?.play("confirm")
+                    } else {
+                        libraryError = UiText.Res(R.string.library_error_delete_failed, listOf(UiText.Raw(song.title)))
+                    }
+                    rescan()
+                }
+            },
+            onDismiss = { confirmDeleteSong = null },
         )
     }
 

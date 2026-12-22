@@ -1,6 +1,7 @@
 package io.recollectbeat.player
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -181,6 +182,23 @@ class SongLibraryTest {
         assertEquals(null, movePackage(root, back, null))
         assertTrue(movePackage(root, back, "..") != null)
         assertTrue(movePackage(root, back, UNCLASSIFIED_FOLDER) != null)
+        root.deleteRecursively()
+    }
+
+    @Test
+    fun delete_package_removes_only_the_selected_song() {
+        val root = tempRoot()
+        val first = writePackage(File(root, "Category/First"), manifest("d1", "First"))
+        val second = writePackage(File(root, "First"), manifest("d2", "First"))
+        val entry = scanLibrary(root).folders.single().songs.single()
+
+        assertFalse(deletePackage(root, entry.copy(dir = root)))
+        assertFalse(deletePackage(second, entry))
+        assertFalse(deletePackage(root, entry.copy(dir = second)))
+        assertTrue(deletePackage(root, entry))
+        assertFalse(first.exists())
+        assertTrue(second.isDirectory)
+        assertEquals(1, scanLibrary(root).songCount)
         root.deleteRecursively()
     }
 

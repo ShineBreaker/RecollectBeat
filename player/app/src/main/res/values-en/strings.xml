@@ -10,6 +10,7 @@
     <string name="common_back">Back</string>
     <string name="common_resume">Resume</string>
     <string name="common_clear">Clear</string>
+    <string name="common_delete">Delete</string>
     <string name="error_failed_reason">Failed: %1$s</string>
     <string name="error_parse_failed">Parse failed</string>
     <string name="error_unknown">Unknown error</string>
@@ -51,6 +52,8 @@
     <string name="select_clear_scores">Clear Scores</string>
     <string name="select_scores_title">Score Records</string>
     <string name="select_clear_scores_confirm">Clear all scores for "%1$s"? This cannot be undone.</string>
+    <string name="select_delete_song">Delete Song</string>
+    <string name="select_delete_song_confirm">Delete the song package "%1$s" (%2$s)? Scores are kept; this cannot be undone.</string>
     <string name="select_score_judge_area">Judge Area %1$d%%</string>
     <string name="select_filter_level">Level</string>
     <string name="select_filter_bounds_hint">Enter one for exact match; blank for any</string>
@@ -205,6 +208,7 @@
     <string name="library_error_invalid_folder_name">Invalid folder name: %1$s</string>
     <string name="library_error_target_exists">Target already exists: %1$s/%2$s</string>
     <string name="library_error_move_failed">Move failed: %1$s</string>
+    <string name="library_error_delete_failed">Delete failed: %1$s</string>
     <string name="library_error_organize_target_exists">%1$s: Target already exists</string>
     <string name="library_error_organize_move_failed">%1$s: Move failed</string>
     <string name="library_error_file_entry">%1$s: %2$s</string>

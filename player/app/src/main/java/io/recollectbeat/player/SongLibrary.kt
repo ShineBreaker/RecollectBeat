@@ -383,6 +383,16 @@ fun movePackage(root: File, entry: SongEntry, targetFolder: String?): UiText? {
     }
 }
 
+/** Removes one package without changing score records stored separately by song ID. */
+fun deletePackage(root: File, entry: SongEntry): Boolean = try {
+    val canonicalRoot = root.canonicalFile
+    val canonicalDir = entry.dir.canonicalFile
+    canonicalDir != canonicalRoot && canonicalDir.toPath().startsWith(canonicalRoot.toPath()) &&
+        parseEntry(canonicalDir)?.id == entry.id && canonicalDir.deleteRecursively()
+} catch (_: Exception) {
+    false
+}
+
 data class ImportResult(
     val songs: Int,
     val files: Int,

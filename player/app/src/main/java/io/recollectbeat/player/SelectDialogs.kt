@@ -261,6 +261,7 @@ internal fun SongContextModal(
     onNewFolder: () -> Unit,
     onViewScores: () -> Unit,
     onClearScores: () -> Unit,
+    onDeleteSong: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val cover = remember(song.coverFile) { song.coverFile?.let(::decodeCover) }
@@ -404,6 +405,14 @@ internal fun SongContextModal(
                 modifier = Modifier.weight(1f),
             )
         }
+
+        GameGlassButton(
+            label = stringResource(R.string.select_delete_song),
+            tone = GlassTone.Danger,
+            icon = Icons.Rounded.DeleteOutline,
+            onClick = onDeleteSong,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -673,6 +682,39 @@ internal fun ClearScoresConfirmModal(
     ) {
         Text(
             stringResource(R.string.select_clear_scores_confirm, songTitle),
+            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
+            color = GameTheme.InkLight,
+        )
+    }
+}
+
+@Composable
+internal fun DeleteSongConfirmModal(
+    songTitle: String,
+    songLocation: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    GameModalDialog(
+        onDismissRequest = onDismiss,
+        title = stringResource(R.string.select_delete_song),
+        actions = {
+            GameGlassButton(
+                label = stringResource(R.string.common_cancel),
+                tone = GlassTone.Sapphire,
+                height = 38.dp,
+                onClick = onDismiss,
+            )
+            GameGlassButton(
+                label = stringResource(R.string.common_delete),
+                tone = GlassTone.Danger,
+                height = 38.dp,
+                onClick = onConfirm,
+            )
+        },
+    ) {
+        Text(
+            stringResource(R.string.select_delete_song_confirm, songTitle, songLocation),
             style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
             color = GameTheme.InkLight,
         )
