@@ -3,7 +3,6 @@ package io.recollectbeat.player
 import android.util.Log
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -20,11 +19,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoMode
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -904,8 +901,7 @@ private fun ChartLoadingSplash(entry: SongEntry, difficulty: String) {
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = {},
-            )
-            .padding(top = safeV, bottom = safeV),
+            ),
         contentAlignment = Alignment.Center,
     ) {
         if (bgArt != null) {
@@ -927,7 +923,7 @@ private fun ChartLoadingSplash(entry: SongEntry, difficulty: String) {
                 ),
         )
         Column(
-            modifier = Modifier.padding(horizontal = 32.dp),
+            modifier = Modifier.padding(horizontal = 32.dp, vertical = safeV),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -1060,6 +1056,7 @@ private fun PauseMenu(
             Column(
                 Modifier
                     .fillMaxWidth()
+                    .fadingVerticalScroll()
                     .padding(horizontal = 24.dp, vertical = 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1142,7 +1139,7 @@ private fun FailureCard(
             .goldFrame(corner = 20.dp),
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(22.dp),
+            Modifier.fillMaxWidth().fadingVerticalScroll().padding(22.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -1291,7 +1288,7 @@ private fun ReadyPanel(
         Column(
             Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .fadingVerticalScroll()
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -1324,7 +1321,7 @@ private fun ReadyPanel(
                         ),
                         color = GameTheme.GoldBright,
                         maxLines = 1,
-                        modifier = Modifier.basicMarquee(),
+                        modifier = Modifier.fadingMarquee(),
                     )
                     Text(
                         song?.artist ?: entry.artist,

@@ -220,6 +220,7 @@ fun PlayfieldPreviewStage(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(196.dp)
+                    .fadingEdges(horizontal = 24.dp, vertical = 10.dp)
                     .background(GameTheme.NocturneDeep),
             ) {
                 val h = maxHeight

@@ -194,6 +194,7 @@ Android 客户端（`CustomizeScreen.kt` + `CustomizePreview.kt`）采用**全�
   曲包 ZIP、皮肤 ZIP、音效 ZIP）；分类依据分段控件、导入目标下拉与「整理曲库」按钮。
   「打开数据目录」通过 `ACTION_VIEW` 在系统文件管理器中打开 RecollectBeat 文档根，返回时刷新曲库与统计。
   系统文件选择器的侧栏也提供 RecollectBeat 入口，可通过 SAF 授权访问子目录。
+  READY 面板、暂停与错误面板在内容超出视口时上下渐隐，避免上下留白处出现硬截断。
 
 - Android 不提供游玩中/暂停内偏移控件（无 break 概念；预排程混音器帧难取消重排；会污染单局
   校准基线）；入口仅设置页与结算校准建议。Web 设置页带有对应的偏移输入、重置按钮与
@@ -230,9 +231,11 @@ Android 客户端（`CustomizeScreen.kt` + `CustomizePreview.kt`）采用**全�
   成绩记录、新建文件夹与清除确认统一采用自定义 `GameModalDialog`（无原生 `AlertDialog`）。
   长按曲卡可选「删除歌曲」。确认框列出曲名和曲库相对路径，确认后移除该曲包的所有难度和资源，保留成绩。
   卡片列表为横向滚动网格，行数随可用高度自适应，底部带升级后的凹槽式金色快捷拖动条。
+  曲卡网格、分类入口、拖动条与详情文字只在内容溢出的边缘渐隐，滚动到两端后完整显示。
 - **F 设置分页：已实施（2026-12-22 升级为五页 Customize Studio）**。游玩/显示/音效/判定/导入五页全屏
   自定义面板（`CustomizeScreen.kt`），配合置顶可折叠 60 fps 实时预览窗（`PlayfieldPreviewStage`）、
-  打击音色试听板与 `OffsetSyncDiagram` 偏移同步图。判定页校准分组为 ±300 ms / 1 ms 双极性离散滑块 +
+  打击音色试听板与 `OffsetSyncDiagram` 偏移同步图。滚动卡片背景在边缘渐隐，溢出内容淡出视口。
+  实时预览场景边缘也以渐透明和夜幕背景衔接。判定页校准分组为 ±300 ms / 1 ms 双极性离散滑块 +
   `−10`/`−1`/重置/`+1`/`+10` 微调 + `showTiming` 开关；暂停页与加载页同步采用星穹夜幕玻璃与鎏金卷草。
 - **延迟与校准：已实施（主机/Web 已验证；真机待确认）**。全局音频偏移 ±300 ms/1 ms/默认 0
   （旧 `audio_offset_ms` 兼容）；共享 Rust `timing` 核心（`deviation_steps = 1 - c0`、60 Hz

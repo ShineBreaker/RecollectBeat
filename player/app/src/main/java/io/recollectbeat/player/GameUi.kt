@@ -8,9 +8,13 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -61,19 +65,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -89,6 +97,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -255,6 +264,62 @@ fun symmetricVerticalSafePadding(minReserve: Dp = 48.dp): Dp {
         minReserveDp = minReserve.value,
     ).dp
 }
+
+private fun edgeGradient(
+    end: Offset,
+    fraction: Float,
+    startFade: Boolean,
+    endFade: Boolean,
+    color: Color = Color.Black,
+) = Brush.linearGradient(
+    0f to if (startFade) color.copy(alpha = 0f) else color,
+    fraction to color,
+    1f - fraction to color,
+    1f to if (endFade) color.copy(alpha = 0f) else color,
+    end = end,
+)
+
+// 遮罩跟随视口，放在滚动修饰符外侧。离屏合成让渐隐露出原背景，避免擦掉下层内容。
+internal fun Modifier.fadingEdges(
+    state: ScrollableState? = null,
+    horizontal: Dp = 0.dp,
+    vertical: Dp = 0.dp,
+): Modifier = graphicsLayer {
+    compositingStrategy = if (state == null || state.canScrollBackward || state.canScrollForward) {
+        CompositingStrategy.Offscreen
+    } else {
+        CompositingStrategy.Auto
+    }
+}.drawWithCache {
+    val before = state?.canScrollBackward ?: true
+    val after = state?.canScrollForward ?: true
+    val rtl = layoutDirection == LayoutDirection.Rtl
+    val xMask = if (horizontal > 0.dp && size.width > 0f && (before || after)) {
+        edgeGradient(
+            Offset(size.width, 0f), (horizontal.toPx() / size.width).coerceAtMost(0.25f),
+            if (rtl) after else before, if (rtl) before else after,
+        )
+    } else null
+    val yMask = if (vertical > 0.dp && size.height > 0f && (before || after)) {
+        edgeGradient(Offset(0f, size.height), (vertical.toPx() / size.height).coerceAtMost(0.25f), before, after)
+    } else null
+    onDrawWithContent {
+        drawContent()
+        if (xMask != null) drawRect(xMask, blendMode = BlendMode.DstIn)
+        if (yMask != null) drawRect(yMask, blendMode = BlendMode.DstIn)
+    }
+}
+
+@Composable
+internal fun Modifier.fadingVerticalScroll(state: ScrollState = rememberScrollState()): Modifier =
+    fadingEdges(state, vertical = 28.dp).verticalScroll(state)
+
+@Composable
+internal fun Modifier.fadingHorizontalScroll(state: ScrollState = rememberScrollState()): Modifier =
+    fadingEdges(state, horizontal = 20.dp).horizontalScroll(state)
+
+internal fun Modifier.fadingMarquee(): Modifier =
+    fadingEdges(horizontal = 4.dp).basicMarquee().padding(horizontal = 4.dp)
 
 /** Whisper-thin horizontal separator for calm spacing inside tonal cards. */
 @Composable
@@ -856,7 +921,7 @@ fun <T> GameSegmentedControl(
     }
 }
 
-/** Grouped Nocturne glass card with a subtle top champagne header strip. */
+/** Grouped Nocturne glass card with a softly fading background edge. */
 @Composable
 fun GameSectionCard(
     title: String,
@@ -866,41 +931,49 @@ fun GameSectionCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(16.dp)
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(Color(0xA6141C34), shape)
-            .padding(horizontal = 14.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+    Box(modifier.fillMaxWidth()) {
+        Spacer(
+            Modifier
+                .matchParentSize()
+                .clip(shape)
+                .background(Color(0xA6141C34))
+                .fadingEdges(horizontal = 12.dp, vertical = 12.dp),
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = GameTheme.GoldBright,
-                    modifier = Modifier.size(16.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (icon != null) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = GameTheme.GoldBright,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = GameSerif,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = GameTheme.GoldBright,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
+                trailing?.invoke()
             }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontFamily = GameSerif,
-                    fontWeight = FontWeight.Bold,
-                ),
-                color = GameTheme.GoldBright,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            trailing?.invoke()
+            content()
         }
-        content()
     }
 }
 
@@ -1336,7 +1409,7 @@ fun GameModalDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f, fill = false)
-                            .verticalScroll(rememberScrollState())
+                            .fadingVerticalScroll()
                             .padding(horizontal = 18.dp, vertical = 6.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         content = content,

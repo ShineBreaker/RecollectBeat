@@ -11,14 +11,12 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.horizontalDrag
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -40,7 +38,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -617,6 +614,7 @@ private fun QuickScrollbar(
                 }
             }
             .semantics { contentDescription = scrollbarDescription }
+            .fadingEdges(horizontal = 18.dp)
     ) {
         if (itemCount <= 0) return@Canvas
         val visible = gridState.layoutInfo.visibleItemsInfo.size
@@ -1109,7 +1107,7 @@ fun SelectScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
+                                .fadingHorizontalScroll()
                                 .padding(horizontal = 12.dp, vertical = 2.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
@@ -1219,7 +1217,10 @@ fun SelectScreen(
                         state = gridState,
                         flingBehavior = fling,
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(top = cardScale * 2, bottom = cardScale * 6),
-                        modifier = Modifier.fillMaxWidth().height((rows * cardHf + (rows - 1) * rowGap).dp + paddingY),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height((rows * cardHf + (rows - 1) * rowGap).dp + paddingY)
+                            .fadingEdges(gridState, horizontal = 28.dp),
                         horizontalArrangement = Arrangement.spacedBy(columnGap),
                         verticalArrangement = Arrangement.spacedBy(cardScale * (rowPitch - 152f)),
                     ) {
@@ -1613,8 +1614,8 @@ private fun DetailPanel(
                 maxLines = 1,
                 overflow = TextOverflow.Clip,
                 modifier = Modifier
-                    .padding(start = 6.dp)
-                    .basicMarquee(),
+                    .padding(start = 2.dp)
+                    .fadingMarquee(),
             )
         }
         Box(
@@ -1631,8 +1632,8 @@ private fun DetailPanel(
                 maxLines = 1,
                 overflow = TextOverflow.Clip,
                 modifier = Modifier
-                    .padding(start = 6.dp)
-                    .basicMarquee(),
+                    .padding(start = 2.dp)
+                    .fadingMarquee(),
             )
         }
         Box(Modifier.offset(x = w * 0.352f, y = h * 0.596f)
@@ -1838,8 +1839,8 @@ private fun SongCard(
                 maxLines = 1,
                 overflow = TextOverflow.Clip,
                 modifier = Modifier
-                    .padding(horizontal = 6.dp)
-                    .basicMarquee(),
+                    .padding(horizontal = 2.dp)
+                    .fadingMarquee(),
             )
         }
         Box(
@@ -1856,8 +1857,8 @@ private fun SongCard(
                 maxLines = 1,
                 overflow = TextOverflow.Clip,
                 modifier = Modifier
-                    .padding(horizontal = 6.dp)
-                    .basicMarquee(),
+                    .padding(horizontal = 2.dp)
+                    .fadingMarquee(),
             )
         }
         if (rank != null) {
