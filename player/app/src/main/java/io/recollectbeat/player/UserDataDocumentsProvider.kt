@@ -54,7 +54,9 @@ class UserDataDocumentsProvider : DocumentsProvider() {
         val children = parent.listFiles() ?: throw FileNotFoundException(parentDocumentId)
         return MatrixCursor(DOCUMENT_COLUMNS).apply {
             setNotificationUri(requireContext().contentResolver, childrenUri(parentDocumentId))
-            children.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+            children.asSequence()
+                .filterNot { parentDocumentId == ROOT_ID && it.name == "profileInstalled" }
+                .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
                 .forEach { addDocumentRow(this, it) }
         }
     }
