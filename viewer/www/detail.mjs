@@ -52,6 +52,7 @@ export class DetailView {
     const detail = this.element('detail');
     detail.classList.toggle('empty-detail', !song);
     this.element('decide').disabled = !song;
+    this.element('analyzeChart').disabled = !song;
 
     const diffnameImg = this.element('detailDiffname');
     const jacketBox = this.element('detailJacket');

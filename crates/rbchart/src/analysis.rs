@@ -128,6 +128,41 @@ pub fn analyze_chart(chart: &Chart) -> Result<ChartFeatures, String> {
     })
 }
 
+/// Percentile ranks against a supplied chart corpus; missing or undersized corpora stay absent.
+pub fn normalize_percentiles(
+    features: &ChartFeatures,
+    corpus: &[ChartFeatures],
+) -> Option<BTreeMap<String, u8>> {
+    const MIN_CORPUS_SIZE: usize = 4;
+    if corpus.len() < MIN_CORPUS_SIZE {
+        return None;
+    }
+    let normalized = features
+        .axes
+        .iter()
+        .filter_map(|(axis, value)| {
+            let values: Vec<_> = corpus
+                .iter()
+                .filter_map(|chart| chart.axes.get(axis).copied())
+                .filter(|value| value.is_finite())
+                .collect();
+            if values.len() < MIN_CORPUS_SIZE {
+                return None;
+            }
+            let less = values.iter().filter(|sample| **sample < *value).count();
+            let equal = values.iter().filter(|sample| **sample == *value).count();
+            let rank = if values.len() == 1 {
+                50.0
+            } else {
+                (less as f64 + equal.saturating_sub(1) as f64 / 2.0) / (values.len() - 1) as f64
+                    * 100.0
+            };
+            Some((axis.clone(), rank.round().clamp(0.0, 100.0) as u8))
+        })
+        .collect();
+    Some(normalized)
+}
+
 fn chord_groups(notes: &[NoteView]) -> Vec<Vec<&NoteView>> {
     let mut groups: Vec<Vec<&NoteView>> = Vec::new();
     for note in notes {
@@ -339,5 +374,30 @@ mod tests {
         assert_eq!(features.timeline[1].end_ms, 2_000);
         assert_eq!(features.timeline[1].count, 1);
         assert_eq!(features.timeline[1].nps, 1.0);
+    }
+
+    #[test]
+    fn percentile_normalization_uses_ties_and_requires_a_small_corpus() {
+        let chart = |volume| ChartFeatures {
+            schema_version: 1,
+            algorithm_version: ALGORITHM_VERSION,
+            length_ms: 1_000,
+            note_count: 1,
+            axes: BTreeMap::from([("volume".to_owned(), volume)]),
+            timeline: Vec::new(),
+            tags: Vec::new(),
+        };
+        assert!(
+            normalize_percentiles(&chart(2.0), &[chart(1.0), chart(3.0), chart(2.0)]).is_none()
+        );
+        let corpus = [chart(1.0), chart(2.0), chart(2.0), chart(3.0)];
+        assert_eq!(
+            normalize_percentiles(&chart(2.0), &corpus).unwrap()["volume"],
+            50
+        );
+        assert_eq!(
+            normalize_percentiles(&chart(4.0), &corpus).unwrap()["volume"],
+            100
+        );
     }
 }

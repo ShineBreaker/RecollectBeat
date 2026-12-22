@@ -408,6 +408,10 @@ impl Viewer {
             .map_err(js_error)
     }
 
+    pub fn analyze_chart_json(&self, text: &str, corpus_json: &str) -> Result<String, JsValue> {
+        rbviewer_core::analysis::analyze_chart_json(text, corpus_json).map_err(js_error)
+    }
+
     /// Select the gauge rule of the play request: `standard` (CLEAR GAUGE) or `hard`
     /// (HARD/HP HUD with DANGER). It is a play option, never derived from the difficulty.
     pub fn set_gauge_mode(&mut self, gauge: &str) -> Result<String, JsValue> {

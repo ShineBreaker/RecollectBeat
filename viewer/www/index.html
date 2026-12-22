@@ -47,8 +47,14 @@
             <div class="detail-orbs" id="detailOrbs" role="group" aria-label="难度" data-i18n-attr="aria-label:difficulty.label"></div>
           </div>
           <button id="decide" class="decide" type="button" disabled><span data-i18n="detail.start">开始</span></button>
+          <button id="analyzeChart" class="analyze-chart" type="button" disabled data-i18n="detail.analysis">分析</button>
         </div>
       </section>
+      <dialog id="chartAnalysis" class="analysis-dialog" aria-labelledby="chartAnalysisTitle">
+        <form method="dialog"><button class="analysis-close" aria-label="关闭">×</button></form>
+        <h2 id="chartAnalysisTitle">谱面分析</h2>
+        <div id="chartAnalysisBody"></div>
+      </dialog>
 
       <div class="filter-row">
         <select id="tagFilter" aria-label="标签" data-i18n-attr="aria-label:filters.tag_aria">

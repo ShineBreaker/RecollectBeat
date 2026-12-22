@@ -24,6 +24,7 @@
 //!   halves and lets every object leave the field. It exists for chart reading; it is not a game
 //!   rule.
 
+pub mod analysis;
 pub mod info;
 pub mod layout;
 pub mod playback;

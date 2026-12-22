@@ -57,6 +57,10 @@ function rawBinding() {
     sfx_schedule_packed: () => Float64Array.from([2, 90, 0, 0, 1, 120, 1, 3, 0]),
     validate_capture: () => json({ ok: true }),
     validate_route_capture: () => json({ ok: true }),
+    analyze_chart_json: (text, corpus) => {
+      calls.push(['analyze_chart_json', text, corpus]);
+      return json({ axes: { volume: 4 }, tags: ['bpm_changes'] });
+    },
     needs_render: () => true,
     advance: (time) => calls.push(['advance', time]),
     resize: (...args) => calls.push(['resize', ...args]),
@@ -81,6 +85,7 @@ function adapterContract() {
   assert.deepEqual(viewer.debug(), { scene: null });
   assert.deepEqual(viewer.diagnostics(), { device_lost: false });
   assert.deepEqual(viewer.runToEnd(), { frame: 60 });
+  assert.deepEqual(viewer.analyzeChart('{}', ['{}']), { axes: { volume: 4 }, tags: ['bpm_changes'] });
   assert.deepEqual(viewer.setChart('{}', 'chart.json'), { loaded: true, name: 'chart.json' });
   assert.deepEqual(viewer.setOptions(1, 0, true, 'auto', 1), { loaded: true });
   assert.deepEqual(viewer.setSkin('{}', new Uint8Array([0]), 1, 1), { sprites: 4 });
@@ -109,6 +114,7 @@ function adapterContract() {
     ['calibration_json', false, false],
     ['calibration_json', true, false],
     ['calibration_json', true, true],
+    ['analyze_chart_json', '{}', '["{}"]'],
     ['set_chart', '{}', 'chart.json'],
     ['set_options', 1, 0, 1, 'auto', 1],
     ['set_skin', '{}', new Uint8Array([0]), 1, 1],
@@ -154,6 +160,7 @@ function optionalExports() {
   assert.equal(viewer.sfxSchedule(), null);
   assert.equal(viewer.timeline(480), null);
   assert.equal(viewer.calibration(true, false), null);
+  assert.equal(viewer.analyzeChart('{}'), null);
 }
 
 function legacyEventFallback() {
