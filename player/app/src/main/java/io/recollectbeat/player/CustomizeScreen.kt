@@ -1,8 +1,11 @@
 package io.recollectbeat.player
 
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.provider.DocumentsContract
 import android.util.Log
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -105,6 +108,10 @@ internal object ImportCenter {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
+    fun refreshInventory() {
+        version++
+    }
+
     /** Serial per key: a second pick for the same kind while one runs is dropped. */
     fun start(key: String, work: () -> UiText, onDone: (UiText) -> Unit = {}) {
         if (running[key] == true) return
@@ -121,7 +128,7 @@ internal object ImportCenter {
             running[key] = false
             results[key] = text
             Log.i(CUSTOMIZE_TAG, "import $key: $text")
-            version++
+            refreshInventory()
             onDone(text)
         }
     }
@@ -1560,17 +1567,25 @@ private fun LibraryTabContent(
             )
         }
     }
-    val dataFolderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) {
+    val dataFolderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        ImportCenter.refreshInventory()
         onLibraryChanged()
         onClearBitmaps()
     }
     fun openDataFolder() {
-        dataFolderLauncher.launch(
-            DocumentsContract.buildRootUri(
-                context.packageName + ".data",
-                "recollectbeat_data",
-            ),
+        val rootUri = DocumentsContract.buildRootUri(
+            context.packageName + ".data",
+            UserDataDocumentsProvider.ROOT_ID,
         )
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(rootUri, DocumentsContract.Root.MIME_TYPE_ITEM)
+            addCategory(Intent.CATEGORY_DEFAULT)
+        }
+        try {
+            dataFolderLauncher.launch(intent)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, R.string.data_folder_unavailable, Toast.LENGTH_LONG).show()
+        }
     }
 
     // Inventory Dashboard Row (3 glass stat tiles)

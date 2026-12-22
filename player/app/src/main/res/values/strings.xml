@@ -277,7 +277,8 @@
     <string name="settings_inventory_sfx">音效套</string>
     <string name="settings_section_import_actions">资源导入</string>
     <string name="settings_section_data_access">数据目录</string>
-    <string name="settings_data_access_hint">在系统文件选择器中直接浏览和管理 RecollectBeat 的曲包、皮肤与音效。</string>
+    <string name="settings_data_access_hint">在系统文件管理器中浏览和管理 RecollectBeat 的曲包、皮肤与音效。</string>
+    <string name="data_folder_unavailable">系统无法直接打开目录，请在系统文件选择器侧栏中选择 RecollectBeat。</string>
     <string name="settings_open_data_folder">打开数据目录</string>
     <string name="data_root_summary">曲包、皮肤、音效和调试文件</string>
     <string name="settings_section_library_rules">分类与整理</string>

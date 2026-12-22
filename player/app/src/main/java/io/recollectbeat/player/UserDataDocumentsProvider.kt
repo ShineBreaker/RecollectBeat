@@ -28,7 +28,9 @@ class UserDataDocumentsProvider : DocumentsProvider() {
                 add(DocumentsContract.Root.COLUMN_SUMMARY, appContext.getString(R.string.data_root_summary))
                 add(
                     DocumentsContract.Root.COLUMN_FLAGS,
-                    DocumentsContract.Root.FLAG_LOCAL_ONLY or DocumentsContract.Root.FLAG_SUPPORTS_CREATE,
+                    DocumentsContract.Root.FLAG_LOCAL_ONLY or
+                        DocumentsContract.Root.FLAG_SUPPORTS_CREATE or
+                        DocumentsContract.Root.FLAG_SUPPORTS_IS_CHILD,
                 )
                 add(DocumentsContract.Root.COLUMN_MIME_TYPES, "*/*")
                 add(DocumentsContract.Root.COLUMN_AVAILABLE_BYTES, root.usableSpace)
@@ -51,6 +53,7 @@ class UserDataDocumentsProvider : DocumentsProvider() {
         if (!parent.isDirectory) throw FileNotFoundException(parentDocumentId)
         val children = parent.listFiles() ?: throw FileNotFoundException(parentDocumentId)
         return MatrixCursor(DOCUMENT_COLUMNS).apply {
+            setNotificationUri(requireContext().contentResolver, childrenUri(parentDocumentId))
             children.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
                 .forEach { addDocumentRow(this, it) }
         }
@@ -130,7 +133,10 @@ class UserDataDocumentsProvider : DocumentsProvider() {
 
     private fun addDocumentRow(cursor: MatrixCursor, file: File) {
         val directory = file.isDirectory
-        val flags = if (directory) {
+        val id = documentId(file)
+        val flags = if (id == ROOT_ID) {
+            DocumentsContract.Document.FLAG_DIR_SUPPORTS_CREATE
+        } else if (directory) {
             DocumentsContract.Document.FLAG_DIR_SUPPORTS_CREATE or
                 DocumentsContract.Document.FLAG_SUPPORTS_DELETE or
                 DocumentsContract.Document.FLAG_SUPPORTS_RENAME
@@ -140,8 +146,8 @@ class UserDataDocumentsProvider : DocumentsProvider() {
                 DocumentsContract.Document.FLAG_SUPPORTS_RENAME
         }
         cursor.newRow().apply {
-            add(DocumentsContract.Document.COLUMN_DOCUMENT_ID, documentId(file))
-            add(DocumentsContract.Document.COLUMN_DISPLAY_NAME, file.name)
+            add(DocumentsContract.Document.COLUMN_DOCUMENT_ID, id)
+            add(DocumentsContract.Document.COLUMN_DISPLAY_NAME, if (id == ROOT_ID) requireContext().getString(R.string.app_name) else file.name)
             add(DocumentsContract.Document.COLUMN_MIME_TYPE, mimeType(file))
             add(DocumentsContract.Document.COLUMN_SIZE, if (directory) null else file.length())
             add(DocumentsContract.Document.COLUMN_LAST_MODIFIED, file.lastModified())
@@ -166,17 +172,16 @@ class UserDataDocumentsProvider : DocumentsProvider() {
     private fun isSafeName(name: String) = name.isNotBlank() && name != "." && name != ".." &&
         name.none { it == '/' || it == '\\' || it.code == 0 }
 
+    private fun childrenUri(parentId: String) =
+        DocumentsContract.buildChildDocumentsUri(requireContext().packageName + ".data", parentId)
+
     private fun notifyParent(parentId: String) {
-        val rootUri = DocumentsContract.buildChildDocumentsUri(
-            requireContext().packageName + ".data",
-            parentId,
-        )
-        requireContext().contentResolver.notifyChange(rootUri, null)
+        requireContext().contentResolver.notifyChange(childrenUri(parentId), null)
     }
 
-    private companion object {
+    companion object {
         const val ROOT_ID = "recollectbeat_data"
-        val ROOT_COLUMNS = arrayOf(
+        private val ROOT_COLUMNS = arrayOf(
             DocumentsContract.Root.COLUMN_ROOT_ID,
             DocumentsContract.Root.COLUMN_DOCUMENT_ID,
             DocumentsContract.Root.COLUMN_TITLE,
@@ -185,7 +190,7 @@ class UserDataDocumentsProvider : DocumentsProvider() {
             DocumentsContract.Root.COLUMN_MIME_TYPES,
             DocumentsContract.Root.COLUMN_AVAILABLE_BYTES,
         )
-        val DOCUMENT_COLUMNS = arrayOf(
+        private val DOCUMENT_COLUMNS = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
             DocumentsContract.Document.COLUMN_MIME_TYPE,
