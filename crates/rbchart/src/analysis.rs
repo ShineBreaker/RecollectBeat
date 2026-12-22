@@ -1,0 +1,343 @@
+//! Deterministic, chart-only difficulty features.
+//!
+//! These values describe chart structure. They are raw measurements, not official difficulty
+//! ratings and are intentionally independent of a player's results or a song corpus.
+
+use std::collections::BTreeMap;
+
+use serde::Serialize;
+
+use crate::{Chart, Kind, NoteView};
+
+const CHORD_TOLERANCE_MS: i32 = 10;
+const PEAK_WINDOW_MS: i32 = 4_000;
+const TIMELINE_BIN_MS: i32 = 1_000;
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnalysisBucket {
+    pub start_ms: i32,
+    pub end_ms: i32,
+    pub count: u32,
+    pub nps: f64,
+    pub tap: u32,
+    pub long: u32,
+    pub slide: u32,
+    pub switch_long: u32,
+    pub max_concurrent: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChartFeatures {
+    pub schema_version: u16,
+    pub algorithm_version: &'static str,
+    pub length_ms: u32,
+    pub note_count: usize,
+    pub axes: BTreeMap<String, f64>,
+    pub timeline: Vec<AnalysisBucket>,
+    pub tags: Vec<String>,
+}
+
+pub const ALGORITHM_VERSION: &str = "chart-analysis-1";
+
+/// Analyze one validated chart using the same derived note semantics as the runtime.
+pub fn analyze_chart(chart: &Chart) -> Result<ChartFeatures, String> {
+    let mut notes = chart.ordered_views()?;
+    notes.sort_by_key(|note| (note.arrival_ms, note.id));
+    let length_ms = chart.length.max(
+        notes
+            .iter()
+            .map(|note| note.arrival_ms.max(0) as u32)
+            .max()
+            .unwrap_or(0),
+    );
+    let seconds = f64::from(length_ms.max(1)) / 1_000.0;
+    let count = notes.len();
+
+    let chord_groups = chord_groups(&notes);
+    let chord_notes: usize = chord_groups
+        .iter()
+        .filter(|group| group.len() >= 2)
+        .map(Vec::len)
+        .sum();
+    let peak = peak_density(&notes);
+    let same_side_ratio = same_side_ratio(&notes);
+    let long_count = notes.iter().filter(|note| note.kind == Kind::Long).count();
+    let switch_count = notes
+        .iter()
+        .filter(|note| note.kind == Kind::SwitchLong)
+        .count();
+    let movement = movement_score(&notes);
+    let bpm_change_count = chart
+        .bpmchanges
+        .iter()
+        .filter(|change| change.is_bpm_change())
+        .count();
+    let visual_load = visual_load(&notes);
+
+    let mut axes = BTreeMap::new();
+    axes.insert("volume".to_owned(), count as f64 / seconds);
+    axes.insert("peak".to_owned(), peak);
+    axes.insert(
+        "chord".to_owned(),
+        if count == 0 {
+            0.0
+        } else {
+            chord_notes as f64 / count as f64
+        },
+    );
+    axes.insert("sameSideStream".to_owned(), same_side_ratio);
+    axes.insert(
+        "longSwitch".to_owned(),
+        if count == 0 {
+            0.0
+        } else {
+            (long_count + switch_count) as f64 / count as f64
+        },
+    );
+    axes.insert("movement".to_owned(), movement);
+    axes.insert("rhythmChanges".to_owned(), bpm_change_count as f64);
+    axes.insert("visualLoad".to_owned(), visual_load);
+
+    let mut tags = Vec::new();
+    if peak >= 8.0 {
+        tags.push("peak_density".to_owned());
+    }
+    if same_side_ratio >= 0.5 {
+        tags.push("same_side_stream".to_owned());
+    }
+    if count > 0 && chord_notes as f64 / count as f64 >= 0.25 {
+        tags.push("dense_chords".to_owned());
+    }
+    if count > 0 && (long_count + switch_count) as f64 / count as f64 >= 0.25 {
+        tags.push("long_segments".to_owned());
+    }
+    if bpm_change_count > 0 {
+        tags.push("bpm_changes".to_owned());
+    }
+
+    Ok(ChartFeatures {
+        schema_version: 1,
+        algorithm_version: ALGORITHM_VERSION,
+        length_ms,
+        note_count: count,
+        axes,
+        timeline: timeline(&notes, length_ms),
+        tags,
+    })
+}
+
+fn chord_groups(notes: &[NoteView]) -> Vec<Vec<&NoteView>> {
+    let mut groups: Vec<Vec<&NoteView>> = Vec::new();
+    for note in notes {
+        if let Some(group) = groups.last_mut() {
+            if note.arrival_ms - group[0].arrival_ms <= CHORD_TOLERANCE_MS {
+                group.push(note);
+                continue;
+            }
+        }
+        groups.push(vec![note]);
+    }
+    groups
+}
+
+fn peak_density(notes: &[NoteView]) -> f64 {
+    let mut peak: f64 = 0.0;
+    for (index, note) in notes.iter().enumerate() {
+        let end = note.arrival_ms + PEAK_WINDOW_MS;
+        let count = notes[index..]
+            .iter()
+            .take_while(|next| next.arrival_ms < end)
+            .count();
+        peak = peak.max(count as f64 / (f64::from(PEAK_WINDOW_MS) / 1_000.0));
+    }
+    peak
+}
+
+fn same_side_ratio(notes: &[NoteView]) -> f64 {
+    if notes.len() < 2 {
+        return 0.0;
+    }
+    let same = notes
+        .windows(2)
+        .filter(|pair| pair[0].side == pair[1].side)
+        .count();
+    same as f64 / (notes.len() - 1) as f64
+}
+
+fn movement_score(notes: &[NoteView]) -> f64 {
+    let mut total = 0.0;
+    let mut transitions = 0usize;
+    for pair in notes.windows(2) {
+        let left = slot(&pair[0]);
+        let right = slot(&pair[1]);
+        if let (Some(left), Some(right)) = (left, right) {
+            total += (left - right).unsigned_abs() as f64;
+            transitions += 1;
+        }
+    }
+    if transitions == 0 {
+        0.0
+    } else {
+        total / transitions as f64
+    }
+}
+
+fn slot(note: &NoteView) -> Option<i32> {
+    if note.top {
+        note.top_slot.map(i32::from)
+    } else {
+        note.lane.map(i32::from)
+    }
+}
+
+fn visual_load(notes: &[NoteView]) -> f64 {
+    if notes.is_empty() {
+        return 0.0;
+    }
+    let mut max_active = 0usize;
+    for note in notes {
+        let active = notes
+            .iter()
+            .filter(|other| {
+                other.start_ms <= note.arrival_ms && note.arrival_ms <= other.arrival_ms
+            })
+            .count();
+        max_active = max_active.max(active);
+    }
+    max_active as f64
+}
+
+fn timeline(notes: &[NoteView], length_ms: u32) -> Vec<AnalysisBucket> {
+    let bins = (length_ms as i32 / TIMELINE_BIN_MS).saturating_add(1) as usize;
+    let mut buckets = (0..bins)
+        .map(|index| AnalysisBucket {
+            start_ms: index as i32 * TIMELINE_BIN_MS,
+            end_ms: (index as i32 + 1) * TIMELINE_BIN_MS,
+            count: 0,
+            nps: 0.0,
+            tap: 0,
+            long: 0,
+            slide: 0,
+            switch_long: 0,
+            max_concurrent: 0,
+        })
+        .collect::<Vec<_>>();
+    for note in notes {
+        let index = (note.arrival_ms.max(0) / TIMELINE_BIN_MS) as usize;
+        let Some(bucket) = buckets.get_mut(index) else {
+            continue;
+        };
+        bucket.count += 1;
+        match note.kind {
+            Kind::Tap => bucket.tap += 1,
+            Kind::Long => bucket.long += 1,
+            Kind::Slide => bucket.slide += 1,
+            Kind::SwitchLong => bucket.switch_long += 1,
+        }
+        bucket.max_concurrent = bucket.max_concurrent.max(
+            notes
+                .iter()
+                .filter(|other| {
+                    other.start_ms <= note.arrival_ms && note.arrival_ms <= other.arrival_ms
+                })
+                .count() as u32,
+        );
+    }
+    for bucket in &mut buckets {
+        let seconds = f64::from((bucket.end_ms - bucket.start_ms).max(1)) / 1_000.0;
+        bucket.nps = f64::from(bucket.count) / seconds;
+    }
+    buckets
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{BpmChange, Chart, Note};
+
+    fn note(id: u16, kind: u8, side: u8, position: i16, starttime: i32) -> Note {
+        Note {
+            starttime,
+            flytime: 0,
+            id,
+            source: -1,
+            numreflectnotes: 0,
+            reflectnotes: Vec::new(),
+            numalsoreflectednotes: 0,
+            side,
+            istop: 0,
+            kind,
+            lolength: if kind == 1 { 100 } else { 0 },
+            position,
+            isset: 0,
+            magicnumber: 0,
+            param36: 0,
+            chainlastid: -1,
+            chainnextid: -1,
+            chainid: 0,
+            chaindeltatime: 0,
+        }
+    }
+
+    fn chart(notes: Vec<Note>) -> Chart {
+        Chart {
+            header: 0,
+            format_type: crate::FORMAT_VERSION_CURRENT,
+            startbpm: 120.0,
+            length: 8_000,
+            numnotes: notes.len() as u32,
+            numbpmchanges: 1,
+            numgeneratednotes: 0,
+            numsopoints: 0,
+            notes,
+            bpmchanges: vec![BpmChange {
+                kind: 3,
+                id: 0,
+                time: 2_000,
+                event: 180.0,
+            }],
+            sopoints: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn empty_chart_has_finite_zero_features() {
+        let features = analyze_chart(&chart(Vec::new())).unwrap();
+        assert_eq!(features.note_count, 0);
+        assert!(features
+            .axes
+            .values()
+            .all(|value| value.is_finite() && *value >= 0.0));
+    }
+
+    #[test]
+    fn analysis_counts_chords_types_peak_and_bpm_changes() {
+        let features = analyze_chart(&chart(vec![
+            note(0, 0, 0, 0, 0),
+            note(1, 1, 0, 1, 5),
+            note(2, 3, 1, 2, 2_000),
+            note(3, 4, 1, 1, 3_000),
+        ]))
+        .unwrap();
+        assert_eq!(features.note_count, 4);
+        assert_eq!(features.axes["longSwitch"], 0.5);
+        assert_eq!(features.axes["chord"], 0.5);
+        assert_eq!(features.axes["rhythmChanges"], 1.0);
+        assert_eq!(features.timeline[0].tap, 1);
+        assert_eq!(features.timeline[0].long, 1);
+        assert!(features.tags.contains(&"dense_chords".to_owned()));
+    }
+
+    #[test]
+    fn timeline_uses_full_bins_for_notes_at_the_song_end() {
+        let mut chart = chart(vec![note(0, 0, 0, 0, 1_000)]);
+        chart.length = 1_000;
+        let features = analyze_chart(&chart).unwrap();
+        assert_eq!(features.timeline[1].start_ms, 1_000);
+        assert_eq!(features.timeline[1].end_ms, 2_000);
+        assert_eq!(features.timeline[1].count, 1);
+        assert_eq!(features.timeline[1].nps, 1.0);
+    }
+}

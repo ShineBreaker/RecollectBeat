@@ -5,6 +5,7 @@
 //!
 //! Nothing here touches the file system, a device or the wall clock.
 
+pub mod analysis;
 pub mod chart;
 pub mod model;
 pub mod package;
