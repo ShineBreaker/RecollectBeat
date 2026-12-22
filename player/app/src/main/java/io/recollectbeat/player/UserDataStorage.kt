@@ -34,7 +34,7 @@ internal object UserDataStorage {
 
     internal fun prepare(privateRoot: File, externalRoot: File?): UserDataLocation {
         if (externalRoot == null) return UserDataLocation(privateRoot, usesExternalStorage = false)
-        val target = runCatching {
+        val target = try {
             val root = externalRoot.canonicalFile
             if (!root.isDirectory && !root.mkdirs()) {
                 throw IOException("cannot create app-specific external directory")
@@ -43,7 +43,10 @@ internal object UserDataStorage {
             if (!probe.delete()) throw IOException("cannot clear the external storage check file")
             if (privateRoot.canonicalFile != root) migrateFiles(privateRoot, root)
             root
-        }.getOrNull() ?: return UserDataLocation(privateRoot, usesExternalStorage = false)
+        } catch (error: Exception) {
+            android.util.Log.e("RecollectBeat", "app-specific external storage unavailable", error)
+            return UserDataLocation(privateRoot, usesExternalStorage = false)
+        }
         return UserDataLocation(target, usesExternalStorage = true)
     }
 
@@ -51,8 +54,10 @@ internal object UserDataStorage {
         if (source.canonicalFile == target.canonicalFile) return
         if (!source.isDirectory) return
         val children = source.listFiles() ?: throw IOException("cannot read the previous data directory")
-        for (child in children) copyTree(child, File(target, child.name))
-        children.forEach { child -> runCatching { child.deleteRecursively() } }
+        // Android writes this profile-install marker in each app files directory.
+        val userData = children.filterNot { it.name == "profileInstalled" }
+        for (child in userData) copyTree(child, File(target, child.name))
+        userData.forEach { child -> runCatching { child.deleteRecursively() } }
     }
 
     private fun copyTree(source: File, target: File) {

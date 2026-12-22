@@ -21,11 +21,15 @@ class UserDataStorageTest {
             parentFile!!.mkdirs()
             writeBytes(byteArrayOf(1, 2, 3))
         }
+        File(source, "profileInstalled").writeText("previous-install")
+        File(target, "profileInstalled").writeText("current-install")
 
         UserDataStorage.migrateFiles(source, target)
 
         assertEquals("demo", File(target, "songs/demo/song.json").readText())
         assertTrue(File(target, "skin/atlas.png").isFile)
+        assertEquals("current-install", File(target, "profileInstalled").readText())
+        assertEquals("previous-install", File(source, "profileInstalled").readText())
         assertFalse(File(source, "songs").exists())
         assertFalse(File(source, "skin").exists())
         source.deleteRecursively()
