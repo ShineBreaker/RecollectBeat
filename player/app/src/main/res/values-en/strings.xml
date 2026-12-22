@@ -8,6 +8,7 @@
     <string name="common_confirm">Confirm</string>
     <string name="common_retry">Retry</string>
     <string name="common_back">Back</string>
+    <string name="common_pause">Pause</string>
     <string name="common_resume">Resume</string>
     <string name="common_clear">Clear</string>
     <string name="common_delete">Delete</string>
@@ -38,7 +39,7 @@
     <string name="select_sort_record">Rank</string>
     <string name="select_filter_label">Filter</string>
     <string name="select_filter_label_count">Filter (%1$d)</string>
-    <string name="select_back_all">‹ All</string>
+    <string name="select_back_all">All</string>
     <string name="select_folder_path">/ %1$s</string>
     <string name="select_quick_scrollbar">Quick scrollbar</string>
     <string name="select_no_matching_songs">No matching songs</string>

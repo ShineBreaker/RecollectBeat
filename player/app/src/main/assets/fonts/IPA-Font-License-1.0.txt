@@ -1,7 +1,7 @@
-The bundled UI serif font is a subset of LXGW Neo ZhiSong (霞鹜新致宋),
+The bundled UI serif font is LXGW Neo ZhiSong (霞鹜新致宋),
 distributed under the IPA Font License Agreement v1.0.
 
-LXGW Neo ZhiSong — https://github.com/lxgw/LxgwZhiSong
+LXGW Neo ZhiSong — https://github.com/lxgw/LxgwNeoZhiSong
 Copyright (c) 2024 LXGW; derived from IPAexMincho,
 Copyright (c) 2010-2019 IPA (Information-technology Promotion Agency, Japan).
 

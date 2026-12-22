@@ -8,6 +8,7 @@
     <string name="common_confirm">決定</string>
     <string name="common_retry">リトライ</string>
     <string name="common_back">戻る</string>
+    <string name="common_pause">一時停止</string>
     <string name="common_resume">再開</string>
     <string name="common_clear">消去</string>
     <string name="common_delete">削除</string>
@@ -38,7 +39,7 @@
     <string name="select_sort_record">ランク</string>
     <string name="select_filter_label">絞り込み</string>
     <string name="select_filter_label_count">絞り込み（%1$d）</string>
-    <string name="select_back_all">‹ すべて</string>
+    <string name="select_back_all">すべて</string>
     <string name="select_folder_path">/ %1$s</string>
     <string name="select_quick_scrollbar">クイックスクロールバー</string>
     <string name="select_no_matching_songs">一致する楽曲がありません</string>

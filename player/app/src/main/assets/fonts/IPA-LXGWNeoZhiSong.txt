@@ -1,11 +1,11 @@
-The bundled UI serif font is a subset of LXGW Neo ZhiSong (霞鹜新致宋),
+The bundled UI serif font is LXGW Neo ZhiSong (霞鹜新致宋),
 distributed under the IPA Font License Agreement v1.0.
 
-LXGW Neo ZhiSong — https://github.com/lxgw/LxgwZhiSong
+LXGW Neo ZhiSong — https://github.com/lxgw/LxgwNeoZhiSong
 Copyright (c) 2024 LXGW; derived from IPAex明朝 (IPAex Mincho),
 Copyright (c) 2010-2019 IPA (Information-technology Promotion Agency, Japan).
 
 IPA Font License Agreement v1.0 permits use, reproduction, modification and redistribution
-(including bundling subsets with software) provided that the font name and this license text
-accompany derivative fonts. The full license text is bundled alongside this file as
+(including bundling with software) provided that the font name and this license text
+accompany the font. The full license text is bundled alongside this file as
 IPA-Font-License-1.0.txt (upstream: https://moji.or.jp/ipafont/license/).

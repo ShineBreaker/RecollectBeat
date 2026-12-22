@@ -1959,7 +1959,15 @@ private fun DebugOverlay(
                 onClick = {
                     if (phase == Phase.PLAYING) RbPlayer.nativePause() else RbPlayer.nativeResume()
                 },
-            ) { Text(if (phase == Phase.PLAYING) "⏸" else "▶", fontSize = 12.sp) }
+            ) {
+                Icon(
+                    imageVector = if (phase == Phase.PLAYING) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = stringResource(
+                        if (phase == Phase.PLAYING) R.string.common_pause else R.string.common_resume,
+                    ),
+                    modifier = Modifier.size(14.dp),
+                )
+            }
             OutlinedButton(
                 onClick = {
                     scope.launch {
