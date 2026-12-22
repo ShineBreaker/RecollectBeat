@@ -11,6 +11,37 @@ fn mode_parse_round_trip() {
 }
 
 #[test]
+fn run_report_json_uses_the_same_playback_log_and_state() {
+    let chart = Chart::from_json(include_str!(
+        "../../../../viewer/tests/fixtures/synthetic.json"
+    ))
+    .unwrap();
+    let mut playback = Playback::new(
+        chart,
+        Options {
+            mode: Mode::Auto,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    playback.run_to_end().unwrap();
+    let report = playback
+        .run_report_json(0)
+        .unwrap()
+        .expect("game playback has a report");
+    let report: serde_json::Value = serde_json::from_str(&report).unwrap();
+    assert_eq!(report["schemaVersion"], 1);
+    assert_eq!(report["autoplay"], true);
+    assert!(report["chartHash"].as_str().unwrap().starts_with("fnv1a:"));
+    assert_eq!(report["counters"]["miss"], 0);
+    assert!(report["timing"].is_null());
+    assert!(report["lossBySection"].as_array().unwrap().is_empty());
+    assert!(report["rankGap"].is_null());
+    assert!(playback.run_report_json(2).is_err());
+    assert!(playback.run_report_json(1).unwrap().is_some());
+}
+
+#[test]
 fn options_validation_has_one_authoritative_rule() {
     assert!(Options::default().validate().is_ok());
     assert!(

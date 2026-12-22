@@ -17,6 +17,12 @@ use crate::judge::Grade;
 pub struct ResultRate(u16);
 
 impl ResultRate {
+    const THRESHOLDS: [u16; 6] = [5500, 6500, 8000, 9000, 9500, 9800];
+
+    pub(crate) fn next_rank(self) -> Option<Self> {
+        Self::THRESHOLDS.get(self.rank()).copied().map(Self)
+    }
+
     pub fn from_basis_points(points: u16) -> Self {
         Self(points.min(10_000))
     }
@@ -30,7 +36,7 @@ impl ResultRate {
     }
 
     pub fn rank(self) -> usize {
-        [5500, 6500, 8000, 9000, 9500, 9800].partition_point(|&start| self.0 >= start)
+        Self::THRESHOLDS.partition_point(|&start| self.0 >= start)
     }
 
     pub fn rank_name(self) -> &'static str {
@@ -233,8 +239,12 @@ impl PlayerState {
         if self.max_weight == 0 {
             return 0.0;
         }
+        self.earned_weight() as f32 / self.max_weight as f32
+    }
+
+    pub(crate) fn earned_weight(&self) -> u32 {
         let [just, great, good, keep, _] = self.counters;
-        (6 * just + 4 * great + 2 * good + keep) as f32 / self.max_weight as f32
+        6 * just + 4 * great + 2 * good + keep
     }
 
     /// Normal mode maps the difficulty's accuracy threshold to 70% bar length

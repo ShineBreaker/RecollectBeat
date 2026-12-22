@@ -1111,6 +1111,7 @@ name = "rbsim"
 version = "0.1.0"
 dependencies = [
  "rbchart",
+ "serde",
 ]
 
 [[package]]

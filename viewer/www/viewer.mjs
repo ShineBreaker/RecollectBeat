@@ -101,6 +101,11 @@ export class ViewerBridge {
     return loaded;
   }
 
+  runReport(player = 0) {
+    if (typeof this.raw.run_report_json !== 'function') return null;
+    return parseJson(this.raw.run_report_json(player));
+  }
+
   // Older wasm bundles predate the gauge selection; keep working until www/pkg is rebuilt.
   setGaugeMode(gauge) {
     if (typeof this.raw.set_gauge_mode !== 'function') return this.loaded();

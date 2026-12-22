@@ -7,3 +7,4 @@ license.workspace = true
 
 [dependencies]
 rbchart = { path = "../rbchart" }
+serde = { version = "1", features = ["derive"] }

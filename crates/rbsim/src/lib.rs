@@ -39,6 +39,7 @@
 pub mod actor;
 pub mod geometry;
 pub mod judge;
+pub mod report;
 pub mod rng;
 pub mod route;
 pub mod runtime;
@@ -100,9 +101,10 @@ pub use judge::{
     Windows, JUDGE_AREA_DEFAULT_PERCENT, JUDGE_AREA_MAX_PERCENT, JUDGE_AREA_MIN_PERCENT, WINDOWS_A,
     WINDOWS_B,
 };
+pub use report::RunReport;
 pub use rng::{AreaMaker, Rng};
 pub use runtime::{BpmPoint, Runtime, RuntimeNote};
-pub use score::{gauge_tier, GaugeMode, Life, PlayerState};
+pub use score::{gauge_tier, GaugeMode, Life, PlayerState, ResultRate};
 pub use sim::{
     hold_tick_count, EventKind, JudgementEvent, JudgementLog, OnTimeOpponent, OpponentOutcome,
     OpponentPolicy, Sim, StepReport, Touch,

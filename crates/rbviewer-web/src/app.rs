@@ -380,6 +380,15 @@ impl Viewer {
         Ok(self.loaded_json())
     }
 
+    pub fn run_report_json(&self, player_index: u8) -> Result<JsValue, JsValue> {
+        self.playback
+            .as_ref()
+            .ok_or_else(|| js_error("no chart loaded"))?
+            .run_report_json(player_index)
+            .map(|report| JsValue::from_str(report.as_deref().unwrap_or("null")))
+            .map_err(js_error)
+    }
+
     /// Select the gauge rule of the play request: `standard` (CLEAR GAUGE) or `hard`
     /// (HARD/HP HUD with DANGER). It is a play option, never derived from the difficulty.
     pub fn set_gauge_mode(&mut self, gauge: &str) -> Result<String, JsValue> {

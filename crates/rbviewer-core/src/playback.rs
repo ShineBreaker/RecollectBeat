@@ -37,6 +37,14 @@ pub const BUILTIN_READY_FRAMES: i32 = 131;
 pub const STAGE_ENTRY_FRAMES: i32 = 74;
 pub const CHART_PREROLL_FRAMES: i32 = 150;
 
+fn fnv1a(bytes: &[u8]) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325;
+    for byte in bytes {
+        hash = (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
 /// A chart plus its runtime table, an engine and a time cursor.
 pub struct Playback {
     chart: Chart,
@@ -365,6 +373,45 @@ impl Playback {
             hash: self.engine.judgement_hash().unwrap_or_default(),
             timing: self.timing_summary(),
         })
+    }
+
+    /// Serialize the deterministic report for one simulation player. Preview has no judgement
+    /// state and therefore returns None.
+    pub fn run_report_json(&self, player_index: u8) -> Result<Option<String>, String> {
+        let Engine::Game(sim) = &self.engine else {
+            return Ok(None);
+        };
+        let index = usize::from(player_index);
+        let player = sim
+            .players()
+            .get(index)
+            .ok_or("player_index must be 0 or 1")?;
+        let report = rbsim::RunReport::build(
+            &self.chart,
+            player,
+            sim.log().events(),
+            player_index,
+            sim.player_units(index),
+            self.options.mode == Mode::Auto,
+        )?;
+        #[derive(serde::Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Summary<'a> {
+            #[serde(flatten)]
+            report: rbsim::RunReport,
+            chart_hash: String,
+            difficulty: &'a str,
+            timing: Option<crate::TimingSummary>,
+        }
+        let chart_json = self.chart.to_json().map_err(|error| error.to_string())?;
+        serde_json::to_string(&Summary {
+            report,
+            chart_hash: format!("fnv1a:{:016x}", fnv1a(chart_json.as_bytes())),
+            difficulty: self.difficulty.key(),
+            timing: (index == 0 && self.options.mode == Mode::Game).then(|| self.timing.summary()),
+        })
+        .map(Some)
+        .map_err(|error| format!("run report serialization: {error}"))
     }
 
     pub fn chart(&self) -> &Chart {
