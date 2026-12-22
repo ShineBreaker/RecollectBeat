@@ -11,8 +11,12 @@ internal data class UserDataLocation(
     val usesExternalStorage: Boolean,
 )
 
-/** Selects the app-specific external files directory and moves existing user files there. */
+/** Selects the app-specific external files directory and copies existing user files there. */
 internal object UserDataStorage {
+    // Lives in the external root so a wiped directory is restored from the private copy.
+    internal const val READY_MARKER = ".rb-external-ready"
+    private const val PROFILE_MARKER = "profileInstalled"
+
     private val ready = CompletableFuture<UserDataLocation>()
     private var started = false
 
@@ -41,7 +45,10 @@ internal object UserDataStorage {
             }
             val probe = File.createTempFile(".rb-access-", ".tmp", root)
             if (!probe.delete()) throw IOException("cannot clear the external storage check file")
-            if (privateRoot.canonicalFile != root) migrateFiles(privateRoot, root)
+            if (!File(root, READY_MARKER).isFile) {
+                migrateFiles(privateRoot, root)
+                File(root, READY_MARKER).writeText("ready")
+            }
             root
         } catch (error: Exception) {
             android.util.Log.e("RecollectBeat", "app-specific external storage unavailable", error)
@@ -54,11 +61,12 @@ internal object UserDataStorage {
         if (source.canonicalFile == target.canonicalFile) return
         if (!source.isDirectory) return
         val children = source.listFiles() ?: throw IOException("cannot read the previous data directory")
-        // Android writes this profile-install marker in each app files directory.
-        val userData = children.filterNot { it.name == "profileInstalled" }
+        val userData = children.filterNot { isRootMetadata(it.name) }
         for (child in userData) copyTree(child, File(target, child.name))
-        userData.forEach { child -> runCatching { child.deleteRecursively() } }
     }
+
+    internal fun isRootMetadata(name: String): Boolean =
+        name == PROFILE_MARKER || name == READY_MARKER
 
     private fun copyTree(source: File, target: File) {
         if (source.isDirectory) {

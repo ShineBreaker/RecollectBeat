@@ -120,8 +120,9 @@ Gradle 把仓库根 `assets/` 整体打进 APK assets（aapt ignore 掉皮肤构
 
 `MainActivity` 用密封类 Screen 状态机（Select ↔ Play），不用 Navigation 库。`SelectScreen`：
 扫描应用数据根的 `songs/`（Android 默认位于 `Android/data/<pkg>/files/songs`）曲包（`song.json` 目录，格式见
-docs/chart-format.md §2.6）。曲库、皮肤、打击音和调试导出都使用同一数据根。启动时会把旧的
-`context.filesDir` 内容迁移到该根，设置页和 SAF 文档根提供直接管理入口。
+docs/chart-format.md §2.6）。曲库、皮肤、打击音和调试导出都使用同一数据根。首次使用外部根时把旧的
+`context.filesDir` 内容复制到该根并保留内部副本；外部根初始化后以外部根为准，外部不可用时回退内部目录，
+不删除旧数据。设置页和 SAF 文档根提供直接管理入口。
 曲库布局是固定一层文件夹：`songs/<分类>/<曲包>`；根目录下的曲包是「未分类」视图（没有
 物理文件夹），含 `song.json` 的目录优先算曲包而不是文件夹。扫描在根目录只看两层，损坏曲包
 跳过；`SongEntry` 带 `tags/bpm`（BPM 缺失时扫描从谱面头 4KB 惰性读出）。浏览元数据只有

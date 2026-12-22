@@ -55,7 +55,7 @@ class UserDataDocumentsProvider : DocumentsProvider() {
         return MatrixCursor(DOCUMENT_COLUMNS).apply {
             setNotificationUri(requireContext().contentResolver, childrenUri(parentDocumentId))
             children.asSequence()
-                .filterNot { parentDocumentId == ROOT_ID && it.name == "profileInstalled" }
+                .filterNot { parentDocumentId == ROOT_ID && UserDataStorage.isRootMetadata(it.name) }
                 .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
                 .forEach { addDocumentRow(this, it) }
         }
