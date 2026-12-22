@@ -135,9 +135,10 @@ const INITIAL_BATCH_VERTEX_CAPACITY: usize = 16 * 1024;
 /// One frame-coherent animation draw bucket: every instance of a role samples the same authored
 /// subdraw group, so their transformed vertices can share one non-instanced draw.
 struct BatchBucket {
-    first: u32,
     vertices: Vec<crate::animation::Vertex>,
 }
+
+type BatchKey = (u32, u32, u16, crate::animation::Blend);
 
 /// Which vertex buffer a coalesced ordinary-quad range reads.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -326,7 +327,7 @@ pub struct Renderer {
     outer_frame_gpu_instances: Vec<GpuInstance>,
     outer_frame_buffer: wgpu::Buffer,
     staging_belt: StagingBelt,
-    batch_buckets: HashMap<(u32, u16, crate::animation::Blend), BatchBucket>,
+    batch_buckets: HashMap<BatchKey, BatchBucket>,
     batch_vertices: Vec<crate::animation::Vertex>,
     batch_vertex_buffers: [wgpu::Buffer; BATCH_BUFFER_SLOTS],
     batch_vertex_slot: usize,

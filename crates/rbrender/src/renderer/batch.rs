@@ -1,10 +1,9 @@
 use super::*;
 
 impl Renderer {
-    /// Fold this frame's animation instances into role/subdraw buckets. Every instance of a
-    /// bucket shares the authored subdraw, so one non-instanced draw covers all of them. The
-    /// authored subdraw order stays intact; only different instances of the same role are
-    /// coalesced.
+    /// Fold each contiguous animation run into role/subdraw buckets. Instances within a run
+    /// share the sampled authored frame, so one non-instanced draw covers them without moving
+    /// that run past ordinary draws or other samples.
     pub(super) fn prepare_animation_batches(
         &mut self,
         enabled: FeatureState,
@@ -14,7 +13,6 @@ impl Renderer {
         self.batch_vertices.clear();
         self.staged_instances.clear();
         for bucket in self.batch_buckets.values_mut() {
-            bucket.first = u32::MAX;
             bucket.vertices.clear();
         }
         let mut stats = BatchStats::default();
@@ -81,15 +79,13 @@ impl Renderer {
                     else {
                         continue;
                     };
-                    let key = (role, group as u16, draw.blend);
+                    let key = (role, i as u32, group as u16, draw.blend);
                     let bucket = self
                         .batch_buckets
                         .entry(key)
                         .or_insert_with(|| BatchBucket {
-                            first: u32::MAX,
                             vertices: Vec::new(),
                         });
-                    bucket.first = bucket.first.min(i as u32);
                     for instance in &instances[i..end] {
                         push_transformed_vertices(&mut bucket.vertices, source, instance);
                     }
@@ -116,12 +112,12 @@ impl Renderer {
                 end: instances.len() as u32,
             });
         }
-        for (&(role, group, blend), bucket) in &self.batch_buckets {
+        for (&(role, order, group, blend), bucket) in &self.batch_buckets {
             if bucket.vertices.is_empty() {
                 continue;
             }
             self.render_ops.push(RenderOp::Batch {
-                order: bucket.first,
+                order,
                 rank: self
                     .role_ranks
                     .iter()
@@ -140,13 +136,14 @@ impl Renderer {
         for op in &mut self.render_ops {
             if let RenderOp::Batch {
                 role,
+                order,
                 group,
                 blend,
                 vertices,
                 ..
             } = op
             {
-                let bucket = &self.batch_buckets[&(*role, *group, *blend)];
+                let bucket = &self.batch_buckets[&(*role, *order, *group, *blend)];
                 let len = bucket.vertices.len() as u32;
                 stats.draws += 1;
                 stats.vertices += len as usize;
@@ -160,7 +157,7 @@ impl Renderer {
     }
 
     /// Fold every ordinary range that is adjacent in the final draw order into one staged
-    /// range. Animation batches sort at the first instance of their role/group/blend, so later
+    /// range. Animation batches sort at the first instance of their run, so later
     /// animation instances leave gaps in the instance buffer even when no draw op separates the
     /// ordinary ranges. Copying those ranges back-to-back preserves their exact draw order.
     fn coalesce_quad_ops(&mut self, ready: &std::ops::Range<u32>) {
@@ -385,8 +382,8 @@ fn stage_quad_splits(
 #[cfg(test)]
 mod animation_batch_tests {
     use super::{
-        animation_run_end, coalesce_quads, push_transformed_vertices, stage_quad_splits, Instance,
-        QuadSource, RenderOp,
+        animation_run_end, coalesce_quads, push_transformed_vertices, stage_quad_splits, BatchKey,
+        Instance, QuadSource, RenderOp,
     };
     use crate::animation::{Blend, Role, Vertex};
     use bytemuck::Zeroable;
@@ -437,6 +434,49 @@ mod animation_batch_tests {
                 expected
             );
         }
+    }
+
+    #[test]
+    fn separate_sampled_runs_keep_distinct_batches_in_draw_order() {
+        let role = Role::HoldLoop as u32;
+        let instances = [instance(role, 0), instance(0, 0), instance(role, 2)];
+        let first_end = animation_run_end(&instances, 0, (0, 2), sampled_key);
+        let second_end = animation_run_end(&instances, 2, (2, 6), sampled_key);
+        let first_key: BatchKey = (role, 0, 0, Blend::Add);
+        let second_key: BatchKey = (role, 2, 0, Blend::Add);
+        assert_ne!(first_key, second_key);
+        assert_eq!(first_end, 1);
+        assert_eq!(second_end, 3);
+
+        let mut ops = [
+            RenderOp::Batch {
+                order: 2,
+                rank: 0,
+                role,
+                group: 0,
+                blend: Blend::Add,
+                vertices: 0..0,
+            },
+            RenderOp::Quads {
+                order: 1,
+                source: QuadSource::Instances,
+                ready: false,
+                start: 1,
+                end: 2,
+            },
+            RenderOp::Batch {
+                order: 0,
+                rank: 0,
+                role,
+                group: 0,
+                blend: Blend::Add,
+                vertices: 0..0,
+            },
+        ];
+        ops.sort_by_key(RenderOp::key);
+        assert!(matches!(ops[0], RenderOp::Batch { order: 0, .. }));
+        assert!(matches!(ops[1], RenderOp::Quads { order: 1, .. }));
+        assert!(matches!(ops[2], RenderOp::Batch { order: 2, .. }));
     }
 
     #[test]
