@@ -65,7 +65,11 @@ internal fun LibraryAnalysis(songs: List<SongEntry>, song: SongEntry, difficulty
                 ?: error("missing chart")
             if (tab == 0) {
                 profile = withContext(Dispatchers.IO) {
-                    val rows = JSONArray(result.map { item -> JSONObject().put("axes", JSONObject(item.axes)).put("achievement", RunStore(context.filesDir, item.song.dir.absolutePath, item.diff).best(item.hash)) }).toString()
+                    val rows = JSONArray(result.map { item ->
+                        JSONObject().put("axes", JSONObject(item.axes)).put("level", item.song.levels[item.diff])
+                            .put("hash", item.hash).put("selected", item.song.dir == song.dir)
+                            .put("achievement", RunStore(context.filesDir, item.song.dir.absolutePath, item.diff).best(item.hash))
+                    }).toString()
                     JSONObject(RbPlayer.nativeAnalysis(rows, 1))
                 }
             } else {
@@ -112,6 +116,10 @@ internal fun LibraryAnalysis(songs: List<SongEntry>, song: SongEntry, difficulty
                     if (series.isNotEmpty() && item.diff !in compared) return@forEach
                     val values = normalized?.optJSONObject(indexed.index)
                     Text((DIFF_NAMES[item.diff] ?: item.diff) + " · " + item.features.optInt("noteCount") + " NOTES · " + item.features.optInt("lengthMs") / 1000 + " s", color = GameTheme.GoldBright)
+                    profile?.optJSONArray("ratings")?.optJSONObject(indexed.index)?.let { rating ->
+                        fun display(key: String) = if (rating.isNull(key)) "—" else String.format(java.util.Locale.ROOT, "%.2f", rating.getDouble(key))
+                        Text(stringResource(R.string.analysis_rating, display("structure"), display("fitted"), rating.getInt("count")), color = GameTheme.InkMuted)
+                    }
                     Text(axes.mapIndexed { slot, axis ->
                         val raw = String.format(java.util.Locale.ROOT, "%.2f", item.axes[axis])
                         "${slot + 1} " + context.getString(chartAxisLabel(axis), raw) + (values?.let { " (P" + it.getInt(axis) + ")" } ?: "")

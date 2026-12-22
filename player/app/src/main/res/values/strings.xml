@@ -366,4 +366,5 @@
     <string name="analysis_skip">已跳过 %1$d 张无法读取的谱面</string>
     <string name="analysis_share_png">分享 PNG</string>
     <string name="analysis_timing_none">无有效手动偏差样本</string>
+    <string name="analysis_rating">结构参考 %1$s · 个人拟合 %2$s（参照 %3$d 谱）</string>
 </resources>

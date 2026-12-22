@@ -369,4 +369,5 @@
     <string name="analysis_skip">Skipped %1$d unreadable charts</string>
     <string name="analysis_share_png">Share PNG</string>
     <string name="analysis_timing_none">No valid manual timing samples</string>
+    <string name="analysis_rating">Structure %1$s · Personal fit %2$s (%3$d references)</string>
 </resources>

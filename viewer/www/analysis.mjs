@@ -309,7 +309,8 @@ export function bindAnalysis({viewer,catalog,getBrowse,getLoadedPath,jump,loadSo
         const previous = runs.get(key) || saved?.get(JSON.stringify([row.path,row.features.chartHash])) || [];
         runs.set(key,previous);
         const best = previous.reduce((max,item)=>Math.max(max,item.achievementBasisPoints),0);
-        samples.push({axes:row.features.axes,achievement:previous.length ? best : null});
+        samples.push({axes:row.features.axes,achievement:previous.length ? best : null,hash:row.features.chartHash,
+          selected:row.id===song.id,level:catalog.findSong(row.id)?.charts[row.diff]?.level});
       }
       const profile = viewer.profile ? viewer.profile(samples) : null;
       const compared = all.map((row,index)=>({row,index,percentile:profile?.normalized?.[index] ?? null}));
@@ -348,6 +349,10 @@ export function bindAnalysis({viewer,catalog,getBrowse,getLoadedPath,jump,loadSo
           }
         };
         list.append(item);
+        const rating = profile?.ratings?.[index];
+        if (rating) list.append(el('p',t('detail.rating',{
+          structure:rating.structure?.toFixed(2) ?? '—', fitted:rating.fitted?.toFixed(2) ?? '—', count:rating.count,
+        })));
       });
       body.append(list);
       const values = selectedCharts.flatMap((item,slot)=>selected.has(item.index) ? [{values:item.percentile,colorIndex:slot}] : []);

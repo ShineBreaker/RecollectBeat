@@ -366,4 +366,5 @@
     <string name="analysis_skip">読めない譜面を%1$d件除外</string>
     <string name="analysis_share_png">PNGを共有</string>
     <string name="analysis_timing_none">有効な手動タイミング記録なし</string>
+    <string name="analysis_rating">構造参考%1$s · 個人推定%2$s（参照%3$d譜面）</string>
 </resources>

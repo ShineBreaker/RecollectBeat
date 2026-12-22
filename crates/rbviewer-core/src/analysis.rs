@@ -63,6 +63,78 @@ pub fn analyze_charts_json(input: &str) -> Result<String, String> {
 struct Sample {
     axes: BTreeMap<String, f64>,
     achievement: Option<u16>,
+    level: Option<i32>,
+    hash: Option<String>,
+    #[serde(default)]
+    selected: bool,
+}
+
+fn estimate(
+    rows: &[Sample],
+    vectors: &[Option<BTreeMap<&String, u8>>],
+    target: usize,
+) -> serde_json::Value {
+    let mut neighbors = Vec::new();
+    let mut history = Vec::new();
+    let mut levels = std::collections::BTreeSet::new();
+    for (index, row) in rows.iter().enumerate() {
+        if index == target || (row.hash.is_some() && row.hash == rows[target].hash) {
+            continue;
+        }
+        let Some(level) = row.level.filter(|value| *value > 0) else {
+            continue;
+        };
+        if let (Some(left), Some(right)) = (&vectors[target], &vectors[index]) {
+            let distance: u32 = left
+                .values()
+                .zip(right.values())
+                .map(|(first, second)| u32::from(first.abs_diff(*second)))
+                .sum();
+            neighbors.push((distance, level));
+        }
+        if let Some(rate) = row.achievement {
+            history.push((f64::from(rate), f64::from(level)));
+            levels.insert(level);
+        }
+    }
+    neighbors.sort_unstable();
+    let structure = neighbors.get(3).map(|(limit, _)| {
+        let close: Vec<_> = neighbors
+            .iter()
+            .take_while(|(distance, _)| distance <= limit)
+            .collect();
+        close
+            .iter()
+            .map(|(_, level)| f64::from(*level))
+            .sum::<f64>()
+            / close.len() as f64
+    });
+    let count = history.len() as f64;
+    let fitted = rows[target].achievement.map(f64::from).and_then(|rate| {
+        if history.len() < 8
+            || levels.len() < 3
+            || !history.iter().any(|pair| pair.0 <= rate)
+            || !history.iter().any(|pair| pair.0 >= rate)
+        {
+            return None;
+        }
+        let mean_rate = history.iter().map(|pair| pair.0).sum::<f64>() / count;
+        let mean_level = history.iter().map(|pair| pair.1).sum::<f64>() / count;
+        let mut covariance = 0.0;
+        let mut rate_variance = 0.0;
+        let mut level_variance = 0.0;
+        for (sample_rate, level) in history {
+            covariance += (sample_rate - mean_rate) * (level - mean_level);
+            rate_variance += (sample_rate - mean_rate).powi(2);
+            level_variance += (level - mean_level).powi(2);
+        }
+        if rate_variance <= 0.0 || covariance / (rate_variance * level_variance).sqrt() > -0.4 {
+            return None;
+        }
+        let prediction = mean_level + covariance / rate_variance * (rate - mean_rate);
+        Some(prediction.clamp(f64::from(*levels.first()?), f64::from(*levels.last()?)))
+    });
+    serde_json::json!({"structure":structure,"fitted":fitted,"count":count as usize})
 }
 
 pub fn profile_json(input: &str) -> Result<String, String> {
@@ -123,7 +195,12 @@ pub fn profile_json(input: &str) -> Result<String, String> {
             .max()
             .map(|(_, index)| index)
     });
-    Ok(serde_json::json!({ "normalized": normalized, "samples": samples, "player": (!player.is_empty()).then_some(player), "weakAxis": weakest, "practice": practice }).to_string())
+    let ratings: Vec<_> = rows
+        .iter()
+        .enumerate()
+        .map(|(index, row)| row.selected.then(|| estimate(&rows, &normalized, index)))
+        .collect();
+    Ok(serde_json::json!({ "ratings":ratings, "normalized": normalized, "samples": samples, "player": (!player.is_empty()).then_some(player), "weakAxis": weakest, "practice": practice }).to_string())
 }
 
 #[cfg(test)]
@@ -139,6 +216,25 @@ mod tests {
         assert_eq!(value["corpusSize"], 0);
         assert_eq!(value["algorithmVersion"], "chart-analysis-2");
         assert!(value["chartHash"].as_str().unwrap().starts_with("fnv1a:"));
+    }
+
+    #[test]
+    fn estimate_excludes_target_and_rejects_flat_or_sparse_results() {
+        let mut rows: Vec<_> = (1..=9).map(|level| serde_json::json!({"axes":{"peak":level},"selected":level==5,"level":level,"achievement":10000-100*level})).collect();
+        let rating = |rows: &[serde_json::Value]| {
+            let result: serde_json::Value =
+                serde_json::from_str(&profile_json(&serde_json::to_string(rows).unwrap()).unwrap())
+                    .unwrap();
+            result["ratings"][4].clone()
+        };
+        rows[4]["level"] = 50.into();
+        assert_eq!(rating(&rows)["structure"], 5.0);
+        assert_eq!(rating(&rows)["fitted"], 5.0);
+        assert!(rating(&rows[..8])["fitted"].is_null());
+        for row in &mut rows {
+            row["achievement"] = 10000.into();
+        }
+        assert!(rating(&rows)["fitted"].is_null());
     }
 
     #[test]
