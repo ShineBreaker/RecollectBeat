@@ -55,6 +55,7 @@ fn route_model_covers_the_uncapped_run1a_capture() {
             player_side,
             show_opponent: true,
             mode: Mode::Game,
+            fall_mode: rbviewer_core::FallMode::Arcade,
             // Arcade comparisons are pinned to the original geometry: the
             // capture verification only covers hi_speed 1.0.
             hi_speed: 1.0,

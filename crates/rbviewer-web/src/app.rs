@@ -8,7 +8,7 @@ use log::{Level, LevelFilter, Metadata, Record};
 use rbrender::{FeatureState, HitStyle, MultiFx, OpponentVisibility, Renderer};
 use rbviewer_core::layout::playfield_to_logical;
 use rbviewer_core::{
-    CaptionRows, CollectionDisplay, Mode, Options, Playback, PointerAction, PointerEvent,
+    CaptionRows, CollectionDisplay, FallMode, Mode, Options, Playback, PointerAction, PointerEvent,
     PointerTracker, Scene, SfxGate,
 };
 use serde_json::{json, Value};
@@ -357,6 +357,7 @@ impl Viewer {
             player_side,
             show_opponent: matches!(show_opponent, OpponentVisibilityChoice::Shown),
             mode,
+            fall_mode: self.options.fall_mode,
             hi_speed,
             gauge_mode: self.options.gauge_mode,
             judge_area_percent: self.options.judge_area_percent,
@@ -376,6 +377,24 @@ impl Viewer {
         self.input.reset();
         self.options = options;
         self.renderer.set_player_side(player_side);
+        self.render();
+        Ok(self.loaded_json())
+    }
+
+    /// Select the optional note fall projection without changing judgement or chart data.
+    pub fn set_fall_mode(&mut self, mode: &str) -> Result<String, JsValue> {
+        let fall_mode = match mode {
+            "arcade" => FallMode::Arcade,
+            "vertical" => FallMode::Vertical,
+            _ => return Err(js_error(format!("unknown fall mode {mode}"))),
+        };
+        if self.options.fall_mode == fall_mode {
+            return Ok(self.loaded_json());
+        }
+        if let Some(playback) = &mut self.playback {
+            playback.set_fall_mode(fall_mode).map_err(js_error)?;
+        }
+        self.options.fall_mode = fall_mode;
         self.render();
         Ok(self.loaded_json())
     }

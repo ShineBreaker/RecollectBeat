@@ -95,6 +95,8 @@
     <string name="settings_play_color">游玩侧</string>
     <string name="settings_play_color_hint">选择红/蓝侧，随机时每曲重抽</string>
     <string name="settings_show_opponent">显示对手半场</string>
+    <string name="settings_vertical_fall">直落下落 Mod</string>
+    <string name="settings_vertical_fall_hint">仅改变音符显示轨迹，判定与触摸位置不变</string>
     <string name="settings_show_opponent_dual_hint">双人模式下始终显示</string>
     <string name="settings_show_opponent_hint">显示上方对手音符与得分</string>
     <string name="settings_autoplay">自动游玩</string>

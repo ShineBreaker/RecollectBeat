@@ -24,6 +24,23 @@ pub enum Mode {
     Preview,
 }
 
+/// Note flight projection. Arcade preserves the measured route, while Vertical is a deterministic
+/// straight-drop presentation for chart reading and optional play mods.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FallMode {
+    Arcade,
+    Vertical,
+}
+
+impl FallMode {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Arcade => "arcade",
+            Self::Vertical => "vertical",
+        }
+    }
+}
+
 impl Mode {
     pub fn as_str(self) -> &'static str {
         match self {
@@ -53,6 +70,7 @@ pub struct Options {
     /// it on so the arcade's upper CPU presentation stays visible.
     pub show_opponent: bool,
     pub mode: Mode,
+    pub fall_mode: FallMode,
     /// Displayed HI-SPEED factor in `1.0..=3.0` on the arcade's 0.1 grid. The core maps it to
     /// the raw level `s = 0..=20` and uses the original `e48/e4c/e50` geometry; the flight time
     /// in steps is unchanged.
@@ -78,6 +96,7 @@ pub struct OptionsSnapshot {
     pub player_side: u8,
     pub show_opponent: bool,
     pub mode: &'static str,
+    pub fall_mode: &'static str,
     pub hi_speed: f32,
     pub gauge: &'static str,
     pub judge_area_percent: u16,
@@ -90,6 +109,7 @@ impl Default for Options {
             player_side: 0,
             show_opponent: false,
             mode: Mode::Game,
+            fall_mode: FallMode::Arcade,
             hi_speed: 1.0,
             gauge_mode: rbsim::GaugeMode::Standard,
             judge_area_percent: JUDGE_AREA_DEFAULT_PERCENT,
@@ -118,6 +138,7 @@ impl Options {
             player_side: self.player_side,
             show_opponent: self.show_opponent,
             mode: self.mode.as_str(),
+            fall_mode: self.fall_mode.as_str(),
             hi_speed: self.hi_speed,
             gauge: self.gauge_mode.as_str(),
             judge_area_percent: self.judge_area_percent,
@@ -165,6 +186,7 @@ mod tests {
             player_side: 1,
             show_opponent: true,
             mode: Mode::Preview,
+            fall_mode: FallMode::Arcade,
             hi_speed: 2.0,
             gauge_mode: rbsim::GaugeMode::Hard,
             judge_area_percent: 125,

@@ -340,6 +340,7 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeLoadSong<'local>(
     autoplay: jboolean,
     judge_area_percent: jint,
     audio_offset_ms: jint,
+    vertical_fall: jboolean,
 ) -> JString<'local> {
     let Some(dir) = java_string(&mut env, &dir) else {
         return string_error(&mut env, "invalid directory string");
@@ -405,6 +406,7 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeLoadSong<'local>(
                 rbviewer_core::AUDIO_OFFSET_MIN_MS,
                 rbviewer_core::AUDIO_OFFSET_MAX_MS,
             ),
+            vertical_fall: vertical_fall == JNI_TRUE,
             pcm,
         })));
         Ok(if delivered {

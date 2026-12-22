@@ -395,7 +395,7 @@ fun PlayScreen(
     var reloadId by remember { mutableIntStateOf(0) }
     // Read the same settings that Compose displays. A READY button can change
     // them and request another load in the same UI event.
-    LaunchedEffect(songDir, difficulty, previewReleased, settings.playColor, settings.hiSpeed, settings.gaugeRule, settings.dualPlay, settings.justCollection, settings.showOpponent, settings.autoplay, settings.judgeAreaPercent, reloadId) {
+    LaunchedEffect(songDir, difficulty, previewReleased, settings.playColor, settings.hiSpeed, settings.gaugeRule, settings.dualPlay, settings.justCollection, settings.showOpponent, settings.autoplay, settings.judgeAreaPercent, settings.verticalFall, reloadId) {
         load = LoadState.Loading
         hud = null
         hudFrame.intValue = 0
@@ -419,6 +419,7 @@ fun PlayScreen(
                     settings.autoplay,
                     settings.judgeAreaPercent,
                     settings.audioOffsetMs,
+                    settings.verticalFall,
                 )
             }.fold(
                 onSuccess = { reply ->

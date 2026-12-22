@@ -178,6 +178,7 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                         autoplay,
                         judge_area_percent,
                         audio_offset_ms,
+                        vertical_fall,
                         pcm,
                     } = *load;
                     let opponent = if show_opponent {
@@ -236,6 +237,11 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                             autoplay,
                             judge_area_percent,
                             audio_offset_ms,
+                            fall_mode: if vertical_fall {
+                                rbviewer_core::FallMode::Vertical
+                            } else {
+                                rbviewer_core::FallMode::Arcade
+                            },
                             ready_frames,
                         },
                         |lead| audio::sink_for(pcm, lead, sfx_bank()),

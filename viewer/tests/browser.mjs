@@ -289,6 +289,11 @@ async function main() {
     const defaultState = await evaluate(cdp, sessionId, 'window.__rbViewer.state()');
     assert.equal(defaultState.options.mode, 'auto', 'the web page defaults to AutoPlay');
     assert.equal(defaultState.options.show_opponent, false, 'the opponent half is hidden by default');
+    assert.equal(defaultState.options.fall_mode, 'arcade', 'arcade fall remains the default');
+    await evaluate(cdp, sessionId, "(() => { const control = document.querySelector('#fallMode'); control.value = 'vertical'; control.dispatchEvent(new Event('change', { bubbles: true })); })()");
+    await waitFor(cdp, sessionId, "window.__rbViewer.state().options.fall_mode === 'vertical'");
+    await evaluate(cdp, sessionId, "(() => { const control = document.querySelector('#fallMode'); control.value = 'arcade'; control.dispatchEvent(new Event('change', { bubbles: true })); })()");
+    await waitFor(cdp, sessionId, "window.__rbViewer.state().options.fall_mode === 'arcade'");
 
     const library = await evaluate(cdp, sessionId, 'window.__rbViewer.library()');
     assert.equal(library.source, 'arcade');

@@ -25,8 +25,29 @@ fn setup(offset_ms: i32, autoplay: AutoPlay) -> SessionSetup {
         autoplay,
         judge_area_percent: 100,
         audio_offset_ms: offset_ms,
+        fall_mode: rbviewer_core::FallMode::Arcade,
         ready_frames: 30,
     }
+}
+
+#[test]
+fn vertical_fall_is_a_display_option_on_the_loaded_session() {
+    let mut options = setup(0, AutoPlay::Off);
+    options.fall_mode = rbviewer_core::FallMode::Vertical;
+    let mut session =
+        Session::with_setup(loaded(chart_with(120.0, note_json(0, 3))), options, |_| {
+            Box::new(SilentSink::new(48_000))
+        })
+        .unwrap();
+    session.playback.advance_to(0.0).unwrap();
+    assert_eq!(
+        session.playback.options().fall_mode,
+        rbviewer_core::FallMode::Vertical
+    );
+    assert_eq!(
+        session.playback.scene().notes[0].target_x,
+        session.playback.runtime().note(0).target_point().unwrap().0
+    );
 }
 
 struct ClockDrivenSink;

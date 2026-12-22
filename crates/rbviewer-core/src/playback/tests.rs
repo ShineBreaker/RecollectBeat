@@ -11,6 +11,163 @@ fn mode_parse_round_trip() {
 }
 
 #[test]
+fn vertical_fall_reaches_the_fixed_target_line() {
+    let chart = Chart::from_json(include_str!(
+        "../../../../viewer/tests/fixtures/synthetic.json"
+    ))
+    .unwrap();
+    let mut options = Options {
+        mode: Mode::Preview,
+        fall_mode: FallMode::Vertical,
+        ..Options::default()
+    };
+    assert_eq!(Options::default().fall_mode, FallMode::Arcade);
+    let mut playback = Playback::new(chart.clone(), options).unwrap();
+    let (arrival, target, judge_line) = {
+        let note = playback.runtime().note(0);
+        (
+            note.arrival(),
+            note.target_point().unwrap(),
+            note.geo.judge_line(note.route_side),
+        )
+    };
+    playback.advance_to(time_at_frame(arrival)).unwrap();
+    let at_arrival = playback
+        .scene()
+        .notes
+        .into_iter()
+        .find(|visible| visible.index == 0)
+        .expect("preview note remains visible at arrival");
+    assert_eq!(at_arrival.x, target.0 as f32);
+    assert_eq!(at_arrival.y, judge_line as f32);
+    assert_eq!(at_arrival.target_x, target.0);
+
+    let (start, entry_y, waiting_target_x) = {
+        let note = playback.runtime().note(0);
+        (
+            note.start_frames,
+            note.entry.1,
+            note.target_point().unwrap().0,
+        )
+    };
+    playback.advance_to(time_at_frame(start + 1)).unwrap();
+    let waiting = playback
+        .scene()
+        .notes
+        .into_iter()
+        .find(|note| note.index == 0)
+        .unwrap();
+    assert!(waiting.waiting);
+    assert_eq!(waiting.y, entry_y as f32);
+    assert_eq!(waiting.x, waiting_target_x as f32);
+    let (arrival, bpm, target_y) = {
+        let note = playback.runtime().note(0);
+        (
+            note.arrival(),
+            playback.runtime().bpm_at(note.arrival()),
+            note.geo.judge_line(note.route_side) as f32,
+        )
+    };
+    let release = start + rbsim::runtime::source_entry_steps(start, bpm).ceil() as i32;
+    playback.advance_to(time_at_frame(release + 1)).unwrap();
+    let moving_y = playback
+        .scene()
+        .notes
+        .into_iter()
+        .find(|note| note.index == 0)
+        .unwrap()
+        .y;
+    assert!(release + 2 < arrival);
+    assert!(moving_y > entry_y as f32 && moving_y < target_y);
+    playback.advance_to(time_at_frame(release + 2)).unwrap();
+    let next_y = playback
+        .scene()
+        .notes
+        .into_iter()
+        .find(|note| note.index == 0)
+        .unwrap()
+        .y;
+    assert!(next_y > moving_y && next_y < target_y);
+
+    let mut top_playback = Playback::new(chart.clone(), options).unwrap();
+    let top = top_playback.runtime().note(5);
+    let top_arrival = top.arrival();
+    let top_target = top.target_point().unwrap();
+    top_playback.advance_to(time_at_frame(top_arrival)).unwrap();
+    let top_scene = top_playback
+        .scene()
+        .notes
+        .into_iter()
+        .find(|visible| visible.index == 5)
+        .expect("top preview note remains visible at arrival");
+    assert_eq!(top_scene.x, top_target.0 as f32);
+    assert_eq!(top_scene.y, top_target.1 as f32);
+
+    let mut zero_chart = Chart::from_json(include_str!(
+        "../../../../viewer/tests/fixtures/synthetic.json"
+    ))
+    .unwrap();
+    zero_chart.notes[0].flytime = 0;
+    let mut zero = Playback::new(zero_chart, options).unwrap();
+    let note = zero.runtime().note(0);
+    let target = note.target_point().unwrap();
+    zero.advance_to(time_at_frame(note.arrival())).unwrap();
+    let zero_scene = zero
+        .scene()
+        .notes
+        .into_iter()
+        .find(|visible| visible.index == 0)
+        .unwrap();
+    assert_eq!(
+        (zero_scene.x, zero_scene.y),
+        (target.0 as f32, target.1 as f32)
+    );
+    assert!(zero_scene.x.is_finite() && zero_scene.y.is_finite());
+
+    let mut switch_playback = Playback::new(chart.clone(), options).unwrap();
+    let switch = switch_playback.runtime().note(4);
+    let switch_time = time_at_frame(switch.arrival() + 1);
+    let target_x = switch.target_point().unwrap().0 as f32;
+    switch_playback.advance_to(switch_time).unwrap();
+    let switch_scene = switch_playback
+        .scene()
+        .notes
+        .into_iter()
+        .find(|visible| visible.index == 4)
+        .expect("switch-long preview remains visible");
+    assert_eq!(switch_scene.x, target_x);
+    assert!(!switch_scene.switch_chain.is_empty());
+    assert!(switch_scene
+        .switch_chain
+        .iter()
+        .all(|point| point.0 == target_x));
+
+    let mut game = Playback::new(
+        Chart::from_json(include_str!(
+            "../../../../viewer/tests/fixtures/synthetic.json"
+        ))
+        .unwrap(),
+        Options {
+            mode: Mode::Auto,
+            fall_mode: FallMode::Vertical,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    game.run_to_end().unwrap();
+    let score_before = game.game_state().unwrap().score[0];
+    let events_before = game.judgement_events().len();
+    let frame_before = game.frame();
+    game.set_fall_mode(FallMode::Arcade).unwrap();
+    assert_eq!(game.frame(), frame_before);
+    assert_eq!(game.game_state().unwrap().score[0], score_before);
+    assert_eq!(game.judgement_events().len(), events_before);
+
+    options.fall_mode = FallMode::Arcade;
+    assert_eq!(options.snapshot().fall_mode, "arcade");
+}
+
+#[test]
 fn run_report_json_uses_the_same_playback_log_and_state() {
     let chart = Chart::from_json(include_str!(
         "../../../../viewer/tests/fixtures/synthetic.json"

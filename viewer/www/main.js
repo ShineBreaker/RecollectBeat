@@ -255,11 +255,13 @@ const optionsView = new OptionsView({
     showOpponent: $('showOpponent'),
     hiSpeed: $('hiSpeed'),
     gauge: $('gaugeMode'),
+    fallMode: $('fallMode'),
     seed: $('seed'),
     reroll: $('reroll'),
     useSkin: $('useSkin'),
   },
   onOptionsChange: () => applyOptions(),
+  onFallModeChange: () => applyFallMode(),
   onSkinChange: (enabled) => {
     skinView.select(enabled);
     const loaded = state.viewer?.loaded();
@@ -611,13 +613,14 @@ async function main() {
       if (!song) throw new Error(`unknown song ${id}`);
       return loadSong(song, diff);
     },
-    async setOptions(seedHex, side, opponent, mode, hiSpeed, gauge) {
+    async setOptions(seedHex, side, opponent, mode, hiSpeed, gauge, fallMode) {
       const values = { seed: seedHex, side, opponent, mode: normalizeMode(mode) };
       if (hiSpeed != null) {
         const hs = Number(hiSpeed);
         if (Number.isFinite(hs) && hs >= 1 && hs <= 3) values.hiSpeed = hs;
       }
       if (gauge != null) values.gauge = normalizeGauge(gauge);
+      if (fallMode != null) values.fallMode = fallMode;
       optionsView.setValues(values);
       return applyOptions();
     },
@@ -1128,6 +1131,7 @@ function syncOptionsBeforeLoad() {
     const options = optionsView.read();
     state.viewer.setGaugeMode(options.gauge);
     state.viewer.setOptions(options.seed, options.side, options.opponent, options.mode, options.hiSpeed);
+    state.viewer.setFallMode(options.fallMode);
   } catch {
     /* an invalid seed keeps the previous viewer options; chart loading reports no error for that */
   }
@@ -1309,13 +1313,14 @@ async function applyOptions() {
   if (wasPlaying) stopClock();
   try {
     state.viewer.setGaugeMode(options.gauge);
-    const loaded = state.viewer.setOptions(
+    let loaded = state.viewer.setOptions(
       options.seed,
       options.side,
       options.opponent,
       options.mode,
       options.hiSpeed,
     );
+    loaded = state.viewer.setFallMode(options.fallMode);
     state.viewer.setSpeed(state.speed);
     if (state.loaded) {
       runState.reset();
@@ -1332,6 +1337,19 @@ async function applyOptions() {
   } catch (error) {
     setStatus('error.settings_apply_failed', { reason: errorDescriptor(error) }, true, true);
     return state.viewer.loaded();
+  }
+}
+
+function applyFallMode() {
+  if (!state.viewer) return;
+  try {
+    const loaded = state.viewer.setFallMode(optionsView.read().fallMode);
+    if (state.loaded) {
+      applyLoaded(loaded);
+      updateHud();
+    }
+  } catch (error) {
+    setStatus('error.settings_apply_failed', { reason: errorDescriptor(error) }, true, true);
   }
 }
 

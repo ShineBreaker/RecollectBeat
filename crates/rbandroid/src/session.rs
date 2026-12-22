@@ -147,6 +147,7 @@ pub struct SessionSetup {
     pub autoplay: AutoPlay,
     pub judge_area_percent: u16,
     pub audio_offset_ms: i32,
+    pub fall_mode: rbviewer_core::FallMode,
     pub ready_frames: i32,
 }
 
@@ -382,6 +383,7 @@ impl Session {
                 autoplay,
                 judge_area_percent,
                 audio_offset_ms: 0,
+                fall_mode: rbviewer_core::FallMode::Arcade,
                 ready_frames,
             },
             make_audio,
@@ -404,6 +406,7 @@ impl Session {
             autoplay,
             judge_area_percent,
             audio_offset_ms,
+            fall_mode,
             ready_frames,
         } = setup;
         let audio_offset_ms = audio_offset_ms.clamp(AUDIO_OFFSET_MIN_MS, AUDIO_OFFSET_MAX_MS);
@@ -425,6 +428,7 @@ impl Session {
             } else {
                 Mode::Game
             },
+            fall_mode,
             hi_speed: if dual { 1.0 } else { hi_speed },
             gauge_mode,
             judge_area_percent,

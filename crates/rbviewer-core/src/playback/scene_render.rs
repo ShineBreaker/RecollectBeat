@@ -9,6 +9,7 @@ use rbchart::Kind;
 use rbsim::Actor;
 
 use crate::layout::{PLAY_H, PLAY_W};
+use crate::playback::FallMode;
 use crate::scene::{is_red_chart_side, SceneNote};
 
 /// Per-note values the renderer needs but the runtime record does not carry directly.
@@ -23,10 +24,20 @@ pub(super) struct NoteVisual {
     pub(super) beat_steps: f32,
     /// Target pixel x on the judgement line, fixed for the whole flight.
     pub(super) target_x: i32,
+    pub(super) fall_mode: FallMode,
 }
 
 impl NoteVisual {
+    #[cfg(test)]
     pub(super) fn new(note: &rbsim::RuntimeNote, bpm: f64) -> Result<NoteVisual, String> {
+        Self::new_with_mode(note, bpm, FallMode::Arcade)
+    }
+
+    pub(super) fn new_with_mode(
+        note: &rbsim::RuntimeNote,
+        bpm: f64,
+        fall_mode: FallMode,
+    ) -> Result<NoteVisual, String> {
         let body_steps = note.body_frames();
         let beat_steps = if bpm.is_finite() && bpm > 0.0 {
             rbsim::runtime::source_entry_steps(note.start_frames, bpm)
@@ -41,6 +52,7 @@ impl NoteVisual {
             collection_mask: 0,
             beat_steps,
             target_x: note.target_point()?.0,
+            fall_mode,
         })
     }
 }
@@ -427,8 +439,35 @@ pub(super) fn scene_note_into(target: &mut SceneNote, input: SceneNoteInput<'_>)
     // Exact step times pass a zero fraction and keep the arcade's rounded pixels.
     let interpolate = step_fraction > 0.0;
     let moving = !actor.waiting && !actor.pinned;
-    let (vx, vy) = actor.velocity();
-    let (hx, hy) = if !interpolate {
+    let target_y = if note.top {
+        note.geo.aux_line(note.route_side)
+    } else {
+        note.geo.judge_line(note.route_side)
+    };
+    let flight_start = actor.spawn_frame as f32
+        + if note.is_source {
+            visual.beat_steps
+        } else {
+            0.0
+        };
+    let flight_duration =
+        (note.arrival() as f32 - flight_start).max(if note.is_source { 1.0 } else { 10.0 });
+    let vertical_progress = if note.fly_frames == 0 {
+        1.0
+    } else if actor.waiting {
+        0.0
+    } else {
+        ((frame as f32 + step_fraction - flight_start) / flight_duration).clamp(0.0, 1.0)
+    };
+    let vertical_y = note.entry.1 as f32 + (target_y - note.entry.1) as f32 * vertical_progress;
+    let (vx, vy) = if visual.fall_mode == FallMode::Vertical {
+        (0.0, (target_y - note.entry.1) as f32 / flight_duration)
+    } else {
+        actor.velocity()
+    };
+    let (hx, hy) = if visual.fall_mode == FallMode::Vertical {
+        (visual.target_x as f32, vertical_y)
+    } else if !interpolate {
         (actor.x as f32, actor.y as f32)
     } else if moving {
         // doubles the first moving integration of taps and slides,
@@ -463,14 +502,20 @@ pub(super) fn scene_note_into(target: &mut SceneNote, input: SceneNoteInput<'_>)
                 // retraction scale moves it smoothly towards the head.
                 let scale =
                     body.tail_scale_continuous(actor.c0 as f32 - step_fraction, visual.body_steps);
-                dx = body.offset.0 as f32 * scale;
-                dy = body.offset.1 as f32 * scale;
+                if visual.fall_mode == FallMode::Vertical {
+                    let grown = body.grown.min(body.window) as f32 * scale;
+                    dx = 0.0;
+                    dy = -vy * grown;
+                } else {
+                    dx = body.offset.0 as f32 * scale;
+                    dy = body.offset.1 as f32 * scale;
+                }
                 let locked = body.grown > 0 && body.grown == body.window;
                 // While the body grows, the tail stays at the growth origin and only the
                 // head moves. Interpolating the head must not drag the tail with it, or the
                 // tail jumps back one step at every logic boundary (visible as judder).
                 // Once the length is locked, the tail is rigidly attached to the head.
-                let base = if locked && moving {
+                let base = if visual.fall_mode == FallMode::Vertical || (locked && moving) {
                     (hx, hy)
                 } else {
                     (actor.x as f32, actor.y as f32)
@@ -478,11 +523,18 @@ pub(super) fn scene_note_into(target: &mut SceneNote, input: SceneNoteInput<'_>)
                 tx = base.0 + dx;
                 ty = base.1 + dy;
             } else {
-                let (ix, iy) = body.tail_offset(actor.c0, visual.body_steps);
-                dx = ix as f32;
-                dy = iy as f32;
-                tx = (actor.x + ix) as f32;
-                ty = (actor.y + iy) as f32;
+                if visual.fall_mode == FallMode::Vertical {
+                    dx = 0.0;
+                    dy = -vy * body.grown.min(body.window) as f32;
+                    tx = hx + dx;
+                    ty = hy + dy;
+                } else {
+                    let (ix, iy) = body.tail_offset(actor.c0, visual.body_steps);
+                    dx = ix as f32;
+                    dy = iy as f32;
+                    tx = (actor.x + ix) as f32;
+                    ty = (actor.y + iy) as f32;
+                }
             }
             // measures the drawn body from the actual head and tail
             // endpoints. During growth the tail stays at the origin while the
@@ -509,6 +561,13 @@ pub(super) fn scene_note_into(target: &mut SceneNote, input: SceneNoteInput<'_>)
     if playable_art && visual.kind == Kind::SwitchLong {
         let switch_body = motion.switches.get(note.index).and_then(Option::as_ref);
         let origin = switch_body.and_then(|body| body.origin);
+        let origin = origin.map(|origin| {
+            if visual.fall_mode == FallMode::Vertical {
+                (hx as i32, origin.1)
+            } else {
+                origin
+            }
+        });
         let display_steps = note.switch_markers.last().map_or(0, |p| p.offset.max(0));
         body_window_steps = display_steps as f32;
         let marker_count = note.switch_markers.len();

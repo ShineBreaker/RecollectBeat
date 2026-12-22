@@ -200,6 +200,7 @@ impl Session {
         });
         state["session"] = session.into();
         state["judge_area_percent"] = self.judge_area_percent.into();
+        state["fall_mode"] = self.playback.options().fall_mode.as_str().into();
         // Timing fields are assigned after the literal for the same recursion-budget reason.
         state["timing"] = serde_json::json!(self.playback.timing_summary());
         state["calibration"] = serde_json::json!(self

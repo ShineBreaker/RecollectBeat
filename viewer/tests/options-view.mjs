@@ -101,3 +101,18 @@ assert.equal(controls.seed.value, '0x00001234');
 assert.equal(controls.seed.blurred, true);
 
 console.log('viewer options view tests passed');
+
+const fallControl = control('arcade');
+let fallChanges = 0;
+const fallView = new OptionsView({
+  controls: { ...controls, fallMode: fallControl },
+  onOptionsChange: () => assert.fail('fall mode must not rebuild playback options'),
+  onFallModeChange: () => fallChanges++,
+  onSkinChange() {},
+  cryptoRef: { getRandomValues: (values) => values },
+});
+fallView.bind();
+assert.equal(fallView.read().fallMode, 'arcade');
+fallControl.value = 'vertical';
+fallControl.dispatch('change');
+assert.equal(fallChanges, 1);

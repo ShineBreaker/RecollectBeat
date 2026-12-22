@@ -68,6 +68,7 @@ fn main() {
             eprintln!("unknown mode in dump");
             std::process::exit(1);
         }),
+        fall_mode: rbviewer_core::FallMode::Arcade,
         hi_speed: session["hi_speed"].as_f64().unwrap_or(1.0) as f32,
         gauge_mode: match session["gauge"].as_str().unwrap_or("standard") {
             "hard" => rbsim::GaugeMode::Hard,

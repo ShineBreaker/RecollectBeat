@@ -38,8 +38,8 @@ pub use timing::{
 pub use info::{ChartInfo, KindCounts};
 pub use playback::{
     automatic_sfx_schedule, AutomaticSfx, CaptureObs, CaptureReport, CollectionDisplay,
-    CollectionRecord, LocalSoundFrames, Mode, Options, OptionsSnapshot, Playback, PointerAction,
-    PointerEvent, PointerTracker, SfxGate, DEFAULT_SEED,
+    CollectionRecord, FallMode, LocalSoundFrames, Mode, Options, OptionsSnapshot, Playback,
+    PointerAction, PointerEvent, PointerTracker, SfxGate, DEFAULT_SEED,
 };
 pub use rbchart::Difficulty;
 pub use scene::{CaptionRows, Scene, SceneGeo, SceneJudgeOutline, SceneJudgeZone, SceneNote};

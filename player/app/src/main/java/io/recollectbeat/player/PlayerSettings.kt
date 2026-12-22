@@ -84,6 +84,7 @@ data class PlayerSettings(
      *  alignment is unverified against real hardware footage (2026-12: no capture exists yet),
      *  so the default hides it; dual play always shows both halves regardless. */
     val showOpponent: Boolean = false,
+    val verticalFall: Boolean = false,
     val debugMode: Boolean = false,
     /** Simultaneous-press connecting beam: a project extension the arcade does not have, so it
      *  can be hidden; the colour is a packed Int (0xRRGGBB), default gold. */
@@ -174,6 +175,7 @@ data class PlayerSettings(
             autoplay = prefs.getBoolean("autoplay", false),
             dualPlay = prefs.getBoolean("dual_play", false),
             showOpponent = prefs.getBoolean("show_opponent", false),
+            verticalFall = prefs.getBoolean("vertical_fall", false),
             debugMode = prefs.getBoolean("debug_mode", false),
             simBeam = prefs.getBoolean("sim_beam", true),
             simBeamColor = prefs.getInt("sim_beam_color", 0xFFC833),
@@ -225,6 +227,7 @@ data class PlayerSettings(
             .putBoolean("autoplay", autoplay)
             .putBoolean("dual_play", dualPlay)
             .putBoolean("show_opponent", showOpponent)
+            .putBoolean("vertical_fall", verticalFall)
             .putBoolean("debug_mode", debugMode)
             .putBoolean("sim_beam", simBeam)
             .putInt("sim_beam_color", simBeamColor)

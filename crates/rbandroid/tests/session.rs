@@ -3020,6 +3020,7 @@ fn session_setup(offset_ms: i32, autoplay: AutoPlay, ready_frames: i32) -> Sessi
         autoplay,
         judge_area_percent: 100,
         audio_offset_ms: offset_ms,
+        fall_mode: rbviewer_core::FallMode::Arcade,
         ready_frames,
     }
 }

@@ -10,6 +10,13 @@ export const DEFAULT_MODE = 'auto';
 export const DEFAULT_HI_SPEED = 1;
 export const GAUGE_MODES = Object.freeze(['standard', 'hard']);
 export const DEFAULT_GAUGE = 'standard';
+export const FALL_MODES = Object.freeze(['arcade', 'vertical']);
+export const DEFAULT_FALL_MODE = 'arcade';
+
+export function normalizeFallMode(value, fallback = DEFAULT_FALL_MODE) {
+  const mode = String(value ?? '');
+  return FALL_MODES.includes(mode) ? mode : fallback;
+}
 
 export function parseGauge(value) {
   const gauge = String(value ?? '');
@@ -47,7 +54,7 @@ export function normalizeHiSpeed(value) {
 }
 
 export function readOptions(fields) {
-  return {
+  const options = {
     seed: parseSeed(fields.seed),
     side: Number(fields.side) === 1 ? 1 : 0,
     opponent: Boolean(fields.opponent),
@@ -55,10 +62,12 @@ export function readOptions(fields) {
     hiSpeed: normalizeHiSpeed(fields.hiSpeed),
     gauge: normalizeGauge(fields.gauge),
   };
+  if (fields.fallMode !== undefined) options.fallMode = normalizeFallMode(fields.fallMode);
+  return options;
 }
 
 export function controlsFromSnapshot(snapshot) {
-  return {
+  const options = {
     seed: snapshot.seed_hex,
     side: String(snapshot.player_side),
     opponent: Boolean(snapshot.show_opponent),
@@ -66,4 +75,6 @@ export function controlsFromSnapshot(snapshot) {
     hiSpeed: String(snapshot.hi_speed ?? DEFAULT_HI_SPEED),
     gauge: normalizeGauge(snapshot.gauge),
   };
+  if (snapshot.fall_mode !== undefined) options.fallMode = normalizeFallMode(snapshot.fall_mode);
+  return options;
 }

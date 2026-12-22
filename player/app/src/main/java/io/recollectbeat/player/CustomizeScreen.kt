@@ -634,6 +634,12 @@ private fun GameplayTabContent(
             onCheckedChange = { onChange(settings.copy(autoplay = it)) },
         )
         GameSettingToggleRow(
+            title = stringResource(R.string.settings_vertical_fall),
+            hint = stringResource(R.string.settings_vertical_fall_hint),
+            checked = settings.verticalFall,
+            onCheckedChange = { onChange(settings.copy(verticalFall = it)) },
+        )
+        GameSettingToggleRow(
             title = stringResource(R.string.settings_skip_ready_panel),
             hint = stringResource(R.string.settings_skip_ready_panel_hint),
             checked = settings.skipReadyPanel,

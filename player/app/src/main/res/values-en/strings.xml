@@ -97,6 +97,8 @@
     <string name="settings_play_color">Player Side</string>
     <string name="settings_play_color_hint">Red, Blue, or Random per song</string>
     <string name="settings_show_opponent">Show Rival Side</string>
+    <string name="settings_vertical_fall">Vertical Fall Mod</string>
+    <string name="settings_vertical_fall_hint">Changes only note rendering; judgement and touch positions stay unchanged</string>
     <string name="settings_show_opponent_dual_hint">Always shown in Dual Mode</string>
     <string name="settings_show_opponent_hint">Show rival notes and score</string>
     <string name="settings_autoplay">Autoplay</string>

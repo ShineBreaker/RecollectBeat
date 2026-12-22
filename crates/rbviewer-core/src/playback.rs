@@ -20,7 +20,7 @@ pub use capture::{CaptureObs, CaptureReport};
 mod collection;
 pub use collection::{CollectionDisplay, CollectionRecord};
 mod contract;
-pub use contract::{GameState, Mode, Options, OptionsSnapshot, DEFAULT_SEED};
+pub use contract::{FallMode, GameState, Mode, Options, OptionsSnapshot, DEFAULT_SEED};
 mod engine;
 mod input;
 mod reflec;
@@ -90,7 +90,9 @@ impl Playback {
         let visuals = runtime
             .notes()
             .iter()
-            .map(|note| NoteVisual::new(note, runtime.bpm_at(note.arrival())))
+            .map(|note| {
+                NoteVisual::new_with_mode(note, runtime.bpm_at(note.arrival()), options.fall_mode)
+            })
             .collect::<Result<Vec<_>, _>>()?;
         let engine = Engine::build(
             &runtime,
@@ -158,6 +160,24 @@ impl Playback {
         }
         next.advance_to(time)?;
         *self = next;
+        Ok(())
+    }
+
+    /// Change only the rendered flight path, preserving simulation state and input history.
+    pub fn set_fall_mode(&mut self, fall_mode: FallMode) -> Result<(), String> {
+        if self.options.fall_mode == fall_mode {
+            return Ok(());
+        }
+        let visuals = self
+            .runtime
+            .notes()
+            .iter()
+            .map(|note| {
+                NoteVisual::new_with_mode(note, self.runtime.bpm_at(note.arrival()), fall_mode)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        self.visuals = visuals;
+        self.options.fall_mode = fall_mode;
         Ok(())
     }
 

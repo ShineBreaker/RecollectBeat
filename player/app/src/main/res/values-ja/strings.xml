@@ -95,6 +95,8 @@
     <string name="settings_play_color">カラーセレクト</string>
     <string name="settings_play_color_hint">レッド・ブルー選択（ランダムは毎曲抽選）</string>
     <string name="settings_show_opponent">ライバル側オブジェクト表示</string>
+    <string name="settings_vertical_fall">垂直落下 Mod</string>
+    <string name="settings_vertical_fall_hint">音符の表示のみ変更し、判定とタッチ位置は変わりません</string>
     <string name="settings_show_opponent_dual_hint">2人モードでは常に表示</string>
     <string name="settings_show_opponent_hint">上側のライバル譜面とスコアを表示</string>
     <string name="settings_autoplay">オートプレイ</string>

@@ -188,13 +188,14 @@ fn native_load_song_signature_is_explicitly_pinned() {
         ("autoplay", "Boolean", "autoplay", "jboolean"),
         ("judgeAreaPercent", "Int", "judge_area_percent", "jint"),
         ("audioOffsetMs", "Int", "audio_offset_ms", "jint"),
+        ("verticalFall", "Boolean", "vertical_fall", "jboolean"),
     ];
     let kotlin_params = kotlin.get("nativeLoadSong").expect("Kotlin nativeLoadSong");
     let rust_params = rust.get("nativeLoadSong").expect("Rust nativeLoadSong");
-    assert_eq!(kotlin_params.len(), 11, "Kotlin nativeLoadSong arity");
+    assert_eq!(kotlin_params.len(), 12, "Kotlin nativeLoadSong arity");
     assert_eq!(
         rust_params.len(),
-        11,
+        12,
         "Rust nativeLoadSong arity after env/this"
     );
     for (index, (k_name, k_type, r_name, r_type)) in expected.iter().enumerate() {
@@ -203,9 +204,10 @@ fn native_load_song_signature_is_explicitly_pinned() {
         assert_eq!(rust_params[index].0, *r_name, "Rust name at {index}");
         assert_eq!(rust_params[index].1, *r_type, "Rust type at {index}");
     }
-    let last = expected.len() - 1;
-    assert_eq!(kotlin_params[last].0, "audioOffsetMs");
-    assert_eq!(rust_params[last].0, "audio_offset_ms");
+    assert_eq!(kotlin_params[10].0, "audioOffsetMs");
+    assert_eq!(rust_params[10].0, "audio_offset_ms");
+    assert_eq!(kotlin_params[11].0, "verticalFall");
+    assert_eq!(rust_params[11].0, "vertical_fall");
 }
 
 #[test]

@@ -8,6 +8,7 @@ import {
   parseMode,
   parseSeed,
   readOptions,
+  normalizeFallMode,
 } from '../www/options.mjs';
 
 function seeds() {
@@ -38,6 +39,8 @@ function modesAndSpeed() {
   assert.equal(normalizeGauge('hard'), 'hard');
   assert.equal(normalizeGauge('clearp'), 'standard');
   assert.equal(normalizeGauge(undefined), 'standard');
+  assert.equal(normalizeFallMode('vertical'), 'vertical');
+  assert.equal(normalizeFallMode('unknown'), 'arcade');
 }
 
 function controls() {
@@ -64,6 +67,7 @@ function controls() {
       gauge: 'hard',
     },
   );
+  assert.equal(readOptions({ seed: '1', side: 0, opponent: false, mode: 'auto', hiSpeed: 1, fallMode: 'vertical' }).fallMode, 'vertical');
 }
 
 seeds();

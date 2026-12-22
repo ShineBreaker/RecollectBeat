@@ -101,6 +101,11 @@ export class ViewerBridge {
     return loaded;
   }
 
+  setFallMode(mode) {
+    if (typeof this.raw.set_fall_mode !== 'function') return this.loaded();
+    return parseJson(this.raw.set_fall_mode(mode));
+  }
+
   runReport(player = 0) {
     if (typeof this.raw.run_report_json !== 'function') return null;
     return parseJson(this.raw.run_report_json(player));
