@@ -219,7 +219,7 @@ flowchart LR
 Source code is released under the [MIT License](LICENSE). Bundled third-party assets retain their respective licenses:
 
 - **UI Sound Effects** (`assets/sfx/ui/`): Kenney assets (CC0-1.0), see [assets/sfx/CREDITS.md](assets/sfx/CREDITS.md).
-- **UI Serif Font Subset** (`player/app/src/main/res/font/`): LXGW Neo ZhiSong subset under IPA Font License 1.0, see [IPA-LXGWNeoZhiSong.txt](player/app/src/main/assets/fonts/IPA-LXGWNeoZhiSong.txt).
+- **UI Serif Font** (`player/app/src/main/res/font/`): LXGW Neo ZhiSong under IPA Font License 1.0, see [IPA-LXGWNeoZhiSong.txt](player/app/src/main/assets/fonts/IPA-LXGWNeoZhiSong.txt).
 - **Visual Skin & Synthesized Game SFX**: Original self-drawn SVGs and procedurally synthesized audio owned by this repository.
 
 > **Disclaimer**: RecollectBeat is an unofficial fan-made simulator and is not affiliated with or endorsed by KONAMI. No third-party proprietary game textures, charts, audio, or binaries are distributed in this repository.

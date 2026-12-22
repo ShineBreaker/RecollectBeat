@@ -16,13 +16,13 @@
 | 游戏图标 | `player/app/src/main/res/drawable/ic_launcher_*.xml`、`viewer/www/favicon.svg` | 原创星穹夜幕自适应图标与 Web 图标 |
 | 游戏内合成音效 | `assets/sfx/game/*.wav` | `assets/sfx/synth.py` 确定性合成，配方与哈希见 `MANIFEST.json` |
 | 界面音效 | `assets/sfx/ui/*.ogg` | Kenney 素材包（CC0-1.0），见 `assets/sfx/CREDITS.md` 与 `MANIFEST.json` |
-| 界面衬线字体 | `player/app/src/main/res/font/game_serif*.ttf` | 霞鹜新致宋（LXGW Neo ZhiSong）子集，IPA Font License 1.0；完整许可文本见 `player/app/src/main/assets/fonts/IPA-LXGWNeoZhiSong.txt`，子集化脚本 `player/scripts/subset-font.py` |
+| 界面衬线字体 | `player/app/src/main/res/font/game_serif.ttf` | 完整霞鹜新致宋（LXGW Neo ZhiSong）字库，IPA Font License 1.0；完整许可文本见 `player/app/src/main/assets/fonts/IPA-LXGWNeoZhiSong.txt` |
 
 全局视觉设计准则与色板/形状规范见 [DESIGN.md](../DESIGN.md)；皮肤精灵的独立绘制说明见 `assets/skin/CREDITS.md`。
 
 多语言皮肤字形只覆盖 `main_change_bt_00/01`（基础名为 zh-CN，`_en` / `_ja` 为英文/日文变体），
-生成链路与加载回退顺序见 [i18n.md](i18n.md) §4。当前界面衬线字体子集 `game_serif*.ttf` 未因本地化
-改动，也未新增字体；SVG 栅格化需要构建机安装 SVG 字体栈引用的字体（`LXGW Neo ZhiSong`、
+生成链路与加载回退顺序见 [i18n.md](i18n.md) §4。界面衬线字体 `game_serif.ttf` 使用完整字库（覆盖
+GB2312 简中与 JIS X 0208 日文汉字），仅字体外字符回落系统字体；SVG 栅格化需要构建机安装 SVG 字体栈引用的字体（`LXGW Neo ZhiSong`、
 `Noto Serif CJK SC/JP`、`DejaVu Serif` 等），缺失会导致非目标 PNG 哈希漂移。
 
 ## 2. 玩家导入素材（运行时由用户提供，仓库不分发）
@@ -113,11 +113,11 @@ PNG 解码与容错：Android 端 `decode_png_rgba` 会自动把 RGB、索引色
 | 导入皮肤清单校验失败/损坏 | 拒绝导入图集，继续保留当前内置主题；动画逐项跳过并上报 `warnings` |
 | 皮肤角色在导入与内置图集中均缺失 | 程序化几何对象 |
 | 未导入音效包 | 内置合成音效（游戏内）/ Kenney 界面音效 |
-| 字体子集未覆盖字符 | 系统字体回落（Android）；替换字体子集需重跑 `subset-font.py` |
+| 字体未覆盖字符（emoji、极罕用字等） | 系统字体回落（Android） |
 
 ## 6. 分发边界
 
-- 仓库与发布产物只包含：MIT 代码、自绘素材、CC0 音效、IPA 授权字体子集、合成音效。
+- 仓库与发布产物只包含：MIT 代码、自绘素材、CC0 音效、IPA 授权字体、合成音效。
 - 任何玩家导入内容都只在玩家设备上，项目不托管、不分发。
 - 静态网页部署只发布 `viewer/www`（含构建出的 wasm `pkg/`），不嵌入任何曲库数据；
  内容由访问者在浏览器内导入。

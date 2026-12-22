@@ -224,14 +224,11 @@ fun rankColor(rankIndex: Int): Color = when (rankIndex) {
     else -> GameTheme.InkMuted
 }
 
-/** Serif display face for the whole UI: a bundled subset of LXGW Neo ZhiSong (霞鹜新致宋,
+/** Serif display face for the whole UI: the bundled LXGW Neo ZhiSong (霞鹜新致宋,
  * IPA Font License — license in assets/fonts/IPA-LXGWNeoZhiSong.txt). The platform serif
  * falls back to a sans design for CJK glyphs, which the arcade look cannot afford. */
 val GameSerif: FontFamily by lazy {
-    FontFamily(
-        Font(R.font.game_serif),
-        Font(R.font.game_serif_bold, weight = FontWeight.Bold),
-    )
+    FontFamily(Font(R.font.game_serif))
 }
 
 /** Pure symmetric vertical safe margin calculation (unit-tested on JVM). */

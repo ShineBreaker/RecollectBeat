@@ -218,7 +218,7 @@ flowchart LR
 项目源码依据 [MIT License](LICENSE) 开源；内置第三方素材保持其各自许可：
 
 - **界面音效**（`assets/sfx/ui/`）：Kenney 素材包（CC0-1.0），详见 [assets/sfx/CREDITS.md](assets/sfx/CREDITS.md)。
-- **界面衬线字体子集**（`player/app/src/main/res/font/`）：霞鹜新致宋（LXGW Neo ZhiSong）子集（IPA Font License 1.0），许可全文见 [IPA-LXGWNeoZhiSong.txt](player/app/src/main/assets/fonts/IPA-LXGWNeoZhiSong.txt)。
+- **界面衬线字体**（`player/app/src/main/res/font/`）：霞鹜新致宋（LXGW Neo ZhiSong，IPA Font License 1.0），许可全文见 [IPA-LXGWNeoZhiSong.txt](player/app/src/main/assets/fonts/IPA-LXGWNeoZhiSong.txt)。
 - **游玩区/界面视觉素材与合成打击音**：均为本仓库原创自绘 SVG 与程序化合成音频。
 
 > **免责声明**：本项目为非官方同人开源作品，与 KONAMI 无任何关联；仓库内不预置、不分发任何第三方商业游戏的贴图、谱面、音频或二进制资产。
