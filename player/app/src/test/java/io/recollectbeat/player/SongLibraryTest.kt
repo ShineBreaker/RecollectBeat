@@ -256,4 +256,59 @@ class SongLibraryTest {
         assertEquals(2, intoFolder.songs + intoRoot.songs)
         root.deleteRecursively()
     }
+
+    @Test
+    fun skin_relative_path_isolates_ui_atlas_and_accepts_non_png_ui_images() {
+        assertEquals("ui/atlas.png", skinRelativePath("pack/ui/atlas.png"))
+        assertEquals("ui/atlas.png", skinRelativePath("ui\\atlas.png"))
+        assertEquals("atlas.png", skinRelativePath("pack/atlas.png"))
+        assertEquals("atlas.json", skinRelativePath("atlas.json"))
+        assertEquals("ui/bg_select.jpg", skinRelativePath("theme/ui/bg_select.jpg"))
+        assertEquals("ui/banner.jpeg", skinRelativePath("ui/banner.jpeg"))
+        assertEquals("ui/backdrop.webp", skinRelativePath("ui/backdrop.webp"))
+        assertNull(skinRelativePath("ui/readme.txt"))
+        assertNull(skinRelativePath("../ui/bg_select.png"))
+        assertNull(skinRelativePath("/abs/atlas.png"))
+    }
+
+    @Test
+    fun skin_zip_import_deletes_stale_unmatched_atlas_partner() {
+        val root = tempRoot()
+        File(root, "atlas.json").writeText("""{"stale":true}""")
+        val pngOnly = ByteArrayOutputStream().also { out ->
+            ZipOutputStream(out).use { zip ->
+                zip.putNextEntry(ZipEntry("pack/atlas.png"))
+                zip.write(byteArrayOf(1, 2, 3))
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry("pack/ui/atlas.png"))
+                zip.write(byteArrayOf(4, 5, 6))
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry("pack/ui/bg_select.jpg"))
+                zip.write(byteArrayOf(7, 8, 9))
+                zip.closeEntry()
+            }
+        }.toByteArray()
+
+        val first = importSkinZipStream(open = { ByteArrayInputStream(pngOnly) }, dest = root)
+        assertEquals(3, first.files)
+        assertTrue(first.errors.isEmpty())
+        assertTrue(File(root, "atlas.png").isFile)
+        assertTrue(File(root, "ui/atlas.png").isFile)
+        assertTrue(File(root, "ui/bg_select.jpg").isFile)
+        assertTrue(!File(root, "atlas.json").exists())
+        assertEquals(3L, File(root, "atlas.png").length())
+
+        val jsonOnly = ByteArrayOutputStream().also { out ->
+            ZipOutputStream(out).use { zip ->
+                zip.putNextEntry(ZipEntry("atlas.json"))
+                zip.write("""{"atlas":{"width":1,"height":1}}""".toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+        }.toByteArray()
+        val second = importSkinZipStream(open = { ByteArrayInputStream(jsonOnly) }, dest = root)
+        assertEquals(1, second.files)
+        assertTrue(File(root, "atlas.json").isFile)
+        assertTrue(!File(root, "atlas.png").exists())
+        root.deleteRecursively()
+    }
 }

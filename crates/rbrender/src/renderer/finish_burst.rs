@@ -1,8 +1,8 @@
 //!, /. The four 120-step finish bursts share
 //! one choreography. EXCELLENT enlarges it and adds a horizontally mirrored copy.
-use super::primitives::{push_rotated_rect, push_sprite_rotated};
-use super::skin::resolve_role_or;
-use super::{Instance, Skin, Sprite};
+use super::primitives::{push_bound_sprite_rotated, push_rotated_rect, push_sprite_rotated};
+use super::skin::resolve_role_or_bound;
+use super::{BoundSprite, Instance, Skin, Sprite};
 use rustc_hash::FxHashMap;
 
 const fn cell(x: u32, y: u32, w: u32, h: u32) -> Sprite {
@@ -49,23 +49,27 @@ const NOTES: [&str; 4] = ["onpu_04", "onpu_05", "onpu_06", "onpu_02"];
 const STARS: [&str; 3] = ["full_ef_02", "full_ef_b02", "full_ef_b03"];
 
 pub(super) struct HotFinishBurst {
-    pub(super) eff_red: Option<Sprite>,
-    pub(super) line: Option<Sprite>,
-    pub(super) tones: [Option<Sprite>; 28],
-    pub(super) notes: [Option<Sprite>; 4],
-    pub(super) stars: [Option<Sprite>; 3],
+    pub(super) eff_red: Option<BoundSprite>,
+    pub(super) line: Option<BoundSprite>,
+    pub(super) tones: [Option<BoundSprite>; 28],
+    pub(super) notes: [Option<BoundSprite>; 4],
+    pub(super) stars: [Option<BoundSprite>; 3],
 }
 
 pub(super) fn build_hot(
     roles: &FxHashMap<String, Sprite>,
     sprites: &FxHashMap<String, Sprite>,
+    atlas_w: u32,
+    atlas_h: u32,
+    fallback: Option<&Skin>,
 ) -> HotFinishBurst {
+    let get = |name| resolve_role_or_bound(roles, sprites, atlas_w, atlas_h, fallback, name);
     HotFinishBurst {
-        eff_red: resolve_role_or(roles, sprites, "fullcombo_eff_red"),
-        line: resolve_role_or(roles, sprites, "eff_line_00"),
-        tones: std::array::from_fn(|pose| resolve_role_or(roles, sprites, TONES[pose])),
-        notes: std::array::from_fn(|pose| resolve_role_or(roles, sprites, NOTES[pose])),
-        stars: std::array::from_fn(|color| resolve_role_or(roles, sprites, STARS[color])),
+        eff_red: get("fullcombo_eff_red"),
+        line: get("eff_line_00"),
+        tones: std::array::from_fn(|pose| get(TONES[pose])),
+        notes: std::array::from_fn(|pose| get(NOTES[pose])),
+        stars: std::array::from_fn(|color| get(STARS[color])),
     }
 }
 
@@ -78,7 +82,6 @@ fn opacity(start: i32, end: i32, age: i32, length: i32) -> f32 {
 
 struct Burst<'a> {
     out: &'a mut Vec<Instance>,
-    skin: Option<&'a Skin>,
     hot: Option<&'a HotFinishBurst>,
     frame: i32,
     excellent: bool,
@@ -117,7 +120,7 @@ impl Burst<'_> {
     )]
     fn sprite(
         &mut self,
-        external: Option<&Sprite>,
+        external: Option<&BoundSprite>,
         fallback: Sprite,
         [x, y]: [f32; 2],
         [w, h]: [f32; 2],
@@ -128,39 +131,49 @@ impl Burst<'_> {
         if alpha <= 0.0 || w <= 0.0 || h <= 0.0 {
             return;
         }
-        let external = self
-            .skin
-            .zip(external)
-            .map(|(skin, sprite)| (sprite, skin.atlas_w, skin.atlas_h));
-        let [w_sheet, h_sheet] = super::lettering::SHEET_SIZE;
-        let (sprite, aw, ah) = external.unwrap_or((&fallback, w_sheet, h_sheet));
-        let [r, g, b] = if external.is_some() { [1.0; 3] } else { tint };
         let [cx, cy] = self.center(x, y);
         let rotation = if self.mirror == self.rival {
             -angle
         } else {
             angle
         };
-        push_sprite_rotated(
-            self.out,
-            cx,
-            cy,
-            w * self.scale(),
-            h * self.scale(),
-            sprite,
-            aw,
-            ah,
-            [r, g, b, alpha],
-            self.srgb,
-            rotation.to_radians(),
-            true,
-        );
+        if let Some(bound) = external {
+            push_bound_sprite_rotated(
+                self.out,
+                cx,
+                cy,
+                w * self.scale(),
+                h * self.scale(),
+                bound,
+                [1.0, 1.0, 1.0, alpha],
+                self.srgb,
+                rotation.to_radians(),
+                true,
+            );
+        } else {
+            let [w_sheet, h_sheet] = super::lettering::SHEET_SIZE;
+            let [r, g, b] = tint;
+            push_sprite_rotated(
+                self.out,
+                cx,
+                cy,
+                w * self.scale(),
+                h * self.scale(),
+                &fallback,
+                w_sheet,
+                h_sheet,
+                [r, g, b, alpha],
+                self.srgb,
+                rotation.to_radians(),
+                true,
+            );
+            if let Some(quad) = self.out.last_mut() {
+                quad.flags |= 512;
+            }
+        }
         let Some(quad) = self.out.last_mut() else {
             return;
         };
-        if external.is_none() {
-            quad.flags |= 512;
-        }
         if self.mirror {
             std::mem::swap(&mut quad.uv_min[0], &mut quad.uv_max[0]);
         }
@@ -411,7 +424,6 @@ pub(super) fn draw(
         let hot = skin.map(Skin::finish_burst);
         let mut burst = Burst {
             out,
-            skin,
             hot,
             frame: age,
             excellent,

@@ -54,16 +54,19 @@ mod rings;
 mod scene_instances;
 mod score;
 mod skin;
+pub use skin::validate_skin_manifest;
 mod slide_hit;
+mod stage_frame;
 mod switch;
 use background_cache::{BackgroundCache, BackgroundMovie};
 use diagnostics::{DiagnosticsHandle, FrameDiagnostics};
 use instance_buffer::{pack_instances, GpuInstance, InstanceBuffer};
 use primitives::clear_color;
 use scene_instances::SceneInstanceBuilder;
-use skin::{Skin, SkinManifest, Sprite};
+use skin::{BoundSprite, Skin, Sprite};
 
 const CLAMP_SPRITE_EDGES: u32 = 4096;
+const FALLBACK_ATLAS: u32 = 8192;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, PartialEq, Zeroable)]
@@ -215,6 +218,8 @@ pub(super) struct VisualStyle {
     /// draws no such beam — it is a project extension — so it is opt-in, defaulting to gold
     /// (the user-facing default; pink matches the original chain-link palette).
     pub beam_color: Option<[f32; 3]>,
+    pub half_red: (bool, bool),
+    pub show_opponent: OpponentVisibility,
 }
 
 /// Simultaneous-hit ring style (同時押しエフェクト): the arcade customize menu offers the flat
@@ -309,11 +314,17 @@ pub struct Renderer {
     bind_group: wgpu::BindGroup,
     ready_letters: wgpu::BindGroup,
     lettering: wgpu::TextureView,
+    white_view: wgpu::TextureView,
+    primary_atlas_view: Option<wgpu::TextureView>,
+    fallback_atlas_view: Option<wgpu::TextureView>,
     bind_group_layout: wgpu::BindGroupLayout,
     globals: wgpu::Buffer,
     uploaded_globals: Cell<Option<Globals>>,
     sampler: wgpu::Sampler,
     instance_buffer: InstanceBuffer,
+    outer_frame_instances: Vec<Instance>,
+    outer_frame_gpu_instances: Vec<GpuInstance>,
+    outer_frame_buffer: wgpu::Buffer,
     staging_belt: StagingBelt,
     batch_buckets: HashMap<(u32, u16, crate::animation::Blend), BatchBucket>,
     batch_vertices: Vec<crate::animation::Vertex>,
@@ -336,6 +347,8 @@ pub struct Renderer {
     background_cache: BackgroundCache,
     scene_instances: SceneInstanceBuilder,
     skin: Option<Skin>,
+    primary_skin: Option<std::sync::Arc<Skin>>,
+    fallback_skin: Option<std::sync::Arc<Skin>>,
     skin_enabled: bool,
     surface_srgb: ColorSpace,
     surface_format: String,

@@ -1,7 +1,7 @@
 //! Built-in border MISS, placed by and the hit pool (/).
-use super::primitives::{push_rotated_rect, push_sprite_rotated};
+use super::primitives::{push_bound_sprite_rotated, push_rotated_rect};
 use super::skin::HotRole;
-use super::{Instance, Skin, Sprite};
+use super::{BoundSprite, Instance, Skin};
 use rbviewer_core::scene::SceneImpact;
 
 /// : binds the side's bitmap, restarts the
@@ -42,16 +42,14 @@ pub(super) fn stage_band(
     } else {
         HotRole::DamageEffBlue
     };
-    if let Some((sk, sprite)) = skin.and_then(|sk| Some((sk, sk.hot(role)?))) {
-        push_sprite_rotated(
+    if let Some(bound) = skin.and_then(|sk| sk.hot_bound(role)) {
+        push_bound_sprite_rotated(
             out,
             x,
             y,
             798.0,
             height,
-            sprite,
-            sk.atlas_w,
-            sk.atlas_h,
+            bound,
             [1.0, 1.0, 1.0, alpha],
             srgb,
             0.0,
@@ -95,18 +93,16 @@ pub(super) fn draw(
     let pose = if age < 6 { age } else { 6 + (age - 6) / 2 };
     let (x, y) = (impact.x as f32, impact.y as f32);
     let direction = if impact.upper { 1.0 } else { -1.0 };
-    let draw_half = |out: &mut Vec<_>, skin: &Skin, sprite: Sprite, size: f32, alpha| {
+    let draw_half = |out: &mut Vec<_>, bound: &BoundSprite, size: f32, alpha| {
         // Both pools translate the same artwork. Crop the UVs and quad
         // together so a detail at +x stays at +x on the opposite edge.
-        push_sprite_rotated(
+        push_bound_sprite_rotated(
             out,
             x,
             y + direction * size / 4.0,
             size,
             size / 2.0,
-            &sprite,
-            skin.atlas_w,
-            skin.atlas_h,
+            bound,
             [1.0, 1.0, 1.0, alpha],
             srgb,
             0.0,
@@ -122,9 +118,9 @@ pub(super) fn draw(
             quad.uv_max[1] = middle;
         }
     };
-    let sparks = skin.and_then(|s| Some((s, s.hot(HotRole::MissSparks)?.cell(pose, 7, 2)?)));
-    if let Some((s, cell)) = sparks {
-        draw_half(out, s, cell, 240.0, 1.0);
+    let sparks = skin.and_then(|s| s.hot_bound(HotRole::MissSparks)?.cell(pose, 7, 2));
+    if let Some(cell) = sparks {
+        draw_half(out, &cell, 240.0, 1.0);
     } else {
         // A skin without the spark sheet still gets the inward amber halo.
         let radius = if age == 0 { 44.0 } else { 100.0 };
@@ -152,7 +148,7 @@ pub(super) fn draw(
     if age == 0 {
         return;
     }
-    if let Some((s, flare)) = skin.and_then(|s| Some((s, s.hot(HotRole::MissFlare)?))) {
+    if let Some(flare) = skin.and_then(|s| s.hot_bound(HotRole::MissFlare)) {
         let (scale, alpha) = if age <= 10 {
             (age.min(9) as f32 / 10.0, 1.0)
         } else {
@@ -163,7 +159,7 @@ pub(super) fn draw(
                 f32::from(ALPHAS[fade as usize - 1]) / 255.0,
             )
         };
-        draw_half(out, s, *flare, 180.0 * scale, alpha);
+        draw_half(out, flare, 180.0 * scale, alpha);
     }
 }
 
@@ -171,7 +167,7 @@ pub(super) fn draw(
 mod tests {
     use super::*;
     use crate::renderer::skin::{resolve_roles, SkinManifest};
-    use crate::renderer::{ColorSpace, Half};
+    use crate::renderer::{ColorSpace, Half, Sprite};
     use crate::Palette;
     use rbviewer_core::layout::{BORDER_BOTTOM, BORDER_TOP};
     use rbviewer_core::scene::ImpactKind;
@@ -233,6 +229,7 @@ mod tests {
             sprites: manifest.sprites,
             score_panel: Default::default(),
             has_counter_row: false,
+            fallback: None,
             hot: Default::default(),
         };
         let draw_at = |age, upper| {

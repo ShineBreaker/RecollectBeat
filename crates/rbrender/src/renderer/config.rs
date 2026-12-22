@@ -148,7 +148,8 @@ impl Renderer {
     }
 
     /// Install a skin atlas. The pixel buffer is RGBA8 with rows top-to-bottom; the manifest
-    /// comes from the imported skin pack.
+    /// comes from the imported skin pack. Validation runs before touching GPU state so a
+    /// rejected atlas leaves the active/fallback skin untouched.
     pub fn set_skin(
         &mut self,
         manifest_json: &str,
@@ -156,17 +157,64 @@ impl Renderer {
         width: u32,
         height: u32,
     ) -> Result<String, String> {
-        let manifest: SkinManifest =
-            serde_json::from_str(manifest_json).map_err(|e| format!("skin manifest: {e}"))?;
-        if manifest.atlas.width != width || manifest.atlas.height != height {
-            return Err(format!(
-                "skin atlas mismatch: manifest {}x{}, image {}x{}",
-                manifest.atlas.width, manifest.atlas.height, width, height
-            ));
-        }
-        if width == 0 || height == 0 {
-            return Err("skin atlas has zero extent".into());
-        }
+        let (view, primary, sprite_count, role_count) =
+            self.upload_skin_atlas("rbviewer skin atlas", manifest_json, pixels, width, height)?;
+        self.primary_atlas_view = Some(view);
+        self.primary_skin = Some(primary);
+        self.rebuild_active_skin();
+        self.prewarm();
+        Ok(serde_json::json!({
+            "sprites": sprite_count,
+            "roles": role_count,
+            "atlas": { "width": width, "height": height },
+        })
+        .to_string())
+    }
+
+    /// Install the built-in skin atlas used both as the default theme and as the per-role
+    /// fallback beneath any partial imported skin.
+    pub fn set_fallback_skin(
+        &mut self,
+        manifest_json: &str,
+        pixels: &[u8],
+        width: u32,
+        height: u32,
+    ) -> Result<String, String> {
+        let (view, fallback, sprite_count, role_count) = self.upload_skin_atlas(
+            "rbviewer fallback skin atlas",
+            manifest_json,
+            pixels,
+            width,
+            height,
+        )?;
+        self.fallback_atlas_view = Some(view);
+        self.fallback_skin = Some(fallback);
+        self.rebuild_active_skin();
+        self.prewarm();
+        Ok(serde_json::json!({
+            "sprites": sprite_count,
+            "roles": role_count,
+            "atlas": { "width": width, "height": height },
+        })
+        .to_string())
+    }
+
+    /// Remove the imported primary skin, promoting the built-in fallback skin if present.
+    pub fn clear_primary_skin(&mut self) {
+        self.primary_atlas_view = None;
+        self.primary_skin = None;
+        self.rebuild_active_skin();
+    }
+
+    fn upload_skin_atlas(
+        &self,
+        label: &str,
+        manifest_json: &str,
+        pixels: &[u8],
+        width: u32,
+        height: u32,
+    ) -> Result<(wgpu::TextureView, std::sync::Arc<Skin>, usize, usize), String> {
+        let manifest = skin::parse_and_validate_manifest(manifest_json, width, height)?;
         let limit = self.device.limits().max_texture_dimension_2d;
         if width > limit || height > limit {
             return Err(format!(
@@ -182,19 +230,6 @@ impl Renderer {
                 expected
             ));
         }
-        for (name, sprite) in &manifest.sprites {
-            let right = sprite.x.checked_add(sprite.w);
-            let bottom = sprite.y.checked_add(sprite.h);
-            if sprite.w == 0
-                || sprite.h == 0
-                || right.is_none_or(|right| right > width)
-                || bottom.is_none_or(|bottom| bottom > height)
-            {
-                return Err(format!(
-                    "skin sprite {name:?} lies outside the {width}x{height} atlas"
-                ));
-            }
-        }
 
         let format = if self.surface_srgb.is_srgb() {
             wgpu::TextureFormat::Rgba8UnormSrgb
@@ -207,7 +242,7 @@ impl Renderer {
             depth_or_array_layers: 1,
         };
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("rbviewer skin atlas"),
+            label: Some(label),
             size: extent,
             mip_level_count: 1,
             sample_count: 1,
@@ -232,40 +267,80 @@ impl Renderer {
             extent,
         );
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        self.bind_group = create_bind_group(
-            &self.device,
-            &self.bind_group_layout,
-            &self.globals,
-            &self.sampler,
-            &view,
-            &self.lettering,
-        );
-
         let sprite_count = manifest.sprites.len();
         let role_count = manifest.roles.len();
-        self.background_cache.invalidate();
         let roles = skin::resolve_roles(manifest.roles, &manifest.sprites);
-        let mut skin = Skin {
+        let skin = std::sync::Arc::new(Skin {
             score_panel: Default::default(),
             has_counter_row: false,
             sprites: manifest.sprites,
             roles,
             atlas_w: width,
             atlas_h: height,
+            fallback: None,
             hot: Default::default(),
+        });
+        Ok((view, skin, sprite_count, role_count))
+    }
+
+    fn rebuild_active_skin(&mut self) {
+        self.background_cache.invalidate();
+        let (primary_view, fallback_view, merged) = match (&self.primary_skin, &self.fallback_skin)
+        {
+            (Some(primary), fallback) => {
+                let p_view = self.primary_atlas_view.as_ref().unwrap_or(&self.white_view);
+                let f_view = self
+                    .fallback_atlas_view
+                    .as_ref()
+                    .unwrap_or(&self.white_view);
+                let mut skin = Skin {
+                    sprites: primary.sprites.clone(),
+                    roles: primary.roles.clone(),
+                    has_counter_row: false,
+                    score_panel: Default::default(),
+                    atlas_w: primary.atlas_w,
+                    atlas_h: primary.atlas_h,
+                    fallback: fallback.clone(),
+                    hot: Default::default(),
+                };
+                skin.score_panel = score::ScorePanel::load(&skin);
+                skin.has_counter_row = gauges::has_counter_row(&skin);
+                skin.warm_hot();
+                (p_view, f_view, Some(skin))
+            }
+            (None, Some(fallback)) => {
+                let p_view = self
+                    .fallback_atlas_view
+                    .as_ref()
+                    .unwrap_or(&self.white_view);
+                let mut skin = Skin {
+                    sprites: fallback.sprites.clone(),
+                    roles: fallback.roles.clone(),
+                    has_counter_row: false,
+                    score_panel: Default::default(),
+                    atlas_w: fallback.atlas_w,
+                    atlas_h: fallback.atlas_h,
+                    fallback: None,
+                    hot: Default::default(),
+                };
+                skin.score_panel = score::ScorePanel::load(&skin);
+                skin.has_counter_row = gauges::has_counter_row(&skin);
+                skin.warm_hot();
+                (p_view, &self.white_view, Some(skin))
+            }
+            (None, None) => (&self.white_view, &self.white_view, None),
         };
-        skin.score_panel = score::ScorePanel::load(&skin);
-        skin.has_counter_row = gauges::has_counter_row(&skin);
-        skin.warm_hot();
-        self.skin = Some(skin);
-        self.skin_enabled = true;
-        self.prewarm();
-        Ok(serde_json::json!({
-            "sprites": sprite_count,
-            "roles": role_count,
-            "atlas": { "width": width, "height": height },
-        })
-        .to_string())
+        self.bind_group = create_bind_group(
+            &self.device,
+            &self.bind_group_layout,
+            &self.globals,
+            &self.sampler,
+            primary_view,
+            &self.lettering,
+            fallback_view,
+        );
+        self.skin_enabled = merged.is_some();
+        self.skin = merged;
     }
 
     pub fn set_skin_enabled(&mut self, state: FeatureState) {

@@ -83,6 +83,8 @@ fn chain_indices_preserve_scene_order_per_colour() {
             lane_guide: false,
             judge_area_overlay: false,
             beam_color: None,
+            half_red: (false, true),
+            show_opponent: crate::OpponentVisibility::Hidden,
         },
     );
     assert_eq!(builder.chain_note_indices[0], [0, 2]);
@@ -321,6 +323,8 @@ fn judge_zones_are_drawn_only_while_the_overlay_is_on() {
                 lane_guide: false,
                 judge_area_overlay: overlay,
                 beam_color: None,
+                half_red: (false, true),
+                show_opponent: crate::OpponentVisibility::Hidden,
             },
         );
         out

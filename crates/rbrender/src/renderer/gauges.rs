@@ -1,9 +1,9 @@
 //! Normal-mode HUD placements from gmbase_00 / cl_gauge_you.
 use super::lettering::{glyph, Glyph};
 use super::note_animation::NoteClips;
-use super::primitives::{push_rect, push_sprite};
-use super::skin::{resolve_role, resolve_role_or, HotRole};
-use super::{Instance, Skin, Sprite};
+use super::primitives::{push_bound_sprite, push_rect};
+use super::skin::{resolve_role_bound, resolve_role_or_bound, HotRole};
+use super::{BoundSprite, Instance, Skin};
 use crate::animation::Role;
 use rbviewer_core::scene::Life;
 use rbviewer_core::Scene;
@@ -53,64 +53,67 @@ const JR_RED: Glyph = glyph(HotRole::GlyphJrRed, 1, 411, 98, 16);
 const JR_BLUE: Glyph = glyph(HotRole::GlyphJrBlue, 102, 411, 98, 16);
 
 pub(super) struct HotHud {
-    pub(super) base_you: Option<Sprite>,
-    pub(super) base_rival: Option<Sprite>,
-    pub(super) hard_base_you: Option<Sprite>,
-    pub(super) life_line: Option<Sprite>,
-    pub(super) life_you: Option<Sprite>,
-    pub(super) life_rival: Option<Sprite>,
-    pub(super) life_side_labels: [Option<Sprite>; 4],
-    pub(super) life_labels: Option<Sprite>,
-    pub(super) life_digits: [[Option<Sprite>; 10]; 2],
-    pub(super) combo_digits: [[Option<Sprite>; 10]; 2],
-    pub(super) combo_labels: [Option<Sprite>; 2],
-    pub(super) count_labels: [Option<Sprite>; 5],
-    pub(super) count_digits: [Option<Sprite>; 10],
-    pub(super) ars_digits: [Option<Sprite>; 10],
-    pub(super) ar_digits: [Option<Sprite>; 10],
-    pub(super) ar_per_white: Option<Sprite>,
-    pub(super) judge_ar: Option<Sprite>,
-    pub(super) danger_font: Option<Sprite>,
-    pub(super) hud_digits: Option<Sprite>,
+    pub(super) base_you: Option<BoundSprite>,
+    pub(super) base_rival: Option<BoundSprite>,
+    pub(super) hard_base_you: Option<BoundSprite>,
+    pub(super) life_line: Option<BoundSprite>,
+    pub(super) life_you: Option<BoundSprite>,
+    pub(super) life_rival: Option<BoundSprite>,
+    pub(super) life_side_labels: [Option<BoundSprite>; 4],
+    pub(super) life_labels: Option<BoundSprite>,
+    pub(super) life_digits: [[Option<BoundSprite>; 10]; 2],
+    pub(super) combo_digits: [[Option<BoundSprite>; 10]; 2],
+    pub(super) combo_labels: [Option<BoundSprite>; 2],
+    pub(super) count_labels: [Option<BoundSprite>; 5],
+    pub(super) count_digits: [Option<BoundSprite>; 10],
+    pub(super) ars_digits: [Option<BoundSprite>; 10],
+    pub(super) ar_digits: [Option<BoundSprite>; 10],
+    pub(super) ar_per_white: Option<BoundSprite>,
+    pub(super) judge_ar: Option<BoundSprite>,
+    pub(super) danger_font: Option<BoundSprite>,
+    pub(super) hud_digits: Option<BoundSprite>,
     pub(super) counter_row: bool,
 }
 
 pub(super) fn build_hot(
-    roles: &FxHashMap<String, Sprite>,
-    sprites: &FxHashMap<String, Sprite>,
+    roles: &FxHashMap<String, super::Sprite>,
+    sprites: &FxHashMap<String, super::Sprite>,
+    atlas_w: u32,
+    atlas_h: u32,
+    fallback: Option<&Skin>,
 ) -> HotHud {
-    let count_labels = std::array::from_fn(|i| resolve_role_or(roles, sprites, COUNT_LABELS[i]));
-    let count_digits = std::array::from_fn(|i| resolve_role_or(roles, sprites, COUNT_DIGITS[i]));
+    let get_or = |name| resolve_role_or_bound(roles, sprites, atlas_w, atlas_h, fallback, name);
+    let get = |name| resolve_role_bound(roles, atlas_w, atlas_h, fallback, name);
+    let count_labels = std::array::from_fn(|i| get_or(COUNT_LABELS[i]));
+    let count_digits = std::array::from_fn(|i| get_or(COUNT_DIGITS[i]));
     let counter_row =
         count_labels.iter().all(Option::is_some) && count_digits.iter().all(Option::is_some);
     HotHud {
-        base_you: resolve_role_or(roles, sprites, "cl_gauge_base_you"),
-        base_rival: resolve_role_or(roles, sprites, "cl_gauge_base_rival"),
-        hard_base_you: resolve_role_or(roles, sprites, "reflesia_gauge_base_you"),
-        life_line: resolve_role_or(roles, sprites, "reflesia_life_gauge_line"),
-        life_you: resolve_role_or(roles, sprites, "reflesia_life_gauge_you"),
-        life_rival: resolve_role_or(roles, sprites, "reflesia_life_gauge_rival"),
-        life_side_labels: std::array::from_fn(|i| {
-            resolve_role_or(roles, sprites, LIFE_SIDE_LABELS[i])
-        }),
-        life_labels: resolve_role(roles, "life_labels"),
+        base_you: get_or("cl_gauge_base_you"),
+        base_rival: get_or("cl_gauge_base_rival"),
+        hard_base_you: get_or("reflesia_gauge_base_you"),
+        life_line: get_or("reflesia_life_gauge_line"),
+        life_you: get_or("reflesia_life_gauge_you"),
+        life_rival: get_or("reflesia_life_gauge_rival"),
+        life_side_labels: std::array::from_fn(|i| get_or(LIFE_SIDE_LABELS[i])),
+        life_labels: get("life_labels"),
         life_digits: [
-            std::array::from_fn(|i| resolve_role_or(roles, sprites, LIFE_RED[i])),
-            std::array::from_fn(|i| resolve_role_or(roles, sprites, LIFE_YELLOW[i])),
+            std::array::from_fn(|i| get_or(LIFE_RED[i])),
+            std::array::from_fn(|i| get_or(LIFE_YELLOW[i])),
         ],
         combo_digits: [
-            std::array::from_fn(|i| resolve_role_or(roles, sprites, COMBO_WHITE[i])),
-            std::array::from_fn(|i| resolve_role_or(roles, sprites, COMBO_YELLOW[i])),
+            std::array::from_fn(|i| get_or(COMBO_WHITE[i])),
+            std::array::from_fn(|i| get_or(COMBO_YELLOW[i])),
         ],
-        combo_labels: std::array::from_fn(|i| resolve_role_or(roles, sprites, COMBO_LABELS[i])),
+        combo_labels: std::array::from_fn(|i| get_or(COMBO_LABELS[i])),
         count_labels,
         count_digits,
-        ars_digits: std::array::from_fn(|i| resolve_role_or(roles, sprites, ARS_DIGITS[i])),
-        ar_digits: std::array::from_fn(|i| resolve_role_or(roles, sprites, AR_DIGITS[i])),
-        ar_per_white: resolve_role_or(roles, sprites, "cl_gauge_ar_per_white"),
-        judge_ar: resolve_role_or(roles, sprites, "cl_gauge_judge_ar"),
-        danger_font: resolve_role_or(roles, sprites, "danger_font"),
-        hud_digits: resolve_role(roles, "hud_digits"),
+        ars_digits: std::array::from_fn(|i| get_or(ARS_DIGITS[i])),
+        ar_digits: std::array::from_fn(|i| get_or(AR_DIGITS[i])),
+        ar_per_white: get_or("cl_gauge_ar_per_white"),
+        judge_ar: get_or("cl_gauge_judge_ar"),
+        danger_font: get_or("danger_font"),
+        hud_digits: get("hud_digits"),
         counter_row,
     }
 }
@@ -150,25 +153,22 @@ fn draw_fill(
 )]
 fn draw_sprite(
     out: &mut Vec<Instance>,
-    skin: Option<&Skin>,
-    sprite: Option<&Sprite>,
+    sprite: Option<&BoundSprite>,
     x: f32,
     y: f32,
     alpha: f32,
     srgb: super::ColorSpace,
 ) -> bool {
-    let (Some(skin), Some(sprite)) = (skin, sprite) else {
+    let Some(bound) = sprite else {
         return false;
     };
-    push_sprite(
+    push_bound_sprite(
         out,
         x,
         y,
-        sprite.w as f32,
-        sprite.h as f32,
-        sprite,
-        skin.atlas_w,
-        skin.atlas_h,
+        bound.sprite.w as f32,
+        bound.sprite.h as f32,
+        bound,
         [1.0, 1.0, 1.0, alpha],
         srgb,
     );
@@ -199,7 +199,7 @@ impl NoteClips<'_> {
         };
         let hud = skin.map(Skin::hud);
         if let Some(hud) = hud {
-            draw_sprite(out, skin, hud.base_you.as_ref(), hud_x, 968.0, 1.0, srgb);
+            draw_sprite(out, hud.base_you.as_ref(), hud_x, 968.0, 1.0, srgb);
         }
         self.jr_gauge(
             out,
@@ -218,7 +218,7 @@ impl NoteClips<'_> {
         if show_rival.is_shown() {
             let y = scene.geo.line_opponent as f32 + 156.0;
             if let Some(hud) = hud {
-                draw_sprite(out, skin, hud.base_rival.as_ref(), hud_x, y, 1.0, srgb);
+                draw_sprite(out, hud.base_rival.as_ref(), hud_x, y, 1.0, srgb);
             }
             self.jr_gauge(
                 out,
@@ -248,7 +248,6 @@ impl NoteClips<'_> {
                 let alpha = if value == 0 { 0.5 } else { 1.0 };
                 draw_sprite(
                     out,
-                    skin,
                     label.as_ref(),
                     hud_x - 257.0 + x as f32,
                     (924 + y) as f32,
@@ -258,7 +257,6 @@ impl NoteClips<'_> {
                 for digit in 0..4 {
                     draw_sprite(
                         out,
-                        skin,
                         hud.count_digits[(value % 10) as usize].as_ref(),
                         hud_x - 257.0 + (right - 9 * digit) as f32,
                         996.0,
@@ -283,7 +281,6 @@ impl NoteClips<'_> {
                 };
                 draw_sprite(
                     out,
-                    skin,
                     table[(rate % 10) as usize].as_ref(),
                     hud_x - 257.0 + x as f32,
                     (924 + y) as f32,
@@ -294,7 +291,6 @@ impl NoteClips<'_> {
             }
             draw_sprite(
                 out,
-                skin,
                 hud.ar_per_white.as_ref(),
                 hud_x + 230.0,
                 975.0,
@@ -391,23 +387,20 @@ impl NoteClips<'_> {
         alpha: f32,
         srgb: super::ColorSpace,
     ) {
-        let Some((sk, sprite)) = skin.and_then(|sk| Some((sk, sk.hud().danger_font.as_ref()?)))
-        else {
+        let Some(bound) = skin.and_then(|sk| sk.hud().danger_font.as_ref()) else {
             return;
         };
         let x0 = 780.0 - 5.2343 * tick.max(0) as f32;
         for band in [126.0, 1176.0] {
             let mut x = x0 - 304.0 * 3.0;
             while x < 768.0 + 152.0 {
-                push_sprite(
+                push_bound_sprite(
                     out,
                     x,
                     band,
-                    sprite.w as f32,
-                    sprite.h as f32,
-                    sprite,
-                    sk.atlas_w,
-                    sk.atlas_h,
+                    bound.sprite.w as f32,
+                    bound.sprite.h as f32,
+                    bound,
                     [1.0, 1.0, 1.0, alpha],
                     srgb,
                 );

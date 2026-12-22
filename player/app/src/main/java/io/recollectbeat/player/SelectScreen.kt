@@ -2,65 +2,63 @@ package io.recollectbeat.player
 
 import android.content.Context
 import android.graphics.BitmapFactory
-import android.util.Log
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -71,33 +69,33 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.CompletableFuture
 import kotlin.math.roundToInt
-import org.json.JSONArray
-import org.json.JSONObject
-
-private const val TAG = "RecollectBeat"
 
 /** Candidate bitmap names in lookup order; duplicate fallback names are dropped. */
 internal fun uiBitmapCandidates(name: String, fallbacks: List<String>): List<String> =
@@ -108,6 +106,9 @@ internal fun uiBitmapSkinFiles(skinRoot: File, name: String, archive: String?): 
     listOfNotNull(
         archive?.let { File(skinRoot, "anim/textures/$it/$name.png") },
         File(skinRoot, "ui/$name.png"),
+        File(skinRoot, "ui/$name.jpg"),
+        File(skinRoot, "ui/$name.jpeg"),
+        File(skinRoot, "ui/$name.webp"),
     )
 
 /**
@@ -134,7 +135,7 @@ private object UiBitmaps {
 
     /** Drops every cached chrome bitmap so a freshly imported skin is picked up. */
     fun clear() {
-        cache.clear()
+        synchronized(cache) { cache.clear() }
         revision++
     }
 
@@ -147,17 +148,21 @@ private object UiBitmaps {
         fallbacks: List<String> = emptyList(),
     ): ImageBitmap? {
         val candidates = uiBitmapCandidates(name, fallbacks)
-        return cache.getOrPut("${archive.orEmpty()}/${candidates.joinToString("/")}") {
-            firstUiBitmap(
-                candidates = candidates,
-                skinRoot = skinDir(context),
-                archive = archive,
-                decodeFile = { file ->
-                    runCatching { BitmapFactory.decodeFile(file.path)?.asImageBitmap() }.getOrNull()
-                },
-                loadBundled = { candidate -> loadBundled(context, candidate) },
-            )
+        val key = "${archive.orEmpty()}/${candidates.joinToString("/")}"
+        synchronized(cache) {
+            if (cache.containsKey(key)) return cache[key]
         }
+        val decoded = firstUiBitmap(
+            candidates = candidates,
+            skinRoot = skinDir(context),
+            archive = archive,
+            decodeFile = { file ->
+                runCatching { BitmapFactory.decodeFile(file.path)?.asImageBitmap() }.getOrNull()
+            },
+            loadBundled = { candidate -> loadBundled(context, candidate) },
+        )
+        synchronized(cache) { cache[key] = decoded }
+        return decoded
     }
 
     private fun loadBundled(context: Context, name: String): ImageBitmap? =
@@ -178,58 +183,6 @@ internal fun uiBitmap(
         UiBitmaps.load(context, name, archive, fallbacks)
     }
 }
-
-/** Import pipeline state shared by the settings import page. Kept outside composition so a
- *  running import survives closing and reopening the dialog; `version` bumps on every
- *  completion and keys the inventory recount. */
-private object ImportCenter {
-    val running = mutableStateMapOf<String, Boolean>()
-    val results = mutableStateMapOf<String, UiText>()
-    var version by mutableIntStateOf(0)
-        private set
-
-    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main)
-
-    /** Serial per key: a second pick for the same kind while one runs is dropped. */
-    fun start(key: String, work: () -> UiText, onDone: (UiText) -> Unit = {}) {
-        if (running[key] == true) return
-        running[key] = true
-        scope.launch {
-            val text = withContext(Dispatchers.IO) {
-                runCatching(work).getOrElse {
-                    UiText.Res(
-                        R.string.error_failed_reason,
-                        listOf(UiText.Raw(it.message ?: it.javaClass.simpleName)),
-                    )
-                }
-            }
-            running[key] = false
-            results[key] = text
-            Log.i(TAG, "import $key: $text")
-            version++
-            onDone(text)
-        }
-    }
-}
-
-private data class Inventory(val songCount: Int, val skinCount: Int, val hitCount: Int)
-
-/** Appends up to two error details to an import result with a localized suffix template. */
-private fun importResult(base: UiText, errors: List<UiText>): UiText = when (errors.size) {
-    0 -> base
-    1 -> UiText.Res(R.string.import_result_with_error, listOf(base, errors[0]))
-    else -> UiText.Res(R.string.import_result_with_errors, listOf(base, errors[0], errors[1]))
-}
-
-private fun languageLabel(language: AppLanguage, context: Context): String =
-    context.getString(
-        when (language) {
-            AppLanguage.System -> R.string.language_system
-            AppLanguage.ZhCn -> R.string.language_name_zh_cn
-            AppLanguage.En -> R.string.language_name_en
-            AppLanguage.Ja -> R.string.language_name_ja
-        },
-    )
 
 private fun sortLabel(context: Context, mode: SongSortMode): String =
     mode.labelRes?.let { context.getString(it) } ?: "BPM"
@@ -457,7 +410,7 @@ internal fun DifficultyOrb(
 data class BrowsePick(val song: SongEntry, val diff: String)
 
 /** Sort orders for the song grid; [SongSortMode.Level] uses the active browse difficulty. */
-enum class SongSortMode(@StringRes val labelRes: Int?) {
+enum class SongSortMode(@get:StringRes val labelRes: Int?) {
     Title(R.string.select_sort_title),
     Artist(R.string.select_sort_artist),
     Level(R.string.select_sort_level),
@@ -466,15 +419,12 @@ enum class SongSortMode(@StringRes val labelRes: Int?) {
 }
 
 /** Record condition of the filter panel; [rank] applies only to [RankAtLeast]. */
-enum class RecordKind(@StringRes val labelRes: Int) {
+enum class RecordKind(@get:StringRes val labelRes: Int) {
     Any(R.string.select_filter_record_any),
     Unplayed(R.string.select_filter_record_unplayed),
     Played(R.string.select_filter_record_played),
     RankAtLeast(R.string.select_filter_record_rank_at_least),
 }
-
-/** Rank labels by `nativeRankIndex` (rbsim `ResultRate::rank`). */
-private val RANK_LABELS = listOf("C", "B", "A", "AA", "AAA", "AAA+", "S")
 
 /**
  * Soft filter of the song grid: everything here is package/record data, no folder structure.
@@ -627,7 +577,7 @@ internal fun scrollbarTargetIndex(
     return (first * rows.coerceAtLeast(1)).coerceAtMost(itemCount - 1)
 }
 
-/** A thumb along the bottom of the grid: press or drag anywhere to jump to that column. */
+/** A sleek recessed capsule thumb along the bottom of the grid: press or drag to jump columns. */
 @Composable
 private fun QuickScrollbar(
     gridState: LazyGridState,
@@ -637,6 +587,7 @@ private fun QuickScrollbar(
 ) {
     val scope = rememberCoroutineScope()
     val scrollbarDescription = stringResource(R.string.select_quick_scrollbar)
+    var dragging by remember { mutableStateOf(false) }
     Canvas(
         modifier
             .height(24.dp)
@@ -652,11 +603,16 @@ private fun QuickScrollbar(
                 }
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    dragging = true
                     seek(down.position.x)
                     down.consume()
-                    horizontalDrag(down.id) { change ->
-                        seek(change.position.x)
-                        change.consume()
+                    try {
+                        horizontalDrag(down.id) { change ->
+                            seek(change.position.x)
+                            change.consume()
+                        }
+                    } finally {
+                        dragging = false
                     }
                 }
             }
@@ -666,22 +622,26 @@ private fun QuickScrollbar(
         val visible = gridState.layoutInfo.visibleItemsInfo.size
         val geometry = scrollbarGeometry(itemCount, rows, gridState.firstVisibleItemIndex, visible)
         val width = size.width
-        val trackHeight = 4.dp.toPx()
-        val thumbHeight = 10.dp.toPx()
+        val trackHeight = 6.dp.toPx()
+        val thumbHeight = if (dragging) 12.dp.toPx() else 9.dp.toPx()
         val centerY = size.height / 2
         drawRoundRect(
-            color = GameTheme.GoldDim.copy(alpha = 0.45f),
+            color = Color(0x8C080C18),
             topLeft = Offset(0f, centerY - trackHeight / 2),
             size = Size(width, trackHeight),
             cornerRadius = CornerRadius(trackHeight / 2),
         )
-        val thumbWidth = maxOf(32.dp.toPx(), width * geometry.visibleColumns / geometry.totalColumns)
+        val thumbWidth = maxOf(36.dp.toPx(), width * geometry.visibleColumns / geometry.totalColumns)
             .coerceAtMost(width)
         val fraction = if (geometry.maxFirstColumn == 0) 0f else geometry.firstColumn.toFloat() / geometry.maxFirstColumn
         val left = (width - thumbWidth) * fraction
         drawRoundRect(
             brush = Brush.horizontalGradient(
-                listOf(GameTheme.Gold, GameTheme.GoldBright, GameTheme.Gold),
+                if (dragging) {
+                    listOf(GameTheme.GoldBright, GameTheme.Gold98, GameTheme.GoldBright)
+                } else {
+                    listOf(GameTheme.GoldDim, GameTheme.GoldBright, GameTheme.Gold)
+                },
                 startX = left,
                 endX = left + thumbWidth,
             ),
@@ -724,10 +684,10 @@ fun SelectScreen(
     onDecide: (SongEntry, String, CompletableFuture<Unit>) -> Unit,
 ) {
     val context = LocalContext.current
-    val languageTag = LocalAppLocale.current
     val scope = rememberCoroutineScope()
     var library by remember { mutableStateOf<Library?>(null) }
     var showSettings by remember { mutableStateOf(false) }
+    var settingsInitialTab by remember { mutableStateOf(CustomizeTab.Gameplay) }
     var showFilter by remember { mutableStateOf(false) }
     var moveError by remember { mutableStateOf<UiText?>(null) }
     // Long-press card menu: the song the menu is for, plus the dialogs it opens.
@@ -848,135 +808,295 @@ fun SelectScreen(
         }
     }
 
-    // Keep bottom-edge controls (the quick scrollbar) out of the immersive gesture area.
-    Column(Modifier.fillMaxSize().padding(bottom = 48.dp)) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                "RecollectBeat",
-                style = MaterialTheme.typography.titleLarge,
-                fontFamily = GameSerif,
-                fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
-                color = GameTheme.GoldBright,
-                modifier = Modifier.weight(1f),
+    val bgArt = uiBitmap("bg_select")
+
+    // Atmospheric Nocturne-over-Alpine-Sky backdrop so parchment cards & gold chrome pop.
+    Box(Modifier.fillMaxSize().background(GameTheme.NocturneDeep)) {
+        if (bgArt != null) {
+            Image(
+                bitmap = bgArt,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                alpha = 0.55f,
             )
-            TextButton(onClick = { sfx?.play("open"); showSettings = true }) {
-                Text(stringResource(R.string.select_open_settings), color = GameTheme.Gold, fontFamily = GameSerif)
-            }
         }
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OutlinedTextField(
-                value = state.query,
-                onValueChange = { state.query = it },
-                modifier = Modifier.weight(1f),
-                singleLine = true,
-                label = { Text(stringResource(R.string.select_search_label)) },
-            )
-            TextButton(
-                onClick = {
-                    state.allLibrary = !state.allLibrary
-                    sfx?.play("cycle")
-                },
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color(0xB80B0F1E),
+                            Color(0x660E1428),
+                            Color(0xC20B0F1E),
+                        ),
+                    ),
+                ),
+        )
+
+        // Symmetric top and bottom safe margins for full-screen / edge-to-edge displays.
+        val safeV = symmetricVerticalSafePadding()
+        Column(Modifier.fillMaxSize().padding(top = safeV, bottom = safeV)) {
+            // Arcade top header bar
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    stringResource(R.string.select_all_library),
-                    color = if (state.allLibrary) GameTheme.GoldBright else GameTheme.InkMuted,
-                    fontFamily = GameSerif,
+                    "RecollectBeat",
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontFamily = GameSerif,
+                        fontWeight = FontWeight.Bold,
+                        fontStyle = FontStyle.Italic,
+                        shadow = Shadow(Color(0xCC0B0F1E), Offset(0f, 2f), 6f),
+                    ),
+                    color = GameTheme.GoldBright,
+                    maxLines = 1,
                 )
-            }
-            SelectMenuButton(
-                value = sortLabel(context, state.sortMode),
-                options = SongSortMode.entries.map { it to sortLabel(context, it) },
-                selected = state.sortMode,
-                onSelect = {
-                    state.sortMode = it
-                    sfx?.play("cycle")
-                },
-            )
-            TextButton(onClick = {
-                showFilter = true
-                sfx?.play("open")
-            }) {
-                val count = state.filter.activeCount()
-                Text(
-                    if (count == 0) {
-                        stringResource(R.string.select_filter_label)
-                    } else {
-                        stringResource(R.string.select_filter_label_count, count)
-                    },
-                    color = if (count == 0) GameTheme.Gold else GameTheme.GoldBright,
-                    fontFamily = GameSerif,
-                )
-            }
-        }
-        // Browse difficulty for the whole grid: switching it here re-skins every card.
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            for (diff in DIFFS) {
-                val selected = diff == activeDiff
-                TextButton(
+                if (lib != null && lib.songCount > 0) {
+                    GameValuePill(
+                        text = stringResource(R.string.select_song_count, list.size),
+                        accent = GameTheme.InkMuted,
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                GameGlassButton(
+                    label = stringResource(R.string.select_open_settings),
+                    tone = GlassTone.Amethyst,
+                    icon = Icons.Rounded.Tune,
+                    height = 36.dp,
+                    corner = 18.dp,
                     onClick = {
-                        if (!selected) {
-                            onSettings(settings.copy(currentDifficulty = diff))
+                        sfx?.play("open")
+                        settingsInitialTab = CustomizeTab.Gameplay
+                        showSettings = true
+                    },
+                )
+            }
+
+            // Unified 40dp borderless command bar: Search | All Songs | Sort | Filter
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GameSearchField(
+                    value = state.query,
+                    onValueChange = { state.query = it },
+                    placeholder = stringResource(R.string.select_search_label),
+                    modifier = Modifier.weight(1f),
+                )
+                val allShape = RoundedCornerShape(10.dp)
+                Box(
+                    modifier = Modifier
+                        .height(36.dp)
+                        .clip(allShape)
+                        .background(
+                            if (state.allLibrary) GameTheme.Gold.copy(alpha = 0.24f) else Color(0x8C090D1A),
+                            allShape,
+                        )
+                        .clickable {
+                            state.allLibrary = !state.allLibrary
                             sfx?.play("cycle")
                         }
-                    },
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp, vertical = 8.dp),
-                    modifier = Modifier.weight(1f),
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        DIFF_NAMES[diff] ?: diff,
-                        color = if (selected) GameTheme.GoldBright else GameTheme.InkMuted,
-                        fontFamily = GameSerif,
-                        style = MaterialTheme.typography.labelSmall,
+                        stringResource(R.string.select_all_library),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = GameSerif,
+                            fontWeight = if (state.allLibrary) FontWeight.Bold else FontWeight.Normal,
+                        ),
+                        color = if (state.allLibrary) GameTheme.GoldBright else GameTheme.InkMuted,
                         maxLines = 1,
-                        softWrap = false,
+                    )
+                }
+                SelectMenuButton(
+                    value = sortLabel(context, state.sortMode),
+                    options = SongSortMode.entries.map { it to sortLabel(context, it) },
+                    selected = state.sortMode,
+                    onSelect = {
+                        state.sortMode = it
+                        sfx?.play("cycle")
+                    },
+                )
+                val filterCount = state.filter.activeCount()
+                val filterShape = RoundedCornerShape(10.dp)
+                Row(
+                    modifier = Modifier
+                        .height(36.dp)
+                        .clip(filterShape)
+                        .background(
+                            if (filterCount > 0) GameTheme.AmethystCore.copy(alpha = 0.72f) else Color(0x8C090D1A),
+                            filterShape,
+                        )
+                        .clickable {
+                            showFilter = true
+                            sfx?.play("open")
+                        }
+                        .padding(horizontal = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FilterList,
+                        contentDescription = null,
+                        tint = if (filterCount > 0) GameTheme.GoldBright else GameTheme.Gold,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        if (filterCount == 0) {
+                            stringResource(R.string.select_filter_label)
+                        } else {
+                            stringResource(R.string.select_filter_label_count, filterCount)
+                        },
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = GameSerif,
+                            fontWeight = if (filterCount > 0) FontWeight.Bold else FontWeight.Normal,
+                        ),
+                        color = if (filterCount > 0) GameTheme.Gold98 else GameTheme.GoldBright,
+                        maxLines = 1,
                     )
                 }
             }
-        }
-        if (state.folder != null && !state.allLibrary) {
+
+            // Single unified borderless difficulty tonal rail
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0x88090D1A))
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = {
-                    state.folder = null
-                    sfx?.play("back")
-                }) {
-                    Text(stringResource(R.string.select_back_all), color = GameTheme.Gold, fontFamily = GameSerif)
+                for (diff in DIFFS) {
+                    val selected = diff == activeDiff
+                    val dv = difficultyVisual(diff)
+                    val tabShape = RoundedCornerShape(9.dp)
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(32.dp)
+                            .clip(tabShape)
+                            .background(
+                                if (selected) dv.core.copy(alpha = 0.42f) else Color.Transparent,
+                                tabShape,
+                            )
+                            .clickable {
+                                if (!selected) {
+                                    onSettings(settings.copy(currentDifficulty = diff))
+                                    sfx?.play("cycle")
+                                }
+                            },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Spacer(Modifier.height(2.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                            modifier = Modifier.padding(horizontal = 3.dp),
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(6.dp)
+                                    .background(if (selected) dv.light else dv.core.copy(alpha = 0.72f), CircleShape),
+                            )
+                            Text(
+                                DIFF_NAMES[diff] ?: diff,
+                                color = if (selected) GameTheme.Gold98 else GameTheme.InkMuted,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = GameSerif,
+                                    fontSize = 10.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Box(
+                            Modifier
+                                .fillMaxWidth(if (selected) 0.65f else 0f)
+                                .height(2.dp)
+                                .background(dv.light, RoundedCornerShape(1.dp)),
+                        )
+                    }
                 }
-                val folderName = state.folder.orEmpty()
-                val folderLabel = if (folderName == UNCLASSIFIED_FOLDER) {
-                    stringResource(R.string.folder_unclassified)
-                } else {
-                    folderName
-                }
-                Text(
-                    stringResource(R.string.select_folder_path, folderLabel),
-                    color = GameTheme.InkMuted,
-                    fontFamily = GameSerif,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
             }
-        }
-        OrnamentDivider(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
 
-        when {
-            library == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
+            if (state.folder != null && !state.allLibrary) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0x99141C34))
+                            .clickable {
+                                state.folder = null
+                                sfx?.play("back")
+                            }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = null,
+                            tint = GameTheme.GoldBright,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            stringResource(R.string.select_back_all),
+                            color = GameTheme.GoldBright,
+                            fontFamily = GameSerif,
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                    val folderName = state.folder.orEmpty()
+                    val folderLabel = if (folderName == UNCLASSIFIED_FOLDER) {
+                        stringResource(R.string.folder_unclassified)
+                    } else {
+                        folderName
+                    }
+                    Text(
+                        stringResource(R.string.select_folder_path, folderLabel),
+                        color = GameTheme.InkLight,
+                        fontFamily = GameSerif,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-            lib != null && lib.songCount == 0 -> EmptyLibrary()
-            else -> {
+            Spacer(Modifier.height(4.dp))
+
+            when {
+                library == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = GameTheme.GoldBright)
+                }
+                lib != null && lib.songCount == 0 -> EmptyLibrary(
+                    onOpenImport = {
+                        sfx?.play("open")
+                        settingsInitialTab = CustomizeTab.Library
+                        showSettings = true
+                    },
+                )
+                else -> {
                 if (state.folder == null && !state.allLibrary) {
                     val shownFolders = if (state.query.isNotBlank()) {
                         matchingFolders
@@ -1139,321 +1259,93 @@ fun SelectScreen(
                 }
             }
         }
+        }
+
+        // Full-screen Customize Studio overlay (in-tree for ProvideLocalized + SAF registry owner)
+        AnimatedVisibility(
+            visible = showSettings,
+            enter = fadeIn() + slideInVertically { it / 18 },
+            exit = fadeOut() + slideOutVertically { it / 18 },
+        ) {
+            CustomizeScreen(
+                settings = settings,
+                onChange = onSettings,
+                onLibraryChanged = { rescan() },
+                sfx = sfx,
+                initialTab = settingsInitialTab,
+                onDismiss = {
+                    sfx?.play("close")
+                    showSettings = false
+                },
+                onClearBitmaps = {
+                    UiBitmaps.clear()
+                    PlayfieldSkinCache.clear()
+                },
+            )
+        }
     }
 
     newFolderTarget?.let { target ->
-        var folderName by remember(target) { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { newFolderTarget = null },
-            title = {
-                ProvideLocalized(languageTag) {
-                    Text(
-                        stringResource(R.string.select_new_category_folder),
-                        fontFamily = GameSerif,
-                        color = GameTheme.GoldBright,
-                    )
-                }
+        NewFolderModal(
+            onConfirm = { name ->
+                newFolderTarget = null
+                moveSongTo(target, name)
             },
-            text = {
-                ProvideLocalized(languageTag) {
-                    OutlinedTextField(
-                        value = folderName,
-                        onValueChange = { folderName = it },
-                        singleLine = true,
-                        label = { Text(stringResource(R.string.select_folder_name)) },
-                        isError = folderName.isNotEmpty() && !isValidFolderName(folderName.trim()),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            },
-            confirmButton = {
-                ProvideLocalized(languageTag) {
-                    TextButton(
-                        enabled = isValidFolderName(folderName.trim()),
-                        onClick = {
-                            newFolderTarget = null
-                            moveSongTo(target, folderName.trim())
-                        },
-                    ) {
-                        Text(
-                            stringResource(R.string.select_move),
-                            color = GameTheme.GoldBright,
-                            fontFamily = GameSerif,
-                        )
-                    }
-                }
-            },
-            dismissButton = {
-                ProvideLocalized(languageTag) {
-                    TextButton(onClick = { newFolderTarget = null }) {
-                        Text(
-                            stringResource(R.string.common_cancel),
-                            color = GameTheme.Gold,
-                            fontFamily = GameSerif,
-                        )
-                    }
-                }
-            },
+            onDismiss = { newFolderTarget = null },
         )
     }
 
     menuSong?.let { song ->
-        val currentFolder = folderOf[song.dir.absolutePath]
-        AlertDialog(
-            onDismissRequest = { menuSong = null },
-            title = {
-                ProvideLocalized(languageTag) {
-                    Column {
-                        Text(song.title, fontFamily = GameSerif, color = GameTheme.GoldBright)
-                        if (song.artist.isNotBlank()) {
-                            Text(
-                                song.artist,
-                                fontFamily = GameSerif,
-                                color = GameTheme.InkMuted,
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                    }
-                }
+        SongContextModal(
+            song = song,
+            currentFolder = folderOf[song.dir.absolutePath],
+            rootCount = lib?.rootSongs?.size ?: 0,
+            folders = lib?.folders.orEmpty(),
+            onMoveTo = { folder ->
+                menuSong = null
+                moveSongTo(song, folder)
             },
-            text = {
-                ProvideLocalized(languageTag) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            stringResource(R.string.select_move_to),
-                            color = GameTheme.InkMuted,
-                            fontFamily = GameSerif,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Row(
-                            Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            FolderChip(
-                                name = UNCLASSIFIED_FOLDER,
-                                count = lib?.rootSongs?.size ?: 0,
-                                selected = currentFolder == null,
-                            ) {
-                                menuSong = null
-                                moveSongTo(song, null)
-                            }
-                            lib?.folders?.forEach { folder ->
-                                FolderChip(
-                                    name = folder.name,
-                                    count = folder.songs.size,
-                                    selected = currentFolder == folder.name,
-                                ) {
-                                    menuSong = null
-                                    moveSongTo(song, folder.name)
-                                }
-                            }
-                            FolderChip(
-                                name = stringResource(R.string.select_new_ellipsis),
-                                count = 0,
-                                selected = false,
-                            ) {
-                                menuSong = null
-                                newFolderTarget = song
-                            }
-                        }
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            TextButton(
-                                onClick = {
-                                    menuSong = null
-                                    scoresSong = song
-                                    sfx?.play("open")
-                                },
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text(
-                                    stringResource(R.string.select_view_scores),
-                                    color = GameTheme.Gold,
-                                    fontFamily = GameSerif,
-                                )
-                            }
-                            TextButton(
-                                onClick = {
-                                    menuSong = null
-                                    confirmClearSong = song
-                                    sfx?.play("open")
-                                },
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text(
-                                    stringResource(R.string.select_clear_scores),
-                                    color = MaterialTheme.colorScheme.error,
-                                    fontFamily = GameSerif,
-                                )
-                            }
-                        }
-                    }
-                }
+            onNewFolder = {
+                menuSong = null
+                newFolderTarget = song
             },
-            confirmButton = {},
-            dismissButton = {
-                ProvideLocalized(languageTag) {
-                    TextButton(onClick = { menuSong = null }) {
-                        Text(
-                            stringResource(R.string.common_cancel),
-                            color = GameTheme.Gold,
-                            fontFamily = GameSerif,
-                        )
-                    }
-                }
+            onViewScores = {
+                menuSong = null
+                scoresSong = song
+                sfx?.play("open")
             },
+            onClearScores = {
+                menuSong = null
+                confirmClearSong = song
+                sfx?.play("open")
+            },
+            onDismiss = { menuSong = null },
         )
     }
 
     scoresSong?.let { song ->
-        AlertDialog(
-            onDismissRequest = { scoresSong = null },
-            title = {
-                ProvideLocalized(languageTag) {
-                    Column {
-                        Text(
-                            stringResource(R.string.select_scores_title),
-                            fontFamily = GameSerif,
-                            color = GameTheme.GoldBright,
-                        )
-                        Text(
-                            song.title,
-                            fontFamily = GameSerif,
-                            color = GameTheme.InkMuted,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
-            },
-            text = {
-                ProvideLocalized(languageTag) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        song.availableDiffs.forEach { diff ->
-                            val score = Records.bestScore(context, song.id, diff)
-                            val rate = Records.bestRate(context, song.id, diff)
-                            val combo = Records.bestCombo(context, song.id, diff)
-                            val area = Records.bestJudgeArea(context, song.id, diff)
-                            val rank = rate?.let { RbPlayer.nativeRankIndex(it) }
-                                ?.let { RANK_LABELS.getOrNull(it) }
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    DIFF_NAMES[diff] ?: diff,
-                                    fontFamily = GameSerif,
-                                    color = GameTheme.Gold,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (score == null && rate == null) {
-                                    Text(
-                                        stringResource(R.string.select_filter_record_unplayed),
-                                        fontFamily = GameSerif,
-                                        color = GameTheme.InkMuted,
-                                        style = MaterialTheme.typography.bodySmall,
-                                    )
-                                } else {
-                                    val comboText = combo?.let {
-                                        pluralStringResource(R.plurals.select_score_combo, it, it)
-                                    }
-                                    val areaText = if (area != null && area != 100) {
-                                        stringResource(R.string.select_score_judge_area, area)
-                                    } else {
-                                        null
-                                    }
-                                    val parts = listOfNotNull(
-                                        score?.toString(),
-                                        rate?.let {
-                                            String.format(java.util.Locale.ROOT, "%.2f%%", it / 100.0)
-                                        },
-                                        rank,
-                                        comboText,
-                                        areaText,
-                                    )
-                                    Text(
-                                        parts.joinToString(" · "),
-                                        fontFamily = GameSerif,
-                                        color = GameTheme.InkLight,
-                                        style = MaterialTheme.typography.bodySmall,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                ProvideLocalized(languageTag) {
-                    TextButton(onClick = { scoresSong = null }) {
-                        Text(
-                            stringResource(R.string.common_close),
-                            color = GameTheme.GoldBright,
-                            fontFamily = GameSerif,
-                        )
-                    }
-                }
-            },
+        SongScoresModal(
+            song = song,
+            onDismiss = { scoresSong = null },
         )
     }
 
     confirmClearSong?.let { song ->
-        AlertDialog(
-            onDismissRequest = { confirmClearSong = null },
-            title = {
-                ProvideLocalized(languageTag) {
-                    Text(
-                        stringResource(R.string.select_clear_scores),
-                        fontFamily = GameSerif,
-                        color = GameTheme.GoldBright,
-                    )
-                }
+        ClearScoresConfirmModal(
+            songTitle = song.title,
+            onConfirm = {
+                Records.clearSong(context, song.id)
+                recordsVersion++
+                confirmClearSong = null
+                sfx?.play("confirm")
+                rescan()
             },
-            text = {
-                ProvideLocalized(languageTag) {
-                    Text(
-                        stringResource(R.string.select_clear_scores_confirm, song.title),
-                        fontFamily = GameSerif,
-                        color = GameTheme.InkLight,
-                    )
-                }
-            },
-            confirmButton = {
-                ProvideLocalized(languageTag) {
-                    TextButton(onClick = {
-                        Records.clearSong(context, song.id)
-                        recordsVersion++
-                        confirmClearSong = null
-                        sfx?.play("confirm")
-                        rescan()
-                    }) {
-                        Text(
-                            stringResource(R.string.common_clear),
-                            color = MaterialTheme.colorScheme.error,
-                            fontFamily = GameSerif,
-                        )
-                    }
-                }
-            },
-            dismissButton = {
-                ProvideLocalized(languageTag) {
-                    TextButton(onClick = { confirmClearSong = null }) {
-                        Text(
-                            stringResource(R.string.common_cancel),
-                            color = GameTheme.Gold,
-                            fontFamily = GameSerif,
-                        )
-                    }
-                }
-            },
+            onDismiss = { confirmClearSong = null },
         )
     }
 
     if (showFilter) {
-        FilterDialog(
+        FilterModal(
             initial = state.filter,
             songs = all,
             onConfirm = { filter ->
@@ -1464,1176 +1356,9 @@ fun SelectScreen(
             onDismiss = { showFilter = false },
         )
     }
-
-    if (showSettings) {
-        SettingsDialog(
-            settings = settings,
-            onChange = onSettings,
-            onLibraryChanged = { rescan() },
-            onDismiss = { sfx?.play("close"); showSettings = false },
-        )
-    }
 }
 
-/** Compact single-line gold-framed dropdown. */
-@Composable
-private fun <T> SelectMenuButton(
-    value: String,
-    options: List<Pair<T, String>>,
-    selected: T,
-    onSelect: (T) -> Unit,
-    modifier: Modifier = Modifier,
-    /** Runs on every option tap, selection or not — used for hit-sound previews. */
-    onPreview: ((T) -> Unit)? = null,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    Box(modifier) {
-        Row(
-            Modifier
-                .goldFrame(8.dp)
-                .clickable { expanded = true }
-                .padding(horizontal = 9.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                value,
-                style = MaterialTheme.typography.labelMedium,
-                fontFamily = GameSerif,
-                color = GameTheme.GoldBright,
-                maxLines = 1,
-            )
-            Text(
-                "▾",
-                style = MaterialTheme.typography.labelSmall,
-                color = GameTheme.GoldDim,
-                modifier = Modifier.padding(start = 2.dp),
-            )
-        }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            containerColor = GameTheme.PanelDarkSolid,
-            shape = RoundedCornerShape(8.dp),
-            border = BorderStroke(1.dp, GameTheme.LineGold),
-        ) {
-            options.forEach { (option, optionLabel) ->
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            optionLabel,
-                            fontFamily = GameSerif,
-                            color = if (option == selected) GameTheme.GoldBright else GameTheme.InkLight,
-                        )
-                    },
-                    onClick = {
-                        expanded = false
-                        onPreview?.invoke(option)
-                        if (option != selected) onSelect(option)
-                    },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingsDialog(
-    settings: PlayerSettings,
-    onChange: (PlayerSettings) -> Unit,
-    onLibraryChanged: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val languageTag = LocalAppLocale.current
-    // Original-style pagination (docs/ui-design.md section F): page 1 display, page 2 audio,
-    // page 3 calibration/debug, page 4 import.
-    var page by remember { mutableStateOf(1) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            ProvideLocalized(languageTag) {
-                TextButton(onClick = onDismiss) {
-                    Text(
-                        stringResource(R.string.common_close),
-                        color = GameTheme.Gold,
-                        fontFamily = GameSerif,
-                    )
-                }
-            }
-        },
-        title = {
-            ProvideLocalized(languageTag) {
-                Text(
-                    stringResource(R.string.settings_title),
-                    fontFamily = GameSerif,
-                    color = GameTheme.GoldBright,
-                )
-            }
-        },
-        containerColor = GameTheme.PanelDarkSolid,
-        text = {
-            ProvideLocalized(languageTag) {
-            val context = LocalContext.current
-            Column(
-                Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    listOf(
-                        1 to stringResource(R.string.settings_tab_display),
-                        2 to stringResource(R.string.settings_tab_audio),
-                        3 to stringResource(R.string.settings_tab_judgement),
-                        4 to stringResource(R.string.settings_tab_import),
-                    ).forEach { (index, label) ->
-                        SettingChoice(
-                            label = label,
-                            selected = page == index,
-                            onClick = { page = index },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-
-                if (page == 1) {
-                SettingsGroup(stringResource(R.string.settings_tab_display))
-
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    SettingsLabel(stringResource(R.string.settings_dual_play), Modifier.weight(1f))
-                    Switch(
-                        checked = settings.dualPlay,
-                        onCheckedChange = { onChange(settings.copy(dualPlay = it)) },
-                    )
-                }
-                SettingsHint(stringResource(R.string.settings_dual_play_hint))
-
-                if (!settings.dualPlay) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        SettingsLabel(stringResource(R.string.settings_play_color), Modifier.weight(1f))
-                        SelectMenuButton(
-                            value = context.getString(settings.playColor.labelRes),
-                            options = PlayColor.entries.map { it to context.getString(it.labelRes) },
-                            selected = settings.playColor,
-                            onSelect = { onChange(settings.copy(playColor = it)) },
-                        )
-                    }
-                    SettingsHint(stringResource(R.string.settings_play_color_hint))
-                }
-
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    SettingsLabel(stringResource(R.string.settings_show_opponent), Modifier.weight(1f))
-                    Switch(
-                        checked = settings.showOpponent,
-                        onCheckedChange = { onChange(settings.copy(showOpponent = it)) },
-                        enabled = !settings.dualPlay,
-                    )
-                }
-                SettingsHint(
-                    stringResource(
-                        if (settings.dualPlay) {
-                            R.string.settings_show_opponent_dual_hint
-                        } else {
-                            R.string.settings_show_opponent_hint
-                        },
-                    ),
-                )
-
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    SettingsLabel(stringResource(R.string.settings_autoplay), Modifier.weight(1f))
-                    Switch(
-                        checked = settings.autoplay,
-                        onCheckedChange = { onChange(settings.copy(autoplay = it)) },
-                    )
-                }
-                SettingsHint(stringResource(R.string.settings_autoplay_hint))
-
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    SettingsLabel(stringResource(R.string.settings_skip_ready_panel), Modifier.weight(1f))
-                    Switch(
-                        checked = settings.skipReadyPanel,
-                        onCheckedChange = { onChange(settings.copy(skipReadyPanel = it)) },
-                    )
-                }
-                SettingsHint(stringResource(R.string.settings_skip_ready_panel_hint))
-
-                SettingsLabel(
-                    stringResource(
-                        R.string.settings_hi_speed_value,
-                        String.format(
-                            java.util.Locale.ROOT,
-                            "%.1f",
-                            if (settings.dualPlay) 1.0f else settings.hiSpeed,
-                        ),
-                    ),
-                )
-                if (settings.dualPlay) {
-                    SettingsHint(stringResource(R.string.settings_hi_speed_dual_hint))
-                }
-                // 0.1 granularity matches the original's ±0.1 fine tuning (user request);
-                // the READY stepper keeps 0.5 as the long-press coarse step.
-                Slider(
-                    value = if (settings.dualPlay) 1.0f else settings.hiSpeed,
-                    enabled = !settings.dualPlay,
-                    onValueChange = { raw ->
-                        // Round in integer tenths: /step*step float math drifts below the
-                        // intended value and toInt() then truncates it a notch too low.
-                        val stepped = (raw * 10).roundToInt() / 10f
-                        onChange(
-                            settings.copy(
-                                hiSpeed = stepped.coerceIn(
-                                    PlayerSettings.HI_SPEED_MIN,
-                                    PlayerSettings.HI_SPEED_MAX,
-                                ),
-                            ),
-                        )
-                    },
-                    valueRange = PlayerSettings.HI_SPEED_MIN..PlayerSettings.HI_SPEED_MAX,
-                    steps = 29,
-                )
-
-                SettingsLabel(stringResource(R.string.settings_note_size_value, settings.noteSizeSteps))
-                SettingsHint(stringResource(R.string.settings_note_size_hint))
-                Slider(
-                    value = settings.noteSizeSteps.toFloat(),
-                    onValueChange = { raw ->
-                        onChange(
-                            settings.copy(
-                                noteSizeSteps = raw.roundToInt().coerceIn(
-                                    PlayerSettings.NOTE_SIZE_MIN,
-                                    PlayerSettings.NOTE_SIZE_MAX,
-                                ),
-                            ),
-                        )
-                    },
-                    valueRange =
-                        PlayerSettings.NOTE_SIZE_MIN.toFloat()..PlayerSettings.NOTE_SIZE_MAX.toFloat(),
-                    steps = 3,
-                )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    SettingsHint(stringResource(R.string.settings_note_size_min))
-                    SettingsHint(stringResource(R.string.settings_note_size_max))
-                }
-
-                // Judgement captions: user request — they read oversized and low on phones,
-                // so both size and zone position are tunable. Position is the fraction inside
-                // the caption zone from the judgement line toward the ring line; 50 centres
-                // the caption with equal margins.
-                SettingsLabel(stringResource(R.string.settings_judge_text_size_value, settings.judgeTextSize))
-                Slider(
-                    value = settings.judgeTextSize.toFloat(),
-                    onValueChange = { raw ->
-                        onChange(
-                            settings.copy(
-                                judgeTextSize = raw.roundToInt().coerceIn(
-                                    PlayerSettings.JUDGE_TEXT_SIZE_MIN,
-                                    PlayerSettings.JUDGE_TEXT_SIZE_MAX,
-                                ),
-                            ),
-                        )
-                    },
-                    valueRange =
-                        PlayerSettings.JUDGE_TEXT_SIZE_MIN.toFloat()..PlayerSettings.JUDGE_TEXT_SIZE_MAX.toFloat(),
-                    steps = 14,
-                )
-                SettingsLabel(stringResource(R.string.settings_judge_text_pos_value, settings.judgeTextPos))
-                SettingsHint(stringResource(R.string.settings_judge_text_pos_hint))
-                Slider(
-                    value = settings.judgeTextPos.toFloat(),
-                    onValueChange = { raw ->
-                        onChange(
-                            settings.copy(
-                                judgeTextPos = raw.roundToInt().coerceIn(
-                                    PlayerSettings.JUDGE_TEXT_POS_MIN,
-                                    PlayerSettings.JUDGE_TEXT_POS_MAX,
-                                ),
-                            ),
-                        )
-                    },
-                    valueRange =
-                        PlayerSettings.JUDGE_TEXT_POS_MIN.toFloat()..PlayerSettings.JUDGE_TEXT_POS_MAX.toFloat(),
-                    steps = 11,
-                )
-
-                // Judgement area: one factor scales every touch rectangle (width and height
-                // together); timing windows are untouched. Applies to the next song loaded;
-                // a run away from 100% is marked on the result screen and in the record.
-                SettingsLabel(stringResource(R.string.settings_judge_area_value, settings.judgeAreaPercent))
-                SettingsHint(stringResource(R.string.settings_judge_area_hint))
-                Slider(
-                    value = settings.judgeAreaPercent.toFloat(),
-                    onValueChange = { raw ->
-                        onChange(
-                            settings.copy(
-                                judgeAreaPercent = raw.roundToInt().coerceIn(
-                                    PlayerSettings.JUDGE_AREA_MIN,
-                                    PlayerSettings.JUDGE_AREA_MAX,
-                                ),
-                            ),
-                        )
-                    },
-                    valueRange =
-                        PlayerSettings.JUDGE_AREA_MIN.toFloat()..PlayerSettings.JUDGE_AREA_MAX.toFloat(),
-                    steps = 19,
-                )
-
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    SettingsLabel(stringResource(R.string.settings_just_collection_marker), Modifier.weight(1f))
-                    Switch(
-                        checked = settings.justCollection,
-                        onCheckedChange = { onChange(settings.copy(justCollection = it)) },
-                    )
-                }
-
-                // Stage background/frame movies are imported skin animations, not bundled:
-                // like the hit-sound picker, offer only the styles actually on the device.
-                val backgroundStyles = remember { scanAnimStyles(context, "gmbg", 3) }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    SettingsLabel(stringResource(R.string.settings_stage_background), Modifier.weight(1f))
-                    val bgOptions = listOf(-1 to context.getString(R.string.settings_background_default)) +
-                        backgroundStyles.map { it to context.getString(R.string.settings_style_number, it + 1) }
-                    SelectMenuButton(
-                        value = bgOptions.firstOrNull { it.first == settings.backgroundStyle }?.second
-                            ?: context.getString(R.string.settings_background_default),
-                        options = bgOptions,
-                        selected = settings.backgroundStyle,
-                        onSelect = { onChange(settings.copy(backgroundStyle = it)) },
-                    )
-                }
-                if (backgroundStyles.isEmpty()) {
-                    SettingsHint(stringResource(R.string.settings_stage_background_empty_hint))
-                }
-
-                val frameStyles = remember { scanAnimStyles(context, "gmframe", 6) }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    SettingsLabel(stringResource(R.string.settings_stage_frame), Modifier.weight(1f))
-                    val frameOptions = listOf(-1 to context.getString(R.string.settings_frame_none)) +
-                        frameStyles.map { it to context.getString(R.string.settings_style_number, it + 1) }
-                    SelectMenuButton(
-                        value = frameOptions.firstOrNull { it.first == settings.frameStyle }?.second
-                            ?: context.getString(R.string.settings_frame_none),
-                        options = frameOptions,
-                        selected = settings.frameStyle,
-                        onSelect = { onChange(settings.copy(frameStyle = it)) },
-                    )
-                }
-                if (frameStyles.isEmpty()) {
-                    SettingsHint(stringResource(R.string.settings_stage_frame_empty_hint))
-                }
-
-                SettingsLabel(stringResource(R.string.settings_multi_fx))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    SettingChoice(
-                        label = stringResource(R.string.settings_multi_fx_standard),
-                        selected = !settings.multiFxClassic,
-                        onClick = { onChange(settings.copy(multiFxClassic = false)) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    SettingChoice(
-                        label = stringResource(R.string.settings_multi_fx_classic),
-                        selected = settings.multiFxClassic,
-                        onClick = { onChange(settings.copy(multiFxClassic = true)) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    SettingsLabel(stringResource(R.string.settings_alternate_lower_hits), Modifier.weight(1f))
-                    Switch(
-                        checked = settings.alternateLowerHits,
-                        onCheckedChange = { onChange(settings.copy(alternateLowerHits = it)) },
-                    )
-                }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    SettingsLabel(stringResource(R.string.settings_alternate_upper_hits), Modifier.weight(1f))
-                    Switch(
-                        checked = settings.alternateUpperHits,
-                        onCheckedChange = { onChange(settings.copy(alternateUpperHits = it)) },
-                    )
-                }
-
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    SettingsLabel(stringResource(R.string.settings_lane_guide), Modifier.weight(1f))
-                    Switch(
-                        checked = settings.laneGuide,
-                        onCheckedChange = { onChange(settings.copy(laneGuide = it)) },
-                    )
-                }
-                SettingsHint(stringResource(R.string.settings_lane_guide_hint))
-
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    SettingsLabel(stringResource(R.string.settings_judge_area_overlay), Modifier.weight(1f))
-                    Switch(
-                        checked = settings.judgeAreaOverlay,
-                        onCheckedChange = { onChange(settings.copy(judgeAreaOverlay = it)) },
-                    )
-                }
-                SettingsHint(stringResource(R.string.settings_judge_area_overlay_hint))
-
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    SettingsLabel(stringResource(R.string.settings_sim_beam), Modifier.weight(1f))
-                    Switch(
-                        checked = settings.simBeam,
-                        onCheckedChange = { onChange(settings.copy(simBeam = it)) },
-                    )
-                }
-                SettingsHint(stringResource(R.string.settings_sim_beam_hint))
-                if (settings.simBeam) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        SettingsLabel(stringResource(R.string.settings_beam_color), Modifier.weight(1f))
-                        listOf(
-                            0xFFC833 to context.getString(R.string.settings_beam_gold),
-                            0xFF4D9E to context.getString(R.string.settings_beam_pink),
-                            0x53A8FF to context.getString(R.string.settings_beam_blue),
-                            0xEEEEEE to context.getString(R.string.settings_beam_white),
-                        ).forEach { (rgb, label) ->
-                            SettingChoice(
-                                label = label,
-                                selected = settings.simBeamColor == rgb,
-                                onClick = { onChange(settings.copy(simBeamColor = rgb)) },
-                            )
-                        }
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    SettingsLabel(stringResource(R.string.settings_language), Modifier.weight(1f))
-                    SelectMenuButton(
-                        value = languageLabel(settings.language, context),
-                        options = AppLanguage.entries.map { it to languageLabel(it, context) },
-                        selected = settings.language,
-                        onSelect = { onChange(settings.copy(language = it)) },
-                    )
-                }
-                }
-
-                if (page == 2) {
-                SettingsGroup(stringResource(R.string.settings_tab_audio))
-
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    SettingsLabel(stringResource(R.string.settings_hit_sound), Modifier.weight(1f))
-                    Switch(
-                        checked = settings.hitSfxEnabled,
-                        onCheckedChange = { onChange(settings.copy(hitSfxEnabled = it)) },
-                    )
-                }
-                SettingsLabel(stringResource(R.string.settings_volume_value, settings.hitSfxVolume))
-                Slider(
-                    value = settings.hitSfxVolume.toFloat(),
-                    onValueChange = { raw ->
-                        onChange(
-                            settings.copy(
-                                hitSfxVolume = raw.roundToInt().coerceIn(
-                                    PlayerSettings.SFX_VOLUME_MIN,
-                                    PlayerSettings.SFX_VOLUME_MAX,
-                                ),
-                            ),
-                        )
-                    },
-                    valueRange =
-                        PlayerSettings.SFX_VOLUME_MIN.toFloat()..PlayerSettings.SFX_VOLUME_MAX.toFloat(),
-                    enabled = settings.hitSfxEnabled,
-                )
-
-                // Hit sound family picker: everything dropped under files/sfx/hit/ shows
-                // by bare name (docs/assets.md); empty dir collapses to the synth default.
-                val hitSounds = remember { scanHitSounds(context) }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    SettingsLabel(stringResource(R.string.settings_hit_sound_set), Modifier.weight(1f))
-                    val defaultHitSound = context.getString(R.string.settings_hit_sound_default)
-                    SelectMenuButton(
-                        value = settings.hitSound.ifEmpty { defaultHitSound },
-                        options = listOf("" to defaultHitSound) + hitSounds.map { it to it },
-                        selected = settings.hitSound,
-                        onSelect = { onChange(settings.copy(hitSound = it)) },
-                        // Tapping an option must sound it right away (user request), even when
-                        // it is already the selected family.
-                        onPreview = { HitSoundPreview.play(context, it) },
-                    )
-                }
-                if (hitSounds.isEmpty()) {
-                    SettingsHint(stringResource(R.string.settings_hit_sound_empty_hint))
-                }
-
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    SettingsLabel(stringResource(R.string.settings_correct_sound), Modifier.weight(1f))
-                    Switch(
-                        checked = settings.correctSfxEnabled,
-                        onCheckedChange = { onChange(settings.copy(correctSfxEnabled = it)) },
-                    )
-                }
-                SettingsLabel(stringResource(R.string.settings_volume_value, settings.correctSfxVolume))
-                Slider(
-                    value = settings.correctSfxVolume.toFloat(),
-                    onValueChange = { raw ->
-                        onChange(
-                            settings.copy(
-                                correctSfxVolume = raw.roundToInt().coerceIn(
-                                    PlayerSettings.SFX_VOLUME_MIN,
-                                    PlayerSettings.SFX_VOLUME_MAX,
-                                ),
-                            ),
-                        )
-                    },
-                    valueRange =
-                        PlayerSettings.SFX_VOLUME_MIN.toFloat()..PlayerSettings.SFX_VOLUME_MAX.toFloat(),
-                    enabled = settings.correctSfxEnabled,
-                )
-
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    SettingsLabel(stringResource(R.string.settings_ui_sounds), Modifier.weight(1f))
-                    Switch(
-                        checked = settings.uiSounds,
-                        onCheckedChange = { onChange(settings.copy(uiSounds = it)) },
-                    )
-                }
-
-                }
-
-                if (page == 3) {
-                SettingsGroup(stringResource(R.string.settings_calibration_group))
-
-                val offsetMin = PlayerSettings.AUDIO_OFFSET_MIN
-                val offsetMax = PlayerSettings.AUDIO_OFFSET_MAX
-                val decreaseOffset = stringResource(R.string.settings_audio_offset_decrease)
-                val increaseOffset = stringResource(R.string.settings_audio_offset_increase)
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    SettingsLabel(
-                        stringResource(R.string.settings_audio_offset_value, settings.audioOffsetMs),
-                        Modifier.weight(1f),
-                    )
-                    TextButton(
-                        onClick = {
-                            onChange(
-                                settings.copy(
-                                    audioOffsetMs = (settings.audioOffsetMs - 1)
-                                        .coerceIn(offsetMin, offsetMax),
-                                ),
-                            )
-                        },
-                        enabled = settings.audioOffsetMs > offsetMin,
-                        modifier = Modifier.semantics { contentDescription = decreaseOffset },
-                    ) {
-                        Text("−1", color = GameTheme.Gold, fontFamily = GameSerif)
-                    }
-                    TextButton(
-                        onClick = { onChange(settings.copy(audioOffsetMs = 0)) },
-                    ) {
-                        Text(
-                            stringResource(R.string.settings_audio_offset_reset),
-                            color = GameTheme.Gold,
-                            fontFamily = GameSerif,
-                        )
-                    }
-                    TextButton(
-                        onClick = {
-                            onChange(
-                                settings.copy(
-                                    audioOffsetMs = (settings.audioOffsetMs + 1)
-                                        .coerceIn(offsetMin, offsetMax),
-                                ),
-                            )
-                        },
-                        enabled = settings.audioOffsetMs < offsetMax,
-                        modifier = Modifier.semantics { contentDescription = increaseOffset },
-                    ) {
-                        Text("+1", color = GameTheme.Gold, fontFamily = GameSerif)
-                    }
-                }
-                SettingsHint(stringResource(R.string.settings_audio_offset_hint))
-                Slider(
-                    value = settings.audioOffsetMs.toFloat(),
-                    onValueChange = { raw ->
-                        onChange(
-                            settings.copy(
-                                audioOffsetMs = raw.roundToInt().coerceIn(offsetMin, offsetMax),
-                            ),
-                        )
-                    },
-                    valueRange = offsetMin.toFloat()..offsetMax.toFloat(),
-                    steps = 599,
-                )
-
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    SettingsLabel(stringResource(R.string.settings_show_timing), Modifier.weight(1f))
-                    Switch(
-                        checked = settings.showTiming,
-                        onCheckedChange = { onChange(settings.copy(showTiming = it)) },
-                    )
-                }
-                SettingsHint(stringResource(R.string.settings_show_timing_hint))
-
-                SettingsGroup(stringResource(R.string.settings_debug_group))
-
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    SettingsLabel(stringResource(R.string.settings_debug_mode), Modifier.weight(1f))
-                    Switch(
-                        checked = settings.debugMode,
-                        onCheckedChange = { onChange(settings.copy(debugMode = it)) },
-                    )
-                }
-                SettingsHint(stringResource(R.string.settings_debug_mode_hint))
-                }
-
-                if (page == 4) {
-                SettingsGroup(stringResource(R.string.settings_tab_import))
-
-                val zipMime = arrayOf("application/zip", "application/octet-stream", "*/*")
-                val rootFolderLabel = stringResource(R.string.folder_unclassified)
-
-                var classifyKey by remember { mutableStateOf(ClassifyKey.Tags) }
-                // Import destination, encoded as auto | root | folder:<name> | new.
-                var targetChoice by remember { mutableStateOf("auto") }
-                var newFolderName by remember { mutableStateOf("") }
-                val existingFolders = androidx.compose.runtime.produceState(
-                    initialValue = emptyList<String>(),
-                    ImportCenter.version,
-                ) {
-                    value = withContext(Dispatchers.IO) {
-                        scanLibrary(songsDir(context)).folders.map { it.name }
-                    }
-                }.value
-                val importTarget: ImportTarget = when {
-                    targetChoice == "root" -> ImportTarget.Root
-                    targetChoice == "new" -> ImportTarget.Folder(newFolderName.trim())
-                    targetChoice.startsWith("folder:") ->
-                        ImportTarget.Folder(targetChoice.removePrefix("folder:"))
-                    else -> ImportTarget.Auto(classifyKey)
-                }
-                val newFolderInvalid = targetChoice == "new" && !isValidFolderName(newFolderName.trim())
-
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SettingsLabel(stringResource(R.string.import_classify_by), Modifier.weight(1f))
-                    SelectMenuButton(
-                        value = context.getString(classifyKey.labelRes),
-                        options = ClassifyKey.entries.map { it to context.getString(it.labelRes) },
-                        selected = classifyKey,
-                        onSelect = { classifyKey = it },
-                    )
-                }
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SettingsLabel(stringResource(R.string.import_target), Modifier.weight(1f))
-                    val options = buildList<Pair<String, String>> {
-                        add("auto" to context.getString(R.string.import_target_auto))
-                        add("root" to rootFolderLabel)
-                        existingFolders.forEach { add("folder:$it" to it) }
-                        add("new" to context.getString(R.string.import_target_new_folder))
-                    }
-                    SelectMenuButton(
-                        value = options.firstOrNull { it.first == targetChoice }?.second
-                            ?: context.getString(R.string.import_target_auto),
-                        options = options,
-                        selected = targetChoice,
-                        onSelect = { targetChoice = it },
-                    )
-                }
-                if (targetChoice == "new") {
-                    OutlinedTextField(
-                        value = newFolderName,
-                        onValueChange = { newFolderName = it },
-                        singleLine = true,
-                        label = { Text(stringResource(R.string.import_new_folder_name)) },
-                        isError = newFolderInvalid,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    if (newFolderInvalid) {
-                        SettingsHint(stringResource(R.string.import_new_folder_invalid, rootFolderLabel))
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    SettingsLabel(stringResource(R.string.import_organize), Modifier.weight(1f))
-                    if (ImportCenter.running["organize"] == true) {
-                        CircularProgressIndicator(
-                            Modifier.height(18.dp).width(18.dp),
-                            strokeWidth = 2.dp,
-                        )
-                    } else {
-                        TextButton(
-                            enabled = !newFolderInvalid,
-                            onClick = {
-                                ImportCenter.start(
-                                    "organize",
-                                    work = {
-                                        val r = organizeLibrary(songsDir(context), classifyKey)
-                                        importResult(
-                                            UiText.Res(
-                                                R.string.import_organize_result,
-                                                listOf(
-                                                    UiText.Res(classifyKey.labelRes),
-                                                    r.moved,
-                                                    r.stayed,
-                                                ),
-                                            ),
-                                            r.errors,
-                                        )
-                                    },
-                                    onDone = { onLibraryChanged() },
-                                )
-                            },
-                        ) {
-                            Text(
-                                stringResource(R.string.import_organize_button),
-                                color = GameTheme.Gold,
-                                fontFamily = GameSerif,
-                            )
-                        }
-                    }
-                }
-                val organizeResult = ImportCenter.results["organize"]
-                if (organizeResult != null) {
-                    SettingsHint(organizeResult)
-                } else {
-                    SettingsHint(stringResource(R.string.import_organize_hint))
-                }
-
-                // Inventory recounts whenever an import finishes anywhere in this session.
-                val inventory = androidx.compose.runtime.produceState<Inventory?>(
-                    initialValue = null,
-                    ImportCenter.version,
-                ) {
-                    value = withContext(Dispatchers.IO) {
-                        val songCount = scanLibrary(songsDir(context)).songCount
-                        val skinCount = skinDir(context).walk().count { it.isFile }
-                        val hitRoot = File(sfxDir(context), "hit")
-                        val hitCount = hitRoot.listFiles()?.size ?: 0
-                        Inventory(songCount, skinCount, hitCount)
-                    }
-                }.value
-                if (inventory == null) {
-                    SettingsHint(stringResource(R.string.import_inventory_loading))
-                } else {
-                    Text(
-                        stringResource(
-                            R.string.import_inventory_stats,
-                            inventory.songCount,
-                            inventory.skinCount,
-                            inventory.hitCount,
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = GameTheme.InkMuted,
-                    )
-                }
-
-                val treeImporter = rememberLauncherForActivityResult(
-                    ActivityResultContracts.OpenDocumentTree(),
-                ) { uri ->
-                    if (uri != null) {
-                        ImportCenter.start(
-                            "songsDir",
-                            work = {
-                                val r = importTree(context, uri, songsDir(context), importTarget)
-                                importResult(
-                                    UiText.Res(
-                                        R.string.import_result_songs,
-                                        listOf(r.songs, r.files),
-                                    ),
-                                    r.errors,
-                                )
-                            },
-                            onDone = { onLibraryChanged() },
-                        )
-                    }
-                }
-                val zipSongImporter = rememberLauncherForActivityResult(
-                    ActivityResultContracts.OpenDocument(),
-                ) { uri ->
-                    if (uri != null) {
-                        ImportCenter.start(
-                            "songsZip",
-                            work = {
-                                val r = importZip(context, uri, songsDir(context), importTarget)
-                                importResult(
-                                    UiText.Res(
-                                        R.string.import_result_songs,
-                                        listOf(r.songs, r.files),
-                                    ),
-                                    r.errors,
-                                )
-                            },
-                            onDone = { onLibraryChanged() },
-                        )
-                    }
-                }
-                val skinZipImporter = rememberLauncherForActivityResult(
-                    ActivityResultContracts.OpenDocument(),
-                ) { uri ->
-                    if (uri != null) {
-                        ImportCenter.start(
-                            "skin",
-                            work = {
-                                val r = importSkinZip(context, uri, skinDir(context))
-                                // Atlases live in native memory; reload so the skin applies
-                                // without a restart, then drop the cached chrome bitmaps.
-                                val log = installSkin(context)
-                                Log.i(TAG, "skin reload: $log")
-                                UiBitmaps.clear()
-                                importResult(
-                                    UiText.Plural(
-                                        R.plurals.import_result_files,
-                                        r.files,
-                                        listOf(r.files),
-                                    ),
-                                    r.errors,
-                                )
-                            },
-                        )
-                    }
-                }
-                val sfxZipImporter = rememberLauncherForActivityResult(
-                    ActivityResultContracts.OpenDocument(),
-                ) { uri ->
-                    if (uri != null) {
-                        ImportCenter.start(
-                            "sfx",
-                            work = {
-                                val r = importSfxZip(context, uri, sfxDir(context))
-                                importResult(
-                                    UiText.Plural(
-                                        R.plurals.import_result_files,
-                                        r.files,
-                                        listOf(r.files),
-                                    ),
-                                    r.errors,
-                                )
-                            },
-                        )
-                    }
-                }
-
-                @Composable
-                fun importRow(key: String, title: String, action: () -> Unit) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        SettingsLabel(title, Modifier.weight(1f))
-                        if (ImportCenter.running[key] == true) {
-                            CircularProgressIndicator(
-                                Modifier.height(18.dp).width(18.dp),
-                                strokeWidth = 2.dp,
-                            )
-                        } else {
-                            TextButton(onClick = action) {
-                                Text(
-                                    stringResource(R.string.import_button_select),
-                                    color = GameTheme.Gold,
-                                    fontFamily = GameSerif,
-                                )
-                            }
-                        }
-                    }
-                    ImportCenter.results[key]?.let { SettingsHint(it) }
-                }
-
-                importRow("songsDir", stringResource(R.string.import_row_songs_dir)) {
-                    if (!newFolderInvalid) treeImporter.launch(null)
-                }
-                importRow("songsZip", stringResource(R.string.import_row_songs_zip)) {
-                    if (!newFolderInvalid) zipSongImporter.launch(zipMime)
-                }
-                importRow("skin", stringResource(R.string.import_row_skin)) {
-                    skinZipImporter.launch(zipMime)
-                }
-                importRow("sfx", stringResource(R.string.import_row_sfx)) {
-                    sfxZipImporter.launch(zipMime)
-                }
-                SettingsHint(stringResource(R.string.import_overwrite_hint))
-                }
-            }
-            }
-        },
-    )
-}
-
-@Composable
-private fun SettingsGroup(title: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        OrnamentDivider()
-        Text(
-            title,
-            style = MaterialTheme.typography.titleSmall,
-            fontFamily = GameSerif,
-            color = GameTheme.GoldBright,
-        )
-    }
-}
-
-@Composable
-private fun SettingsLabel(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text,
-        modifier = modifier,
-        style = MaterialTheme.typography.bodyMedium,
-        color = GameTheme.InkLight,
-        fontFamily = GameSerif,
-    )
-}
-
-@Composable
-private fun SettingsHint(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodySmall,
-        color = GameTheme.InkMuted,
-    )
-}
-
-@Composable
-private fun SettingsHint(text: UiText) {
-    SettingsHint(text.resolve(LocalContext.current))
-}
-
-@Composable
-private fun SettingChoice(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) GameTheme.GoldDim.copy(alpha = 0.45f) else GameTheme.PanelDark)
-            .border(
-                1.dp,
-                if (selected) GameTheme.GoldBright else GameTheme.LineGold,
-                RoundedCornerShape(8.dp),
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (selected) GameTheme.GoldBright else GameTheme.InkMuted,
-            fontFamily = GameSerif,
-        )
-    }
-}
-
-/**
- * Soft-filter editor: everything is package/record data, independent of folders. Bounds are
- * typed as text; one bound alone means that exact value (a degenerate interval).
- */
-@Composable
-private fun FilterDialog(
-    initial: SongFilter,
-    songs: List<SongEntry>,
-    onConfirm: (SongFilter) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var levelMin by remember { mutableStateOf(initial.levelMin?.toString() ?: "") }
-    var levelMax by remember { mutableStateOf(initial.levelMax?.toString() ?: "") }
-    var bpmMin by remember { mutableStateOf(initial.bpmMin?.toString() ?: "") }
-    var bpmMax by remember { mutableStateOf(initial.bpmMax?.toString() ?: "") }
-    var tags by remember { mutableStateOf(initial.tags) }
-    var artistQuery by remember { mutableStateOf(initial.artistQuery) }
-    var recordKind by remember { mutableStateOf(initial.recordKind) }
-    var recordRank by remember { mutableIntStateOf(initial.recordRank) }
-
-    fun confirm() {
-        fun intOf(text: String): Int? = text.trim().toIntOrNull()
-        fun doubleOf(text: String): Double? = text.trim().toDoubleOrNull()?.takeIf { it.isFinite() }
-        onConfirm(
-            SongFilter(
-                levelMin = intOf(levelMin),
-                levelMax = intOf(levelMax),
-                bpmMin = doubleOf(bpmMin),
-                bpmMax = doubleOf(bpmMax),
-                tags = tags,
-                artistQuery = artistQuery,
-                recordKind = recordKind,
-                recordRank = recordRank,
-            ),
-        )
-    }
-
-    @Composable
-    fun chipRow(labels: List<Pair<String, Boolean>>, onToggle: (Int) -> Unit) {
-        labels.chunked(3).forEach { row ->
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                row.forEachIndexed { offset, (label, selected) ->
-                    SettingChoice(
-                        label = label,
-                        selected = selected,
-                        onClick = { onToggle(labels.indexOf(row[offset]) ) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-            }
-        }
-    }
-
-    val languageTag = LocalAppLocale.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            ProvideLocalized(languageTag) {
-                Text(
-                    stringResource(R.string.select_filter_label),
-                    fontFamily = GameSerif,
-                    color = GameTheme.GoldBright,
-                )
-            }
-        },
-        text = {
-            ProvideLocalized(languageTag) {
-                val context = LocalContext.current
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    SettingsLabel(stringResource(R.string.select_filter_level))
-                    SettingsHint(stringResource(R.string.select_filter_bounds_hint))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = levelMin,
-                            onValueChange = { levelMin = it },
-                            label = { Text(stringResource(R.string.select_filter_min)) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1f),
-                        )
-                        OutlinedTextField(
-                            value = levelMax,
-                            onValueChange = { levelMax = it },
-                            label = { Text(stringResource(R.string.select_filter_max)) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    SettingsLabel("BPM")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = bpmMin,
-                            onValueChange = { bpmMin = it },
-                            label = { Text(stringResource(R.string.select_filter_min)) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier.weight(1f),
-                        )
-                        OutlinedTextField(
-                            value = bpmMax,
-                            onValueChange = { bpmMax = it },
-                            label = { Text(stringResource(R.string.select_filter_max)) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    SettingsLabel(stringResource(R.string.select_filter_score))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        RecordKind.entries.forEach { kind ->
-                            SettingChoice(
-                                label = context.getString(kind.labelRes),
-                                selected = recordKind == kind,
-                                onClick = { recordKind = kind },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-                    if (recordKind == RecordKind.RankAtLeast) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            RANK_LABELS.forEachIndexed { index, label ->
-                                SettingChoice(
-                                    label = label,
-                                    selected = recordRank == index,
-                                    onClick = { recordRank = index },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
-                    }
-                    // Tag options come from the library itself: whatever tags the packages
-                    // carry is what can be picked; a library without tags shows no section.
-                    val tagCounts = remember(songs) {
-                        songs.flatMap { it.tags }.groupingBy { it }.eachCount()
-                            .entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
-                    }
-                    if (tagCounts.isNotEmpty()) {
-                        SettingsLabel(stringResource(R.string.select_filter_tags))
-                        SettingsHint(stringResource(R.string.select_filter_tags_hint))
-                        val tagNames = tagCounts.map { it.key }
-                        chipRow(
-                            labels = tagCounts.map { (tag, count) ->
-                                context.getString(R.string.select_filter_tag_chip, tag, count) to (tag in tags)
-                            },
-                        ) { index ->
-                            val tag = tagNames[index]
-                            tags = if (tag in tags) tags - tag else tags + tag
-                        }
-                    }
-                    SettingsLabel(stringResource(R.string.select_filter_artist))
-                    OutlinedTextField(
-                        value = artistQuery,
-                        onValueChange = { artistQuery = it },
-                        singleLine = true,
-                        placeholder = { Text(stringResource(R.string.select_filter_artist_any)) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            ProvideLocalized(languageTag) {
-                TextButton(onClick = ::confirm) {
-                    Text(
-                        stringResource(R.string.common_confirm),
-                        color = GameTheme.GoldBright,
-                        fontFamily = GameSerif,
-                    )
-                }
-            }
-        },
-        dismissButton = {
-            ProvideLocalized(languageTag) {
-                Row {
-                    TextButton(onClick = {
-                        levelMin = ""
-                        levelMax = ""
-                        bpmMin = ""
-                        bpmMax = ""
-                        tags = emptySet()
-                        artistQuery = ""
-                        recordKind = RecordKind.Any
-                    }) {
-                        Text(
-                            stringResource(R.string.select_filter_clear_all),
-                            color = GameTheme.InkMuted,
-                            fontFamily = GameSerif,
-                        )
-                    }
-                    TextButton(onClick = onDismiss) {
-                        Text(
-                            stringResource(R.string.common_cancel),
-                            color = GameTheme.Gold,
-                            fontFamily = GameSerif,
-                        )
-                    }
-                }
-            }
-        },
-    )
-}
-
-/** One classification folder on the root view: name plus its package count. */
+/** One classification folder on the root view: icon, name, and package count badge. */
 @Composable
 private fun FolderChip(name: String, count: Int, selected: Boolean, onClick: () -> Unit) {
     val displayName = if (name == UNCLASSIFIED_FOLDER) {
@@ -2641,44 +1366,110 @@ private fun FolderChip(name: String, count: Int, selected: Boolean, onClick: () 
     } else {
         name
     }
-    val label = pluralStringResource(R.plurals.select_folder_chip, count, count, displayName)
-    Box(
-        Modifier
-            .border(1.dp, GameTheme.Gold, RoundedCornerShape(8.dp))
-            .background(GameTheme.PanelDarkSolid, RoundedCornerShape(8.dp))
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        modifier = Modifier
+            .clip(shape)
+            .background(
+                if (selected) GameTheme.AmethystCore.copy(alpha = 0.56f) else Color(0x99141C34),
+                shape,
+            )
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center,
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        Icon(
+            imageVector = Icons.Rounded.Folder,
+            contentDescription = null,
+            tint = if (selected) GameTheme.GoldBright else GameTheme.Gold,
+            modifier = Modifier.size(16.dp),
+        )
         Text(
-            label,
-            color = if (selected) GameTheme.GoldBright else GameTheme.Gold,
+            displayName,
+            color = if (selected) GameTheme.Gold98 else GameTheme.GoldBright,
             fontFamily = GameSerif,
-            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.bodySmall,
             maxLines = 1,
         )
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(GameTheme.Gold.copy(alpha = 0.18f))
+                .padding(horizontal = 5.dp, vertical = 1.dp),
+        ) {
+            Text(
+                count.toString(),
+                color = GameTheme.GoldBright,
+                fontFamily = GameSerif,
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                maxLines = 1,
+            )
+        }
     }
 }
 
 @Composable
-private fun EmptyLibrary() {
-    Column(
-        Modifier.fillMaxSize().padding(32.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
+private fun EmptyLibrary(onOpenImport: () -> Unit) {
+    Box(
+        Modifier.fillMaxSize().padding(28.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(
-            stringResource(R.string.select_empty_library_title),
-            style = MaterialTheme.typography.titleLarge,
-            fontFamily = GameSerif,
-            color = GameTheme.GoldBright,
-        )
-        OrnamentDivider(Modifier.padding(horizontal = 60.dp))
-        Text(
-            stringResource(R.string.select_empty_library_hint),
-            style = MaterialTheme.typography.bodyMedium,
-            color = GameTheme.InkMuted,
-        )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .goldFrame(corner = 20.dp),
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 28.dp, vertical = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    Modifier
+                        .size(58.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.radialGradient(
+                                listOf(GameTheme.AmethystLight.copy(alpha = 0.35f), GameTheme.NocturneDark),
+                            ),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.LibraryMusic,
+                        contentDescription = null,
+                        tint = GameTheme.GoldBright,
+                        modifier = Modifier.size(30.dp),
+                    )
+                }
+                Text(
+                    stringResource(R.string.select_empty_library_title),
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontFamily = GameSerif,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = GameTheme.GoldBright,
+                )
+                OrnamentDivider(Modifier.padding(horizontal = 36.dp))
+                Text(
+                    stringResource(R.string.select_empty_library_hint),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
+                    color = GameTheme.InkMuted,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(4.dp))
+                GameGlassButton(
+                    label = stringResource(R.string.select_empty_library_action),
+                    tone = GlassTone.Amethyst,
+                    icon = Icons.Rounded.LibraryMusic,
+                    onClick = onOpenImport,
+                )
+            }
+        }
     }
 }
 
@@ -2841,13 +1632,17 @@ private fun DetailPanel(
             }
             Text(
                 stringResource(R.string.select_decide_start),
-                style = MaterialTheme.typography.titleSmall,
-                fontFamily = GameSerif,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontFamily = GameSerif,
+                    fontWeight = FontWeight.Bold,
+                    fontStyle = FontStyle.Italic,
+                    shadow = Shadow(Color(0xCC0B0F1E), Offset(0f, 2f), 5f),
+                ),
                 maxLines = 1,
                 color = if (song != null && diff != null) {
-                    MaterialTheme.colorScheme.onSurface
+                    GameTheme.Gold98
                 } else {
-                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
+                    GameTheme.Gold98.copy(alpha = 0.42f)
                 },
             )
         }
@@ -2950,18 +1745,24 @@ private fun SongCard(
         val bpmSize = with(androidx.compose.ui.platform.LocalDensity.current) { (h * 0.048f).toSp() }
         CardBase(song, orbDiff, family, dual, cardOrigin, w, h)
         if (folderName != null) {
-            Text(
-                folderName,
-                color = GameTheme.GoldBright,
-                fontFamily = GameSerif,
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(end = w * 0.03f, top = h * 0.04f)
-                    .width(w * 0.4f),
-            )
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0xD9101528))
+                    .border(0.6.dp, GameTheme.Gold.copy(alpha = 0.72f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 5.dp, vertical = 1.5.dp),
+            ) {
+                Text(
+                    folderName,
+                    color = GameTheme.GoldBright,
+                    fontFamily = GameSerif,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 11.sp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         // Jacket inside the bitmap's red frame (measured x 5.1-43.5%, y 10.2-91.4%), inset
         // by the frame stroke so the art does not cover the border.
@@ -3004,7 +1805,8 @@ private fun SongCard(
         ) {
             Text(
                 song.title,
-                style = frameText(titleSize, androidx.compose.ui.text.font.FontWeight.Bold),
+                style = frameText(titleSize, FontWeight.Bold),
+                color = GameTheme.ArcadeInk,
                 maxLines = 1,
                 overflow = TextOverflow.Clip,
                 modifier = Modifier
@@ -3022,6 +1824,7 @@ private fun SongCard(
             Text(
                 song.artist,
                 style = frameText(artistSize),
+                color = GameTheme.ArcadeInk,
                 maxLines = 1,
                 overflow = TextOverflow.Clip,
                 modifier = Modifier

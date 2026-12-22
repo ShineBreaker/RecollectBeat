@@ -18,6 +18,8 @@ var atlas: texture_2d<f32>;
 var atlas_sampler: sampler;
 @group(0) @binding(3)
 var lettering: texture_2d<f32>;
+@group(0) @binding(4)
+var fallback_atlas: texture_2d<f32>;
 
 struct VertexOut {
     @builtin(position) position: vec4<f32>,
@@ -154,17 +156,32 @@ fn quad_color(in: VertexOut) -> vec4<f32> {
     // Explicit LOD keeps this sample legal in non-uniform control flow while preserving the
     // atlas's level-0 filtering for textured instances.
     var uv = in.uv;
+    let is_lettering = (in.flags & 512u) != 0u;
+    let is_fallback = (in.flags & 8192u) != 0u;
     if ((in.flags & 4096u) != 0u) {
         // Match a standalone AFP texture's clamp-to-edge inside a packed sprite.
-        let half_texel = vec2<f32>(0.5) / vec2<f32>(textureDimensions(atlas, 0));
+        let clamp_size = select(
+            select(textureDimensions(atlas, 0), textureDimensions(fallback_atlas, 0), is_fallback),
+            textureDimensions(lettering, 0),
+            is_lettering,
+        );
+        let half_texel = vec2<f32>(0.5) / vec2<f32>(clamp_size);
         uv = clamp(uv, in.sprite_bounds.xy + half_texel, in.sprite_bounds.zw - half_texel);
     }
     if ((in.flags & 32u) != 0u) {
-        let size = vec2<f32>(select(textureDimensions(atlas, 0), textureDimensions(lettering, 0), (in.flags & 512u) != 0u));
+        let size = vec2<f32>(select(
+            select(textureDimensions(atlas, 0), textureDimensions(fallback_atlas, 0), is_fallback),
+            textureDimensions(lettering, 0),
+            is_lettering,
+        ));
         uv = (floor(uv * size) + 0.5) / size;
     }
-    if ((in.flags & 512u) != 0u) {
+    if (is_lettering) {
         return textureSampleLevel(lettering, atlas_sampler, uv, 0.0) * in.color;
+    }
+    if (is_fallback) {
+        let texel = textureSampleLevel(fallback_atlas, atlas_sampler, uv, 0.0);
+        return vec4<f32>(texel.rgb * in.color.rgb, texel.a * in.color.a);
     }
     let texel = textureSampleLevel(atlas, atlas_sampler, uv, 0.0);
     return vec4<f32>(texel.rgb * in.color.rgb, texel.a * in.color.a);

@@ -3,7 +3,7 @@
 use rbviewer_core::layout::{BORDER_BOTTOM, BORDER_TOP, BORDER_X, HIT_ZONE_INSET, PLAY_H, PLAY_W};
 use rbviewer_core::SceneGeo;
 
-use super::primitives::{push_rect, push_rotated_rect, push_sprite};
+use super::primitives::{push_bound_sprite, push_rect, push_rotated_rect};
 use super::skin::HotRole;
 use super::{ColorSpace, Instance, Skin};
 
@@ -40,16 +40,14 @@ pub(super) fn draw_judge_line(
     let x = PLAY_W / 2.0;
     for (role, alpha, additive) in [(band, glow, true), (centre, line, false)] {
         let start = out.len();
-        if let Some((sk, part)) = skin.and_then(|sk| Some((sk, sk.hot(role)?))) {
-            push_sprite(
+        if let Some(part) = skin.and_then(|sk| sk.hot_bound(role)) {
+            push_bound_sprite(
                 out,
                 x,
                 y,
-                part.w as f32,
-                part.h as f32,
+                part.sprite.w as f32,
+                part.sprite.h as f32,
                 part,
-                sk.atlas_w,
-                sk.atlas_h,
                 [1.0, 1.0, 1.0, alpha],
                 surface_srgb,
             );
@@ -113,7 +111,8 @@ pub(super) fn build_background(
     let entry_local = geo.entry_local as f32;
     let entry_opponent = geo.entry_opponent as f32;
     let hit_zone_top = line_local - HIT_ZONE_INSET;
-    let panel = [0.065, 0.075, 0.105, 1.0];
+    // Harmonized with DESIGN.md v2 NocturneDark (#101528).
+    let panel = [0.063, 0.082, 0.157, 1.0];
     push_rect(
         out,
         PLAY_W / 2.0,
@@ -136,11 +135,11 @@ pub(super) fn build_background(
                 1.5,
                 BORDER_BOTTOM - BORDER_TOP,
                 0.0,
-                [0.35, 0.42, 0.55, 0.16],
+                [0.36, 0.42, 0.58, 0.14],
                 surface_srgb,
             );
         }
-        // Outer border.
+        // Outer hairline border in brushed champagne gold.
         for (x, y, w, h) in [
             (PLAY_W / 2.0, BORDER_TOP, PLAY_W - 2.0 * BORDER_X, 2.0),
             (PLAY_W / 2.0, BORDER_BOTTOM, PLAY_W - 2.0 * BORDER_X, 2.0),
@@ -152,7 +151,7 @@ pub(super) fn build_background(
                 BORDER_BOTTOM - BORDER_TOP,
             ),
         ] {
-            push_rect(out, x, y, w, h, 0.0, [0.45, 0.52, 0.66, 0.38], surface_srgb);
+            push_rect(out, x, y, w, h, 0.0, [0.78, 0.65, 0.37, 0.28], surface_srgb);
         }
     }
 
@@ -231,6 +230,7 @@ mod tests {
             ]
             .into_iter()
             .collect(),
+            fallback: None,
             hot: Default::default(),
         };
         for glow in [1.0, 0.3] {

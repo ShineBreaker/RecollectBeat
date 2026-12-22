@@ -609,34 +609,36 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeDebugJson<'local>
     rust_string(&mut env, &json, "nativeDebugJson")
 }
 
-/// Installs the note/judgement skin from the APK assets (`assets/skin/`). Returns a JSON
-/// status; a rejected skin keeps the geometric fallback.
-#[unsafe(no_mangle)]
-extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetSkin<'local>(
-    mut env: EnvUnowned<'local>,
-    _this: JObject<'local>,
+fn decode_and_queue_skin<'local>(
+    env: &mut EnvUnowned<'local>,
     atlas_png: jni::objects::JByteArray<'local>,
     manifest_json: JString<'local>,
+    wrap: impl FnOnce(Box<skin::SkinSource>) -> Command,
 ) -> JString<'local> {
-    let Some(png) = java_bytes(&mut env, &atlas_png) else {
-        return string_error(&mut env, "invalid atlas byte array");
+    let Some(png) = java_bytes(env, &atlas_png) else {
+        return string_error(env, "invalid atlas byte array");
     };
-    let Some(manifest) = java_string(&mut env, &manifest_json) else {
-        return string_error(&mut env, "invalid atlas manifest string");
+    let Some(manifest) = java_string(env, &manifest_json) else {
+        return string_error(env, "invalid atlas manifest string");
     };
-    let reply = match skin::decode_png_rgba(&png, &manifest) {
-        Ok(decoded) => {
-            let skin::DecodedSkin {
-                pixels,
-                width,
-                height,
-                manifest_json,
-            } = decoded;
-            drop(pixels);
+    let reply = match skin::decode_png_rgba(&png, &manifest).and_then(|decoded| {
+        let skin::DecodedSkin {
+            pixels,
+            width,
+            height,
+            manifest_json,
+        } = decoded;
+        drop(pixels);
+        let (sprites, roles) = rbrender::validate_skin_manifest(&manifest_json, width, height)?;
+        Ok((width, height, manifest_json, sprites, roles))
+    }) {
+        Ok((width, height, manifest_json, sprites, roles)) => {
             let summary = serde_json::json!({
                 "ok": true,
                 "width": width,
                 "height": height,
+                "sprites": sprites,
+                "roles": roles,
             });
             let source = skin::SkinSource {
                 png,
@@ -644,7 +646,7 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetSkin<'local>(
                 width,
                 height,
             };
-            if shell::send(Command::SetSkin(Box::new(source))) {
+            if shell::send(wrap(Box::new(source))) {
                 summary
             } else {
                 serde_json::json!({"ok": false, "error": "render thread unavailable"})
@@ -652,7 +654,39 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetSkin<'local>(
         }
         Err(error) => serde_json::json!({"ok": false, "error": error}),
     };
-    json_string(&mut env, &reply)
+    json_string(env, &reply)
+}
+
+/// Installs the bundled built-in skin atlas (`assets/skin/`) as the permanent fallback base.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetBuiltinSkin<'local>(
+    mut env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    atlas_png: jni::objects::JByteArray<'local>,
+    manifest_json: JString<'local>,
+) -> JString<'local> {
+    decode_and_queue_skin(&mut env, atlas_png, manifest_json, Command::SetBuiltinSkin)
+}
+
+/// Installs an imported note/judgement skin override above the built-in skin. Returns a JSON
+/// status; a rejected skin leaves the active/built-in skin untouched.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetSkin<'local>(
+    mut env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    atlas_png: jni::objects::JByteArray<'local>,
+    manifest_json: JString<'local>,
+) -> JString<'local> {
+    decode_and_queue_skin(&mut env, atlas_png, manifest_json, Command::SetSkin)
+}
+
+/// Clears any imported skin override so the built-in skin is active directly.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeClearImportedSkin(
+    _env: EnvUnowned<'_>,
+    _this: JObject<'_>,
+) {
+    shell::send(Command::ClearImportedSkin);
 }
 
 #[unsafe(no_mangle)]
@@ -671,7 +705,11 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeLoadAnimations<'l
             touch,
             pitch,
             result_layouts,
+            warnings,
         } = loaded;
+        for warning in &warnings {
+            log::warn!("animation load warning: {warning}");
+        }
         let count = source.role_count();
         let cards = rbrender::animation::Role::MENU_MOVIES.map(|role| source.contains(role));
         let result_difficulty_light =
@@ -679,7 +717,7 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeLoadAnimations<'l
         if !shell::send(Command::Animations(Arc::new(source))) {
             return Err("render thread unavailable".into());
         }
-        Ok(serde_json::json!({"ok":true, "animation_scenes":count, "result_difficulty_light":result_difficulty_light, "card_select":cards[0], "card_movies":cards, "card_light":rbrender::animation::builtin_card_light().as_slice(),
+        Ok(serde_json::json!({"ok":true, "animation_scenes":count, "warnings":warnings, "result_difficulty_light":result_difficulty_light, "card_select":cards[0], "card_movies":cards, "card_light":rbrender::animation::builtin_card_light().as_slice(),
             "card_touch":touch, "card_pitch":pitch, "result_layouts":result_layouts}))
     });
     let reply = match result {

@@ -2,7 +2,7 @@
 
 use super::note_animation::{switch_body, switch_head, tag, NoteClips};
 use super::primitives::{
-    note_color, push_rotated_rect, push_sprite_rotated_uv_trig, rotation_sin_cos,
+    note_color, push_rotated_rect, push_sprite_rotated_uv_trig_atlas, rotation_sin_cos,
 };
 use super::skin::HotRole;
 use super::{Instance, Skin};
@@ -203,21 +203,22 @@ impl SwitchArt<'_> {
         alpha: f32,
     ) -> bool {
         let Some(skin) = self.skin else { return false };
-        let Some((sprite, uv)) = skin.hot_uv(role) else {
+        let Some((bound, uv)) = skin.hot_uv(role) else {
             return false;
         };
-        push_sprite_rotated_uv_trig(
+        push_sprite_rotated_uv_trig_atlas(
             out,
             x,
             y,
-            sprite.w as f32 * self.scale,
-            height.unwrap_or(sprite.h as f32 * self.scale),
+            bound.sprite.w as f32 * self.scale,
+            height.unwrap_or(bound.sprite.h as f32 * self.scale),
             uv,
             [1.0, 1.0, 1.0, alpha],
             self.srgb,
             self.sin,
             self.cos,
             false,
+            bound.fallback,
         );
         true
     }
@@ -405,6 +406,7 @@ mod tests {
             atlas_h: 1024,
             has_counter_row: false,
             score_panel: Default::default(),
+            fallback: None,
             hot: Default::default(),
         }
     }

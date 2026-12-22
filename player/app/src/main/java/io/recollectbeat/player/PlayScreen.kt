@@ -1,27 +1,39 @@
 package io.recollectbeat.player
 
 import android.util.Log
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoMode
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -32,6 +44,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,23 +52,25 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.runtime.key
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import io.recollectbeat.player.ui.RecollectBeatTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -620,77 +635,89 @@ fun PlayScreen(
     // so on taller phones the dead space splits above and below, and on wider phones the
     // vertical overflow clips — the judgement line keeps the maximum size either way because
     // width is what sizes a 768-wide field.
-    Box(Modifier.fillMaxSize().background(GameTheme.PanelDarkSolid)) {
+    val safeV = symmetricVerticalSafePadding()
+    Box(Modifier.fillMaxSize().background(GameTheme.NocturneDeep)) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { context -> RbSurfaceView(context) },
             update = { view -> surfaceView = view },
         )
-        // Slim marquee: song title left, difficulty right — one line, translucent, overlays the
-        // field's own top margin instead of consuming layout height.
+        // Slim Nocturne canopy marquee: song title left, colored difficulty badge + pause right.
         Row(
             Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0x880B0F1E), Color(0x280D1224), Color.Transparent),
+                    ),
+                )
+                .padding(top = safeV, start = 18.dp, end = 18.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                song?.title ?: "RecollectBeat",
-                fontFamily = GameSerif,
+                song?.title ?: entry.title,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontFamily = GameSerif,
+                    fontWeight = FontWeight.Bold,
+                    shadow = Shadow(Color(0xCC0B0F1E), androidx.compose.ui.geometry.Offset(0f, 1.5f), 4f),
+                ),
                 color = GameTheme.GoldBright,
-                style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             song?.let {
-                Text(
-                    "${it.difficulty.uppercase()} ${it.level ?: "?"}",
-                    fontFamily = GameSerif,
-                    color = GameTheme.InkMuted,
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.padding(start = 8.dp),
-                )
+                val dv = difficultyVisual(it.difficulty)
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(dv.core.copy(alpha = 0.78f))
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        "${dv.shortTag} ${it.level ?: "?"}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = GameSerif,
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = GameTheme.Gold98,
+                    )
+                }
             }
             if (hud?.autoplay == true) {
-                Text(
-                    stringResource(R.string.play_autoplay_tag),
-                    fontFamily = GameSerif,
-                    color = GameTheme.Gold,
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.padding(start = 8.dp),
-                )
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(GameTheme.AmethystCore.copy(alpha = 0.8f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        stringResource(R.string.play_autoplay_tag),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = GameSerif,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = GameTheme.Gold98,
+                    )
+                }
             }
             if (hud?.phase == Phase.PLAYING) {
-                // Circled pause button — a bare glyph in the marquee was too easy to miss.
                 Surface(
                     modifier = Modifier
-                        .padding(start = 10.dp)
                         .size(34.dp)
                         .clickable { RbPlayer.nativePause() },
-                    shape = androidx.compose.foundation.shape.CircleShape,
- color = Color(0xB01A1410),
-                    border = androidx.compose.foundation.BorderStroke(1.5.dp, GameTheme.Gold),
+                    shape = CircleShape,
+                    color = Color(0xC20B0F1E),
                 ) {
-                    // Two hand-drawn pause bars — never an emoji on UI chrome.
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            Modifier
-                                .width(3.dp)
-                                .height(13.dp)
-                                .background(GameTheme.GoldBright),
-                        )
-                        Box(Modifier.width(5.dp))
-                        Box(
-                            Modifier
-                                .width(3.dp)
-                                .height(13.dp)
-                                .background(GameTheme.GoldBright),
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Pause,
+                            contentDescription = stringResource(R.string.play_paused_title),
+                            tint = GameTheme.GoldBright,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
@@ -699,7 +726,7 @@ fun PlayScreen(
         if (settings.showTiming && (hud?.phase == Phase.PLAYING || hud?.phase == Phase.PAUSED)) {
             TimingHud(
                 timingState = hudTiming,
-                modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 36.dp),
+                modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = safeV + 40.dp),
             )
         }
         if (hud?.phase == Phase.PLAYING || hud?.phase == Phase.PAUSED) {
@@ -715,7 +742,7 @@ fun PlayScreen(
             DebugOverlay(
                 phase = phase,
                 clockState = hudClock,
-                modifier = Modifier.align(Alignment.TopEnd),
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = safeV),
             )
         }
         // Centre score block in the original's position (upper-middle of the field), plus the
@@ -738,40 +765,74 @@ fun PlayScreen(
                         good = it.good,
                         keep = it.keep,
                         miss = it.miss,
-                        modifier = Modifier.align(Alignment.BottomCenter),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 20.dp)
+                            .padding(bottom = safeV + 4.dp),
                     )
                 }
             }
         }
         when (val state = load) {
-            is LoadState.Failed -> FailureCard(state.message, Modifier.align(Alignment.Center).padding(24.dp), onRetry = { reloadId++ })
+            is LoadState.Failed -> FailureCard(
+                message = state.message,
+                onRetry = { reloadId++ },
+                onBack = {
+                    RbPlayer.nativeStop()
+                    onExit()
+                },
+                modifier = Modifier.align(Alignment.Center).padding(horizontal = 24.dp, vertical = safeV),
+            )
             // `hud != null` is the first snapshot of the loaded session: the surface still shows
             // the previous session's last frame until then, so nothing is drawn over it before.
             is LoadState.Ready -> {
                 val sfxFailure = hitSfxFailure
                 when {
                     sfxFailure != null -> FailureCard(
-                        sfxFailure,
-                        Modifier.align(Alignment.Center).padding(24.dp),
+                        message = sfxFailure,
                         onRetry = { hitSfxReloadId++ },
+                        onBack = {
+                            RbPlayer.nativeStop()
+                            onExit()
+                        },
+                        modifier = Modifier.align(Alignment.Center).padding(horizontal = 24.dp, vertical = safeV),
                     )
                     hud != null -> when (hud?.phase ?: Phase.READY) {
                         Phase.READY -> if (!settings.skipReadyPanel && !retryAutoPlay) {
-                            ReadyPanel(
-                                song = song,
-                                settings = settings,
-                                onSettings = onSettings,
-                                onReload = { reloadId++ },
-                                onPlay = {
-                                    if (hitSoundsReady) {
-                                        sfx?.play("countdown")
-                                        RbPlayer.nativePlay()
-                                    } else {
-                                        requestedPlay = true
-                                    }
-                                },
-                                modifier = Modifier.align(Alignment.Center).padding(horizontal = 24.dp),
-                            )
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .background(Color(0xA6080B16))
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = {},
+                                    )
+                                    .padding(top = safeV, bottom = safeV),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                ReadyPanel(
+                                    entry = entry,
+                                    song = song,
+                                    settings = settings,
+                                    onSettings = onSettings,
+                                    onReload = { reloadId++ },
+                                    onBack = {
+                                        sfx?.play("back")
+                                        RbPlayer.nativeStop()
+                                        onExit()
+                                    },
+                                    onPlay = {
+                                        if (hitSoundsReady) {
+                                            sfx?.play("countdown")
+                                            RbPlayer.nativePlay()
+                                        } else {
+                                            requestedPlay = true
+                                        }
+                                    },
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 20.dp),
+                                )
+                            }
                         }
                         Phase.ENDED -> hud?.let {
                             ResultEntrance(it) { numberTick ->
@@ -795,18 +856,23 @@ fun PlayScreen(
             LoadState.Loading -> Unit
         }
         // The render thread keeps presenting the previous session while a load decodes and
-        // until it adopts the new one: cover the surface for that whole gap, or the last frame
-        // of the previous chart (its field, pause or result) shows at the start of the next one.
+        // until it adopts the new one: cover the surface with an atmospheric song splash.
         if (load !is LoadState.Failed && hud == null) {
-            Box(
-                Modifier.fillMaxSize().background(GameTheme.PanelDarkSolid),
-                contentAlignment = Alignment.Center,
-            ) {
-                LoadingIndicator()
-            }
+            ChartLoadingSplash(entry = entry, difficulty = difficulty)
         }
         if (hud?.phase == Phase.PAUSED) {
             PauseMenu(
+                song = song ?: SongInfo(
+                    title = entry.title,
+                    artist = entry.artist,
+                    difficulty = difficulty,
+                    level = entry.levels[difficulty],
+                    notes = 0,
+                    durationS = 0.0,
+                    bpm = entry.bpm?.toInt()?.toString() ?: "—",
+                ),
+                score = hud?.displayScore ?: 0,
+                combo = hud?.combo ?: 0,
                 onResume = { RbPlayer.nativeResume() },
                 onRetry = {
                     retryAutoPlay = true
@@ -822,16 +888,129 @@ fun PlayScreen(
     }
 }
 
+/** Atmospheric song splash displayed while native decoding & session adoption run. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ChartLoadingSplash(entry: SongEntry, difficulty: String) {
+    val bgArt = uiBitmap("bg_select")
+    val cover = remember(entry.coverFile) { entry.coverFile?.let(::decodeCover) }
+    val dv = difficultyVisual(difficulty)
+    val safeV = symmetricVerticalSafePadding()
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(GameTheme.NocturneDeep)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            )
+            .padding(top = safeV, bottom = safeV),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (bgArt != null) {
+            Image(
+                bitmap = bgArt,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                alpha = 0.28f,
+            )
+        }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xD90B0F1E), Color(0xF00B0F1E)),
+                    ),
+                ),
+        )
+        Column(
+            modifier = Modifier.padding(horizontal = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(116.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(GameTheme.NocturneMid)
+                    .border(2.dp, dv.light.copy(alpha = 0.85f), RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (cover != null) {
+                    Image(cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                } else {
+                    uiBitmap("mj_none")?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                }
+            }
+            Text(
+                entry.title,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontFamily = GameSerif,
+                    fontWeight = FontWeight.Bold,
+                ),
+                color = GameTheme.GoldBright,
+                maxLines = 2,
+                textAlign = TextAlign.Center,
+            )
+            if (entry.artist.isNotBlank()) {
+                Text(
+                    entry.artist,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
+                    color = GameTheme.InkMuted,
+                    maxLines = 1,
+                )
+            }
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(dv.core.copy(alpha = 0.8f))
+                    .border(0.8.dp, dv.light, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 3.dp),
+            ) {
+                Text(
+                    "${DIFF_NAMES[difficulty] ?: difficulty.uppercase()} Lv.${entry.levels[difficulty] ?: "?"}",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = GameSerif,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = GameTheme.Gold98,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            LoadingIndicator(color = GameTheme.GoldBright)
+            Text(
+                stringResource(R.string.play_loading_chart),
+                style = MaterialTheme.typography.labelMedium.copy(fontFamily = GameSerif),
+                color = GameTheme.InkMuted,
+            )
+        }
+    }
+}
+
 /** Latest timing deviation and run average, isolated so 20 Hz updates only recompose this leaf. */
 @Composable
 private fun TimingHud(timingState: State<TimingState?>, modifier: Modifier = Modifier) {
     val timing = timingState.value
     if (timing != null && timing.samples > 0) {
-        Box(
+        val lastAccent = when {
+            timing.lastMs == null -> GameTheme.InkLight
+            timing.lastMs > 4.0 -> GameTheme.LocalPinkLight
+            timing.lastMs < -4.0 -> GameTheme.OpponentBlueLight
+            else -> GameTheme.GoldBright
+        }
+        val shape = RoundedCornerShape(10.dp)
+        Row(
             modifier
-                .background(Color(0xA01A1410))
-                .padding(horizontal = 8.dp, vertical = 2.dp),
+                .clip(shape)
+                .background(Color(0xC20B0F1E), shape)
+                .padding(horizontal = 9.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
+            Box(Modifier.size(5.dp).background(lastAccent, CircleShape))
             Text(
                 stringResource(
                     R.string.play_timing_hud,
@@ -841,60 +1020,168 @@ private fun TimingHud(timingState: State<TimingState?>, modifier: Modifier = Mod
                 ),
                 color = GameTheme.InkLight,
                 fontFamily = GameSerif,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                 maxLines = 1,
             )
         }
     }
 }
 
-/** Pause menu shared by normal and debug mode: the field dims and a centred card offers
- * continue / retry / exit. The game itself is already paused natively when this shows. */
+/** Sculpted Nocturne-glass Pause console with live score/combo readout and jewel actions. */
 @Composable
-private fun PauseMenu(onResume: () -> Unit, onRetry: () -> Unit, onExit: () -> Unit) {
+private fun PauseMenu(
+    song: SongInfo,
+    score: Int,
+    combo: Int,
+    onResume: () -> Unit,
+    onRetry: () -> Unit,
+    onExit: () -> Unit,
+) {
+    val dv = difficultyVisual(song.difficulty)
+    val safeV = symmetricVerticalSafePadding()
     Box(
         Modifier
             .fillMaxSize()
-.background(Color(0xA0000000)),
+            .background(Color(0xB8060812))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            )
+            .padding(top = safeV, bottom = safeV),
         contentAlignment = Alignment.Center,
     ) {
-        Card {
+        Box(
+            Modifier
+                .fillMaxWidth(0.84f)
+                .widthIn(max = 360.dp)
+                .goldFrame(corner = 20.dp),
+        ) {
             Column(
-                Modifier.padding(horizontal = 36.dp, vertical = 24.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
                     stringResource(R.string.play_paused_title),
-                    fontFamily = GameSerif,
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontFamily = GameSerif,
+                        fontWeight = FontWeight.Bold,
+                    ),
                     color = GameTheme.GoldBright,
-                    style = MaterialTheme.typography.headlineSmall,
                 )
-                Button(onClick = onResume, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.common_resume))
+                Text(
+                    song.title,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
+                    color = GameTheme.InkLight,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(dv.core.copy(alpha = 0.78f))
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            "${dv.shortTag} ${song.level ?: "?"}",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = GameSerif,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = GameTheme.Gold98,
+                        )
+                    }
+                    GameValuePill(text = "${stringResource(R.string.play_hud_score)} $score", accent = GameTheme.LocalPinkLight)
+                    GameValuePill(text = "${stringResource(R.string.play_hud_combo)} $combo", accent = GameTheme.GoldBright)
                 }
-                OutlinedButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.common_retry))
-                }
-                OutlinedButton(onClick = onExit, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.common_back))
-                }
+                OrnamentDivider(Modifier.padding(vertical = 2.dp))
+                GameGlassButton(
+                    label = stringResource(R.string.common_resume),
+                    tone = GlassTone.Amethyst,
+                    icon = Icons.Rounded.PlayArrow,
+                    onClick = onResume,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                GameGlassButton(
+                    label = stringResource(R.string.common_retry),
+                    tone = GlassTone.GoldOutline,
+                    icon = Icons.Rounded.Refresh,
+                    onClick = onRetry,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                GameGlassButton(
+                    label = stringResource(R.string.common_back),
+                    tone = GlassTone.Sapphire,
+                    onClick = onExit,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun FailureCard(message: UiText, modifier: Modifier = Modifier, onRetry: () -> Unit) {
+private fun FailureCard(
+    message: UiText,
+    onRetry: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
-    Card(modifier = modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Box(
+        modifier
+            .fillMaxWidth()
+            .widthIn(max = 380.dp)
+            .goldFrame(corner = 20.dp),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ErrorOutline,
+                contentDescription = null,
+                tint = GameTheme.DangerRed,
+                modifier = Modifier.size(34.dp),
+            )
             Text(
                 stringResource(R.string.play_load_failed),
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontFamily = GameSerif,
+                    fontWeight = FontWeight.Bold,
+                ),
+                color = GameTheme.GoldBright,
             )
-            Text(message.resolve(context), style = MaterialTheme.typography.bodyMedium)
-            Button(onClick = onRetry) { Text(stringResource(R.string.common_retry)) }
+            Text(
+                message.resolve(context),
+                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
+                color = GameTheme.InkLight,
+                textAlign = TextAlign.Center,
+            )
+            OrnamentDivider()
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GameGlassButton(
+                    label = stringResource(R.string.common_back),
+                    tone = GlassTone.Sapphire,
+                    onClick = onBack,
+                    modifier = Modifier.weight(1f),
+                )
+                GameGlassButton(
+                    label = stringResource(R.string.common_retry),
+                    tone = GlassTone.Amethyst,
+                    icon = Icons.Rounded.Refresh,
+                    onClick = onRetry,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 }
@@ -910,22 +1197,21 @@ private fun Hud(
 ) {
     // Both gauges are drawn by the shared renderer at simulation cadence.
     val mono = GameSerif
-    Column(
+    val pillShape = RoundedCornerShape(14.dp)
+    Row(
         modifier
             .fillMaxWidth()
-.background(Color(0xB01A1410))
-            .padding(horizontal = 12.dp, vertical = 4.dp),
+            .clip(pillShape)
+            .background(Color(0x9E0B0F1E), pillShape)
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(top = 2.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text("JUST $just", fontFamily = mono, color = GameTheme.GoldBright, style = MaterialTheme.typography.bodySmall)
-            Text("GREAT $great", fontFamily = mono, color = GameTheme.InkLight, style = MaterialTheme.typography.bodySmall)
-            Text("GOOD $good", fontFamily = mono, color = GameTheme.InkMuted, style = MaterialTheme.typography.bodySmall)
-            Text("KEEP $keep", fontFamily = mono, color = GameTheme.InkLight, style = MaterialTheme.typography.bodySmall)
-            Text("MISS $miss", fontFamily = mono, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-        }
+        Text("JUST $just", fontFamily = mono, color = GameTheme.GoldBright, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"))
+        Text("GREAT $great", fontFamily = mono, color = GameTheme.InkLight, style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"))
+        Text("GOOD $good", fontFamily = mono, color = GameTheme.InkMuted, style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"))
+        Text("KEEP $keep", fontFamily = mono, color = Color(0xFFB8E36B), style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"))
+        Text("MISS $miss", fontFamily = mono, color = GameTheme.DangerRed, style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"))
     }
 }
 
@@ -944,13 +1230,13 @@ private fun ScoreBlock(
                 displayScore.toString(),
                 style = MaterialTheme.typography.displayMedium,
                 fontFamily = GameSerif,
- color = Color(0xFFFF6FA8),
+                color = GameTheme.LocalPinkLight,
             )
             Text(
                 stringResource(R.string.play_hud_score),
                 style = MaterialTheme.typography.labelSmall,
                 fontFamily = GameSerif,
- color = Color(0xCCA04070),
+                color = GameTheme.GoldBright.copy(alpha = 0.72f),
             )
         }
         if (!comboInField) {
@@ -971,209 +1257,451 @@ private fun ScoreBlock(
 }
 
 /**
- * READY panel in the original's layout (docs/ui-design.md section D): song info plus the
- * per-song options — HI-SPEED stepper and the カラーセレクト (red / random / blue) — with the
- * start button below. Changing an option rewrites the preference and reloads the chart, exactly
- * like the arcade's per-round choice. PlayColor resolves random once per load.
+ * Sculpted arcade Pre-Stage READY console (docs/ui-design.md section D):
+ * hero cover & best score header, HI-SPEED stepper + progress bar, Liquid Glass color orbs,
+ * visual gauge cards, compact mod chips, and sapphire Back + amethyst Start actions.
  */
 @Composable
 private fun ReadyPanel(
+    entry: SongEntry,
     song: SongInfo?,
     settings: PlayerSettings,
     onSettings: (PlayerSettings) -> Unit,
     onReload: () -> Unit,
+    onBack: () -> Unit,
     onPlay: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
+    val context = LocalContext.current
+    val diff = song?.difficulty ?: entry.preferredDiff() ?: "h"
+    val dv = difficultyVisual(diff)
+    val cover = remember(entry.coverFile) { entry.coverFile?.let(::decodeCover) }
+    val bestScore = remember(entry.id, diff) { Records.bestScore(context, entry.id, diff) }
+    val bestRate = remember(entry.id, diff) { Records.bestRate(context, entry.id, diff) }
+    val bestRank = bestRate?.let { RANK_LABELS.getOrNull(RbPlayer.nativeRankIndex(it)) }
+    val closeBtnArt = uiBitmap("select_close_bt")
+    val decideBtnArt = uiBitmap("main_decide_bt_base")
+
+    Box(
         modifier
             .fillMaxWidth()
-            .goldFrame(corner = 14.dp)
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .widthIn(max = 430.dp)
+            .goldFrame(corner = 20.dp),
     ) {
-        Text(
-            song?.title ?: "",
-            style = MaterialTheme.typography.titleLarge,
-            fontFamily = GameSerif,
-            color = GameTheme.GoldBright,
-            maxLines = 1,
-        )
-        Text(
-            listOfNotNull(
-                song?.artist,
-                song?.difficulty?.uppercase(),
-                song?.level?.let { "Lv$it" },
-            ).joinToString("  "),
-            style = MaterialTheme.typography.bodySmall,
-            color = GameTheme.InkMuted,
-        )
-        OrnamentDivider(Modifier.padding(vertical = 2.dp))
-        if (!settings.dualPlay) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    stringResource(R.string.play_ready_hi_speed),
-                    fontFamily = GameSerif,
-                    color = GameTheme.InkMuted,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.weight(1f),
-                )
-                // The arcade adjusts in ±0.1 steps (user requirement); 0.5 stays available
-                // as a long-press coarse step. Rounding kills float drift after ±0.1 chains.
-                HiSpeedButton(
-                    label = "−",
-                    onStep = { coarse ->
-                        val step = if (coarse) PlayerSettings.HI_SPEED_STEP else PlayerSettings.HI_SPEED_FINE
-                        // Round to one decimal first, clamp second — chaining .coerceAtLeast
-                        // off the `10f` literal instead of the quotient compiles fine and is
-                        // wrong, so keep the two steps in separate statements.
-                        val stepped = ((settings.hiSpeed - step) * 10).toInt() / 10f
-                        onSettings(settings.copy(hiSpeed = stepped.coerceAtLeast(PlayerSettings.HI_SPEED_MIN)))
-                        onReload()
-                    },
-                )
-                Text(
-                    stringResource(
-                        R.string.play_ready_hi_speed_value,
-                        String.format(java.util.Locale.ROOT, "%.1f", settings.hiSpeed),
-                    ),
-                    fontFamily = GameSerif,
-                    color = GameTheme.GoldBright,
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
-                HiSpeedButton(
-                    label = "＋",
-                    onStep = { coarse ->
-                        val step = if (coarse) PlayerSettings.HI_SPEED_STEP else PlayerSettings.HI_SPEED_FINE
-                        val stepped = ((settings.hiSpeed + step) * 10).toInt() / 10f
-                        onSettings(settings.copy(hiSpeed = stepped.coerceAtMost(PlayerSettings.HI_SPEED_MAX)))
-                        onReload()
-                    },
-                )
-            }
-            Text(
-                stringResource(R.string.play_ready_hi_speed_hint),
-                fontFamily = GameSerif,
-                color = GameTheme.InkMuted,
-                style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.align(Alignment.End),
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    stringResource(R.string.play_ready_player_side),
-                    fontFamily = GameSerif,
-                    color = GameTheme.InkMuted,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.weight(1f),
-                )
-                ColorOrb(stringResource(PlayColor.Red.labelRes), Color(0xFFFF5FA2), settings.playColor == PlayColor.Red) {
-                    onSettings(settings.copy(playColor = PlayColor.Red)); onReload()
-                }
-                ColorOrb(
-                    stringResource(PlayColor.Random.labelRes),
-                    Color(0xFF9A9A9A),
-                    settings.playColor == PlayColor.Random,
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            // Hero Song Header
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(74.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(GameTheme.NocturneDeep)
+                        .border(2.dp, dv.light.copy(alpha = 0.85f), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    onSettings(settings.copy(playColor = PlayColor.Random)); onReload()
+                    if (cover != null) {
+                        Image(cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    } else {
+                        uiBitmap("mj_none")?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                    }
                 }
-                ColorOrb(stringResource(PlayColor.Blue.labelRes), Color(0xFF53A8FF), settings.playColor == PlayColor.Blue) {
-                    onSettings(settings.copy(playColor = PlayColor.Blue)); onReload()
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        song?.title ?: entry.title,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = GameSerif,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = GameTheme.GoldBright,
+                        maxLines = 1,
+                        modifier = Modifier.basicMarquee(),
+                    )
+                    Text(
+                        song?.artist ?: entry.artist,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = GameSerif),
+                        color = GameTheme.InkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Brush.verticalGradient(listOf(dv.light.copy(alpha = 0.9f), dv.core, dv.deep)))
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                "${dv.shortTag} Lv.${song?.level ?: "?"}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = GameSerif,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp,
+                                ),
+                                color = GameTheme.Gold98,
+                            )
+                        }
+                        song?.bpm?.takeIf { it.isNotBlank() }?.let { bpm ->
+                            GameValuePill(text = "BPM $bpm", accent = GameTheme.InkMuted)
+                        }
+                    }
+                    if (bestScore != null) {
+                        val bestText = buildString {
+                            append(stringResource(R.string.play_ready_best_score, bestScore))
+                            if (bestRank != null) append(" · $bestRank")
+                        }
+                        Text(
+                            bestText,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = GameSerif,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = GameTheme.GoldBright,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
-        }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    stringResource(R.string.play_ready_gauge),
-                    fontFamily = GameSerif,
-                    color = GameTheme.InkMuted,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.weight(1f),
-                )
-                for (rule in GaugeRule.entries) {
-                    ColorOrb(
-                        label = stringResource(rule.labelRes),
- color = if (rule == GaugeRule.Hard) Color(0xFFE2453C) else Color(0xFF53A8FF),
-                        selected = settings.gaugeRule == rule,
+
+            OrnamentDivider()
+
+            if (!settings.dualPlay) {
+                // HI-SPEED Console
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            stringResource(R.string.play_ready_hi_speed),
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFamily = GameSerif,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = GameTheme.GoldBright,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            stringResource(R.string.play_ready_hi_speed_hint),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif),
+                            color = GameTheme.InkMuted,
+                        )
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        onSettings(settings.copy(gaugeRule = rule)); onReload()
+                        HiSpeedButton(
+                            label = "−",
+                            onStep = { coarse ->
+                                val step = if (coarse) PlayerSettings.HI_SPEED_STEP else PlayerSettings.HI_SPEED_FINE
+                                onSettings(settings.copy(hiSpeed = stepHiSpeed(settings.hiSpeed, -step)))
+                                onReload()
+                            },
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                stringResource(
+                                    R.string.play_ready_hi_speed_value,
+                                    String.format(java.util.Locale.ROOT, "%.1f", settings.hiSpeed),
+                                ),
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontFamily = GameSerif,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = GameTheme.Gold98,
+                            )
+                            val speedFrac = hiSpeedFraction(settings.hiSpeed, settings.dualPlay)
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(GameTheme.GlassTrack),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth(speedFrac.coerceAtLeast(0.04f))
+                                        .height(5.dp)
+                                        .background(
+                                            Brush.horizontalGradient(listOf(GameTheme.AmethystLight, GameTheme.GoldBright)),
+                                        ),
+                                )
+                            }
+                        }
+                        HiSpeedButton(
+                            label = "＋",
+                            onStep = { coarse ->
+                                val step = if (coarse) PlayerSettings.HI_SPEED_STEP else PlayerSettings.HI_SPEED_FINE
+                                onSettings(settings.copy(hiSpeed = stepHiSpeed(settings.hiSpeed, step)))
+                                onReload()
+                            },
+                        )
+                    }
+                }
+
+                // Liquid Glass Color Select Orbs
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.play_ready_player_side),
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontFamily = GameSerif,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = GameTheme.GoldBright,
+                        modifier = Modifier.weight(1f),
+                    )
+                    ColorOrb(
+                        label = stringResource(PlayColor.Red.labelRes),
+                        light = GameTheme.LocalPinkLight,
+                        core = GameTheme.LocalPink,
+                        deep = Color(0xFF6B0C3A),
+                        selected = settings.playColor == PlayColor.Red,
+                    ) {
+                        onSettings(settings.copy(playColor = PlayColor.Red)); onReload()
+                    }
+                    ColorOrb(
+                        label = stringResource(PlayColor.Random.labelRes),
+                        light = Color(0xFFDAD5E6),
+                        core = Color(0xFF8B849E),
+                        deep = Color(0xFF3E3A4D),
+                        selected = settings.playColor == PlayColor.Random,
+                    ) {
+                        onSettings(settings.copy(playColor = PlayColor.Random)); onReload()
+                    }
+                    ColorOrb(
+                        label = stringResource(PlayColor.Blue.labelRes),
+                        light = GameTheme.OpponentBlueLight,
+                        core = GameTheme.OpponentBlue,
+                        deep = Color(0xFF07326A),
+                        selected = settings.playColor == PlayColor.Blue,
+                    ) {
+                        onSettings(settings.copy(playColor = PlayColor.Blue)); onReload()
+                    }
+                }
+            }
+
+            // Visual Gauge Rule Cards
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GaugeRule.entries.forEach { rule ->
+                    val selected = settings.gaugeRule == rule
+                    val isHard = rule == GaugeRule.Hard
+                    val accent = if (isHard) GameTheme.DangerRed else GameTheme.OpponentBlueLight
+                    val shape = RoundedCornerShape(10.dp)
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(shape)
+                            .background(if (selected) accent.copy(alpha = 0.24f) else Color(0x88090D1A), shape)
+                            .clickable(role = Role.RadioButton) {
+                                onSettings(settings.copy(gaugeRule = rule)); onReload()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            stringResource(rule.labelRes),
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFamily = GameSerif,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = if (selected) GameTheme.Gold98 else GameTheme.InkMuted,
+                        )
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(Color(0x660B0F1E)),
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth(if (isHard) 0.42f else 0.72f)
+                                    .height(5.dp)
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            if (isHard) listOf(Color(0xFFFF8E8E), GameTheme.DangerRed)
+                                            else listOf(GameTheme.OpponentBlueLight, GameTheme.GoldBright),
+                                        ),
+                                    ),
+                            )
+                        }
                     }
                 }
             }
             Text(
                 stringResource(R.string.play_ready_gauge_hard_hint),
-                fontFamily = GameSerif,
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif),
                 color = GameTheme.InkMuted,
-                style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.align(Alignment.End),
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    stringResource(R.string.settings_autoplay),
-                    fontFamily = GameSerif,
-                    color = GameTheme.InkMuted,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.weight(1f),
-                )
-                androidx.compose.material3.Switch(
-                    checked = settings.autoplay,
-                    onCheckedChange = {
-                        onSettings(settings.copy(autoplay = it))
+
+            // Compact 2-Column Mod Chips (AUTOPLAY & SCREEN SHAKE)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ReadyModChip(
+                    icon = Icons.Rounded.AutoMode,
+                    title = stringResource(R.string.settings_autoplay),
+                    hint = stringResource(R.string.settings_autoplay_hint),
+                    active = settings.autoplay,
+                    accent = GameTheme.AmethystLight,
+                    onClick = {
+                        onSettings(settings.copy(autoplay = !settings.autoplay))
                         onReload()
                     },
-                )
-            }
-            Text(
-                stringResource(R.string.settings_autoplay_hint),
-                fontFamily = GameSerif,
-                color = GameTheme.InkMuted,
-                style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.align(Alignment.End),
-            )
-            // 画面震动 is the arcade's bigbang object effect switch (customize page 4). It is
-            // renderer-only, so it applies at once and needs no reload.
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    stringResource(R.string.play_ready_screen_shake),
-                    fontFamily = GameSerif,
-                    color = GameTheme.InkMuted,
-                    style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.weight(1f),
                 )
-                androidx.compose.material3.Switch(
-                    checked = settings.bigbangShake,
-                    onCheckedChange = { onSettings(settings.copy(bigbangShake = it)) },
+                ReadyModChip(
+                    icon = Icons.Rounded.Vibration,
+                    title = stringResource(R.string.play_ready_screen_shake),
+                    hint = stringResource(R.string.play_ready_screen_shake_hint),
+                    active = settings.bigbangShake,
+                    accent = GameTheme.GoldBright,
+                    onClick = { onSettings(settings.copy(bigbangShake = !settings.bigbangShake)) },
+                    modifier = Modifier.weight(1f),
                 )
             }
-            Text(
-                stringResource(R.string.play_ready_screen_shake_hint),
-                fontFamily = GameSerif,
-                color = GameTheme.InkMuted,
-                style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.align(Alignment.End),
-            )
-        Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
-            GameSkinButton(
-                label = stringResource(R.string.play_ready_start),
-                onClick = onPlay,
-                base = uiBitmap("main_decide_bt_base"),
-            )
+
+            // Bottom Action Row: Back (Sapphire) + Start (Amethyst DECIDE skin)
+            Row(
+                Modifier.fillMaxWidth().padding(top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (closeBtnArt != null) {
+                    Box(
+                        Modifier
+                            .width(110.dp)
+                            .height(50.dp)
+                            .clickable(onClick = onBack),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Image(closeBtnArt, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                        Text(
+                            stringResource(R.string.common_back),
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFamily = GameSerif,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = GameTheme.Gold98,
+                        )
+                    }
+                } else {
+                    GameGlassButton(
+                        label = stringResource(R.string.common_back),
+                        tone = GlassTone.Sapphire,
+                        onClick = onBack,
+                        height = 48.dp,
+                        modifier = Modifier.width(108.dp),
+                    )
+                }
+                GameSkinButton(
+                    label = stringResource(R.string.play_ready_start),
+                    onClick = onPlay,
+                    base = decideBtnArt,
+                    modifier = Modifier.weight(1f).height(56.dp),
+                )
+            }
+
+            // Skip READY toggle pill
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Switch) {
+                        onSettings(settings.copy(skipReadyPanel = !settings.skipReadyPanel))
+                    }
+                    .padding(top = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            ) {
+                GameToggleSwitch(
+                    checked = settings.skipReadyPanel,
+                    onCheckedChange = { onSettings(settings.copy(skipReadyPanel = it)) },
+                )
+                Text(
+                    stringResource(R.string.play_ready_start_directly),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = GameSerif),
+                    color = GameTheme.InkMuted,
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun ReadyModChip(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    hint: String,
+    active: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(10.dp)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(if (active) accent.copy(alpha = 0.24f) else Color(0x88090D1A), shape)
+            .clickable(role = Role.Switch, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
         Row(
-            Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            androidx.compose.material3.Checkbox(
-                checked = settings.skipReadyPanel,
-                onCheckedChange = { onSettings(settings.copy(skipReadyPanel = it)) },
+            Box(
+                Modifier
+                    .size(6.dp)
+                    .background(if (active) accent else GameTheme.InkMuted.copy(alpha = 0.45f), CircleShape),
+            )
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (active) accent else GameTheme.InkMuted,
+                modifier = Modifier.size(15.dp),
             )
             Text(
-                stringResource(R.string.play_ready_start_directly),
-                style = MaterialTheme.typography.bodySmall,
-                color = GameTheme.InkMuted,
+                title,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = GameSerif,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                ),
+                color = if (active) GameTheme.Gold98 else GameTheme.InkLight,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
+        Text(
+            hint,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = GameSerif,
+                fontSize = 10.sp,
+                lineHeight = 12.sp,
+            ),
+            color = GameTheme.InkMuted,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -1183,60 +1711,56 @@ private fun ReadyPanel(
 private fun HiSpeedButton(label: String, onStep: (coarse: Boolean) -> Unit) {
     Box(
         modifier = Modifier
-            .goldFrame(8.dp)
+            .size(width = 48.dp, height = 42.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0x991A223D))
             .combinedClickable(
                 onClick = { onStep(false) },
                 onLongClick = { onStep(true) },
-            )
-            .padding(horizontal = 14.dp, vertical = 6.dp),
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             label,
-            fontFamily = GameSerif,
+            style = MaterialTheme.typography.titleLarge.copy(
+                fontFamily = GameSerif,
+                fontWeight = FontWeight.Bold,
+            ),
             color = GameTheme.GoldBright,
-            style = MaterialTheme.typography.titleMedium,
         )
     }
 }
 
-/** Small round colour-select button in the spirit of the arcade's orb radio buttons. */
+/** Small round Liquid Glass colour-select orb in the spirit of the arcade's radio jewels. */
 @Composable
-private fun ColorOrb(label: String, color: Color, selected: Boolean, onClick: () -> Unit) {
+private fun ColorOrb(
+    label: String,
+    light: Color,
+    core: Color,
+    deep: Color,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = 8.dp),
+        modifier = Modifier
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Box(
-            Modifier
-                .width(34.dp)
-                .height(34.dp)
-                .background(
-                    brush = androidx.compose.ui.graphics.Brush.radialGradient(
-                        listOf(color.copy(alpha = 1f), color.copy(alpha = 0.55f)),
-                    ),
-                    shape = androidx.compose.foundation.shape.CircleShape,
-                )
-                .then(
-                    if (selected) {
-                        Modifier.border(
-                            2.dp,
-                            GameTheme.GoldBright,
-                            androidx.compose.foundation.shape.CircleShape,
-                        )
-                    } else {
-                        Modifier.border(
-                            1.dp,
- Color(0x66FFFFFF),
-                            androidx.compose.foundation.shape.CircleShape,
-                        )
-                    }
-                ),
+        LiquidGlassOrb(
+            colorLight = light,
+            colorCore = core,
+            colorDeep = deep,
+            selected = selected,
+            size = 34.dp,
         )
         Text(
             label,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = GameSerif,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            ),
             color = if (selected) GameTheme.GoldBright else GameTheme.InkMuted,
         )
     }

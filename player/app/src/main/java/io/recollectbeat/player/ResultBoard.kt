@@ -1,5 +1,6 @@
 package io.recollectbeat.player
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -8,14 +9,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -24,8 +24,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -34,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 
 /**result, music_main and result_score_00 place children by their centre
  * in cabinet pixels. Keep this aspect ratio on short displays as well. */
@@ -67,7 +72,6 @@ internal fun ResultBoard(
     onSettings: (PlayerSettings) -> Unit,
 ) {
     val context = LocalContext.current
-    val languageTag = LocalAppLocale.current
     val timing = timingState.value
     var applied by remember(state.resultStartNs) { mutableStateOf(false) }
     var dismissed by remember(state.resultStartNs) { mutableStateOf(false) }
@@ -90,8 +94,52 @@ internal fun ResultBoard(
     }
     val local = remember(state) { ResultValues.local(state) }
     val button = uiBitmap("main_decide_bt_base", "result")
-    BoxWithConstraints(Modifier.fillMaxSize().background(GameTheme.PanelDarkSolid), contentAlignment = Alignment.Center) {
+    val backButton = uiBitmap("select_close_bt", "result") ?: button
+    val bgArt = uiBitmap("bg_select")
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(GameTheme.NocturneDeep),
+        contentAlignment = Alignment.Center,
+    ) {
         val unit = minOf(maxWidth / 768, maxHeight / 1360)
+        val boardH = unit * 1360
+        val slackV = (maxHeight - boardH).coerceAtLeast(0.dp)
+        // Full-bleed backdrop spanning edge-to-edge on tall full-screen phones (eliminating dark
+        // top/bottom letterbox bars) while keeping the 768x1360 interactive layout pixel-exact.
+        if (bgArt != null) {
+            Image(
+                bgArt,
+                null,
+                Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                alpha = 0.86f,
+            )
+        }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color(0xCC0B0F1E),
+                        0.16f to Color(0x4D0D1224),
+                        0.50f to Color(0x140E1428),
+                        0.84f to Color(0x520D1224),
+                        1.0f to Color(0xD40B0F1E),
+                    ),
+                ),
+        )
+        // Delicate Champagne Gold architectural framing rails when vertical slack exists.
+        if (slackV > 16.dp) {
+            ResultFramingTrim(
+                slack = slackV * 0.5f,
+                modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
+                bottom = false,
+            )
+            ResultFramingTrim(
+                slack = slackV * 0.5f,
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                bottom = true,
+            )
+        }
         val layout = MenuMovies.resultLayouts["result"]
         val music = MenuMovies.resultLayouts["music_main"]
         val pose by rememberPanelFrame(layout, state.resultStartNs)
@@ -107,8 +155,7 @@ internal fun ResultBoard(
             RbPlayer.nativePlay()
         }
         val buttons = rememberResultButtons(layout, pose, back, retry)
-        Box(Modifier.size(unit * 768, unit * 1360).then(buttons)) {
-            uiBitmap("bg_select")?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        Box(Modifier.size(unit * 768, boardH).then(buttons)) {
             BoardText(stringResource(R.string.result_title), unit * 28, GameTheme.GoldBright, frame(unit, 116, 35, 162, 46))
             if (state.autoplay) {
                 BoardText(
@@ -156,7 +203,7 @@ internal fun ResultBoard(
                     GameSkinButton(stringResource(R.string.common_retry), retry, Modifier.fillMaxSize(), base = button)
                 }
                 Box(frame(unit, 616, 221, 224, 78)) {
-                    GameSkinButton(stringResource(R.string.common_back), back, Modifier.fillMaxSize(), base = button)
+                    GameSkinButton(stringResource(R.string.common_back), back, Modifier.fillMaxSize(), base = backButton)
                 }
             }
             ResultPlacement(layout, pose, "score_you_00", unit, 198, 717, 376, 636) {
@@ -189,57 +236,35 @@ internal fun ResultBoard(
     val dialogTarget = pendingTarget
     if (dialogTarget != null) {
         val currentOffset = settings.audioOffsetMs
-        AlertDialog(
+        GameModalDialog(
             onDismissRequest = { pendingTarget = null },
-            title = {
-                ProvideLocalized(languageTag) {
-                    Text(
-                        stringResource(R.string.result_timing_apply_title),
-                        fontFamily = GameSerif,
-                        color = GameTheme.GoldBright,
-                    )
-                }
+            title = stringResource(R.string.result_timing_apply_title),
+            actions = {
+                GameGlassButton(
+                    label = stringResource(R.string.common_cancel),
+                    tone = GlassTone.Sapphire,
+                    height = 38.dp,
+                    onClick = { pendingTarget = null },
+                )
+                GameGlassButton(
+                    label = stringResource(R.string.result_timing_apply),
+                    tone = GlassTone.Amethyst,
+                    height = 38.dp,
+                    onClick = {
+                        pendingTarget = null
+                        applied = true
+                        dismissed = false
+                        onSettings(settings.copy(audioOffsetMs = dialogTarget))
+                    },
+                )
             },
-            text = {
-                ProvideLocalized(languageTag) {
-                    Text(
-                        stringResource(R.string.result_timing_apply_body, currentOffset, dialogTarget),
-                        fontFamily = GameSerif,
-                        color = GameTheme.InkLight,
-                    )
-                }
-            },
-            confirmButton = {
-                ProvideLocalized(languageTag) {
-                    TextButton(
-                        onClick = {
-                            pendingTarget = null
-                            applied = true
-                            dismissed = false
-                            onSettings(settings.copy(audioOffsetMs = dialogTarget))
-                        },
-                    ) {
-                        Text(
-                            stringResource(R.string.result_timing_apply),
-                            color = GameTheme.GoldBright,
-                            fontFamily = GameSerif,
-                        )
-                    }
-                }
-            },
-            dismissButton = {
-                ProvideLocalized(languageTag) {
-                    TextButton(onClick = { pendingTarget = null }) {
-                        Text(
-                            stringResource(R.string.common_cancel),
-                            color = GameTheme.Gold,
-                            fontFamily = GameSerif,
-                        )
-                    }
-                }
-            },
-            containerColor = GameTheme.PanelDarkSolid,
-        )
+        ) {
+            Text(
+                stringResource(R.string.result_timing_apply_body, currentOffset, dialogTarget),
+                fontFamily = GameSerif,
+                color = GameTheme.InkLight,
+            )
+        }
     }
 }
 
@@ -471,5 +496,55 @@ private fun ScoreBoard(
             if (recordArt) ResultMovieSurface(ResultSlot.Record, Modifier.fillMaxSize(), "NEW RECORD")
             else RecordBadge(startNs, Modifier.fillMaxSize())
         }
+    }
+}
+
+/**
+ * Delicate Champagne Gold architectural rail placed in the vertical slack outside the 768x1360
+ * result board on tall full-screen phones, echoing the built-in stage frame's finial motif.
+ */
+@Composable
+private fun ResultFramingTrim(slack: Dp, modifier: Modifier, bottom: Boolean) {
+    val railColor = GameTheme.Gold.copy(alpha = 0.45f)
+    val finialColor = GameTheme.GoldBright
+    val haloColor = GameTheme.Gold.copy(alpha = 0.22f)
+    Canvas(modifier.height(slack)) {
+        val h = size.height
+        val w = size.width
+        val insetY = 8.dp.toPx().coerceAtMost(h * 0.45f)
+        val railY = if (bottom) insetY else h - insetY
+        val inset = w * 0.08f
+        val cx = w * 0.5f
+        val gap = 12.dp.toPx()
+        val stroke = 1.dp.toPx()
+        val sideEnd = (cx - gap).coerceAtLeast(inset)
+        val rightStart = (cx + gap).coerceAtMost(w - inset)
+
+        if (sideEnd > inset) {
+            drawLine(
+                color = railColor,
+                start = Offset(inset, railY),
+                end = Offset(sideEnd, railY),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
+            drawLine(
+                color = railColor,
+                start = Offset(rightStart, railY),
+                end = Offset(w - inset, railY),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
+        }
+        val r = 4.dp.toPx()
+        drawCircle(color = haloColor, radius = r * 2.1f, center = Offset(cx, railY))
+        val diamond = Path().apply {
+            moveTo(cx, railY - r)
+            lineTo(cx + r, railY)
+            lineTo(cx, railY + r)
+            lineTo(cx - r, railY)
+            close()
+        }
+        drawPath(diamond, color = finialColor, style = Fill)
     }
 }

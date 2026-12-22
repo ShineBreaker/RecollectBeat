@@ -12,7 +12,7 @@ private const val TAG = "RecollectBeat"
 
 /** The existing player_side preference stores a colour choice (1 red, 0 blue, 3 random).
  *  Keep those values stable across upgrades. Resolve to the arcade chart half at song load. */
-enum class PlayColor(val savedValue: Int, @StringRes val labelRes: Int) {
+enum class PlayColor(val savedValue: Int, @get:StringRes val labelRes: Int) {
     Red(1, R.string.play_color_red),
     Blue(0, R.string.play_color_blue),
     Random(3, R.string.play_color_random);
@@ -29,7 +29,7 @@ enum class PlayColor(val savedValue: Int, @StringRes val labelRes: Int) {
 }
 
 /** 普通模式量表规则。与原版一致：0 是 CLEAR GAUGE，HARD 是 HP/DANGER；与难度无关。 */
-enum class GaugeRule(val savedValue: Int, @StringRes val labelRes: Int, val nativeName: String) {
+enum class GaugeRule(val savedValue: Int, @get:StringRes val labelRes: Int, val nativeName: String) {
     Standard(0, R.string.gauge_standard, "standard"),
     Hard(1, R.string.gauge_hard, "hard");
 

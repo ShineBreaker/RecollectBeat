@@ -6,8 +6,8 @@ import androidx.annotation.StringRes
 
 /** A user-visible message that is resolved with the current localized Context at display time. */
 sealed interface UiText {
-    data class Res(@StringRes val id: Int, val args: List<Any> = emptyList()) : UiText
-    data class Plural(@PluralsRes val id: Int, val count: Int, val args: List<Any> = emptyList()) : UiText
+    data class Res(@get:StringRes val id: Int, val args: List<Any> = emptyList()) : UiText
+    data class Plural(@get:PluralsRes val id: Int, val count: Int, val args: List<Any> = emptyList()) : UiText
     data class Raw(val text: String) : UiText
 }
 

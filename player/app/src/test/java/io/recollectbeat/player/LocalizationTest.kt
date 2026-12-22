@@ -177,12 +177,15 @@ class LocalizationTest {
                 listOf("main_change_bt_00", "main_change_bt_00_en"),
             )
             assertEquals(listOf("main_change_bt_00_en", "main_change_bt_00"), candidates)
+            val uiJpgFile = File(skin, "ui/main_change_bt_00_en.jpg")
+            val uiJpegFile = File(skin, "ui/main_change_bt_00_en.jpeg")
+            val uiWebpFile = File(skin, "ui/main_change_bt_00_en.webp")
             assertEquals(
-                listOf(archiveFile, uiFile),
+                listOf(archiveFile, uiFile, uiJpgFile, uiJpegFile, uiWebpFile),
                 uiBitmapSkinFiles(skin, "main_change_bt_00_en", "music"),
             )
             assertEquals(
-                listOf(uiFile),
+                listOf(uiFile, uiJpgFile, uiJpegFile, uiWebpFile),
                 uiBitmapSkinFiles(skin, "main_change_bt_00_en", null),
             )
 

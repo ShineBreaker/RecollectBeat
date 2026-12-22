@@ -1,5 +1,5 @@
 //! Built-in lettering shares one atlas. Each cutout is independently replaceable.
-use super::primitives::push_sprite_rotated;
+use super::primitives::{push_bound_sprite_rotated, push_sprite_rotated};
 use super::skin::HotRole;
 use super::{Instance, Skin, Sprite};
 
@@ -35,23 +35,38 @@ impl Glyph {
         if alpha == 0 || scale.contains(&0.0) {
             return;
         }
-        let external = skin.and_then(|sk| Some((sk.hot(self.role)?, sk.atlas_w, sk.atlas_h)));
-        let [w, h] = SHEET_SIZE;
-        let (sprite, w, h) = external.unwrap_or((&self.cell, w, h));
-        push_sprite_rotated(
-            out,
-            center[0],
-            center[1],
-            self.cell.w as f32 * scale[0],
-            self.cell.h as f32 * scale[1],
-            sprite,
-            w,
-            h,
-            [1.0, 1.0, 1.0, f32::from(alpha) / 255.0],
-            super::ColorSpace::Linear,
-            0.0,
-            add,
-        );
+        let external = skin.and_then(|sk| sk.hot_bound(self.role));
+        let color = [1.0, 1.0, 1.0, f32::from(alpha) / 255.0];
+        if let Some(bound) = external {
+            push_bound_sprite_rotated(
+                out,
+                center[0],
+                center[1],
+                self.cell.w as f32 * scale[0],
+                self.cell.h as f32 * scale[1],
+                bound,
+                color,
+                super::ColorSpace::Linear,
+                0.0,
+                add,
+            );
+        } else {
+            let [w, h] = SHEET_SIZE;
+            push_sprite_rotated(
+                out,
+                center[0],
+                center[1],
+                self.cell.w as f32 * scale[0],
+                self.cell.h as f32 * scale[1],
+                &self.cell,
+                w,
+                h,
+                color,
+                super::ColorSpace::Linear,
+                0.0,
+                add,
+            );
+        }
         let Some(quad) = out.last_mut() else {
             return;
         };

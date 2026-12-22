@@ -32,10 +32,18 @@ object RbPlayer {
     external fun nativeSkipResultEntrance()
 
     /**
-     * Installs the note/judgement skin from raw PNG + manifest JSON bytes (the renderer decodes
-     * nothing itself). Returns `{"ok":true,"width":...,"height":...}` or `{"ok":false,"error"}`.
+     * Installs the bundled built-in skin atlas (`assets/skin/`) as the permanent fallback base.
+     */
+    external fun nativeSetBuiltinSkin(atlasPng: ByteArray, manifestJson: String): String?
+
+    /**
+     * Installs the note/judgement skin override from raw PNG + manifest JSON bytes.
+     * Returns `{"ok":true,"width":...,"height":...}` or `{"ok":false,"error"}`.
      */
     external fun nativeSetSkin(atlasPng: ByteArray, manifestJson: String): String?
+
+    /** Clears any imported skin override so the built-in skin is active directly. */
+    external fun nativeClearImportedSkin()
     external fun nativeLoadAnimations(directory: String): String?
 
     /**

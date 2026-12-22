@@ -1,7 +1,7 @@
 //! Built-in art for the two slide hit pools (, / ).
-use super::primitives::push_sprite_rotated;
+use super::primitives::push_bound_sprite_rotated;
 use super::skin::HotRole;
-use super::{Instance, Skin, Sprite};
+use super::{BoundSprite, Instance, Skin};
 use rbviewer_core::scene::SceneImpact;
 
 pub(super) fn draw(
@@ -12,11 +12,11 @@ pub(super) fn draw(
     srgb: super::ColorSpace,
 ) -> bool {
     let alternate = style == crate::HitStyle::Alternate;
-    let flash = sk.hot(HotRole::SlideBurstFlash);
-    let column = sk.hot(HotRole::SlideBurstColumn);
-    let orbit = sk.hot(HotRole::SlideBurstOrbit);
-    let streaks = sk.hot(HotRole::SlideBurstStreaks);
-    let embers = sk.hot(HotRole::SlideBurstEmbers);
+    let flash = sk.hot_bound(HotRole::SlideBurstFlash);
+    let column = sk.hot_bound(HotRole::SlideBurstColumn);
+    let orbit = sk.hot_bound(HotRole::SlideBurstOrbit);
+    let streaks = sk.hot_bound(HotRole::SlideBurstStreaks);
+    let embers = sk.hot_bound(HotRole::SlideBurstEmbers);
     if flash.is_none()
         && column.is_none()
         && orbit.is_none()
@@ -31,16 +31,14 @@ pub(super) fn draw(
     let t = age as f32;
     let rise = (t / 8.0).min(1.0);
     let fade = ((59.0 - t) / 51.0).min(1.0);
-    let draw = |out: &mut Vec<Instance>, sprite: &Sprite, x, y, w, h, opacity, angle: f32| {
-        push_sprite_rotated(
+    let draw = |out: &mut Vec<Instance>, bound: &BoundSprite, x, y, w, h, opacity, angle: f32| {
+        push_bound_sprite_rotated(
             out,
             hit.x as f32 + x,
             hit.y as f32 + y,
             w,
             h,
-            sprite,
-            sk.atlas_w,
-            sk.atlas_h,
+            bound,
             [1.0, 1.0, 1.0, opacity],
             srgb,
             -angle.to_radians(),

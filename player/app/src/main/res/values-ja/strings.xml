@@ -106,7 +106,7 @@
     <string name="settings_note_size_max">+1最大</string>
     <string name="settings_judge_text_size_value">判定文字サイズ%1$d%%</string>
     <string name="settings_judge_text_pos_value">判定文字位置%1$d%%</string>
-    <string name="settings_judge_text_pos_hint">0%で判定ライン、100%で判定リング</string>
+    <string name="settings_judge_text_pos_hint" formatted="false">0%で判定ライン、100%で判定リング</string>
     <string name="settings_judge_area_value">判定エリア%1$d%%</string>
     <string name="settings_judge_area_hint">タッチ範囲を拡大縮小（判定タイミング不変）</string>
     <string name="settings_just_collection_marker">JUST未満マーカー</string>
@@ -115,8 +115,8 @@
     <string name="settings_style_number">スタイル%1$d</string>
     <string name="settings_stage_background_empty_hint">背景付きスキン導入後に選択可能</string>
     <string name="settings_stage_frame">ステージフレーム</string>
-    <string name="settings_frame_none">なし</string>
-    <string name="settings_stage_frame_empty_hint">外枠付きスキン導入後に選択可能</string>
+    <string name="settings_frame_none">デフォルト枠</string>
+    <string name="settings_stage_frame_empty_hint">内蔵フルスクリーン枠を使用中。外枠付きスキン導入で追加選択可能</string>
     <string name="settings_multi_fx">同時押しエフェクト</string>
     <string name="settings_multi_fx_standard">スタンダード</string>
     <string name="settings_multi_fx_classic">クラシック</string>
@@ -255,4 +255,33 @@
     <string name="result_timing_current">現在のオフセット%1$d ms</string>
     <string name="result_timing_summary_only">このプレイの提案はありません</string>
     <string name="result_timing_dismissed">キャリブレーション提案を無視しました</string>
+
+    <!-- Customize Studio & redesigned UI -->
+    <string name="settings_tab_gameplay">プレー</string>
+    <string name="settings_section_mode">モードとルール</string>
+    <string name="settings_section_speed">ハイスピード</string>
+    <string name="settings_section_notes">ノーツと判定文字</string>
+    <string name="settings_section_effects">エフェクトとガイド</string>
+    <string name="settings_section_stage">ステージと言語</string>
+    <string name="settings_section_mixer">サウンドミキサー</string>
+    <string name="settings_section_hit_pad">ショット音パッド</string>
+    <string name="settings_hit_pad_hint">タップで試聴して選択</string>
+    <string name="settings_section_hitbox">判定エリア</string>
+    <string name="settings_preview_title">ライブプレビュー</string>
+    <string name="settings_preview_toggle">プレビュー切替</string>
+    <string name="settings_offset_early_label">早い</string>
+    <string name="settings_offset_late_label">遅い</string>
+    <string name="settings_offset_sync_label">ビート同期</string>
+    <string name="settings_inventory_songs">楽曲</string>
+    <string name="settings_inventory_skin">スキン</string>
+    <string name="settings_inventory_sfx">効果音</string>
+    <string name="settings_section_import_actions">アセット読込</string>
+    <string name="settings_section_library_rules">フォルダと整理</string>
+    <string name="settings_audio_offset_decrease_10">10 ms減らす</string>
+    <string name="settings_audio_offset_increase_10">10 ms増やす</string>
+    <string name="select_empty_library_action">楽曲パックを読込</string>
+    <string name="select_song_count">全%1$d曲</string>
+    <string name="select_filter_preset_all">すべて</string>
+    <string name="play_ready_best_score">ベスト%1$d</string>
+    <string name="play_loading_chart">譜面を読込中…</string>
 </resources>

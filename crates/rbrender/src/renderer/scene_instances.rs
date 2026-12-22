@@ -10,7 +10,7 @@ use rustc_hash::FxHashMap;
 use super::note_animation::NoteClips;
 use super::notes::{push_chain_links, push_douji_rings, push_note};
 use super::primitives::{
-    push_rect, push_rotated_rect, push_rotated_rect_trig, push_sprite_rotated,
+    push_bound_sprite_rotated, push_rect, push_rotated_rect, push_rotated_rect_trig,
 };
 use super::skin::HotRole;
 use super::{ColorSpace, Instance, Skin, VisualStyle};
@@ -167,7 +167,15 @@ impl SceneInstanceBuilder {
         for caption in &scene.captions {
             clips.caption(out, scene, caption, style.caption_layout, skin);
         }
-        clips.stage_overlays(out, scene, style.frame_style, skin, surface_srgb)
+        clips.stage_overlays(
+            out,
+            scene,
+            style.frame_style,
+            skin,
+            style.half_red,
+            style.show_opponent,
+            surface_srgb,
+        )
     }
 }
 
@@ -314,18 +322,16 @@ fn push_lane_guides(
             continue;
         }
         let texture = |out: &mut Vec<Instance>, role, y, w, h, opacity| {
-            let Some((sk, sprite)) = skin.and_then(|sk| Some((sk, sk.hot(role)?))) else {
+            let Some(bound) = skin.and_then(|sk| sk.hot_bound(role)) else {
                 return false;
             };
-            push_sprite_rotated(
+            push_bound_sprite_rotated(
                 out,
                 x,
                 y,
                 w,
                 h,
-                sprite,
-                sk.atlas_w,
-                sk.atlas_h,
+                bound,
                 [1.0, 1.0, 1.0, opacity],
                 surface_srgb,
                 angle,

@@ -50,14 +50,21 @@
 
 ### 2.2 皮肤包（ZIP）
 
-接受的条目（与移动端 `importSkinZip` 一致）：
+接受的条目（与移动端 `importSkinZip` / `skinRelativePath` 一致）：
 
-- `atlas.png`、`atlas.json`、`assets-manifest.json`
-- `ui/<name>.png`（界面贴图平铺命名空间；可覆盖内置界面贴图，也包含多语言变体名如
-  `main_change_bt_00_en.png`、`main_change_bt_01_ja.png`。语言为 `en` / `ja` 时先按变体名走
-  「皮肤覆盖 → 内置素材」查找，未命中再用基础名（zh-CN 基础名）重复同一查找顺序，详见
-  [i18n.md](i18n.md) §4）
+- `atlas.png`、`atlas.json`、`assets-manifest.json`（只取根级游玩区图集；若 ZIP 仅更新
+  `atlas.png` 或 `atlas.json` 其中之一，会自动清理旧的未配对另一半，防止尺寸与坐标错位）
+- `ui/<name>.{png,jpg,jpeg,webp}`（界面贴图平铺命名空间；解析时优先判定 `parent == "ui"`，
+  因此包内的 `ui/atlas.png` 不会覆盖根级 `atlas.png`。可覆盖内置界面贴图，支持 JPG/WebP 背景图，
+  也包含多语言变体名如 `main_change_bt_00_en.png`、`main_change_bt_01_ja.png`。语言为 `en` / `ja`
+  时先按变体名走「皮肤覆盖 → 内置素材」查找，未命中再用基础名（zh-CN 基础名）重复同一查找顺序，
+  详见 [i18n.md](i18n.md) §4）
 - `anim/<name>.anim.json` 与 `anim/textures/<name>/*.png`（外部动画，见 `docs/anim-format.md`）
+
+PNG 解码与容错：Android 端 `decode_png_rgba` 会自动把 RGB、索引色板（含 tRNS）、灰度透明和
+16-bit PNG 扩展为 RGBA8，不再因非 RGBA8 整张拒收；`atlas.json` 在进入渲染器前会做尺寸与精灵越界
+校验（`validate_skin_manifest`），校验失败时拒绝替换且保留当前皮肤；`load_animations` 按归档与
+剪辑逐项容错，单个损坏动画不会中断其余动画加载，问题记录在 `warnings`。
 
 ### 2.3 音效包（ZIP）
 
@@ -68,11 +75,15 @@
 两端一致，每一级缺失落下一级：
 
 1. 玩家导入的素材（设备私有目录 / 浏览器 IndexedDB）；
-2. 仓库内置自绘素材；
-3. 程序化几何兜底（纯色块/圆环等），不整片失败。
+2. 仓库内置自绘素材（`assets/skin/atlas.{png,json}` 作为双图集渲染的常驻底层兜底，
+   导入皮肤缺失的角色逐角色回退到内置图集而非跳回几何兜底）；
+3. 程序化几何兜底（纯色块/圆环等），仅在内置图集自身不可用时才触发，不整片失败。
 
 游玩区图集统一用 `atlas.json` 的角色名寻址（`tap_local`、`long_body_local`、`hud_digits`
-等），导入图集与自绘图集共享同一契约。
+等），导入图集与自绘图集共享同一契约。Android 端渲染器启动时先装入内置图集（`fallback_atlas`），
+再尝试装入导入图集（`atlas`）；若导入图集缺失了某些角色，着色器通过 `FALLBACK_ATLAS` 标志逐精灵
+采样内置图集。预览页 `PlayfieldSkinCache` 采用同一双层 `PlayfieldSkinBundle` 语义。
+（注：当导入图集已声明组合副环 `SubRing*` 而未拆分 `LineTop*` 时，不会再叠加内置拆分环以免重影。）
 
 ## 4. 本地开发数据根（可选，只写本机）
 
@@ -97,8 +108,10 @@
 | 缺失项 | 降级行为 |
 |---|---|
 | 未导入任何曲包 | 只有合成测试谱面与单文件打开（网页）；Android 曲库为空列表 |
-| 未导入皮肤 | 仓库自绘图集/界面 SVG |
-| 皮肤角色缺失 | 程序化几何对象 |
+| 未导入皮肤 | 仓库自绘图集（`assets/skin/`）/ 界面 SVG |
+| 导入皮肤缺失部分角色 | 逐角色回退至内置自绘图集（`fallback_atlas`），不掉回简陋几何体 |
+| 导入皮肤清单校验失败/损坏 | 拒绝导入图集，继续保留当前内置主题；动画逐项跳过并上报 `warnings` |
+| 皮肤角色在导入与内置图集中均缺失 | 程序化几何对象 |
 | 未导入音效包 | 内置合成音效（游戏内）/ Kenney 界面音效 |
 | 字体子集未覆盖字符 | 系统字体回落（Android）；替换字体子集需重跑 `subset-font.py` |
 

@@ -95,7 +95,7 @@ data class Library(val folders: List<SongFolder>, val rootSongs: List<SongEntry>
 }
 
 /** What a package is filed by when it is imported or the library is organized. */
-enum class ClassifyKey(@StringRes val labelRes: Int) {
+enum class ClassifyKey(@get:StringRes val labelRes: Int) {
     Tags(R.string.import_classify_tags),
     Artist(R.string.import_classify_artist),
     None(R.string.import_classify_none),
@@ -643,14 +643,21 @@ fun importZip(
     target = target,
 )
 
+private val UI_IMAGE_EXTS = setOf("png", "jpg", "jpeg", "webp")
+
 /**
  * Maps an archive/lookup name to a path under the skin root, or null when the entry is not part
  * of a skin (the release pack has an extra wrapper directory, so only the tail decides).
- * Accepted: `atlas.png`, `atlas.json`, `assets-manifest.json`, `ui/<name>.png`.
+ * Accepted: `atlas.png`, `atlas.json`, `assets-manifest.json`, `ui/<name>.{png,jpg,jpeg,webp}`,
+ * and `anim/<name>.anim.json` + `anim/textures/<archive>/<name>.png`.
+ *
+ * `parent == "ui"` is checked BEFORE top-level `atlas.png` so a zip containing `ui/atlas.png`
+ * never overwrites the root playfield atlas.
  */
-private fun skinRelativePath(name: String): String? {
-    if (name.contains('\\') || name.startsWith('/')) return null
-    val parts = name.split('/').filter { it.isNotEmpty() }
+internal fun skinRelativePath(name: String): String? {
+    val normalized = name.replace('\\', '/')
+    if (normalized.startsWith('/')) return null
+    val parts = normalized.split('/').filter { it.isNotEmpty() }
     if (parts.isEmpty() || parts.any { it == ".." || it == "." }) return null
     val file = parts.last()
     val parent = parts.getOrNull(parts.size - 2)
@@ -658,15 +665,18 @@ private fun skinRelativePath(name: String): String? {
     if (anim >= 0) {
         val tail = parts.drop(anim)
         val accepted = when (tail.size) {
-            2 -> file.endsWith(".anim.json")
-            4 -> tail[1] == "textures" && file.endsWith(".png")
+            2 -> file.endsWith(".anim.json", ignoreCase = true)
+            4 -> tail[1] == "textures" && file.endsWith(".png", ignoreCase = true)
             else -> false
         }
         return if (accepted) tail.joinToString("/") else null
     }
-    return when {
-        file == "atlas.png" || file == "atlas.json" || file == "assets-manifest.json" -> file
-        parent == "ui" && file.endsWith(".png") -> "ui/$file"
+    if (parent == "ui") {
+        val ext = file.substringAfterLast('.', "").lowercase()
+        return if (ext in UI_IMAGE_EXTS) "ui/$file" else null
+    }
+    return when (file) {
+        "atlas.png", "atlas.json", "assets-manifest.json" -> file
         else -> null
     }
 }
@@ -674,12 +684,17 @@ private fun skinRelativePath(name: String): String? {
 /** Result of a skin import: how many files landed, plus per-entry problems. */
 data class SkinImport(val files: Int, val errors: List<UiText>)
 
-/** Imports a skin zip into [dest]; unknown entries are ignored so a stray file cannot break it. */
-fun importSkinZip(context: Context, uri: Uri, dest: File): SkinImport {
+/**
+ * Imports a skin zip stream into [dest]; unknown entries are ignored so a stray file cannot
+ * break it. If the archive updates only one half of the `atlas.png`/`atlas.json` pair, the
+ * stale unmatched partner from a previous skin is deleted so mismatched pairs cannot linger.
+ */
+internal fun importSkinZipStream(open: () -> java.io.InputStream?, dest: File): SkinImport {
     var files = 0
     val errors = mutableListOf<UiText>()
+    val written = HashSet<String>()
     val copyError = runCatching {
-        context.contentResolver.openInputStream(uri)?.use { input ->
+        open()?.use { input ->
             ZipInputStream(input).use { zip ->
                 while (true) {
                     val entry = zip.nextEntry ?: break
@@ -693,6 +708,7 @@ fun importSkinZip(context: Context, uri: Uri, dest: File): SkinImport {
                     val failure = copyVerified(out, entry.size) { output -> zip.copyTo(output) }
                     if (failure == null) {
                         files += 1
+                        written += relative
                     } else {
                         errors += UiText.Res(
                             R.string.library_error_file_entry,
@@ -710,8 +726,19 @@ fun importSkinZip(context: Context, uri: Uri, dest: File): SkinImport {
             listOf(UiText.Raw(copyError.message ?: copyError.javaClass.simpleName)),
         )
     }
+    val wrotePng = "atlas.png" in written
+    val wroteJson = "atlas.json" in written
+    if (wrotePng && !wroteJson) {
+        File(dest, "atlas.json").delete()
+    } else if (wroteJson && !wrotePng) {
+        File(dest, "atlas.png").delete()
+    }
     return SkinImport(files, errors)
 }
+
+/** Imports a skin zip into [dest]; unknown entries are ignored so a stray file cannot break it. */
+fun importSkinZip(context: Context, uri: Uri, dest: File): SkinImport =
+    importSkinZipStream(open = { context.contentResolver.openInputStream(uri) }, dest = dest)
 
 /**
  * Sound pack import: extracts the `hit/` and `ui/` trees into `files/sfx/` (docs/assets.md).

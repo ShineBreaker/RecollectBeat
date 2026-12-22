@@ -1,7 +1,7 @@
 //! Built-in ordinary-stage READY lettering.
-use super::primitives::{push_rect, push_sprite_rotated};
-use super::skin::resolve_role_or;
-use super::{ColorSpace, Instance, Skin, Sprite};
+use super::primitives::{push_bound_sprite_rotated, push_rect, push_sprite_rotated};
+use super::skin::resolve_role_or_bound;
+use super::{BoundSprite, ColorSpace, Instance, Skin, Sprite};
 use rbviewer_core::layout::{PLAY_H, PLAY_W};
 use rustc_hash::FxHashMap;
 
@@ -22,28 +22,58 @@ const fn cell(x: u32, y: u32, w: u32, h: u32) -> Sprite {
 
 struct Letters {
     // Two initials, two endings and two joined lines, as used by gmparts/ready.
-    cells: [Sprite; 6],
-    atlas: [u32; 2],
+    cells: [BoundSprite; 6],
+    builtin: bool,
 }
 
 impl Letters {
     const BUILTIN: Self = Self {
         cells: [
-            cell(0, 0, 184, 150),
-            cell(169, 152, 277, 52),
-            cell(0, 153, 158, 102),
-            cell(173, 209, 228, 47),
-            cell(0, 256, 442, 150),
-            cell(0, 408, 360, 102),
+            BoundSprite {
+                sprite: cell(0, 0, 184, 150),
+                atlas_w: SHEET_W,
+                atlas_h: SHEET_H,
+                fallback: false,
+            },
+            BoundSprite {
+                sprite: cell(169, 152, 277, 52),
+                atlas_w: SHEET_W,
+                atlas_h: SHEET_H,
+                fallback: false,
+            },
+            BoundSprite {
+                sprite: cell(0, 153, 158, 102),
+                atlas_w: SHEET_W,
+                atlas_h: SHEET_H,
+                fallback: false,
+            },
+            BoundSprite {
+                sprite: cell(173, 209, 228, 47),
+                atlas_w: SHEET_W,
+                atlas_h: SHEET_H,
+                fallback: false,
+            },
+            BoundSprite {
+                sprite: cell(0, 256, 442, 150),
+                atlas_w: SHEET_W,
+                atlas_h: SHEET_H,
+                fallback: false,
+            },
+            BoundSprite {
+                sprite: cell(0, 408, 360, 102),
+                atlas_w: SHEET_W,
+                atlas_h: SHEET_H,
+                fallback: false,
+            },
         ],
-        atlas: [SHEET_W, SHEET_H],
+        builtin: true,
     };
 
     fn from_skin(sk: &Skin) -> Option<Self> {
         let cells = sk.ready_letters()?;
         Some(Self {
             cells: *cells,
-            atlas: [sk.atlas_w, sk.atlas_h],
+            builtin: false,
         })
     }
 
@@ -66,20 +96,36 @@ impl Letters {
             return;
         }
         let width = size[0] * reveal;
-        push_sprite_rotated(
-            out,
-            center[0] + (width - size[0]) * 0.5,
-            center[1],
-            width,
-            size[1],
-            &self.cells[index],
-            self.atlas[0],
-            self.atlas[1],
-            [1.0, 1.0, 1.0, alpha],
-            super::ColorSpace::Linear,
-            0.0,
-            add,
-        );
+        let bound = &self.cells[index];
+        if self.builtin {
+            push_sprite_rotated(
+                out,
+                center[0] + (width - size[0]) * 0.5,
+                center[1],
+                width,
+                size[1],
+                &bound.sprite,
+                bound.atlas_w,
+                bound.atlas_h,
+                [1.0, 1.0, 1.0, alpha],
+                super::ColorSpace::Linear,
+                0.0,
+                add,
+            );
+        } else {
+            push_bound_sprite_rotated(
+                out,
+                center[0] + (width - size[0]) * 0.5,
+                center[1],
+                width,
+                size[1],
+                bound,
+                [1.0, 1.0, 1.0, alpha],
+                super::ColorSpace::Linear,
+                0.0,
+                add,
+            );
+        }
         let Some(quad) = out.last_mut() else {
             return;
         };
@@ -90,15 +136,23 @@ impl Letters {
 pub(super) fn build_hot(
     roles: &FxHashMap<String, Sprite>,
     sprites: &FxHashMap<String, Sprite>,
-) -> Option<[Sprite; 6]> {
-    let mut cells = [Sprite {
-        x: 0,
-        y: 0,
-        w: 0,
-        h: 0,
-    }; 6];
+    atlas_w: u32,
+    atlas_h: u32,
+    fallback: Option<&Skin>,
+) -> Option<[BoundSprite; 6]> {
+    let mut cells = [BoundSprite::new(
+        Sprite {
+            x: 0,
+            y: 0,
+            w: 0,
+            h: 0,
+        },
+        atlas_w,
+        atlas_h,
+        false,
+    ); 6];
     for (slot, name) in cells.iter_mut().zip(NAMES) {
-        *slot = resolve_role_or(roles, sprites, name)?;
+        *slot = resolve_role_or_bound(roles, sprites, atlas_w, atlas_h, fallback, name)?;
     }
     Some(cells)
 }

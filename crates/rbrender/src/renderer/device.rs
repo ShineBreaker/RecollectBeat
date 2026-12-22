@@ -142,6 +142,16 @@ impl Renderer {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -219,6 +229,7 @@ impl Renderer {
             &sampler,
             &white_view,
             &lettering,
+            &white_view,
         );
         let ready_view = lettering_view(
             &device,
@@ -236,8 +247,10 @@ impl Renderer {
             &sampler,
             &ready_view,
             &lettering,
+            &white_view,
         );
         let instance_buffer = InstanceBuffer::new(&device, INITIAL_INSTANCE_CAPACITY);
+        let outer_frame_buffer = create_instance_staging_buffer(&device, 64);
         let staging_belt = StagingBelt::new(device.clone(), STAGING_CHUNK_SIZE);
         let batch_vertex_buffers = std::array::from_fn(|_| {
             create_batch_vertex_buffer(&device, INITIAL_BATCH_VERTEX_CAPACITY)
@@ -297,12 +310,18 @@ impl Renderer {
             animations_enabled: true,
             ready_letters,
             lettering,
+            white_view,
+            primary_atlas_view: None,
+            fallback_atlas_view: None,
             bind_group,
             bind_group_layout,
             globals,
             uploaded_globals: Cell::new(None),
             sampler,
             instance_buffer,
+            outer_frame_instances: Vec::with_capacity(64),
+            outer_frame_gpu_instances: Vec::with_capacity(64),
+            outer_frame_buffer,
             staging_belt,
             batch_buckets: HashMap::new(),
             batch_vertices: Vec::with_capacity(INITIAL_BATCH_VERTEX_CAPACITY),
@@ -325,6 +344,8 @@ impl Renderer {
             background_cache: BackgroundCache::new(),
             scene_instances: SceneInstanceBuilder::new(),
             skin: None,
+            primary_skin: None,
+            fallback_skin: None,
             skin_enabled: false,
             surface_srgb,
             surface_format,
@@ -461,6 +482,7 @@ pub(super) fn create_bind_group(
     sampler: &wgpu::Sampler,
     texture_view: &wgpu::TextureView,
     lettering: &wgpu::TextureView,
+    fallback_view: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("rbviewer globals"),
@@ -481,6 +503,10 @@ pub(super) fn create_bind_group(
             wgpu::BindGroupEntry {
                 binding: 2,
                 resource: wgpu::BindingResource::Sampler(sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::TextureView(fallback_view),
             },
         ],
     })

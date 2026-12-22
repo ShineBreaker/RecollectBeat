@@ -91,6 +91,16 @@
 - JUST REFLEC GAUGE：细横条按半侧色（上蓝下粉）。普通模式保留原版两侧演出：单人时上半为 CPU、下半为本地玩家，两侧 JR 与分数都显示；只有谱面确实没有对面物件时才省略对手 JR。
 - CLEAR GAUGE + 五列判定计数合并为底部两行紧凑条（替代现有零散 HUD）。
 - 判定文字：保持锚定判定环（与原版近似一致），不改。
+- **内置全面屏自适应舞台外框与无缝延伸（`stage_frame.rs`）**：默认皮肤（未渲染导入 `gmframe`
+  图层时）仅绘制 Nocturne × Champagne Gold 顶部华盖与底部控制台底座（带玩家侧呼吸光条与
+  居中菱形徽饰），不设左右厚重侧边立柱，完整保留 `BORDER_TOP..BORDER_BOTTOM` 全宽游玩区
+  （`0..768`）；同时在长屏全面屏的上下留白（`y < 0` 与 `y > 1360`）绘制全屏裁剪的无缝渐隐
+  延伸背景与侧光（清屏色统一为 `#0B0F1E`），消除突兀的黑边裁切。
+  导入 `gmframe` 舞台外框时让位给导入框体，但仍保留上下留白的柔和延伸与接缝修饰。
+- **游玩页与结算页边缘衔接**：游玩页（`PlayScreen.kt`）顶部曲名栏使用柔和渐隐天幕，底部判定
+  计数条收束为居中圆角胶囊（`RoundedCornerShape(14.dp)`）；结算页（`ResultBoard.kt`）将
+  `bg_select` 铺满整屏并叠加暮色渐变蒙层，在长屏上下留白区绘制香槟金细轨与居中菱形徽饰
+  （`ResultFramingTrim`），768×1360 交互板保持精确比例。
 - **判定偏差摘要（延迟系统）**：开启 `showTiming`（默认开）且 Game 模式 `samples > 0` 时，
   顶部栏左下方叠加半透明一行 `play_timing_hud`（最新偏差、平均、n），由独立状态驱动，
   不触发整屏重组；关闭 `showTiming` 时隐藏 HUD 与结算 timing 面板。不新增逐条 caption 偏差
@@ -153,27 +163,46 @@
 - 行首索引：按 sortKey 首字符分行（五十音）；非日文曲归「全部」以外不加索引，标近似。
 - 2 列网格面板式曲列表（封面+曲名+艺人+难度宝珠）。
 
-### F. 设置分页（カスタマイズ）
-现有设置实现为四页结构：页 1 显示（含语言、显示与游玩设置）、页 2 音效、页 3 判定（含校准与调试）、
-页 4 导入；所有下拉框（语言、排序、导入选项）均为单行值，不再有独立的标签行。语言选择行位于
-页 1 显示最底部：左侧标签 `settings_language`，右侧单行下拉框；舞台背景与场地外框使用导入皮肤
-动画样式，多押特效提供标准/经典选项。
+### F. 设置与自定义（カスタマイズ）
+Android 客户端（`CustomizeScreen.kt` + `CustomizePreview.kt`）采用**全屏五页 Customize Studio**（基于
+`SelectScreen` 树内覆层，保留 `ProvideLocalized` 与 SAF `ActivityResultRegistryOwner`）：
 
-- 页 3「校准」分组：音频偏移滑块 `-300..=300 ms`、`steps = 599`（601 个 1 ms 档位，取整后
-  钳制）；标值行带 `−1` / `重置` / `+1` 微调按钮（越界 disabled，`−1`/`+1` 带内容描述
-  `settings_audio_offset_decrease`/`settings_audio_offset_increase`），重置置 0；提示
-  `settings_audio_offset_hint` 说明正值延后音符、负值提前与范围。
-- 「显示判定偏差」`settings_show_timing` 开关（默认开）与提示 `settings_show_timing_hint`；
-  统一控制游玩 HUD 摘要与结算 timing 面板的显示，设置开关本身保留。
+- **顶部实时预览窗（`PlayfieldPreviewStage`）**：在「游玩」「显示」「判定」三页置顶、可折叠；
+  通过 `PlayfieldSkinCache` 加载双层 `PlayfieldSkinBundle`（优先导入 `files/skin/atlas.{png,json}`，
+  逐角色回退内置 `assets/skin/atlas.{png,json}`，并叠加已导入的 `gmbg_NN` / `gmframe_NN` /
+  `gmparts/judge_just_00`；未选导入外框时同步渲染缩微版默认舞台外框 `drawDefaultPreviewStageFrame`），
+  按与 `rbrender` 相同的角色回退与混合模式（普通 / 加法混合）实时渲染判定线、四层副判定环、
+  车道引导光柱与箭头、长条、滑条、同押金环/经典放射光、同押连线、打击火花、`hud_digits` 分数数字、
+  `JUST` 判定字与 `judgeAreaPercent` 缩放角标；全面屏采用无边框色阶卡片与对称上下安全留白
+  （`symmetricVerticalSafePadding`，下限 `48dp`，取 `systemBars | displayCutout` 上下最大值）。
+- **页 1 游玩（`Gameplay`）**：流速（`×1.0–×3.0`，±0.1 步进 + 滑块，双人模式锁定 ×1.0）、
+  游玩侧（红/随机/蓝三枚琉璃宝珠）、量表规则（标准 / HP 双卡片）、双人模式、显示对手半场、
+  自动游玩与跳过准备页开关。
+- **页 2 显示（`Display`）**：音符大小 5 档圆点步进（`-3..+1`）、判定文字大小（`50%–200%`）与
+  位置（`20%–80%`）、未达 JUST 标记；多押特效可视化双卡片、同押连线开关与四色宝石色块；
+  车道提示光柱、画面震动、上下半场备用击打特效；舞台背景/场地外框（导入皮肤动画样式）与
+  **语言分段切换器**（跟随系统 / 简体中文 / English / 日本語，位于该页底部「舞台与语言」卡片）。
+- **页 3 音效（`Audio`）**：打击音色板（2 列网格，点按任一音色即刻试听并切换）；声音混音器
+  （打击音/正解音开关、数值胶囊、滑块与试听按钮；界面音效开关）。
+- **页 4 判定（`Judgement`）**：`OffsetSyncDiagram` 拍点同步示意图（`-300..+300 ms`、中央 0 ms
+  脉冲轴与偏移向量）；音频偏移居中双极性滑块 `steps = 599`（601 个 1 ms 档位）与 `−10` / `−1` /
+  `重置` / `+1` / `+10` 微调按钮（越界 disabled，`−1`/`+1` 带内容描述
+  `settings_audio_offset_decrease`/`settings_audio_offset_increase`，`−10`/`+10` 同样带描述），
+  重置置 0；「显示判定偏差」`settings_show_timing` 开关（默认开）与提示；触控判定范围滑块
+  （`50%–150%`）与显示判定范围开关；调试模式独立卡片。
+- **页 5 导入（`Library`）**：曲目 / 皮肤项 / 音效套三格统计仪表盘；2×2 资源导入瓷砖（曲包目录、
+  曲包 ZIP、皮肤 ZIP、音效 ZIP）；分类依据分段控件、导入目标下拉与「整理曲库」按钮。
+
 - Android 不提供游玩中/暂停内偏移控件（无 break 概念；预排程混音器帧难取消重排；会污染单局
   校准基线）；入口仅设置页与结算校准建议。Web 设置页带有对应的偏移输入、重置按钮与
   「判定与校准」分组（`#timingCalibrationBody`，含 `#showTiming` 与 Apply/Dismiss）。
 
 ### G. 多语言界面（i18n）
 - 支持 `zh-CN` / `en` / `ja`，偏好值为 `system` 或三个 locale 值，默认回退 `zh-CN`。
-- Android：设置页第 1 页「显示」底部语言行（左标签、右单行下拉框）切换，写 `SharedPreferences`
-  `player_settings` 的 `app_language` 键；通过 `createConfigurationContext` + CompositionLocal
-  重组界面，不重建 Activity；对话框内容 lambda 需再次包裹 `ProvideLocalized`。
+- Android：Customize Studio「显示」页底部「舞台与语言」卡片内的语言分段切换器，写
+  `SharedPreferences` `player_settings` 的 `app_language` 键；通过 `createConfigurationContext` +
+  CompositionLocal 重组界面，不重建 Activity；对话框内容（`GameModalDialog`）内部再次包裹
+  `ProvideLocalized`。
 - Web：`index.html` 设置面板顶部与 `anim.html` 页头各有 `#language` 下拉，写 `localStorage`
   `recollectbeat.language`；切换时更新静态 DOM、`<html lang>` 并通过 `refreshLocalizedUi()` /
   `refreshAnimUi()` 刷新动态视图，不刷新页面。
@@ -189,18 +218,19 @@
  截图验证（HARD 18.68s 同帧对，金环+横贯光束符合原版样式）。
 - **C 游玩 HUD**。普通模式在副判定环与主判定线之间绘制五格 Just Reflec 槽和独立 CLEAR GAUGE。
  外部图集提供五种标签及十个数字时，游玩场内显示五列判定计数。内置或旧图集缺字时，手机底栏显示同样的五种计数。两条量表分别按 60 Hz 步进，详见 `anim-format.md` 的 。
-- **D READY 面板：已实施**。曲信息 + HI-SPEED 步进（点按 ±0.1、长按 ±0.5，范围 ×1.0–×3.0）+ カラーセレクト三宝珠钮 +
- PLAY，改动即重载谱面。双人模式隐藏两行。面板另有量表规则、AUTOPLAY、画面震动三个开关。画面震动即原版页 4 的
- 「ビッグバンオブジェクト演出（画面震动 开/关）」：本地击中 bigbang（横条）对象时 HUD 横向摆动一次，默认开，
- 只改渲染、不重载谱面（曲线与触发依据见 `anim-format.md`）。
-- **E 选曲页：已实施**。难度宝珠与详情面板为既有实现；曲列表是横向滚动的卡片网格（行数×列滚动），
- 卡片密度由屏幕宽度决定（720dp 参考宽对应原版三行布局），行数随可用高度自适应：高度富裕时增加
- 行数，收缩到一行仍溢出时卡片纵向压缩而不裁剪。五十音行首索引**不做**：社区曲库标题混杂且现有
- 搜索/排序已覆盖定位需求；（2026-12-12 起）曲库支持文件夹浏览（导入/整理按首标签或曲师自动归类，
- 或手动移动），2026-12-16 起打开选曲默认显示全库曲目（关闭「全库」开关进入根视图的文件夹卡片），
-卡片网格底部带横向快捷拖动条（位于内容区底部，根布局预留 48dp 底部安全边距，避开全面屏
-手势热区）；筛选为面板（等级区间、BPM 区间、成绩条件与评价下限、标签、曲师），
-- **F 设置分页：已实施**。显示/音效/判定/导入四页（原版页 3 是在线内容，此处无对应物，合并校准与调试进判定页；导入页为本产品新增）。所有下拉框为单行；语言行在显示页底部左标签右下拉。判定页校准分组为 ±300 ms / 1 ms 离散滑块 + `−1`/重置/`+1` 微调 + `showTiming` 开关（`PlayerSettings.kt`、`SelectScreen.kt`、三语 `strings.xml`）。
+- **D READY 面板：已实施（2026-12-22 街机化重绘）**。曲目封面英雄区（含难度徽章、BPM 与最佳成绩）+
+  HI-SPEED 步进与进度条（点按 ±0.1、长按 ±0.5，范围 ×1.0–×3.0）+ カラーセレクト三枚琉璃宝珠钮 +
+  标准/HP 量表双卡片 + 自动游玩/画面震动紧凑开关瓷砖 + 蓝宝石返回与紫晶开始双按钮，改动即重载谱面
+  （画面震动除外，只改渲染、不重载谱面）。双人模式隐藏流速与颜色两行。
+- **E 选曲页：已实施（2026-12-22 视觉统一）**。`bg_select` 柔焦夜幕衬底 + 鎏金标题顶栏（含曲数徽章与
+  自定义按钮）+ 40dp 紧凑搜索/全库/排序/筛选指令栏 + 难度色系宝石标签条；难度宝珠与详情面板（752:270）
+  及曲卡网格（322:152）保持像素级槽位契约不变；空库状态提供一键跳转「导入」的引导卡；筛选、长按菜单、
+  成绩记录、新建文件夹与清除确认统一采用自定义 `GameModalDialog`（无原生 `AlertDialog`）。
+  卡片列表为横向滚动网格，行数随可用高度自适应，底部带升级后的凹槽式金色快捷拖动条。
+- **F 设置分页：已实施（2026-12-22 升级为五页 Customize Studio）**。游玩/显示/音效/判定/导入五页全屏
+  自定义面板（`CustomizeScreen.kt`），配合置顶可折叠 60 fps 实时预览窗（`PlayfieldPreviewStage`）、
+  打击音色试听板与 `OffsetSyncDiagram` 偏移同步图。判定页校准分组为 ±300 ms / 1 ms 双极性离散滑块 +
+  `−10`/`−1`/重置/`+1`/`+10` 微调 + `showTiming` 开关；暂停页与加载页同步采用星穹夜幕玻璃与鎏金卷草。
 - **延迟与校准：已实施（主机/Web 已验证；真机待确认）**。全局音频偏移 ±300 ms/1 ms/默认 0
   （旧 `audio_offset_ms` 兼容）；共享 Rust `timing` 核心（`deviation_steps = 1 - c0`、60 Hz
   量化、50 样本中位数、四态校准资格优先级）；Android 游玩 HUD 最新/平均摘要、结算延迟卡

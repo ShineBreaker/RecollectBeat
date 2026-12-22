@@ -1,52 +1,218 @@
 package io.recollectbeat.player
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 
 /**
- * Shared visual language: parchment-gold ornament over deep brown, serif display type.
- * The playfield stays dark for note readability; everything chrome-side (select, HUD, result,
- * settings) speaks this one language so the app reads as a single game rather than stock
- * Material screens around a game view.
+ * Shared visual language aligned with DESIGN.md v2 (`scripts/art/tokens.py`):
+ * Starlit Nocturne glass chrome, Brushed Champagne Gold filigree, Liquid Glass action jewels,
+ * and Smartisan warm cotton parchment for card/detail surfaces.
  */
 object GameTheme {
-    val GoldBright = Color(0xFFF0D089)
-    val Gold = Color(0xFFD9B45C)
-    val GoldDim = Color(0xFF8F7434)
-    val InkLight = Color(0xFFF6EED8)
-    val InkMuted = Color(0xFFC9B998)
-    val PanelDark = Color(0xE614100C)
-    val PanelDarkSolid = Color(0xFF14100C)
-    val LineGold = Color(0x99D9B45C)
+    // Existing core tokens (values harmonized with DESIGN.md v2)
+    val GoldBright = Color(0xFFE8D29B) // gold_80
+    val Gold = Color(0xFFC7A65E) // gold_60
+    val GoldDim = Color(0xFF94763B) // gold_40
+    val InkLight = Color(0xFFFBF8F1) // surface_low
+    val InkMuted = Color(0xFFB8AD98)
+    val PanelDark = Color(0xE6101528) // NocturneDark @ 90%
+    val PanelDarkSolid = Color(0xFF101528) // NocturneDark
+    val LineGold = Color(0x8CC7A65E) // gold_60 @ 55%
 
     /** Ink for text painted on the light parchment textures (cards, detail panel). */
-    val ArcadeInk = Color(0xFF2A231A)
+    val ArcadeInk = Color(0xFF262018) // on_surface
+
+    // Nocturne glass surfaces
+    val NocturneDeep = Color(0xFF0B0F1E)
+    val NocturneDark = Color(0xFF101528)
+    val NocturneMid = Color(0xFF151B32)
+    val NocturneLight = Color(0xFF1D2440)
+    val GlassCard = Color(0xCC141B30)
+    val GlassCardElevated = Color(0xE01A223D)
+    val GlassTrack = Color(0x990A0E1B)
+
+    // Cotton parchment
+    val PaperLowest = Color(0xFFFFFDF9)
+    val PaperLow = Color(0xFFFBF8F1)
+    val Paper = Color(0xFFF4EFE3)
+    val PaperLine = Color(0xFFDDD3BC)
+
+    // Brushed gold endpoints
+    val Gold98 = Color(0xFFFFFBF0)
+    val GoldDeep = Color(0xFF4A3A1B)
+
+    // Liquid Glass Jewels
+    val AmethystRim = Color(0xFFF5DBFF)
+    val AmethystLight = Color(0xFFB866EB)
+    val AmethystCore = Color(0xFF8A34C9)
+    val AmethystDeep = Color(0xFF541B87)
+
+    val SapphireRim = Color(0xFFD6EEFF)
+    val SapphireLight = Color(0xFF4DA3F5)
+    val SapphireCore = Color(0xFF2472D4)
+    val SapphireDeep = Color(0xFF14438A)
+
+    // Playfield semantic hues
+    val LocalPink = Color(0xFFED2B84)
+    val LocalPinkLight = Color(0xFFFF70B0)
+    val OpponentBlue = Color(0xFF1894EC)
+    val OpponentBlueLight = Color(0xFF62C8FF)
+    val TopEmerald = Color(0xFF27BA50)
+    val TopEmeraldLight = Color(0xFF6EE87C)
+    val DoujiGold = Color(0xFFE8A620)
+    val DoujiGoldLight = Color(0xFFFFD65C)
+    val SwitchViolet = Color(0xFF8C3CD6)
+    val DangerRed = Color(0xFFD93B40)
+}
+
+/** Difficulty visual triplet synchronized with DESIGN.md §2.5 and tokens.py. */
+data class DifficultyVisual(
+    val light: Color,
+    val core: Color,
+    val deep: Color,
+    val shortTag: String,
+)
+
+fun difficultyVisual(diff: String): DifficultyVisual = when (diff) {
+    "b" -> DifficultyVisual(
+        light = Color(0xFF7FE092),
+        core = Color(0xFF2E9E4C),
+        deep = Color(0xFF18632D),
+        shortTag = "BSC",
+    )
+    "m" -> DifficultyVisual(
+        light = Color(0xFFFFD375),
+        core = Color(0xFFDE8A1F),
+        deep = Color(0xFF8C4E0B),
+        shortTag = "MED",
+    )
+    "h" -> DifficultyVisual(
+        light = Color(0xFFFF8E8E),
+        core = Color(0xFFD93B40),
+        deep = Color(0xFF85191F),
+        shortTag = "HRD",
+    )
+    "s" -> DifficultyVisual(
+        light = Color(0xFF4DA3F5),
+        core = Color(0xFF2472D4),
+        deep = Color(0xFF14438A),
+        shortTag = "SPC",
+    )
+    "w" -> DifficultyVisual(
+        light = Color(0xFFDCA8FF),
+        core = Color(0xFF9342CC),
+        deep = Color(0xFF521B80),
+        shortTag = "WH",
+    )
+    else -> DifficultyVisual(
+        light = Color(0xFFFF8E8E),
+        core = Color(0xFFD93B40),
+        deep = Color(0xFF85191F),
+        shortTag = diff.uppercase().take(3),
+    )
+}
+
+/** Color crest for rank indices 0..6 (C, B, A, AA, AAA, AAA+, S). */
+fun rankColor(rankIndex: Int): Color = when (rankIndex) {
+    0 -> Color(0xFFA6927A) // C — muted bronze
+    1 -> Color(0xFFC98B5E) // B — warm copper
+    2 -> Color(0xFF8AC4F2) // A — silver-blue
+    3 -> Color(0xFF66D9A3) // AA — emerald-teal
+    4 -> Color(0xFFE8C15A) // AAA — champagne gold
+    5 -> Color(0xFFFFE599) // AAA+ — radiant gold
+    6 -> Color(0xFFF2C2FF) // S — luminous amethyst-gold
+    else -> GameTheme.InkMuted
 }
 
 /** Serif display face for the whole UI: a bundled subset of LXGW Neo ZhiSong (霞鹜新致宋,
@@ -54,68 +220,186 @@ object GameTheme {
  * falls back to a sans design for CJK glyphs, which the arcade look cannot afford. */
 val GameSerif: FontFamily by lazy {
     FontFamily(
-        androidx.compose.ui.text.font.Font(R.font.game_serif),
-        androidx.compose.ui.text.font.Font(R.font.game_serif_bold, weight = androidx.compose.ui.text.font.FontWeight.Bold),
+        Font(R.font.game_serif),
+        Font(R.font.game_serif_bold, weight = FontWeight.Bold),
     )
 }
 
-/** Translucent dark panel with a thin gold frame — the HUD/result container language. */
-fun Modifier.goldFrame(corner: Dp = 10.dp): Modifier =
-    this
-        .clip(RoundedCornerShape(corner))
-        .background(GameTheme.PanelDark)
-        .border(1.dp, GameTheme.LineGold, RoundedCornerShape(corner))
+/** Pure symmetric vertical safe margin calculation (unit-tested on JVM). */
+internal fun computeSymmetricSafePaddingDp(
+    topInsetDp: Float,
+    bottomInsetDp: Float,
+    minReserveDp: Float = 48f,
+): Float = maxOf(minReserveDp, topInsetDp, bottomInsetDp)
 
-/** Horizontal gold ornament: a fading line with a diamond center, in the skin's register. */
+/**
+ * Symmetric top and bottom safe margin for full-screen / edge-to-edge layouts.
+ * Reads `systemBars | displayCutout` ignoring visibility so hidden transient bars
+ * (arcade immersive mode) still reserve equal safe space on top and bottom edges.
+ */
 @Composable
-fun OrnamentDivider(modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().height(9.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.weight(1f).height(1.dp).background(
-                Brush.horizontalGradient(
-                    listOf(Color.Transparent, GameTheme.GoldDim),
+fun symmetricVerticalSafePadding(minReserve: Dp = 48.dp): Dp {
+    val density = LocalDensity.current
+    val view = LocalView.current
+    val cutout = WindowInsets.displayCutout.asPaddingValues()
+    val cutoutTop = cutout.calculateTopPadding().value
+    val cutoutBottom = cutout.calculateBottomPadding().value
+    val rootInsets = view.rootWindowInsets?.getInsetsIgnoringVisibility(
+        android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout(),
+    )
+    val sysTop = rootInsets?.let { with(density) { it.top.toDp().value } } ?: 0f
+    val sysBottom = rootInsets?.let { with(density) { it.bottom.toDp().value } } ?: 0f
+    return computeSymmetricSafePaddingDp(
+        topInsetDp = maxOf(cutoutTop, sysTop),
+        bottomInsetDp = maxOf(cutoutBottom, sysBottom),
+        minReserveDp = minReserve.value,
+    ).dp
+}
+
+/** Whisper-thin horizontal separator for calm spacing inside tonal cards. */
+@Composable
+fun SubtleDivider(modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(0.6.dp)
+            .background(Color.White.copy(alpha = 0.08f)),
+    )
+}
+
+/** Elevated Nocturne glass modal shell with a whisper-thin champagne hairline (reserved for floating dialogs/panels). */
+fun Modifier.goldFrame(corner: Dp = 16.dp): Modifier {
+    val shape = RoundedCornerShape(corner)
+    return this
+        .clip(shape)
+        .background(
+            Brush.verticalGradient(
+                listOf(
+                    GameTheme.NocturneLight.copy(alpha = 0.94f),
+                    GameTheme.NocturneDark.copy(alpha = 0.96f),
                 ),
             ),
+            shape,
         )
-        Box(
-            Modifier.width(7.dp).height(7.dp).padding(1.dp),
-        ) {
-            Image(
-                bitmap = diamondPlaceholder(),
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-            )
+        .border(
+            width = 0.75.dp,
+            brush = Brush.verticalGradient(
+                listOf(
+                    GameTheme.GoldBright.copy(alpha = 0.36f),
+                    GameTheme.GoldDim.copy(alpha = 0.22f),
+                ),
+            ),
+            shape = shape,
+        )
+}
+
+/** Delicate Smartisan book-corner gold foil filigree (mirrors `fine_filigree_corner` in tokens.py). */
+@Composable
+fun FiligreeCorners(
+    modifier: Modifier = Modifier,
+    color: Color = GameTheme.Gold.copy(alpha = 0.72f),
+    inset: Dp = 6.dp,
+) {
+    Canvas(modifier) {
+        val pad = inset.toPx()
+        val s = (minOf(size.width, size.height) * 0.09f).coerceIn(10.dp.toPx(), 20.dp.toPx()) / 24f
+        val strokeW = 1.1.dp.toPx()
+        val hairline = Stroke(width = strokeW, cap = StrokeCap.Round)
+        val accent = GameTheme.GoldBright.copy(alpha = color.alpha)
+
+        fun drawCorner(ox: Float, oy: Float, sx: Float, sy: Float) {
+            fun pt(x: Float, y: Float) = Offset(ox + x * sx * s, oy + y * sy * s)
+            val scroll = Path().apply {
+                moveTo(pt(2f, 2f).x, pt(2f, 2f).y)
+                cubicTo(
+                    pt(11f, 2f).x, pt(11f, 2f).y,
+                    pt(18f, 5f).x, pt(18f, 5f).y,
+                    pt(20.5f, 11.5f).x, pt(20.5f, 11.5f).y,
+                )
+                cubicTo(
+                    pt(22.2f, 15.8f).x, pt(22.2f, 15.8f).y,
+                    pt(18.8f, 19.2f).x, pt(18.8f, 19.2f).y,
+                    pt(15.2f, 17.8f).x, pt(15.2f, 17.8f).y,
+                )
+                cubicTo(
+                    pt(12.6f, 16.8f).x, pt(12.6f, 16.8f).y,
+                    pt(12.6f, 13.4f).x, pt(12.6f, 13.4f).y,
+                    pt(15f, 12.4f).x, pt(15f, 12.4f).y,
+                )
+            }
+            drawPath(scroll, color = color, style = hairline)
+            val topTail = Path().apply {
+                moveTo(pt(21f, 9.5f).x, pt(21f, 9.5f).y)
+                quadraticTo(
+                    pt(28f, 9.5f).x, pt(28f, 9.5f).y,
+                    pt(34f, 4.5f).x, pt(34f, 4.5f).y,
+                )
+            }
+            drawPath(topTail, color = color.copy(alpha = color.alpha * 0.78f), style = Stroke(strokeW * 0.85f, cap = StrokeCap.Round))
+            val sideTail = Path().apply {
+                moveTo(pt(7.5f, 14f).x, pt(7.5f, 14f).y)
+                quadraticTo(
+                    pt(8f, 22f).x, pt(8f, 22f).y,
+                    pt(3.5f, 29f).x, pt(3.5f, 29f).y,
+                )
+            }
+            drawPath(sideTail, color = color.copy(alpha = color.alpha * 0.78f), style = Stroke(strokeW * 0.85f, cap = StrokeCap.Round))
+            drawCircle(color = accent, radius = 1.6.dp.toPx(), center = pt(2.5f, 2.5f))
         }
-        Box(
-            Modifier.weight(1f).height(1.dp).background(
-                Brush.horizontalGradient(
-                    listOf(GameTheme.GoldDim, Color.Transparent),
-                ),
-            ),
-        )
+
+        drawCorner(pad, pad, 1f, 1f)
+        drawCorner(size.width - pad, pad, -1f, 1f)
+        drawCorner(pad, size.height - pad, 1f, -1f)
+        drawCorner(size.width - pad, size.height - pad, -1f, -1f)
     }
 }
 
-/** Tiny gold diamond generated once; avoids a texture dependency for a 7px ornament. */
-private fun diamondPlaceholder(): androidx.compose.ui.graphics.ImageBitmap {
-    val size = 7
-    val bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
-    val gold = android.graphics.Color.rgb(0xD9, 0xB4, 0x5C)
-    val mid = size / 2
-    for (y in 0 until size) {
-        for (x in 0 until size) {
-            if (kotlin.math.abs(x - mid) + kotlin.math.abs(y - mid) <= mid) {
-                bitmap.setPixel(x, y, gold)
-            }
+/** Crisp Canvas horizontal gold ornament: tapering champagne-gold hairlines meeting a diamond. */
+@Composable
+fun OrnamentDivider(modifier: Modifier = Modifier) {
+    Canvas(modifier.fillMaxWidth().height(10.dp)) {
+        val cy = size.height / 2f
+        val cx = size.width / 2f
+        val diamondR = 3.5.dp.toPx()
+        val gap = diamondR + 4.dp.toPx()
+        val lineH = 1.dp.toPx()
+
+        if (cx > gap) {
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    listOf(Color.Transparent, GameTheme.GoldDim.copy(alpha = 0.75f), GameTheme.Gold),
+                    startX = 0f,
+                    endX = cx - gap,
+                ),
+                topLeft = Offset(0f, cy - lineH / 2f),
+                size = Size(cx - gap, lineH),
+            )
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    listOf(GameTheme.Gold, GameTheme.GoldDim.copy(alpha = 0.75f), Color.Transparent),
+                    startX = cx + gap,
+                    endX = size.width,
+                ),
+                topLeft = Offset(cx + gap, cy - lineH / 2f),
+                size = Size(size.width - (cx + gap), lineH),
+            )
         }
+
+        val diamond = Path().apply {
+            moveTo(cx, cy - diamondR)
+            lineTo(cx + diamondR, cy)
+            lineTo(cx, cy + diamondR)
+            lineTo(cx - diamondR, cy)
+            close()
+        }
+        drawPath(diamond, color = GameTheme.GoldBright)
+        drawCircle(GameTheme.Gold98, radius = 1.dp.toPx(), center = Offset(cx, cy))
     }
-    return bitmap.asImageBitmap()
 }
 
 /**
  * Button in the DECIDE skin (`main_decide_bt_base`): purple-gold capsule with text overlay.
- * Falls back to a gold-outlined text button when the asset is unavailable. The skin bitmap is
- * passed in by the caller (screens already hold the shared `uiBitmap` loader).
+ * Falls back to a gold-outlined jewel button when the asset is unavailable.
  */
 @Composable
 fun GameSkinButton(
@@ -124,13 +408,26 @@ fun GameSkinButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     emphasized: Boolean = true,
-    base: androidx.compose.ui.graphics.ImageBitmap? = null,
+    base: ImageBitmap? = null,
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.96f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessHigh),
+        label = "skinButtonScale",
+    )
     Box(
         modifier
             .width(210.dp)
             .height(64.dp)
-            .clickable(enabled = enabled, onClick = onClick),
+            .scale(scale)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         if (base != null) {
@@ -142,13 +439,24 @@ fun GameSkinButton(
                 alpha = if (enabled) 1f else 0.4f,
             )
         } else {
+            val shape = RoundedCornerShape(32.dp)
             Box(
                 Modifier
                     .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            if (enabled) {
+                                listOf(GameTheme.AmethystLight, GameTheme.AmethystCore, GameTheme.AmethystDeep)
+                            } else {
+                                listOf(GameTheme.NocturneLight, GameTheme.NocturneDark)
+                            },
+                        ),
+                        shape,
+                    )
                     .border(
                         1.dp,
-                        if (enabled) GameTheme.Gold else GameTheme.GoldDim.copy(alpha = 0.4f),
-                        RoundedCornerShape(32.dp),
+                        if (enabled) GameTheme.GoldBright else GameTheme.GoldDim.copy(alpha = 0.4f),
+                        shape,
                     ),
             )
         }
@@ -158,11 +466,893 @@ fun GameSkinButton(
                 fontFamily = GameSerif,
                 fontWeight = FontWeight.Bold,
                 fontStyle = if (emphasized) FontStyle.Italic else FontStyle.Normal,
+                shadow = Shadow(
+                    color = Color(0xCC0B0F1E),
+                    offset = Offset(0f, 2f),
+                    blurRadius = 6f,
+                ),
             ),
-            color = if (enabled) GameTheme.InkLight else GameTheme.InkLight.copy(alpha = 0.4f),
+            color = if (enabled) GameTheme.Gold98 else GameTheme.InkLight.copy(alpha = 0.45f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+enum class GlassTone { Amethyst, Sapphire, GoldOutline, Danger }
+
+/** Liquid Glass action button with directional specular rim hairline and press spring. */
+@Composable
+fun GameGlassButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tone: GlassTone = GlassTone.Amethyst,
+    enabled: Boolean = true,
+    icon: ImageVector? = null,
+    height: Dp = 44.dp,
+    corner: Dp = 22.dp,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.96f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessHigh),
+        label = "glassButtonScale",
+    )
+    val shape = RoundedCornerShape(corner)
+    val fillBrush = when (tone) {
+        GlassTone.Amethyst -> Brush.verticalGradient(
+            listOf(GameTheme.AmethystLight.copy(alpha = 0.92f), GameTheme.AmethystCore, GameTheme.AmethystDeep),
+        )
+        GlassTone.Sapphire -> Brush.verticalGradient(
+            listOf(GameTheme.SapphireLight.copy(alpha = 0.92f), GameTheme.SapphireCore, GameTheme.SapphireDeep),
+        )
+        GlassTone.GoldOutline -> Brush.verticalGradient(
+            listOf(GameTheme.NocturneLight.copy(alpha = 0.92f), GameTheme.NocturneDark.copy(alpha = 0.95f)),
+        )
+        GlassTone.Danger -> Brush.verticalGradient(
+            listOf(Color(0xFFE85A5E), Color(0xFFB52B31), Color(0xFF70141A)),
+        )
+    }
+    val rimBrush = when (tone) {
+        GlassTone.Amethyst -> Brush.linearGradient(
+            listOf(GameTheme.AmethystRim.copy(alpha = 0.52f), GameTheme.GoldBright.copy(alpha = 0.28f)),
+        )
+        GlassTone.Sapphire -> Brush.linearGradient(
+            listOf(GameTheme.SapphireRim.copy(alpha = 0.52f), GameTheme.SapphireLight.copy(alpha = 0.22f)),
+        )
+        GlassTone.GoldOutline -> Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
+        GlassTone.Danger -> Brush.linearGradient(
+            listOf(Color(0xFFFFC2C4).copy(alpha = 0.45f), Color(0xFFB52B31).copy(alpha = 0.25f)),
+        )
+    }
+    val effectiveFill = when (tone) {
+        GlassTone.GoldOutline -> Brush.verticalGradient(
+            listOf(Color(0xB81E2744), Color(0xB3161D35)),
+        )
+        else -> fillBrush
+    }
+    val fg = when (tone) {
+        GlassTone.GoldOutline -> GameTheme.GoldBright
+        else -> GameTheme.Gold98
+    }
+
+    Box(
+        modifier = modifier
+            .height(height)
+            .scale(scale)
+            .alpha(if (enabled) 1f else 0.42f)
+            .shadow(
+                elevation = if (enabled && tone != GlassTone.GoldOutline) 6.dp else 0.dp,
+                shape = shape,
+                ambientColor = Color.Black,
+                spotColor = Color.Black,
+            )
+            .clip(shape)
+            .background(effectiveFill, shape)
+            .then(
+                if (tone != GlassTone.GoldOutline) Modifier.border(0.75.dp, rimBrush, shape)
+                else Modifier,
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = fg,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontFamily = GameSerif,
+                    fontWeight = FontWeight.Bold,
+                    shadow = if (tone != GlassTone.GoldOutline) {
+                        Shadow(Color(0x990B0F1E), Offset(0f, 1.5f), 4f)
+                    } else {
+                        null
+                    },
+                ),
+                color = fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** Custom animated capsule toggle switch replacing stock Material Switch. */
+@Composable
+fun GameToggleSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) 22.dp else 3.dp,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+        label = "switchThumbOffset",
+    )
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) GameTheme.AmethystCore.copy(alpha = 0.88f) else Color(0x99080C18),
+        label = "switchTrackColor",
+    )
+    val shape = RoundedCornerShape(14.dp)
+
+    Box(
+        modifier = modifier
+            .width(48.dp)
+            .height(27.dp)
+            .alpha(if (enabled) 1f else 0.42f)
+            .clip(shape)
+            .background(trackColor, shape)
+            .clickable(enabled = enabled, role = Role.Switch) { onCheckedChange(!checked) },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            modifier = Modifier
+                .offset(x = thumbOffset)
+                .size(21.dp)
+                .shadow(elevation = if (checked) 4.dp else 1.dp, shape = CircleShape)
+                .background(
+                    Brush.radialGradient(
+                        colors = if (checked) {
+                            listOf(GameTheme.Gold98, GameTheme.GoldBright, GameTheme.Gold)
+                        } else {
+                            listOf(Color(0xFFB3ABA0), Color(0xFF6B6572), Color(0xFF3E3B4A))
+                        },
+                        center = Offset(7f, 6f),
+                        radius = 24f,
+                    ),
+                    CircleShape,
+                ),
+        )
+    }
+}
+
+/**
+ * Arcade-styled slider wrapping Material3 [Slider] with a sculpted champagne-gold thumb
+ * and recessed Nocturne rail. Optional [bipolarCenter] anchors the active fill from the
+ * center (e.g. `0f` for `-300..+300` ms audio offset).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GameSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    valueRange: ClosedFloatingPointRange<Float>,
+    modifier: Modifier = Modifier,
+    steps: Int = 0,
+    enabled: Boolean = true,
+    bipolarCenter: Float? = null,
+) {
+    val coerced = value.coerceIn(valueRange.start, valueRange.endInclusive)
+    val sliderState = remember(valueRange, steps) {
+        SliderState(
+            value = coerced,
+            steps = steps,
+            trackRange = valueRange,
+        )
+    }
+    if (kotlin.math.abs(sliderState.value - coerced) > 1e-4f) {
+        sliderState.value = coerced
+    }
+    Slider(
+        state = sliderState,
+        onValueChange = { raw ->
+            val clamped = raw.coerceIn(valueRange.start, valueRange.endInclusive)
+            onValueChange(clamped)
+        },
+        enabled = enabled,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(34.dp)
+            .alpha(if (enabled) 1f else 0.4f),
+        thumb = {
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .shadow(4.dp, CircleShape)
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(GameTheme.Gold98, GameTheme.GoldBright, GameTheme.GoldDim),
+                            center = Offset(7f, 6f),
+                            radius = 26f,
+                        ),
+                        CircleShape,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier
+                        .size(6.dp)
+                        .background(
+                            if (enabled) GameTheme.AmethystLight else GameTheme.NocturneMid,
+                            CircleShape,
+                        ),
+                )
+            }
+        },
+        track = { state: SliderState ->
+            val rangeSpan = (state.trackRange.endInclusive - state.trackRange.start).takeIf { it > 0f } ?: 1f
+            val frac = ((state.value - state.trackRange.start) / rangeSpan).coerceIn(0f, 1f)
+            val centerFrac = bipolarCenter?.let {
+                ((it - state.trackRange.start) / rangeSpan).coerceIn(0f, 1f)
+            }
+            Canvas(Modifier.fillMaxWidth().height(16.dp)) {
+                val railH = 6.dp.toPx()
+                val cy = size.height / 2f
+                val corner = CornerRadius(railH / 2f, railH / 2f)
+                // Inset rail endpoints by the 22.dp thumb radius so fill, zero-tick, and notches
+                // stay aligned dead-center beneath the Material3 thumb across 0f..1f.
+                val thumbInset = 11.dp.toPx()
+                val trackStart = thumbInset
+                val trackEnd = (size.width - thumbInset).coerceAtLeast(trackStart)
+                val trackSpan = (trackEnd - trackStart).coerceAtLeast(1f)
+
+                drawRoundRect(
+                    color = Color(0x99080C18),
+                    topLeft = Offset(trackStart, cy - railH / 2f),
+                    size = Size(trackSpan, railH),
+                    cornerRadius = corner,
+                )
+
+                if (centerFrac != null) {
+                    val cX = trackStart + trackSpan * centerFrac
+                    val vX = trackStart + trackSpan * frac
+                    val left = minOf(cX, vX)
+                    val span = kotlin.math.abs(vX - cX)
+                    if (span > 1f) {
+                        val isPositive = frac >= centerFrac
+                        drawRoundRect(
+                            brush = Brush.horizontalGradient(
+                                colors = if (isPositive) {
+                                    listOf(GameTheme.Gold, GameTheme.LocalPinkLight)
+                                } else {
+                                    listOf(GameTheme.OpponentBlueLight, GameTheme.Gold)
+                                },
+                                startX = left,
+                                endX = left + span,
+                            ),
+                            topLeft = Offset(left, cy - railH / 2f),
+                            size = Size(span, railH),
+                            cornerRadius = corner,
+                        )
+                    }
+                    // Center zero-anchor tick
+                    drawLine(
+                        color = GameTheme.GoldBright,
+                        start = Offset(cX, cy - 6.dp.toPx()),
+                        end = Offset(cX, cy + 6.dp.toPx()),
+                        strokeWidth = 1.6.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                } else {
+                    val activeW = trackSpan * frac
+                    if (activeW > 1f) {
+                        drawRoundRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(GameTheme.AmethystLight, GameTheme.GoldBright),
+                                startX = trackStart,
+                                endX = trackStart + activeW,
+                            ),
+                            topLeft = Offset(trackStart, cy - railH / 2f),
+                            size = Size(activeW, railH),
+                            cornerRadius = corner,
+                        )
+                    }
+                }
+
+                // Subtle tick notches for coarse discrete sliders
+                if (steps in 1..19) {
+                    val totalIntervals = steps + 1
+                    for (i in 1 until totalIntervals) {
+                        val tx = trackStart + trackSpan * (i.toFloat() / totalIntervals)
+                        drawCircle(
+                            color = GameTheme.Gold98.copy(alpha = 0.25f),
+                            radius = 1.1.dp.toPx(),
+                            center = Offset(tx, cy),
+                        )
+                    }
+                }
+            }
+        },
+    )
+}
+
+/** Recessed Nocturne pill bar with a raised champagne-gold/amethyst active segment. */
+@Composable
+fun <T> GameSegmentedControl(
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val outerShape = RoundedCornerShape(12.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(outerShape)
+            .background(Color(0x8C080C18), outerShape)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        options.forEach { (value, label) ->
+            val active = value == selected
+            val segShape = RoundedCornerShape(9.dp)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 34.dp)
+                    .clip(segShape)
+                    .then(
+                        if (active) {
+                            Modifier.background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        GameTheme.AmethystCore.copy(alpha = 0.86f),
+                                        GameTheme.AmethystDeep.copy(alpha = 0.92f),
+                                    ),
+                                ),
+                                segShape,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .clickable(role = Role.RadioButton) { onSelect(value) }
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = GameSerif,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                    ),
+                    color = if (active) GameTheme.Gold98 else GameTheme.InkMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** Grouped Nocturne glass card with a subtle top champagne header strip. */
+@Composable
+fun GameSectionCard(
+    title: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Color(0xA6141C34), shape)
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = GameTheme.GoldBright,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontFamily = GameSerif,
+                    fontWeight = FontWeight.Bold,
+                ),
+                color = GameTheme.GoldBright,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            trailing?.invoke()
+        }
+        content()
+    }
+}
+
+/** Clean two-column setting toggle row (title + optional hint on left, custom switch on right). */
+@Composable
+fun GameSettingToggleRow(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    hint: String? = null,
+    enabled: Boolean = true,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.5f)
+            .clickable(enabled = enabled, role = Role.Switch) { onCheckedChange(!checked) }
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontFamily = GameSerif,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = GameTheme.InkLight,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!hint.isNullOrBlank()) {
+                Text(
+                    text = hint,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = GameSerif),
+                    color = GameTheme.InkMuted,
+                )
+            }
+        }
+        GameToggleSwitch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
+    }
+}
+
+/** Compact tabular readout pill for values like `×1.5`, `+12 ms`, `100%`, `70`. */
+@Composable
+fun GameValuePill(
+    text: String,
+    modifier: Modifier = Modifier,
+    accent: Color = GameTheme.GoldBright,
+) {
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(accent.copy(alpha = 0.14f), shape)
+            .padding(horizontal = 9.dp, vertical = 3.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontFamily = GameSerif,
+                fontWeight = FontWeight.Bold,
+                fontFeatureSettings = "tnum",
+            ),
+            color = accent,
             maxLines = 1,
         )
     }
 }
 
+/** Compact 40dp Nocturne glass search field with leading search icon and one-tap clear. */
+@Composable
+fun GameSearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(20.dp)
+    Row(
+        modifier = modifier
+            .height(40.dp)
+            .clip(shape)
+            .background(
+                if (value.isNotEmpty()) Color(0xBF12192E) else Color(0x99090D1A),
+                shape,
+            )
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Search,
+            contentDescription = null,
+            tint = GameTheme.Gold.copy(alpha = 0.85f),
+            modifier = Modifier.size(18.dp),
+        )
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (value.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
+                    color = GameTheme.InkMuted.copy(alpha = 0.75f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = TextStyle(
+                    fontFamily = GameSerif,
+                    fontSize = 14.sp,
+                    color = GameTheme.InkLight,
+                ),
+                cursorBrush = SolidColor(GameTheme.GoldBright),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (value.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(GameTheme.NocturneLight.copy(alpha = 0.9f))
+                    .clickable { onValueChange("") },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = null,
+                    tint = GameTheme.GoldBright,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+        }
+    }
+}
 
+/**
+ * Reusable Liquid Glass jewel orb mirroring `liquid_glass_orb` in `scripts/art/tokens.py`:
+ * chamfered thin gold bezel, gradient glass core, 1px directional specular rim hairline
+ * (no plastic white ovals), plus luminous halo when [selected].
+ */
+@Composable
+fun LiquidGlassOrb(
+    colorLight: Color,
+    colorCore: Color,
+    colorDeep: Color,
+    selected: Boolean,
+    size: Dp = 36.dp,
+    modifier: Modifier = Modifier,
+    bezel: Boolean = true,
+) {
+    Canvas(modifier.size(size)) {
+        val center = Offset(this.size.width / 2f, this.size.height / 2f)
+        val outerR = this.size.minDimension / 2f
+        if (selected) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(colorLight.copy(alpha = 0.45f), Color.Transparent),
+                    center = center,
+                    radius = outerR,
+                ),
+                radius = outerR,
+                center = center,
+            )
+        }
+        val ringR = if (selected) outerR * 0.88f else outerR * 0.94f
+        if (bezel) {
+            drawCircle(
+                brush = Brush.linearGradient(
+                    listOf(
+                        if (selected) GameTheme.Gold98 else GameTheme.GoldBright,
+                        GameTheme.Gold,
+                        GameTheme.GoldDim,
+                    ),
+                    start = Offset(center.x - ringR, center.y - ringR),
+                    end = Offset(center.x + ringR, center.y + ringR),
+                ),
+                radius = ringR,
+                center = center,
+            )
+        }
+        val ir = if (bezel) ringR * 0.86f else ringR
+        drawCircle(
+            brush = Brush.linearGradient(
+                colors = listOf(colorLight, colorCore, colorDeep),
+                start = Offset(center.x - ir * 0.65f, center.y - ir * 0.88f),
+                end = Offset(center.x + ir * 0.65f, center.y + ir * 0.92f),
+            ),
+            radius = ir,
+            center = center,
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color.White.copy(alpha = 0.34f), colorLight.copy(alpha = 0.1f), Color.Transparent),
+                center = Offset(center.x - ir * 0.28f, center.y - ir * 0.32f),
+                radius = ir * 1.1f,
+            ),
+            radius = ir,
+            center = center,
+        )
+        // 1px directional specular rim hairline (NO plastic oval!)
+        drawCircle(
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = if (selected) 0.92f else 0.72f),
+                    colorLight.copy(alpha = 0.32f),
+                    Color.Transparent,
+                    Color.White.copy(alpha = 0.48f),
+                ),
+                start = Offset(center.x - ir * 0.75f, center.y - ir * 0.85f),
+                end = Offset(center.x + ir * 0.75f, center.y + ir * 0.85f),
+            ),
+            radius = ir - 1.dp.toPx(),
+            center = center,
+            style = Stroke(width = 1.1.dp.toPx()),
+        )
+    }
+}
+
+/** Borderless tonal text input replacing heavy Material `OutlinedTextField` boxes. */
+@Composable
+fun GameTextInput(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    placeholder: String? = null,
+    isError: Boolean = false,
+    singleLine: Boolean = true,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    val bg = when {
+        isError -> GameTheme.DangerRed.copy(alpha = 0.16f)
+        value.isNotEmpty() -> Color(0xC2141C34)
+        else -> Color(0x8C0A0F1E)
+    }
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (!label.isNullOrBlank()) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif),
+                color = if (isError) GameTheme.DangerRed else GameTheme.InkMuted,
+                maxLines = 1,
+                modifier = Modifier.padding(start = 4.dp),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 42.dp)
+                .clip(shape)
+                .background(bg, shape)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (value.isEmpty() && !placeholder.isNullOrBlank()) {
+                Text(
+                    text = placeholder,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
+                    color = GameTheme.InkMuted.copy(alpha = 0.6f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = singleLine,
+                keyboardOptions = keyboardOptions,
+                textStyle = TextStyle(
+                    fontFamily = GameSerif,
+                    fontSize = 14.sp,
+                    color = GameTheme.InkLight,
+                ),
+                cursorBrush = SolidColor(if (isError) GameTheme.DangerRed else GameTheme.GoldBright),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+/** Compact single-line borderless Nocturne dropdown menu button shared by Select & Customize. */
+@Composable
+fun <T> SelectMenuButton(
+    value: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    /** Runs on every option tap, selection or not — used for hit-sound previews. */
+    onPreview: ((T) -> Unit)? = null,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
+    Box(modifier) {
+        Row(
+            Modifier
+                .heightIn(min = 36.dp)
+                .clip(shape)
+                .background(Color(0x94141C34), shape)
+                .clickable { expanded = true }
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                value,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = GameSerif,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = GameTheme.GoldBright,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = null,
+                tint = GameTheme.Gold,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = GameTheme.NocturneDark,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(0.75.dp, GameTheme.Gold.copy(alpha = 0.28f)),
+        ) {
+            options.forEach { (option, optionLabel) ->
+                val active = option == selected
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            optionLabel,
+                            fontFamily = GameSerif,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                            color = if (active) GameTheme.GoldBright else GameTheme.InkLight,
+                        )
+                    },
+                    modifier = if (active) {
+                        Modifier.background(GameTheme.AmethystCore.copy(alpha = 0.25f))
+                    } else {
+                        Modifier
+                    },
+                    onClick = {
+                        expanded = false
+                        onPreview?.invoke(option)
+                        if (option != selected) onSelect(option)
+                    },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Custom full-styled game modal dialog replacing stock Material `AlertDialog`.
+ * Captures [LocalAppLocale] before entering the separate window subcomposition and re-wraps
+ * all content in [ProvideLocalized] so dynamic locale switching works inside dialogs.
+ */
+@Composable
+fun GameModalDialog(
+    onDismissRequest: () -> Unit,
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    headerExtra: (@Composable () -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val languageTag = LocalAppLocale.current
+    val safeV = symmetricVerticalSafePadding()
+    val maxDialogHeight = (LocalConfiguration.current.screenHeightDp.dp - safeV * 2).coerceAtLeast(240.dp)
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        ProvideLocalized(languageTag) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.92f)
+                    .widthIn(max = 440.dp)
+                    .heightIn(max = maxDialogHeight)
+                    .shadow(20.dp, RoundedCornerShape(20.dp), ambientColor = Color.Black, spotColor = Color.Black)
+                    .goldFrame(corner = 20.dp)
+                    .then(modifier),
+            ) {
+                Column(Modifier.fillMaxWidth()) {
+                    // Header
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (headerExtra != null) {
+                            headerExtra()
+                        } else {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontFamily = GameSerif,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = GameTheme.GoldBright,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (!subtitle.isNullOrBlank()) {
+                                Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = GameSerif),
+                                    color = GameTheme.InkMuted,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        OrnamentDivider(Modifier.padding(top = 6.dp))
+                    }
+
+                    // Scrollable body
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 18.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        content = content,
+                    )
+
+                    // Footer actions
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                        content = actions,
+                    )
+                }
+            }
+        }
+    }
+}

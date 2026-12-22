@@ -1,49 +1,59 @@
 package io.recollectbeat.player.ui
 
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import io.recollectbeat.player.GameSerif
 
 /**
- * Placeholder palette in the parchment / gold register of the web skin. A tonal palette seeded
- * from the real skin colours replaces these constants with the Material 3 Expressive colour
- * system in milestone A5.
+ * DESIGN.md v2 color scheme: Starlit Nocturne surfaces, Brushed Champagne Gold primary,
+ * Liquid Glass Royal Amethyst / Clear Sapphire accents, and warm cotton-paper ink.
  */
-private val ParchmentGold = Color(0xFFE8C46A)
-private val ParchmentGoldDim = Color(0xFFC9A227)
-private val DeepBrown = Color(0xFF1A1612)
-private val Walnut = Color(0xFF26201A)
-private val Ink = Color(0xFFF3EAD6)
-private val MutedInk = Color(0xFFB8AB92)
-private val Ruby = Color(0xFFE4573D)
-private val Sapphire = Color(0xFF4C8DE0)
+private val ChampagneGold = Color(0xFFE8D29B)
+private val BrushedGold = Color(0xFFC7A65E)
+private val AmethystCore = Color(0xFF8A34C9)
+private val SapphireLight = Color(0xFF4DA3F5)
+private val HardCrimson = Color(0xFFD93B40)
+
+private val NocturneDeep = Color(0xFF0B0F1E)
+private val NocturneDark = Color(0xFF101528)
+private val NocturneMid = Color(0xFF151B32)
+private val NocturneLight = Color(0xFF1D2440)
+private val NocturneElevated = Color(0xFF273052)
+
+private val PaperInk = Color(0xFFFBF8F1)
+private val MutedInk = Color(0xFFC5B99F)
+private val Gold98 = Color(0xFFFFFBF0)
 
 private val RecollectBeatDarkScheme =
     darkColorScheme(
-        primary = ParchmentGold,
-        onPrimary = DeepBrown,
-        primaryContainer = ParchmentGoldDim,
-        onPrimaryContainer = DeepBrown,
-        secondary = MutedInk,
-        onSecondary = DeepBrown,
-        tertiary = Sapphire,
-        error = Ruby,
-        background = DeepBrown,
-        onBackground = Ink,
-        surface = DeepBrown,
-        onSurface = Ink,
-        surfaceVariant = Walnut,
+        primary = ChampagneGold,
+        onPrimary = NocturneDeep,
+        primaryContainer = AmethystCore,
+        onPrimaryContainer = Gold98,
+        secondary = BrushedGold,
+        onSecondary = NocturneDeep,
+        tertiary = SapphireLight,
+        onTertiary = NocturneDeep,
+        error = HardCrimson,
+        onError = Gold98,
+        background = NocturneDeep,
+        onBackground = PaperInk,
+        surface = NocturneDark,
+        onSurface = PaperInk,
+        surfaceVariant = NocturneMid,
         onSurfaceVariant = MutedInk,
-        surfaceContainer = Walnut,
-        surfaceContainerHigh = Color(0xFF312922),
-        surfaceContainerHighest = Color(0xFF3C332B),
+        surfaceContainer = NocturneMid,
+        surfaceContainerHigh = NocturneLight,
+        surfaceContainerHighest = NocturneElevated,
+        outline = Color(0x66C7A65E),
+        outlineVariant = Color(0x33C7A65E),
     )
 
 /**

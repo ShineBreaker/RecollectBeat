@@ -12,7 +12,7 @@
 pub mod animation;
 mod renderer;
 
-pub use renderer::{MovieSurface, MultiFx, Renderer};
+pub use renderer::{validate_skin_manifest, MovieSurface, MultiFx, Renderer};
 use std::fmt;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -8,6 +8,27 @@ impl Renderer {
         self.frame_diagnostics = FrameDiagnostics::default();
         let mut frame_diagnostics = FrameDiagnostics::default();
         let (scale, offset) = view_transform_fit(self.config.width, self.config.height, self.fit);
+        let y_top = ((1.0 - offset[1]) / scale[1]).min(0.0);
+        let y_bottom = ((-1.0 - offset[1]) / scale[1]).max(PLAY_H);
+        let has_imported_frame =
+            self.animations_enabled && scene.is_some() && self.frame_style != u32::MAX && {
+                let role = crate::animation::Role::STAGE_FRAMES
+                    .get(self.frame_style as usize)
+                    .copied()
+                    .unwrap_or(crate::animation::Role::Frame1);
+                [role, crate::animation::Role::Frame1]
+                    .into_iter()
+                    .any(|r| self.animations.contains_key(&(r as u32)))
+            };
+        self.outer_frame_instances.clear();
+        stage_frame::push_outer_extension(
+            &mut self.outer_frame_instances,
+            (y_top, y_bottom),
+            self.half_red,
+            has_imported_frame,
+            scene.map_or(1.0, |s| s.beat_pulse),
+            self.surface_srgb,
+        );
         self.instance_buffer.advance_slot();
         self.instance_buffer.clear();
         let mut ready_range = 0..0;
@@ -197,12 +218,22 @@ impl Renderer {
                         lane_guide: self.lane_guide,
                         judge_area_overlay: self.judge_area_overlay,
                         beam_color: self.beam_color,
+                        half_red: self.half_red,
+                        show_opponent: opponent,
                     },
                 );
                 // The failed shutter covers the field, notes and captions (CStageFailedShutter).
                 if let Some(age) = scene.failed_age {
                     clips.failed_shutter(instances, age, self.surface_srgb);
                 }
+            } else {
+                stage_frame::push_default_stage_frame(
+                    instances,
+                    self.half_red,
+                    opponent,
+                    1.0,
+                    self.surface_srgb,
+                );
             }
         }
 
@@ -265,6 +296,18 @@ impl Renderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("rbviewer frame"),
             });
+        if !self.outer_frame_instances.is_empty() {
+            pack_instances(
+                &self.outer_frame_instances,
+                &mut self.outer_frame_gpu_instances,
+            );
+            let count = self.outer_frame_gpu_instances.len().min(64);
+            self.queue.write_buffer(
+                &self.outer_frame_buffer,
+                0,
+                bytemuck::cast_slice(&self.outer_frame_gpu_instances[..count]),
+            );
+        }
         let background_len = self.background_cache.len();
         self.instance_buffer
             .upload_dynamic(&mut self.staging_belt, &mut encoder, background_len);
@@ -286,6 +329,14 @@ impl Renderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
+            if !self.outer_frame_instances.is_empty() {
+                let outer_count = self.outer_frame_instances.len().min(64) as u32;
+                pass.set_scissor_rect(0, 0, self.config.width, self.config.height);
+                pass.set_pipeline(&self.pipeline);
+                pass.set_vertex_buffer(0, self.outer_frame_buffer.slice(..));
+                pass.set_bind_group(0, &self.bind_group, &[]);
+                pass.draw(0..6, 0..outer_count);
+            }
             let (sx, sy, sw, sh) =
                 playfield_rect_fit(self.config.width, self.config.height, self.fit);
             pass.set_scissor_rect(sx, sy, sw, sh);

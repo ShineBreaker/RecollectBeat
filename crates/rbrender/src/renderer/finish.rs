@@ -1,6 +1,6 @@
 //! Ordinary no-miss backdrop and final-slot beams (/,,
 //! ). Each imported clip overrides its own fallback.
-use super::primitives::{push_rect, push_rotated_rect, push_sprite_rotated};
+use super::primitives::{push_bound_sprite_rotated, push_rect, push_rotated_rect};
 use super::skin::HotRole;
 use super::{ColorSpace, Instance, Skin};
 use crate::animation::Role;
@@ -96,10 +96,9 @@ impl Beam {
         } else {
             0.0
         };
-        if let Some((sk, sprite)) = skin.and_then(|sk| Some((sk, sk.hot(self.hot)?))) {
-            push_sprite_rotated(
-                out, x as f32, cy, w, h, sprite, sk.atlas_w, sk.atlas_h, [1.0; 4], srgb, rotation,
-                true,
+        if let Some(bound) = skin.and_then(|sk| sk.hot_bound(self.hot)) {
+            push_bound_sprite_rotated(
+                out, x as f32, cy, w, h, bound, [1.0; 4], srgb, rotation, true,
             );
         } else {
             let [r, g, b] = self.rgb.map(|n| f32::from(n) / 255.0);

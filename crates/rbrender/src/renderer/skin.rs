@@ -3,7 +3,7 @@
 //! The atlas pixels remain owned by wgpu. This module owns only the validated manifest model and
 //! the role-to-sprite lookup used by background and note drawing.
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use rustc_hash::FxHashMap;
 use serde::Deserialize;
@@ -30,6 +30,79 @@ impl Sprite {
     }
 }
 
+/// Sprite bound to the atlas it lives in (`fallback = true` selects binding 4).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct BoundSprite {
+    pub(super) sprite: Sprite,
+    pub(super) atlas_w: u32,
+    pub(super) atlas_h: u32,
+    pub(super) fallback: bool,
+}
+
+impl BoundSprite {
+    pub(super) fn new(sprite: Sprite, atlas_w: u32, atlas_h: u32, fallback: bool) -> Self {
+        Self {
+            sprite,
+            atlas_w,
+            atlas_h,
+            fallback,
+        }
+    }
+
+    pub(super) fn cell(&self, index: u32, columns: u32, rows: u32) -> Option<Self> {
+        self.sprite
+            .cell(index, columns, rows)
+            .map(|sprite| Self::new(sprite, self.atlas_w, self.atlas_h, self.fallback))
+    }
+
+    pub(super) fn uv(&self) -> [f32; 4] {
+        sprite_uv(self.sprite, self.atlas_w, self.atlas_h)
+    }
+}
+
+/// Validates a skin manifest JSON against its decoded image dimensions without uploading to GPU.
+/// Returns `(sprite_count, role_count)` when every sprite fits strictly inside `width x height`.
+pub fn validate_skin_manifest(
+    manifest_json: &str,
+    width: u32,
+    height: u32,
+) -> Result<(usize, usize), String> {
+    let manifest = parse_and_validate_manifest(manifest_json, width, height)?;
+    Ok((manifest.sprites.len(), manifest.roles.len()))
+}
+
+pub(super) fn parse_and_validate_manifest(
+    manifest_json: &str,
+    width: u32,
+    height: u32,
+) -> Result<SkinManifest, String> {
+    let manifest: SkinManifest =
+        serde_json::from_str(manifest_json).map_err(|e| format!("skin manifest: {e}"))?;
+    if manifest.atlas.width != width || manifest.atlas.height != height {
+        return Err(format!(
+            "skin atlas mismatch: manifest {}x{}, image {}x{}",
+            manifest.atlas.width, manifest.atlas.height, width, height
+        ));
+    }
+    if width == 0 || height == 0 {
+        return Err("skin atlas has zero extent".into());
+    }
+    for (name, sprite) in &manifest.sprites {
+        let right = sprite.x.checked_add(sprite.w);
+        let bottom = sprite.y.checked_add(sprite.h);
+        if sprite.w == 0
+            || sprite.h == 0
+            || right.is_none_or(|right| right > width)
+            || bottom.is_none_or(|bottom| bottom > height)
+        {
+            return Err(format!(
+                "skin sprite {name:?} lies outside the {width}x{height} atlas"
+            ));
+        }
+    }
+    Ok(manifest)
+}
+
 #[derive(Debug, Deserialize)]
 pub(super) struct AtlasSize {
     pub(super) width: u32,
@@ -51,6 +124,7 @@ pub(super) struct Skin {
     pub(super) score_panel: super::score::ScorePanel,
     pub(super) atlas_w: u32,
     pub(super) atlas_h: u32,
+    pub(super) fallback: Option<Arc<Skin>>,
     pub(super) hot: OnceLock<HotSprites>,
 }
 
@@ -67,6 +141,7 @@ impl Skin {
             atlas_h: manifest.atlas.height,
             has_counter_row: false,
             score_panel: Default::default(),
+            fallback: None,
             hot: Default::default(),
         }
     }
@@ -79,20 +154,29 @@ impl Skin {
         self.role(role).or_else(|| self.sprites.get(fallback_name))
     }
 
+    pub(super) fn fallback_ref(&self) -> Option<&Skin> {
+        self.fallback.as_deref()
+    }
+
     /// Fixed role resolution captured once from the manifest so per-note draws do not hash names.
+    #[cfg(test)]
     pub(super) fn hot(&self, role: HotRole) -> Option<&Sprite> {
         self.hot_table().get(role)
     }
 
-    pub(super) fn hot_uv(&self, role: HotRole) -> Option<(&Sprite, [f32; 4])> {
+    pub(super) fn hot_bound(&self, role: HotRole) -> Option<&BoundSprite> {
+        self.hot_table().get_bound(role)
+    }
+
+    pub(super) fn hot_uv(&self, role: HotRole) -> Option<(&BoundSprite, [f32; 4])> {
         self.hot_table().get_uv(role)
     }
 
-    pub(super) fn slide_spark_uv(&self, pose: usize) -> Option<(&Sprite, [f32; 4])> {
+    pub(super) fn slide_spark_uv(&self, pose: usize) -> Option<(&BoundSprite, [f32; 4])> {
         self.hot_table()
             .slide_sparks
             .get(pose)
-            .and_then(|hot| hot.as_ref().map(|hot| (&hot.sprite, hot.uv)))
+            .and_then(|hot| hot.as_ref().map(|hot| (&hot.bound, hot.uv)))
     }
 
     pub(super) fn hud(&self) -> &super::gauges::HotHud {
@@ -107,7 +191,7 @@ impl Skin {
         &self.hot_table().finish_burst
     }
 
-    pub(super) fn ready_letters(&self) -> Option<&[Sprite; 6]> {
+    pub(super) fn ready_letters(&self) -> Option<&[BoundSprite; 6]> {
         self.hot_table().ready.as_ref()
     }
 
@@ -117,7 +201,13 @@ impl Skin {
 
     fn hot_table(&self) -> &HotSprites {
         self.hot.get_or_init(|| {
-            HotSprites::build(&self.roles, &self.sprites, self.atlas_w, self.atlas_h)
+            HotSprites::build(
+                &self.roles,
+                &self.sprites,
+                self.atlas_w,
+                self.atlas_h,
+                self.fallback.as_deref(),
+            )
         })
     }
 
@@ -307,13 +397,54 @@ pub(super) struct HotSprites {
     hud: super::gauges::HotHud,
     reflec: super::reflec::HotReflec,
     finish_burst: super::finish_burst::HotFinishBurst,
-    ready: Option<[Sprite; 6]>,
+    ready: Option<[BoundSprite; 6]>,
 }
 
 #[derive(Clone, Copy)]
 struct HotSprite {
-    sprite: Sprite,
+    bound: BoundSprite,
     uv: [f32; 4],
+}
+
+impl HotSprite {
+    fn from_bound(bound: BoundSprite) -> Self {
+        let uv = bound.uv();
+        Self { bound, uv }
+    }
+}
+
+fn is_split_ring_role(role: HotRole) -> bool {
+    matches!(
+        role,
+        HotRole::LineTopParts
+            | HotRole::LineTopRedMarkYou
+            | HotRole::LineTopRedMarkRival
+            | HotRole::LineTopBlueMarkYou
+            | HotRole::LineTopBlueMarkRival
+            | HotRole::LineTopRed
+            | HotRole::LineTopBlue
+    )
+}
+
+fn resolve_slide_spark(
+    roles: &FxHashMap<String, Sprite>,
+    sprites: &FxHashMap<String, Sprite>,
+    atlas_w: u32,
+    atlas_h: u32,
+    fallback: bool,
+    pose: usize,
+) -> Option<BoundSprite> {
+    let name = format!("eff_bt_{pose:02}");
+    roles
+        .get(&name)
+        .or_else(|| sprites.get(&name))
+        .copied()
+        .or_else(|| {
+            roles
+                .get("slide_sparks")
+                .and_then(|sheet| sheet.cell(pose as u32, 10, 6))
+        })
+        .map(|sprite| BoundSprite::new(sprite, atlas_w, atlas_h, fallback))
 }
 
 impl HotSprites {
@@ -322,48 +453,75 @@ impl HotSprites {
         sprites: &FxHashMap<String, Sprite>,
         atlas_w: u32,
         atlas_h: u32,
+        fallback: Option<&Skin>,
     ) -> Self {
+        let primary_has_combined_ring =
+            [HotRole::SubRingUp, HotRole::SubRingDown, HotRole::SubRing]
+                .into_iter()
+                .any(|role| role.resolve(roles, sprites).is_some());
+        let primary_has_split_ring = [
+            HotRole::LineTopParts,
+            HotRole::LineTopRedMarkYou,
+            HotRole::LineTopRedMarkRival,
+            HotRole::LineTopBlueMarkYou,
+            HotRole::LineTopBlueMarkRival,
+            HotRole::LineTopRed,
+            HotRole::LineTopBlue,
+        ]
+        .into_iter()
+        .any(|role| role.resolve(roles, sprites).is_some());
+        let skip_fallback_split_rings = primary_has_combined_ring && !primary_has_split_ring;
+
         let mut items = [None; HotRole::COUNT];
-        for role in HotRole::ALL {
-            items[*role as usize] = role.resolve(roles, sprites).map(|sprite| HotSprite {
-                sprite,
-                uv: sprite_uv(sprite, atlas_w, atlas_h),
-            });
+        for &role in HotRole::ALL {
+            let bound = role
+                .resolve(roles, sprites)
+                .map(|sprite| BoundSprite::new(sprite, atlas_w, atlas_h, false))
+                .or_else(|| {
+                    if skip_fallback_split_rings && is_split_ring_role(role) {
+                        return None;
+                    }
+                    let fb = fallback?;
+                    role.resolve(&fb.roles, &fb.sprites)
+                        .map(|sprite| BoundSprite::new(sprite, fb.atlas_w, fb.atlas_h, true))
+                });
+            items[role as usize] = bound.map(HotSprite::from_bound);
         }
         let slide_sparks = std::array::from_fn(|pose| {
-            let name = format!("eff_bt_{pose:02}");
-            roles
-                .get(&name)
-                .or_else(|| sprites.get(&name))
-                .copied()
+            resolve_slide_spark(roles, sprites, atlas_w, atlas_h, false, pose)
                 .or_else(|| {
-                    roles
-                        .get("slide_sparks")
-                        .and_then(|sheet| sheet.cell(pose as u32, 10, 6))
+                    let fb = fallback?;
+                    resolve_slide_spark(&fb.roles, &fb.sprites, fb.atlas_w, fb.atlas_h, true, pose)
                 })
-                .map(|sprite| HotSprite {
-                    sprite,
-                    uv: sprite_uv(sprite, atlas_w, atlas_h),
-                })
+                .map(HotSprite::from_bound)
         });
         Self {
             items,
             slide_sparks,
-            hud: super::gauges::build_hot(roles, sprites),
-            reflec: super::reflec::build_hot(roles, sprites),
-            finish_burst: super::finish_burst::build_hot(roles, sprites),
-            ready: super::ready::build_hot(roles, sprites),
+            hud: super::gauges::build_hot(roles, sprites, atlas_w, atlas_h, fallback),
+            reflec: super::reflec::build_hot(roles, sprites, atlas_w, atlas_h, fallback),
+            finish_burst: super::finish_burst::build_hot(
+                roles, sprites, atlas_w, atlas_h, fallback,
+            ),
+            ready: super::ready::build_hot(roles, sprites, atlas_w, atlas_h, fallback),
         }
     }
 
+    #[cfg(test)]
     fn get(&self, role: HotRole) -> Option<&Sprite> {
-        self.items[role as usize].as_ref().map(|hot| &hot.sprite)
-    }
-
-    fn get_uv(&self, role: HotRole) -> Option<(&Sprite, [f32; 4])> {
         self.items[role as usize]
             .as_ref()
-            .map(|hot| (&hot.sprite, hot.uv))
+            .map(|hot| &hot.bound.sprite)
+    }
+
+    fn get_bound(&self, role: HotRole) -> Option<&BoundSprite> {
+        self.items[role as usize].as_ref().map(|hot| &hot.bound)
+    }
+
+    fn get_uv(&self, role: HotRole) -> Option<(&BoundSprite, [f32; 4])> {
+        self.items[role as usize]
+            .as_ref()
+            .map(|hot| (&hot.bound, hot.uv))
     }
 }
 
@@ -384,6 +542,39 @@ pub(super) fn resolve_roles(
         .into_iter()
         .filter_map(|(role, name)| sprites.get(&name).copied().map(|sprite| (role, sprite)))
         .collect()
+}
+
+pub(super) fn resolve_role_or_bound(
+    roles: &FxHashMap<String, Sprite>,
+    sprites: &FxHashMap<String, Sprite>,
+    atlas_w: u32,
+    atlas_h: u32,
+    fallback: Option<&Skin>,
+    name: &str,
+) -> Option<BoundSprite> {
+    resolve_role_or(roles, sprites, name)
+        .map(|sprite| BoundSprite::new(sprite, atlas_w, atlas_h, false))
+        .or_else(|| {
+            let fb = fallback?;
+            resolve_role_or(&fb.roles, &fb.sprites, name)
+                .map(|sprite| BoundSprite::new(sprite, fb.atlas_w, fb.atlas_h, true))
+        })
+}
+
+pub(super) fn resolve_role_bound(
+    roles: &FxHashMap<String, Sprite>,
+    atlas_w: u32,
+    atlas_h: u32,
+    fallback: Option<&Skin>,
+    name: &str,
+) -> Option<BoundSprite> {
+    resolve_role(roles, name)
+        .map(|sprite| BoundSprite::new(sprite, atlas_w, atlas_h, false))
+        .or_else(|| {
+            let fb = fallback?;
+            resolve_role(&fb.roles, name)
+                .map(|sprite| BoundSprite::new(sprite, fb.atlas_w, fb.atlas_h, true))
+        })
 }
 
 pub(super) fn resolve_role_or(
@@ -414,6 +605,7 @@ mod tests {
             atlas_h: manifest.atlas.height,
             has_counter_row: false,
             score_panel: Default::default(),
+            fallback: None,
             hot: Default::default(),
         };
         for &role in HotRole::ALL {
@@ -431,10 +623,96 @@ mod tests {
                     .and_then(|sheet| sheet.cell(pose as u32, 10, 6))
             });
             assert_eq!(
-                skin.slide_spark_uv(pose).map(|(sprite, _)| *sprite),
+                skin.slide_spark_uv(pose).map(|(bound, _)| bound.sprite),
                 expected,
                 "pose {pose}"
             );
         }
+    }
+
+    #[test]
+    fn validate_skin_manifest_rejects_mismatched_zero_and_out_of_bounds() {
+        assert!(validate_skin_manifest(
+            r#"{"atlas":{"width":16,"height":16},"sprites":{"a":{"x":0,"y":0,"w":8,"h":8}}}"#,
+            16,
+            16,
+        )
+        .is_ok());
+        assert!(validate_skin_manifest(
+            r#"{"atlas":{"width":16,"height":16},"sprites":{}}"#,
+            32,
+            16,
+        )
+        .is_err());
+        assert!(
+            validate_skin_manifest(r#"{"atlas":{"width":0,"height":16},"sprites":{}}"#, 0, 16,)
+                .is_err()
+        );
+        assert!(validate_skin_manifest(
+            r#"{"atlas":{"width":16,"height":16},"sprites":{"a":{"x":12,"y":0,"w":8,"h":8}}}"#,
+            16,
+            16,
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn partial_primary_merges_missing_roles_from_fallback_atlas() {
+        let builtin = Arc::new(Skin::builtin());
+        let tap = Sprite {
+            x: 1,
+            y: 2,
+            w: 72,
+            h: 72,
+        };
+        let skin = Skin {
+            sprites: [("obj_normal_red".into(), tap)].into_iter().collect(),
+            roles: [("tap_local".into(), tap)].into_iter().collect(),
+            has_counter_row: false,
+            score_panel: Default::default(),
+            atlas_w: 256,
+            atlas_h: 256,
+            fallback: Some(Arc::clone(&builtin)),
+            hot: Default::default(),
+        };
+        let local = skin.hot_bound(HotRole::TapLocal).unwrap();
+        assert!(!local.fallback);
+        assert_eq!(local.sprite, tap);
+        assert_eq!((local.atlas_w, local.atlas_h), (256, 256));
+
+        let opp = skin.hot_bound(HotRole::TapOpponent).unwrap();
+        assert!(opp.fallback);
+        assert_eq!(
+            (opp.atlas_w, opp.atlas_h),
+            (builtin.atlas_w, builtin.atlas_h)
+        );
+        assert_eq!(opp.sprite, *builtin.hot(HotRole::TapOpponent).unwrap());
+    }
+
+    #[test]
+    fn combined_sub_ring_primary_is_not_shadowed_by_fallback_split_rings() {
+        let builtin = Arc::new(Skin::builtin());
+        let ring = Sprite {
+            x: 0,
+            y: 0,
+            w: 74,
+            h: 74,
+        };
+        let skin = Skin {
+            sprites: Default::default(),
+            roles: [("sub_ring".into(), ring)].into_iter().collect(),
+            has_counter_row: false,
+            score_panel: Default::default(),
+            atlas_w: 128,
+            atlas_h: 128,
+            fallback: Some(builtin),
+            hot: Default::default(),
+        };
+        assert!(!skin.hot_bound(HotRole::SubRing).unwrap().fallback);
+        assert!(skin.hot_bound(HotRole::LineTopParts).is_none());
+        assert!(skin.hot_bound(HotRole::LineTopRed).is_none());
+        assert!(skin.hot_bound(HotRole::LineTopBlueMarkYou).is_none());
+        // The rotating highlight still resolves cleanly from the fallback atlas.
+        assert!(skin.hot_bound(HotRole::LineTopEff).unwrap().fallback);
     }
 }

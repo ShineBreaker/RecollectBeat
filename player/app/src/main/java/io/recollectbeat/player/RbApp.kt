@@ -131,24 +131,40 @@ fun installSkin(context: android.content.Context): String {
 }
 
 private fun installAtlas(context: android.content.Context): String {
-    val png = java.io.File(skinDir(context), "atlas.png")
-    val json = java.io.File(skinDir(context), "atlas.json")
-    try {
-        if (png.isFile && json.isFile) {
-            val reply = RbPlayer.nativeSetSkin(png.readBytes(), json.readBytes().decodeToString())
-                ?: """{"ok":false,"error":"native skin reply unavailable"}"""
-            return "imported $reply"
-        }
-    } catch (e: java.io.IOException) {
-        android.util.Log.w("RecollectBeat", "imported skin unreadable: ${e.message}")
-    }
-    try {
+    // 1. Always install the bundled DESIGN.md v2 atlas as the permanent fallback base so any
+    // rejected or partial imported skin still resolves missing roles to the polished built-in
+    // theme instead of raw geometric primitives.
+    val builtinReply = try {
         val pngBytes = context.assets.open("skin/atlas.png").use { it.readBytes() }
         val jsonText = context.assets.open("skin/atlas.json").use { it.readBytes() }.decodeToString()
-        val reply = RbPlayer.nativeSetSkin(pngBytes, jsonText)
-            ?: """{"ok":false,"error":"native skin reply unavailable"}"""
-        return "bundled $reply"
+        RbPlayer.nativeSetBuiltinSkin(pngBytes, jsonText)
+            ?: """{"ok":false,"error":"native builtin skin reply unavailable"}"""
     } catch (e: java.io.IOException) {
-        return "geometric fallback (${e.message})"
+        android.util.Log.w("RecollectBeat", "bundled skin unreadable: ${e.message}")
+        """{"ok":false,"error":"${e.message}"}"""
     }
+
+    // 2. Layer an imported skin above the built-in base only when both files exist and native
+    // validation accepts them.
+    val png = java.io.File(skinDir(context), "atlas.png")
+    val json = java.io.File(skinDir(context), "atlas.json")
+    if (png.isFile && json.isFile) {
+        val reply = try {
+            RbPlayer.nativeSetSkin(png.readBytes(), json.readBytes().decodeToString())
+                ?: """{"ok":false,"error":"native skin reply unavailable"}"""
+        } catch (e: java.io.IOException) {
+            android.util.Log.w("RecollectBeat", "imported skin unreadable: ${e.message}")
+            RbPlayer.nativeClearImportedSkin()
+            return "imported unreadable (${e.message}) -> builtin $builtinReply"
+        }
+        val ok = runCatching { org.json.JSONObject(reply).optBoolean("ok", false) }.getOrDefault(false)
+        if (ok) {
+            return "imported $reply (builtin fallback ready)"
+        }
+        android.util.Log.w("RecollectBeat", "imported skin rejected ($reply), falling back to builtin")
+        RbPlayer.nativeClearImportedSkin()
+        return "imported rejected ($reply) -> builtin $builtinReply"
+    }
+    RbPlayer.nativeClearImportedSkin()
+    return "builtin $builtinReply"
 }

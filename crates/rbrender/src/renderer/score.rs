@@ -1,19 +1,19 @@
 //! Normal SCORE/COMBO artwork, positions and advances.
-use super::primitives::push_sprite;
-use super::{Instance, Skin, Sprite};
+use super::primitives::push_bound_sprite;
+use super::{BoundSprite, Instance, Skin};
 use rbviewer_core::Scene;
 
 #[derive(Clone, Copy)]
 struct Glyph {
-    sprite: Sprite,
+    bound: BoundSprite,
     size: [f32; 2],
 }
 
 impl Glyph {
-    fn native(sprite: Sprite) -> Self {
+    fn native(bound: BoundSprite) -> Self {
         Self {
-            size: [sprite.w as f32, sprite.h as f32],
-            sprite,
+            size: [bound.sprite.w as f32, bound.sprite.h as f32],
+            bound,
         }
     }
 }
@@ -24,8 +24,17 @@ struct Digits {
 }
 
 impl Digits {
-    fn load(skin: &Skin, prefix: &str, label: &str) -> Option<Self> {
-        let glyph = |name: &str| skin.role_or(name, name).copied().map(Glyph::native);
+    fn load(skin: &Skin, prefix: &str, label: &str, fallback: bool) -> Option<Self> {
+        let glyph = |name: &str| {
+            skin.role_or(name, name).copied().map(|sprite| {
+                Glyph::native(BoundSprite::new(
+                    sprite,
+                    skin.atlas_w,
+                    skin.atlas_h,
+                    fallback,
+                ))
+            })
+        };
         let mut digits = [glyph(&format!("{prefix}_00"))?; 10];
         for (i, digit) in digits.iter_mut().enumerate().skip(1) {
             *digit = glyph(&format!("{prefix}_{i:02}"))?;
@@ -44,11 +53,17 @@ impl Digits {
         label: u32,
         digit_size: [f32; 2],
         label_size: [f32; 2],
+        fallback: bool,
     ) -> Option<Self> {
         let sheet = skin.role("hud_digits")?;
         let digit = |n| {
             Some(Glyph {
-                sprite: sheet.cell(row * 10 + n, 10, 4)?,
+                bound: BoundSprite::new(
+                    sheet.cell(row * 10 + n, 10, 4)?,
+                    skin.atlas_w,
+                    skin.atlas_h,
+                    fallback,
+                ),
                 size: digit_size,
             })
         };
@@ -57,7 +72,12 @@ impl Digits {
             *item = digit(i as u32)?;
         }
         let label = Glyph {
-            sprite: skin.role("hud_labels")?.cell(label, 3, 2)?,
+            bound: BoundSprite::new(
+                skin.role("hud_labels")?.cell(label, 3, 2)?,
+                skin.atlas_w,
+                skin.atlas_h,
+                fallback,
+            ),
             size: label_size,
         };
         Some(Self { digits, label })
@@ -70,7 +90,6 @@ impl Digits {
     fn draw(
         &self,
         out: &mut Vec<Instance>,
-        skin: &Skin,
         value: u32,
         center_x: f32,
         [y, label_y]: [f32; 2],
@@ -78,15 +97,13 @@ impl Digits {
         srgb: super::ColorSpace,
     ) {
         let mut draw = |glyph: &Glyph, x, y| {
-            push_sprite(
+            push_bound_sprite(
                 out,
                 x,
                 y,
                 glyph.size[0],
                 glyph.size[1],
-                &glyph.sprite,
-                skin.atlas_w,
-                skin.atlas_h,
+                &glyph.bound,
                 [1.0; 4],
                 srgb,
             )
@@ -112,37 +129,60 @@ pub(super) struct ScorePanel {
 
 impl ScorePanel {
     pub(super) fn load(skin: &Skin) -> Self {
+        let fallback = skin.fallback_ref();
         Self {
             score: ["you", "rival"].map(|side| {
                 ["blue", "red"].map(|color| {
-                    Digits::load(
-                        skin,
-                        &format!("score_as_small_{color}"),
-                        &format!("score_{side}_{color}"),
-                    )
-                    .or_else(|| {
-                        let row = u32::from(color == "blue");
-                        let label = 2 * u32::from(side == "rival") + row;
-                        Digits::from_sheet(skin, row, label, [44., 56.], [124., 14.])
-                    })
+                    let prefix = format!("score_as_small_{color}");
+                    let label_name = format!("score_{side}_{color}");
+                    let row = u32::from(color == "blue");
+                    let label = 2 * u32::from(side == "rival") + row;
+                    Digits::load(skin, &prefix, &label_name, false)
+                        .or_else(|| {
+                            Digits::from_sheet(skin, row, label, [44., 56.], [124., 14.], false)
+                        })
+                        .or_else(|| {
+                            let fb = fallback?;
+                            Digits::load(fb, &prefix, &label_name, true).or_else(|| {
+                                Digits::from_sheet(fb, row, label, [44., 56.], [124., 14.], true)
+                            })
+                        })
                 })
             }),
             combo: ["big", "small"].map(|size| {
                 ["white", "yellow"].map(|color| {
-                    Digits::load(
-                        skin,
-                        &format!("combo_{size}_as_{color}"),
-                        &format!("combo_{size}_{color}"),
-                    )
-                    .or_else(|| {
-                        let gold = u32::from(color == "yellow");
-                        let (digit_size, label_size) = if size == "big" {
-                            ([84., 106.], [96., 20.])
-                        } else {
-                            ([28., 36.], [70., 14.])
-                        };
-                        Digits::from_sheet(skin, 2 + gold, 4 + gold, digit_size, label_size)
-                    })
+                    let prefix = format!("combo_{size}_as_{color}");
+                    let label_name = format!("combo_{size}_{color}");
+                    let gold = u32::from(color == "yellow");
+                    let (digit_size, label_size) = if size == "big" {
+                        ([84., 106.], [96., 20.])
+                    } else {
+                        ([28., 36.], [70., 14.])
+                    };
+                    Digits::load(skin, &prefix, &label_name, false)
+                        .or_else(|| {
+                            Digits::from_sheet(
+                                skin,
+                                2 + gold,
+                                4 + gold,
+                                digit_size,
+                                label_size,
+                                false,
+                            )
+                        })
+                        .or_else(|| {
+                            let fb = fallback?;
+                            Digits::load(fb, &prefix, &label_name, true).or_else(|| {
+                                Digits::from_sheet(
+                                    fb,
+                                    2 + gold,
+                                    4 + gold,
+                                    digit_size,
+                                    label_size,
+                                    true,
+                                )
+                            })
+                        })
                 })
             }),
         }
@@ -163,7 +203,7 @@ impl ScorePanel {
         &self,
         out: &mut Vec<Instance>,
         scene: &Scene,
-        skin: &Skin,
+        _skin: &Skin,
         colors: (bool, bool),
         hud_x: f32,
         srgb: super::ColorSpace,
@@ -178,7 +218,6 @@ impl ScorePanel {
             if let Some(score) = &self.score[side][usize::from(red)] {
                 score.draw(
                     out,
-                    skin,
                     values.score,
                     hud_x,
                     [score_y, score_label_y],
@@ -189,7 +228,6 @@ impl ScorePanel {
             if let Some(combo) = &self.combo[side][usize::from(values.unbroken)] {
                 combo.draw(
                     out,
-                    skin,
                     values.combo,
                     hud_x,
                     [combo_y, combo_label_y],
@@ -221,21 +259,12 @@ mod tests {
                     (combo, 2 + variant, combo_width, [106., 36.][side]),
                 ] {
                     let mut out = Vec::new();
-                    digits.draw(
-                        &mut out,
-                        &skin,
-                        0,
-                        384.,
-                        [320., 380.],
-                        width,
-                        ColorSpace::Linear,
-                    );
+                    digits.draw(&mut out, 0, 384., [320., 380.], width, ColorSpace::Linear);
                     assert_eq!(out.len(), 2);
                     assert_eq!(out[1].center, [384., 320.]);
                     out.clear();
                     digits.draw(
                         &mut out,
-                        &skin,
                         1207,
                         384.,
                         [320., 380.],

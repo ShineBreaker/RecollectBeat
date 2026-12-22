@@ -79,8 +79,12 @@ pub enum Command {
         enabled: bool,
         color: [f32; 3],
     },
+    /// Compressed built-in note/judgement skin (permanent fallback beneath any imported skin).
+    SetBuiltinSkin(Box<SkinSource>),
     /// Compressed note/judgement skin; decoded only while uploading to a presenter.
     SetSkin(Box<SkinSource>),
+    /// Drop any imported primary skin and promote the built-in skin.
+    ClearImportedSkin,
     /// Animation geometry plus compressed textures; decoded per archive while uploading.
     Animations(Arc<AnimationSource>),
     /// Build the full debug snapshot on the render thread (it owns the session and the
@@ -129,8 +133,11 @@ struct Shell {
 
 static SHELL: OnceLock<Result<Shell, String>> = OnceLock::new();
 
-/// Latest compressed skin, applied to the presenter and to any presenter built later
-/// (surface rotation/recreation rebuilds the renderer). Decoded pixels are dropped after upload.
+/// Permanent built-in skin atlas (`assets/skin/`) used both as the default theme and as the
+/// per-role fallback beneath any partial imported skin.
+static BUILTIN_SKIN: Mutex<Option<Arc<SkinSource>>> = Mutex::new(None);
+/// Latest imported skin override, applied above [`BUILTIN_SKIN`]. Decoded pixels are dropped
+/// immediately after GPU upload.
 static SKIN: Mutex<Option<Arc<SkinSource>>> = Mutex::new(None);
 /// Bumped whenever [`SKIN`] changes. Like animations, a deferred skin is uploaded at the next
 /// safe boundary instead of swapping tens of MiB of GPU textures during playback.
@@ -271,8 +278,27 @@ fn install_visual_config(presenter: &mut Presenter) {
 
 fn install_skin(presenter: &mut Presenter) {
     let generation = SKIN_GENERATION.load(Ordering::Acquire);
-    let source = SKIN.lock().ok().and_then(|guard| guard.clone());
-    if let Some(source) = source {
+    let builtin = BUILTIN_SKIN.lock().ok().and_then(|guard| guard.clone());
+    if let Some(source) = builtin {
+        match crate::skin::decode_skin(&source) {
+            Ok(decoded) => {
+                let result = presenter.renderer.set_fallback_skin(
+                    &source.manifest_json,
+                    &decoded.pixels,
+                    decoded.width,
+                    decoded.height,
+                );
+                drop(decoded);
+                match result {
+                    Ok(summary) => info!("built-in fallback skin installed: {summary}"),
+                    Err(message) => error!("built-in fallback skin rejected: {message}"),
+                }
+            }
+            Err(message) => error!("built-in fallback skin decode failed: {message}"),
+        }
+    }
+    let imported = SKIN.lock().ok().and_then(|guard| guard.clone());
+    if let Some(source) = imported {
         match crate::skin::decode_skin(&source) {
             Ok(decoded) => {
                 let result = presenter.renderer.set_skin(
@@ -284,23 +310,23 @@ fn install_skin(presenter: &mut Presenter) {
                 drop(decoded);
                 match result {
                     Ok(summary) => {
-                        presenter.skin_generation = generation;
-                        info!("skin installed: {summary}");
+                        info!("imported skin installed: {summary}");
                     }
                     Err(message) => {
-                        presenter.skin_generation = generation;
-                        error!("skin rejected: {message}");
+                        error!("imported skin rejected, using built-in theme: {message}");
+                        presenter.renderer.clear_primary_skin();
                     }
                 }
             }
             Err(message) => {
-                presenter.skin_generation = generation;
-                error!("skin decode failed: {message}");
+                error!("imported skin decode failed, using built-in theme: {message}");
+                presenter.renderer.clear_primary_skin();
             }
         }
     } else {
-        presenter.skin_generation = generation;
+        presenter.renderer.clear_primary_skin();
     }
+    presenter.skin_generation = generation;
 }
 
 /// Decode and upload only the six menu-card roles. A broken archive leaves the card without

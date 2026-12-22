@@ -108,7 +108,7 @@
     <string name="settings_note_size_max">+1 Max</string>
     <string name="settings_judge_text_size_value">Judgement Text Size %1$d%%</string>
     <string name="settings_judge_text_pos_value">Judgement Text Position %1$d%%</string>
-    <string name="settings_judge_text_pos_hint">0% = line, 100% = ring</string>
+    <string name="settings_judge_text_pos_hint" formatted="false">0% = line, 100% = ring</string>
     <string name="settings_judge_area_value">Judge Area %1$d%%</string>
     <string name="settings_judge_area_hint">Scales touch area; timing windows unchanged</string>
     <string name="settings_just_collection_marker">Sub-JUST Marker</string>
@@ -117,8 +117,8 @@
     <string name="settings_style_number">Style %1$d</string>
     <string name="settings_stage_background_empty_hint">Import a skin with backgrounds first</string>
     <string name="settings_stage_frame">Stage Frame</string>
-    <string name="settings_frame_none">None</string>
-    <string name="settings_stage_frame_empty_hint">Import a skin with frames first</string>
+    <string name="settings_frame_none">Default Frame</string>
+    <string name="settings_stage_frame_empty_hint">Using built-in full-screen adaptive frame; import a skin with frames for more styles</string>
     <string name="settings_multi_fx">Chord Effect</string>
     <string name="settings_multi_fx_standard">Standard</string>
     <string name="settings_multi_fx_classic">Classic</string>
@@ -258,4 +258,33 @@
     <string name="result_timing_current">Current offset %1$d ms</string>
     <string name="result_timing_summary_only">No calibration suggestion for this run</string>
     <string name="result_timing_dismissed">Calibration suggestion dismissed</string>
+
+    <!-- Customize Studio & redesigned UI -->
+    <string name="settings_tab_gameplay">Play</string>
+    <string name="settings_section_mode">Mode &amp; Rules</string>
+    <string name="settings_section_speed">Scroll Speed</string>
+    <string name="settings_section_notes">Notes &amp; Captions</string>
+    <string name="settings_section_effects">Effects &amp; Guides</string>
+    <string name="settings_section_stage">Stage &amp; Language</string>
+    <string name="settings_section_mixer">Sound Mixer</string>
+    <string name="settings_section_hit_pad">Hit Sound Pads</string>
+    <string name="settings_hit_pad_hint">Tap any pad to audition and select</string>
+    <string name="settings_section_hitbox">Touch Hitbox</string>
+    <string name="settings_preview_title">LIVE PREVIEW</string>
+    <string name="settings_preview_toggle">Toggle preview</string>
+    <string name="settings_offset_early_label">EARLY</string>
+    <string name="settings_offset_late_label">LATE</string>
+    <string name="settings_offset_sync_label">BEAT SYNC</string>
+    <string name="settings_inventory_songs">Songs</string>
+    <string name="settings_inventory_skin">Skin Files</string>
+    <string name="settings_inventory_sfx">SFX Sets</string>
+    <string name="settings_section_import_actions">Import Assets</string>
+    <string name="settings_section_library_rules">Folders &amp; Sorting</string>
+    <string name="settings_audio_offset_decrease_10">Decrease 10 ms</string>
+    <string name="settings_audio_offset_increase_10">Increase 10 ms</string>
+    <string name="select_empty_library_action">Import Song Packs</string>
+    <string name="select_song_count">%1$d songs</string>
+    <string name="select_filter_preset_all">All</string>
+    <string name="play_ready_best_score">BEST %1$d</string>
+    <string name="play_loading_chart">Loading chart…</string>
 </resources>

@@ -26,17 +26,23 @@ pub fn decode_skin(source: &SkinSource) -> Result<DecodedSkin, String> {
     decode_png_rgba(&source.png, &source.manifest_json)
 }
 
-/// Decodes a PNG into RGBA8. The atlas must already be 8-bit RGBA; anything else is rejected
-/// rather than silently converted, because `pack.py` output is deterministic RGBA and a
-/// mismatch means the wrong file was bundled.
+/// Decodes any valid PNG (RGBA8, RGB8, indexed palette + tRNS, grayscale, grayscale-alpha, or
+/// 16-bit) into straight-alpha RGBA8 so imported skin atlases are not rejected unnecessarily.
 pub fn decode_png_rgba(bytes: &[u8], manifest_json: &str) -> Result<DecodedSkin, String> {
-    let (info, pixels) = read_png(bytes, png::Transformations::IDENTITY)?;
-    if info.color_type != png::ColorType::Rgba || info.bit_depth != png::BitDepth::Eight {
-        return Err(format!(
-            "png is {:?}/{:?}, expected RGBA8",
-            info.color_type, info.bit_depth
-        ));
-    }
+    let (info, pixels) = read_png(
+        bytes,
+        png::Transformations::ALPHA | png::Transformations::STRIP_16,
+    )?;
+    let pixels = match info.color_type {
+        png::ColorType::Rgba => pixels,
+        png::ColorType::GrayscaleAlpha => pixels
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .flat_map(|&[gray, alpha]| [gray, gray, gray, alpha])
+            .collect(),
+        color => return Err(format!("png: unexpected expanded color type {color:?}")),
+    };
     Ok(DecodedSkin {
         pixels,
         width: info.width,
@@ -162,6 +168,7 @@ pub struct LoadedAnimations {
     pub touch: rbrender::animation::CardTouch,
     pub pitch: [f32; 2],
     pub result_layouts: std::collections::BTreeMap<&'static str, rbrender::animation::ScorePanel>,
+    pub warnings: Vec<String>,
 }
 
 #[cfg(any(test, target_os = "android"))]
@@ -230,6 +237,7 @@ pub fn load_animations(directory: &std::path::Path) -> Result<LoadedAnimations, 
     let mut hud_swing = None;
     let mut hard_hud_swing = None;
     let mut hard_bar_swing = None;
+    let mut warnings = Vec::new();
     let archives: std::collections::BTreeSet<_> =
         BINDINGS.iter().map(|(_, archive, _)| archive).collect();
     for &archive in archives {
@@ -237,14 +245,24 @@ pub fn load_animations(directory: &std::path::Path) -> Result<LoadedAnimations, 
         let json = match std::fs::read_to_string(&path) {
             Ok(json) => json,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(error) => return Err(format!("{}: {error}", path.display())),
+            Err(error) => {
+                let message = format!("{}: {error}", path.display());
+                log::warn!("skipping unreadable animation archive: {message}");
+                warnings.push(message);
+                continue;
+            }
+        };
+        let compiled = match compile_archive(&json, archive) {
+            Ok(compiled) => compiled,
+            Err(error) => {
+                let message = format!("{archive}: {error}");
+                log::warn!("skipping invalid animation archive: {message}");
+                warnings.push(message);
+                continue;
+            }
         };
         let textures = directory.join("textures").join(archive);
         let mut cache = std::collections::BTreeMap::<String, std::sync::Arc<[u8]>>::new();
-        let compiled = compile_archive(&json, archive)?;
-        touch = touch.or(compiled.card_touch);
-        pitch = pitch.or(compiled.card_pitch);
-        result_layouts.extend(compiled.result_layouts);
         let mut clips = Vec::new();
         for (role, animation) in compiled.clips {
             let images = animation
@@ -277,13 +295,23 @@ pub fn load_animations(directory: &std::path::Path) -> Result<LoadedAnimations, 
                         bytes,
                     })
                 })
-                .collect::<Result<Vec<_>, _>>()?;
-            clips.push(AnimationClipSource {
-                role,
-                animation,
-                images,
-            });
+                .collect::<Result<Vec<_>, _>>();
+            match images {
+                Ok(images) => clips.push(AnimationClipSource {
+                    role,
+                    animation,
+                    images,
+                }),
+                Err(error) => {
+                    let message = format!("{archive}/{role:?}: {error}");
+                    log::warn!("skipping animation clip with missing texture: {message}");
+                    warnings.push(message);
+                }
+            }
         }
+        touch = touch.or(compiled.card_touch);
+        pitch = pitch.or(compiled.card_pitch);
+        result_layouts.extend(compiled.result_layouts);
         if compiled.hud_swing.is_some() {
             hud_swing = compiled.hud_swing.clone();
         }
@@ -291,13 +319,19 @@ pub fn load_animations(directory: &std::path::Path) -> Result<LoadedAnimations, 
             hard_hud_swing = compiled.hard_hud_swing.clone();
             hard_bar_swing = compiled.hard_bar_swing.clone();
         }
-        sources.push(AnimationArchiveSource {
-            archive,
-            clips,
-            hud_swing: compiled.hud_swing,
-            hard_hud_swing: compiled.hard_hud_swing,
-            hard_bar_swing: compiled.hard_bar_swing,
-        });
+        if !clips.is_empty()
+            || compiled.hud_swing.is_some()
+            || compiled.hard_hud_swing.is_some()
+            || compiled.hard_bar_swing.is_some()
+        {
+            sources.push(AnimationArchiveSource {
+                archive,
+                clips,
+                hud_swing: compiled.hud_swing,
+                hard_hud_swing: compiled.hard_hud_swing,
+                hard_bar_swing: compiled.hard_bar_swing,
+            });
+        }
     }
     Ok(LoadedAnimations {
         source: AnimationSource {
@@ -309,6 +343,7 @@ pub fn load_animations(directory: &std::path::Path) -> Result<LoadedAnimations, 
         touch: touch.unwrap_or_else(rbrender::animation::builtin_card_touch),
         pitch: pitch.unwrap_or(rbrender::animation::CARD_PITCH),
         result_layouts,
+        warnings,
     })
 }
 
@@ -470,22 +505,66 @@ mod tests {
     }
 
     #[test]
-    fn rejects_rgb() {
-        let mut encoded = Vec::new();
+    fn expands_rgb_indexed_and_16bit_to_rgba8() {
+        // RGB8 -> RGBA8 with opaque alpha.
+        let mut rgb = Vec::new();
         {
-            let mut encoder = png::Encoder::new(&mut encoded, 2, 2);
+            let mut encoder = png::Encoder::new(&mut rgb, 2, 1);
             encoder.set_color(png::ColorType::Rgb);
             encoder.set_depth(png::BitDepth::Eight);
-            let mut writer = encoder.write_header().expect("header");
-            writer
-                .write_image_data(&[0u8, 0, 0].repeat(4))
+            encoder
+                .write_header()
+                .expect("header")
+                .write_image_data(&[10, 20, 30, 40, 50, 60])
                 .expect("pixels");
         }
-        let error = match decode_png_rgba(&encoded, "{}") {
-            Ok(_) => panic!("rgb input must be rejected"),
-            Err(error) => error,
-        };
-        assert!(error.contains("expected RGBA8"), "{error}");
+        let decoded_rgb = decode_png_rgba(&rgb, "{}").expect("rgb expands to rgba8");
+        assert_eq!(decoded_rgb.pixels, [10, 20, 30, 255, 40, 50, 60, 255]);
+
+        // Indexed palette + tRNS -> straight-alpha RGBA8.
+        let mut indexed = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut indexed, 2, 1);
+            encoder.set_color(png::ColorType::Indexed);
+            encoder.set_depth(png::BitDepth::One);
+            encoder.set_palette(&[11, 120, 209, 98, 42, 18]);
+            encoder.set_trns(&[96]);
+            encoder
+                .write_header()
+                .expect("header")
+                .write_image_data(&[0x40])
+                .expect("pixels");
+        }
+        let decoded_idx = decode_png_rgba(&indexed, "{}").expect("indexed expands to rgba8");
+        assert_eq!(decoded_idx.pixels, [11, 120, 209, 96, 98, 42, 18, 255]);
+
+        // 16-bit GrayscaleAlpha -> 8-bit RGBA8.
+        let mut gray16 = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut gray16, 1, 1);
+            encoder.set_color(png::ColorType::GrayscaleAlpha);
+            encoder.set_depth(png::BitDepth::Sixteen);
+            encoder
+                .write_header()
+                .expect("header")
+                .write_image_data(&[85, 85, 32, 32])
+                .expect("pixels");
+        }
+        let decoded_gray = decode_png_rgba(&gray16, "{}").expect("gray16 expands to rgba8");
+        assert_eq!(decoded_gray.pixels, [85, 85, 85, 32]);
+    }
+
+    #[test]
+    fn load_animations_skips_broken_archive_and_records_warning() {
+        let dir = std::env::temp_dir().join(format!("rb-anim-resilience-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        std::fs::write(dir.join("gmbg_00.anim.json"), "{ not valid json").expect("write");
+        let loaded = load_animations(&dir).expect("broken archive must not fail load");
+        assert!(loaded.source.archives().is_empty());
+        assert_eq!(loaded.warnings.len(), 1);
+        assert!(loaded.warnings[0].contains("gmbg_00"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

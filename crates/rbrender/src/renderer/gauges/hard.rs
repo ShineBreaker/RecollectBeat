@@ -27,7 +27,6 @@ impl NoteClips<'_> {
         // Versus HP bar: the frame carries the baked YOUR/RIVAL HP letters.
         if !draw_sprite(
             out,
-            skin,
             hud.and_then(|hud| hud.life_line.as_ref()),
             bar_x,
             615.0,
@@ -59,7 +58,6 @@ impl NoteClips<'_> {
             if show_rival.is_shown() {
                 draw_sprite(
                     out,
-                    skin,
                     hud.and_then(|hud| hud.base_rival.as_ref()),
                     hud_x,
                     360.0,
@@ -82,7 +80,6 @@ impl NoteClips<'_> {
             }
             draw_sprite(
                 out,
-                skin,
                 hud.and_then(|hud| hud.hard_base_you.as_ref()),
                 hud_x,
                 956.0,
@@ -109,23 +106,18 @@ impl NoteClips<'_> {
             hud.and_then(|hud| hud.life_side_labels[2 + usize::from(!colors.0)].as_ref());
         // The built-in skin packs the two words as `life_labels` cells 0..3
         // (YOU red/blue, RIVAL red/blue); a reference atlas carries them per side.
-        let label = |out: &mut Vec<_>, sprite: Option<&Sprite>, cell: u32, x, y| {
-            if draw_sprite(out, skin, sprite, x, y, 1.0, srgb) {
+        let label = |out: &mut Vec<_>, sprite: Option<&BoundSprite>, cell: u32, x, y| {
+            if draw_sprite(out, sprite, x, y, 1.0, srgb) {
                 return;
             }
-            if let Some((sk, sprite)) = skin
-                .zip(hud)
-                .and_then(|(sk, hud)| Some((sk, hud.life_labels.as_ref()?.cell(cell, 4, 1)?)))
-            {
-                push_sprite(
+            if let Some(bound) = hud.and_then(|hud| hud.life_labels.as_ref()?.cell(cell, 4, 1)) {
+                push_bound_sprite(
                     out,
                     x,
                     y,
-                    sprite.w as f32,
-                    sprite.h as f32,
-                    &sprite,
-                    sk.atlas_w,
-                    sk.atlas_h,
+                    bound.sprite.w as f32,
+                    bound.sprite.h as f32,
+                    &bound,
                     [1.0; 4],
                     srgb,
                 );
@@ -183,7 +175,6 @@ impl NoteClips<'_> {
                 let alpha = if value == 0 { 0.5 } else { 1.0 };
                 draw_sprite(
                     out,
-                    skin,
                     label.as_ref(),
                     hud_x - 257.0 + x as f32,
                     y as f32,
@@ -193,7 +184,6 @@ impl NoteClips<'_> {
                 for digit in 0..4 {
                     draw_sprite(
                         out,
-                        skin,
                         hud.count_digits[(value % 10) as usize].as_ref(),
                         hud_x - 257.0 + (right - 9 * digit) as f32,
                         972.0,
@@ -216,7 +206,6 @@ impl NoteClips<'_> {
                 };
                 draw_sprite(
                     out,
-                    skin,
                     table[(rate % 10) as usize].as_ref(),
                     hud_x - 257.0 + x as f32,
                     972.0,
@@ -229,7 +218,6 @@ impl NoteClips<'_> {
             // does not cover (reflesia_gauge_you, 436,48).
             draw_sprite(
                 out,
-                skin,
                 hud.judge_ar.as_ref(),
                 hud_x - 257.0 + 436.0,
                 972.0,
@@ -238,7 +226,6 @@ impl NoteClips<'_> {
             );
             draw_sprite(
                 out,
-                skin,
                 hud.ar_per_white.as_ref(),
                 hud_x + 233.0,
                 972.0,
@@ -273,19 +260,18 @@ impl NoteClips<'_> {
         if self.sprite(out, role, (center_x, y), tick, 1.0, 0.0, 1.0) {
             return;
         }
-        let Some((sk, sprite)) = skin.and_then(|sk| {
+        let Some(bound) = skin.and_then(|sk| {
             let hud = sk.hud();
-            let sprite = if rival.is_rival() {
-                hud.life_rival.as_ref()?
+            if rival.is_rival() {
+                hud.life_rival.as_ref()
             } else {
-                hud.life_you.as_ref()?
-            };
-            Some((sk, sprite))
+                hud.life_you.as_ref()
+            }
         }) else {
             builtin_life_fill(out, center_x, y, life, rival, srgb);
             return;
         };
-        let full = sprite.w as f32;
+        let full = bound.sprite.w as f32;
         let width = (life.fraction() * full).round().max(0.0);
         if width <= 0.0 {
             return;
@@ -295,15 +281,13 @@ impl NoteClips<'_> {
         } else {
             center_x + 120.0 - width * 0.5
         };
-        push_sprite(
+        push_bound_sprite(
             out,
             center,
             y,
             full,
-            sprite.h as f32,
-            sprite,
-            sk.atlas_w,
-            sk.atlas_h,
+            bound.sprite.h as f32,
+            bound,
             [1.0; 4],
             srgb,
         );
@@ -357,29 +341,27 @@ impl NoteClips<'_> {
         let mut x = center_x + shift;
         loop {
             let digit = (value % 10) as u32;
-            let glyph = skin.zip(hud).and_then(|(sk, hud)| {
-                let sprite = hud.life_digits[family][digit as usize].as_ref()?;
-                Some((sk, *sprite, [sprite.w as f32, sprite.h as f32]))
+            let glyph = hud.and_then(|hud| {
+                let bound = hud.life_digits[family][digit as usize].as_ref()?;
+                Some((*bound, [bound.sprite.w as f32, bound.sprite.h as f32]))
             });
-            let (sk, sprite, size) = match glyph {
+            let (bound, size) = match glyph {
                 Some(found) => found,
                 None => {
-                    let Some((sk, hud)) = skin.zip(hud) else {
+                    let Some(hud) = hud else {
                         return;
                     };
-                    let Some(sprite) = hud
+                    let Some(bound) = hud
                         .hud_digits
                         .as_ref()
                         .and_then(|sheet| sheet.cell(sheet_row * 10 + digit, 10, 4))
                     else {
                         return;
                     };
-                    (sk, sprite, [width, 92.0])
+                    (bound, [width, 92.0])
                 }
             };
-            push_sprite(
-                out, x, y, size[0], size[1], &sprite, sk.atlas_w, sk.atlas_h, tint, srgb,
-            );
+            push_bound_sprite(out, x, y, size[0], size[1], &bound, tint, srgb);
             x -= width;
             value /= 10;
             if value == 0 {
@@ -418,20 +400,18 @@ impl NoteClips<'_> {
             };
             let mut x = center_x + shift;
             while rest > 0 {
-                let Some((sk, sprite)) = skin.zip(hud).and_then(|(sk, hud)| {
-                    Some((sk, hud.combo_digits[family][rest as usize % 10].as_ref()?))
-                }) else {
+                let Some(bound) =
+                    hud.and_then(|hud| hud.combo_digits[family][rest as usize % 10].as_ref())
+                else {
                     break;
                 };
-                push_sprite(
+                push_bound_sprite(
                     out,
                     x,
                     digits_y,
-                    sprite.w as f32,
-                    sprite.h as f32,
-                    sprite,
-                    sk.atlas_w,
-                    sk.atlas_h,
+                    bound.sprite.w as f32,
+                    bound.sprite.h as f32,
+                    bound,
                     [1.0; 4],
                     srgb,
                 );
@@ -439,19 +419,14 @@ impl NoteClips<'_> {
                 rest /= 10;
             }
         }
-        if let Some((sk, sprite)) = skin
-            .zip(hud)
-            .and_then(|(sk, hud)| Some((sk, hud.combo_labels[family].as_ref()?)))
-        {
-            push_sprite(
+        if let Some(bound) = hud.and_then(|hud| hud.combo_labels[family].as_ref()) {
+            push_bound_sprite(
                 out,
                 center_x,
                 label_y,
-                sprite.w as f32,
-                sprite.h as f32,
-                sprite,
-                sk.atlas_w,
-                sk.atlas_h,
+                bound.sprite.w as f32,
+                bound.sprite.h as f32,
+                bound,
                 [1.0; 4],
                 srgb,
             );

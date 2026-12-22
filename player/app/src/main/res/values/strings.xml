@@ -106,7 +106,7 @@
     <string name="settings_note_size_max">+1 最大</string>
     <string name="settings_judge_text_size_value">判定文字大小 %1$d%%</string>
     <string name="settings_judge_text_pos_value">判定文字位置 %1$d%%</string>
-    <string name="settings_judge_text_pos_hint">0% 贴判定线，100% 贴判定环</string>
+    <string name="settings_judge_text_pos_hint" formatted="false">0% 贴判定线，100% 贴判定环</string>
     <string name="settings_judge_area_value">判定范围 %1$d%%</string>
     <string name="settings_judge_area_hint">调整触控区大小，不影响判定时间</string>
     <string name="settings_just_collection_marker">未达 JUST 标记</string>
@@ -115,8 +115,8 @@
     <string name="settings_style_number">样式 %1$d</string>
     <string name="settings_stage_background_empty_hint">需先导入含背景动画的皮肤</string>
     <string name="settings_stage_frame">场地外框</string>
-    <string name="settings_frame_none">无</string>
-    <string name="settings_stage_frame_empty_hint">需先导入含外框动画的皮肤</string>
+    <string name="settings_frame_none">默认边框</string>
+    <string name="settings_stage_frame_empty_hint">当前使用内置全面屏自适应边框，导入含外框动画的皮肤可切换更多样式</string>
     <string name="settings_multi_fx">多押特效</string>
     <string name="settings_multi_fx_standard">标准</string>
     <string name="settings_multi_fx_classic">经典</string>
@@ -255,4 +255,33 @@
     <string name="result_timing_current">当前偏移 %1$d ms</string>
     <string name="result_timing_summary_only">本局暂无校准建议</string>
     <string name="result_timing_dismissed">已忽略校准建议</string>
+
+    <!-- Customize Studio & redesigned UI -->
+    <string name="settings_tab_gameplay">游玩</string>
+    <string name="settings_section_mode">模式与规则</string>
+    <string name="settings_section_speed">流速设置</string>
+    <string name="settings_section_notes">音符与判定文字</string>
+    <string name="settings_section_effects">特效与引导</string>
+    <string name="settings_section_stage">舞台与语言</string>
+    <string name="settings_section_mixer">音量混音</string>
+    <string name="settings_section_hit_pad">打击音色板</string>
+    <string name="settings_hit_pad_hint">点按音色即可试听并切换</string>
+    <string name="settings_section_hitbox">触控判定区</string>
+    <string name="settings_preview_title">实时预览</string>
+    <string name="settings_preview_toggle">展开或收起预览</string>
+    <string name="settings_offset_early_label">偏早</string>
+    <string name="settings_offset_late_label">偏晚</string>
+    <string name="settings_offset_sync_label">拍点同步</string>
+    <string name="settings_inventory_songs">曲目</string>
+    <string name="settings_inventory_skin">皮肤项</string>
+    <string name="settings_inventory_sfx">音效套</string>
+    <string name="settings_section_import_actions">资源导入</string>
+    <string name="settings_section_library_rules">分类与整理</string>
+    <string name="settings_audio_offset_decrease_10">减少 10 ms</string>
+    <string name="settings_audio_offset_increase_10">增加 10 ms</string>
+    <string name="select_empty_library_action">前往导入曲包</string>
+    <string name="select_song_count">%1$d 首</string>
+    <string name="select_filter_preset_all">全部</string>
+    <string name="play_ready_best_score">最佳 %1$d</string>
+    <string name="play_loading_chart">正在载入谱面…</string>
 </resources>

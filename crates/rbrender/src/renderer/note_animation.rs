@@ -82,12 +82,18 @@ impl<'a> NoteClips<'a> {
 
     /// /: the cabinet frame (78) separates backdrop/bursts (74/75)
     /// and READY (76) from the finish captions and beams (81).
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "Stage overlays carry frame style, fallback skin, side colors, opponent visibility, and color space explicitly."
+    )]
     pub fn stage_overlays(
         self,
         out: &mut Vec<Instance>,
         scene: &Scene,
         frame_style: u32,
         skin: Option<&Skin>,
+        half_red: (bool, bool),
+        show_opponent: crate::OpponentVisibility,
         srgb: super::ColorSpace,
     ) -> std::ops::Range<u32> {
         let center = (PLAY_W / 2.0, PLAY_H / 2.0);
@@ -146,8 +152,9 @@ impl<'a> NoteClips<'a> {
                 builtin_ready = super::ready::draw(out, tick, skin);
             }
         }
-        // `u32::MAX` is the picker's no-frame default: the clients only offer
-        // numbered styles whose `gmframe` animation is present.
+        // `u32::MAX` is the picker's default built-in frame; numbered styles draw the
+        // imported `gmframe` animation when present and otherwise yield to the built-in frame.
+        let mut drew_imported_frame = false;
         if frame_style != u32::MAX {
             let role = Role::STAGE_FRAMES
                 .get(frame_style as usize)
@@ -168,7 +175,17 @@ impl<'a> NoteClips<'a> {
                     0.0,
                     1.0,
                 );
+                drew_imported_frame = true;
             }
+        }
+        if !drew_imported_frame {
+            super::stage_frame::push_default_stage_frame(
+                out,
+                half_red,
+                show_opponent,
+                scene.beat_pulse,
+                srgb,
+            );
         }
         for (index, effect) in scene.no_miss.iter().enumerate() {
             let Some(effect) = effect else { continue };

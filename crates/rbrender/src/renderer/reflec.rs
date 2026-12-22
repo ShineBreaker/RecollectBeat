@@ -1,8 +1,8 @@
 //! Just Reflec flight and particle art (/,,,
 //! ). The original ordinary and TOP movies use different palettes.
-use super::primitives::{push_rotated_rect, push_sprite_rotated};
-use super::skin::resolve_role_or;
-use super::{Instance, Skin, Sprite};
+use super::primitives::{push_bound_sprite_rotated, push_rotated_rect};
+use super::skin::resolve_role_or_bound;
+use super::{BoundSprite, Instance, Skin};
 use rbviewer_core::scene::{ReflecFlight, ReflecParticle};
 use rustc_hash::FxHashMap;
 use std::f32::consts::{FRAC_PI_2, TAU};
@@ -25,24 +25,25 @@ const PARTICLES: [[&str; 3]; 2] = [
 ];
 
 pub(super) struct HotReflec {
-    pub(super) tails: [[Option<Sprite>; 31]; 2],
-    pub(super) orbits: [Option<Sprite>; 2],
-    pub(super) crests: [Option<Sprite>; 2],
-    pub(super) particles: [[Option<Sprite>; 3]; 2],
+    pub(super) tails: [[Option<BoundSprite>; 31]; 2],
+    pub(super) orbits: [Option<BoundSprite>; 2],
+    pub(super) crests: [Option<BoundSprite>; 2],
+    pub(super) particles: [[Option<BoundSprite>; 3]; 2],
 }
 
 pub(super) fn build_hot(
-    roles: &FxHashMap<String, Sprite>,
-    sprites: &FxHashMap<String, Sprite>,
+    roles: &FxHashMap<String, super::Sprite>,
+    sprites: &FxHashMap<String, super::Sprite>,
+    atlas_w: u32,
+    atlas_h: u32,
+    fallback: Option<&Skin>,
 ) -> HotReflec {
-    let tails = std::array::from_fn(|top| {
-        std::array::from_fn(|pose| resolve_role_or(roles, sprites, TAILS[top][pose]))
-    });
-    let orbits = std::array::from_fn(|top| resolve_role_or(roles, sprites, ORBITS[top]));
-    let crests = std::array::from_fn(|top| resolve_role_or(roles, sprites, CRESTS[top]));
-    let particles = std::array::from_fn(|side| {
-        std::array::from_fn(|variant| resolve_role_or(roles, sprites, PARTICLES[side][variant]))
-    });
+    let get = |name| resolve_role_or_bound(roles, sprites, atlas_w, atlas_h, fallback, name);
+    let tails = std::array::from_fn(|top| std::array::from_fn(|pose| get(TAILS[top][pose])));
+    let orbits = std::array::from_fn(|top| get(ORBITS[top]));
+    let crests = std::array::from_fn(|top| get(CRESTS[top]));
+    let particles =
+        std::array::from_fn(|side| std::array::from_fn(|variant| get(PARTICLES[side][variant])));
     HotReflec {
         tails,
         orbits,
@@ -61,7 +62,6 @@ enum Part {
 
 struct Painting<'a> {
     out: &'a mut Vec<Instance>,
-    skin: Option<&'a Skin>,
     srgb: super::ColorSpace,
 }
 
@@ -73,28 +73,26 @@ impl Painting<'_> {
     fn layer(
         &mut self,
         part: Part,
-        sprite: Option<&Sprite>,
+        sprite: Option<&BoundSprite>,
         [x, y]: [f32; 2],
         [w, h]: [f32; 2],
         rotation: f32,
         phase: f32,
         tint: [f32; 4],
     ) {
-        if let Some((sk, sprite)) = self.skin.zip(sprite) {
+        if let Some(bound) = sprite {
             let (w, h) = if matches!(part, Part::Spark) {
-                (sprite.w as f32, sprite.h as f32)
+                (bound.sprite.w as f32, bound.sprite.h as f32)
             } else {
                 (w, h)
             };
-            push_sprite_rotated(
+            push_bound_sprite_rotated(
                 self.out,
                 x,
                 y,
                 w,
                 h,
-                sprite,
-                sk.atlas_w,
-                sk.atlas_h,
+                bound,
                 [1.0, 1.0, 1.0, tint[3]],
                 self.srgb,
                 rotation,
@@ -126,7 +124,7 @@ pub(super) fn flight(
     srgb: super::ColorSpace,
 ) {
     let hot = skin.map(Skin::reflec);
-    let mut paint = Painting { out, skin, srgb };
+    let mut paint = Painting { out, srgb };
     let center = [flight.x as f32, flight.y as f32];
     let (sin, cos) = flight.angle.sin_cos();
     let offset = |dy| [center[0] + dy * sin, center[1] + dy * cos];
@@ -210,7 +208,7 @@ pub(super) fn particles(
     srgb: super::ColorSpace,
 ) {
     let hot = skin.map(Skin::reflec);
-    let mut paint = Painting { out, skin, srgb };
+    let mut paint = Painting { out, srgb };
     for p in particles {
         let alpha = (80 - 3 * (frame - p.start)) as f32 / 100.0;
         let tint = if p.red {

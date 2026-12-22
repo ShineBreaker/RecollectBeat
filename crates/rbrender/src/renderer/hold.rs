@@ -3,11 +3,11 @@
 use super::note_animation::NoteClips;
 use super::notes::fallback_head;
 use super::primitives::{
-    note_color, push_rect, push_rotated_rect, push_sprite_rotated, push_sprite_rotated_uv_trig,
-    rotation_sin_cos,
+    note_color, push_bound_sprite_rotated, push_rect, push_rotated_rect,
+    push_sprite_rotated_uv_trig_atlas, rotation_sin_cos,
 };
 use super::skin::HotRole;
-use super::{Instance, Skin, Sprite};
+use super::{BoundSprite, Instance, Skin};
 use crate::animation::Role;
 use rbviewer_core::scene::{Kind, SceneNote};
 
@@ -91,26 +91,29 @@ pub(super) fn draw(
                        chord: Option<f32>,
                        additive| {
         let Some(sk) = skin else { return false };
-        let Some((s, uv)) = sk.hot_uv(role).filter(|(s, _)| s.w > 0 && s.h > 0) else {
+        let Some((s, uv)) = sk
+            .hot_uv(role)
+            .filter(|(s, _)| s.sprite.w > 0 && s.sprite.h > 0)
+        else {
             return false;
         };
         // anchors the body at its top centre (the tail).
         // scales its native height by the chord / 312.
         let ((x, y), height) = if let Some(length) = chord {
-            let ratio = s.h as f32 / 312.0;
+            let ratio = s.sprite.h as f32 / 312.0;
             let center = (
                 tail.0 + (head.0 - tail.0) * (ratio * 0.5),
                 tail.1 + (head.1 - tail.1) * (ratio * 0.5),
             );
             (center, length * ratio)
         } else {
-            (pos, s.h as f32 * scale)
+            (pos, s.sprite.h as f32 * scale)
         };
-        push_sprite_rotated_uv_trig(
+        push_sprite_rotated_uv_trig_atlas(
             out,
             x,
             y,
-            s.w as f32 * scale,
+            s.sprite.w as f32 * scale,
             height,
             uv,
             tint,
@@ -118,6 +121,7 @@ pub(super) fn draw(
             sin,
             cos,
             additive,
+            s.fallback,
         );
         true
     };
@@ -236,16 +240,14 @@ fn contact_light(
 ) -> bool {
     let tick = age.rem_euclid(60) as u32;
     let start = out.len();
-    let mut draw = |sprite: &Sprite, scale: f32, angle: f32| {
-        push_sprite_rotated(
+    let mut draw = |bound: &BoundSprite, scale: f32, angle: f32| {
+        push_bound_sprite_rotated(
             out,
             x,
             y,
-            sprite.w as f32 * scale,
-            sprite.h as f32 * scale,
-            sprite,
-            skin.atlas_w,
-            skin.atlas_h,
+            bound.sprite.w as f32 * scale,
+            bound.sprite.h as f32 * scale,
+            bound,
             [1.0, 1.0, 1.0, alpha],
             srgb,
             angle,
@@ -253,12 +255,12 @@ fn contact_light(
         );
     };
     if let Some(cell) = skin
-        .hot(HotRole::HoldLoopSparks)
+        .hot_bound(HotRole::HoldLoopSparks)
         .and_then(|s| s.cell(tick / 2, 6, 5))
     {
         draw(&cell, 1.8, 0.0);
     }
-    if let Some(ring) = skin.hot(HotRole::HoldLoopRing) {
+    if let Some(ring) = skin.hot_bound(HotRole::HoldLoopRing) {
         // The last placement retains the preceding rotation terms and adjusts
         // its scale. It does not land at zero degrees until the next cycle.
         let (size, angle) = if tick == 59 {
@@ -268,7 +270,7 @@ fn contact_light(
         };
         draw(ring, size, angle);
     }
-    if let Some(glow) = skin.hot(HotRole::HoldLoopGlow) {
+    if let Some(glow) = skin.hot_bound(HotRole::HoldLoopGlow) {
         let size = if tick <= 30 {
             0.8 - 0.2 * tick as f32 / 30.0
         } else {
@@ -307,6 +309,7 @@ mod tests {
             has_counter_row: false,
             atlas_w: 256,
             atlas_h: 512,
+            fallback: None,
             hot: Default::default(),
         };
         let _ = play.advance_to(time_at_frame(arrival));

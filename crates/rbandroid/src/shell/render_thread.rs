@@ -439,6 +439,33 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                         }
                     }
                 }
+                Ok(Command::SetBuiltinSkin(source)) => {
+                    SKIN_GENERATION.fetch_add(1, Ordering::AcqRel);
+                    info!(
+                        "built-in skin source received: {}x{}, {} compressed bytes",
+                        source.width,
+                        source.height,
+                        source.png.len()
+                    );
+                    if let Ok(mut guard) = BUILTIN_SKIN.lock() {
+                        *guard = Some(Arc::new(*source));
+                    }
+                    if let Some(current) = presenter.as_mut() {
+                        if let Some(phase) = deferred_phase(session.as_ref()) {
+                            info!("built-in skin atlas deferred while session is {phase:?}");
+                        } else {
+                            install_skin(current);
+                            current.render(
+                                None,
+                                if session.as_ref().is_some_and(Session::shows_opponent) {
+                                    RenderOpponentVisibility::Shown
+                                } else {
+                                    RenderOpponentVisibility::Hidden
+                                },
+                            );
+                        }
+                    }
+                }
                 Ok(Command::SetSkin(source)) => {
                     SKIN_GENERATION.fetch_add(1, Ordering::AcqRel);
                     info!(
@@ -456,6 +483,27 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                         } else {
                             install_skin(current);
                             // No continuous scene needed: the skin shows at the next frame.
+                            current.render(
+                                None,
+                                if session.as_ref().is_some_and(Session::shows_opponent) {
+                                    RenderOpponentVisibility::Shown
+                                } else {
+                                    RenderOpponentVisibility::Hidden
+                                },
+                            );
+                        }
+                    }
+                }
+                Ok(Command::ClearImportedSkin) => {
+                    SKIN_GENERATION.fetch_add(1, Ordering::AcqRel);
+                    if let Ok(mut guard) = SKIN.lock() {
+                        *guard = None;
+                    }
+                    if let Some(current) = presenter.as_mut() {
+                        if let Some(phase) = deferred_phase(session.as_ref()) {
+                            info!("clear imported skin deferred while session is {phase:?}");
+                        } else {
+                            install_skin(current);
                             current.render(
                                 None,
                                 if session.as_ref().is_some_and(Session::shows_opponent) {

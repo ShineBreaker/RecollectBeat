@@ -1,7 +1,7 @@
 //! Built-in ordinary hit and KEEP artwork for the pools in.
-use super::primitives::push_sprite_rotated;
+use super::primitives::push_bound_sprite_rotated;
 use super::skin::HotRole;
-use super::{Instance, Skin, Sprite};
+use super::{BoundSprite, Instance, Skin};
 use rbviewer_core::scene::{ImpactKind, SceneImpact};
 
 pub(super) fn draw(
@@ -14,24 +14,11 @@ pub(super) fn draw(
     let alternate = style == crate::HitStyle::Alternate;
     let (x, y) = (impact.x as f32, impact.y as f32);
     let age = impact.age as u32;
-    let mut draw = |sprite: &Sprite, cy, w, h| {
-        push_sprite_rotated(
-            out,
-            x,
-            cy,
-            w,
-            h,
-            sprite,
-            skin.atlas_w,
-            skin.atlas_h,
-            [1.0; 4],
-            srgb,
-            0.0,
-            true,
-        );
+    let mut draw = |bound: &BoundSprite, cy, w, h| {
+        push_bound_sprite_rotated(out, x, cy, w, h, bound, [1.0; 4], srgb, 0.0, true);
     };
     let sparks = skin
-        .hot(HotRole::HitSparks)
+        .hot_bound(HotRole::HitSparks)
         .and_then(|s| s.cell(age, 10, 3));
     if let Some(sparks) = &sparks {
         draw(sparks, y, 250.0, 266.0);
@@ -39,7 +26,7 @@ pub(super) fn draw(
     // Only the default ordinary hit adds the two upward columns. Their bottom
     // edges remain on the contact point even for an upper-half hit.
     if impact.kind == ImpactKind::Hit && !alternate && (1..12).contains(&age) {
-        if let Some(column) = skin.hot(HotRole::HitColumn) {
+        if let Some(column) = skin.hot_bound(HotRole::HitColumn) {
             let fade = age.saturating_sub(2);
             let fixed_tenth = |tenths: u32| ((tenths * 1024) / 10) as f32 / 1024.0;
             let w = 64.0 * fixed_tenth(20 - 2 * fade);
@@ -60,7 +47,7 @@ pub(super) fn draw(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::renderer::ColorSpace;
+    use crate::renderer::{ColorSpace, Sprite};
     use rustc_hash::FxHashMap;
 
     #[test]
@@ -99,6 +86,7 @@ mod tests {
             atlas_h: 256,
             score_panel: Default::default(),
             has_counter_row: false,
+            fallback: None,
             hot: Default::default(),
         };
         for (upper, y) in [(true, 204), (false, 1098)] {

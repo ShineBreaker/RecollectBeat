@@ -1,8 +1,8 @@
 //! Auxiliary judgement circles (, / ).
 use super::note_animation::NoteClips;
-use super::primitives::{push_rect, push_rotated_rect, push_sprite_rotated};
+use super::primitives::{push_bound_sprite_rotated, push_rect, push_rotated_rect};
 use super::skin::HotRole;
-use super::{Instance, Skin, Sprite};
+use super::{BoundSprite, Instance, Skin};
 use crate::animation::Role;
 
 /// Clockwise rotation of the arcade's 60-frame `line_top_eff` movie.
@@ -55,7 +55,7 @@ impl RingRow {
         } else {
             HotRole::LineTopBlue
         };
-        let part = |role| skin.and_then(|sk| Some((sk, sk.hot(role)?)));
+        let part = |role| skin.and_then(|sk| sk.hot_bound(role));
         let outline = part(HotRole::LineTopParts);
         let direction = part(mark);
         let stripe = part(line);
@@ -66,31 +66,27 @@ impl RingRow {
             } else {
                 HotRole::SubRingDown
             };
-            Some((sk, sk.hot(role).or_else(|| sk.hot(HotRole::SubRing))?))
+            sk.hot_bound(role)
+                .or_else(|| sk.hot_bound(HotRole::SubRing))
         });
         let inner_alpha = pulse * 0.5;
         let angle = top_ring_angle(tick);
         for &x in xs {
-            let sprite = |out: &mut Vec<Instance>,
-                          (sk, image): (&Skin, &Sprite),
-                          alpha,
-                          rotation,
-                          additive| {
-                push_sprite_rotated(
-                    out,
-                    x,
-                    self.y,
-                    image.w as f32 * self.scale,
-                    image.h as f32 * self.scale,
-                    image,
-                    sk.atlas_w,
-                    sk.atlas_h,
-                    [1.0, 1.0, 1.0, alpha * self.entry_alpha],
-                    srgb,
-                    rotation,
-                    additive,
-                );
-            };
+            let sprite =
+                |out: &mut Vec<Instance>, image: &BoundSprite, alpha, rotation, additive| {
+                    push_bound_sprite_rotated(
+                        out,
+                        x,
+                        self.y,
+                        image.sprite.w as f32 * self.scale,
+                        image.sprite.h as f32 * self.scale,
+                        image,
+                        [1.0, 1.0, 1.0, alpha * self.entry_alpha],
+                        srgb,
+                        rotation,
+                        additive,
+                    );
+                };
             let glow = |out: &mut Vec<Instance>| {
                 if clips.sprite(
                     out,
@@ -248,7 +244,7 @@ impl RingRow {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::renderer::ColorSpace;
+    use crate::renderer::{ColorSpace, Sprite};
 
     #[test]
     fn top_ring_phase_is_the_absolute_stage_clock() {
@@ -294,6 +290,7 @@ mod tests {
                     )
                 })
                 .collect(),
+            fallback: None,
             hot: Default::default(),
         };
         for (upper, red, mark, line) in [

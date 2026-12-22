@@ -36,6 +36,7 @@ fn upload_atlas_texture(
         sampler,
         &texture.create_view(&Default::default()),
         &renderer.lettering,
+        &renderer.white_view,
     ))
 }
 
@@ -61,6 +62,7 @@ pub(in crate::renderer) fn upload_layers(
             sampler,
             &texture.create_view(&Default::default()),
             &renderer.lettering,
+            &renderer.white_view,
         )
     };
     let white = bind(
@@ -224,6 +226,7 @@ pub(in crate::renderer) fn upload_preview(
             sampler,
             &texture.create_view(&Default::default()),
             &renderer.lettering,
+            &renderer.white_view,
         )
     };
     let mut textures = Vec::with_capacity(images.len() + 1);

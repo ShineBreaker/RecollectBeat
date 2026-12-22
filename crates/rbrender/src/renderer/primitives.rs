@@ -49,7 +49,8 @@ fn encode(color: [f32; 4], surface_srgb: ColorSpace) -> [f32; 4] {
 }
 
 pub(super) fn clear_color(surface_srgb: ColorSpace) -> wgpu::Color {
-    let c = encode([0.035, 0.04, 0.06, 1.0], surface_srgb);
+    // Harmonized with DESIGN.md v2 NocturneDeep (#0B0F1E).
+    let c = encode([0.043, 0.059, 0.118, 1.0], surface_srgb);
     wgpu::Color {
         r: f64::from(c[0]),
         g: f64::from(c[1]),
@@ -150,38 +151,6 @@ pub(super) fn push_rotated_rect_trig(
 
 #[allow(
     clippy::too_many_arguments,
-    reason = "Primitive parameters describe independent geometry and color fields."
-)]
-pub(super) fn push_sprite(
-    out: &mut Vec<Instance>,
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    sprite: &Sprite,
-    atlas_w: u32,
-    atlas_h: u32,
-    color: [f32; 4],
-    surface_srgb: ColorSpace,
-) {
-    push_sprite_rotated(
-        out,
-        x,
-        y,
-        w,
-        h,
-        sprite,
-        atlas_w,
-        atlas_h,
-        color,
-        surface_srgb,
-        0.0,
-        false,
-    );
-}
-
-#[allow(
-    clippy::too_many_arguments,
     reason = "Sprite inputs keep geometry, atlas, color, and transform explicit."
 )]
 pub(super) fn push_sprite_rotated(
@@ -263,6 +232,88 @@ pub(super) fn rotation_sin_cos(angle: f32) -> (f32, f32) {
     clippy::too_many_arguments,
     reason = "Sprite inputs keep geometry, atlas, color, and transform explicit."
 )]
+pub(super) fn push_bound_sprite(
+    out: &mut Vec<Instance>,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    bound: &super::BoundSprite,
+    color: [f32; 4],
+    surface_srgb: ColorSpace,
+) {
+    push_bound_sprite_rotated(out, x, y, w, h, bound, color, surface_srgb, 0.0, false);
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Sprite inputs keep geometry, atlas, color, and transform explicit."
+)]
+pub(super) fn push_bound_sprite_rotated(
+    out: &mut Vec<Instance>,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    bound: &super::BoundSprite,
+    color: [f32; 4],
+    surface_srgb: ColorSpace,
+    rotation: f32,
+    additive: bool,
+) {
+    push_sprite_rotated_uv_atlas(
+        out,
+        x,
+        y,
+        w,
+        h,
+        bound.uv(),
+        color,
+        surface_srgb,
+        rotation,
+        additive,
+        bound.fallback,
+    );
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Sprite inputs keep geometry, atlas, color, and transform explicit."
+)]
+pub(super) fn push_sprite_rotated_uv_atlas(
+    out: &mut Vec<Instance>,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    uv: [f32; 4],
+    color: [f32; 4],
+    surface_srgb: ColorSpace,
+    rotation: f32,
+    additive: bool,
+    fallback: bool,
+) {
+    let (rotation_sin, rotation_cos) = rotation_sin_cos(rotation);
+    push_sprite_rotated_uv_trig_atlas(
+        out,
+        x,
+        y,
+        w,
+        h,
+        uv,
+        color,
+        surface_srgb,
+        rotation_sin,
+        rotation_cos,
+        additive,
+        fallback,
+    );
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Sprite inputs keep geometry, atlas, color, and transform explicit."
+)]
 pub(super) fn push_sprite_rotated_uv_trig(
     out: &mut Vec<Instance>,
     x: f32,
@@ -276,8 +327,49 @@ pub(super) fn push_sprite_rotated_uv_trig(
     rotation_cos: f32,
     additive: bool,
 ) {
+    push_sprite_rotated_uv_trig_atlas(
+        out,
+        x,
+        y,
+        w,
+        h,
+        uv,
+        color,
+        surface_srgb,
+        rotation_sin,
+        rotation_cos,
+        additive,
+        false,
+    );
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Sprite inputs keep geometry, atlas, color, and transform explicit."
+)]
+pub(super) fn push_sprite_rotated_uv_trig_atlas(
+    out: &mut Vec<Instance>,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    uv: [f32; 4],
+    color: [f32; 4],
+    surface_srgb: ColorSpace,
+    rotation_sin: f32,
+    rotation_cos: f32,
+    additive: bool,
+    fallback: bool,
+) {
     if w <= 0.0 || h <= 0.0 {
         return;
+    }
+    let mut flags = 1;
+    if additive {
+        flags |= 8;
+    }
+    if fallback {
+        flags |= super::FALLBACK_ATLAS;
     }
     out.push(Instance {
         center: [x, y],
@@ -286,7 +378,7 @@ pub(super) fn push_sprite_rotated_uv_trig(
         radius: 0.0,
         uv_min: [uv[0], uv[1]],
         uv_max: [uv[2], uv[3]],
-        flags: if additive { 1 | 8 } else { 1 },
+        flags,
         rotation_sin,
         rotation_cos,
         animation_id: 0,
