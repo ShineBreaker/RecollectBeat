@@ -41,8 +41,8 @@ android {
         // 2026-12-01 决定：minSdk 31（NDK 纳秒输入时间戳走 AMotionEvent_fromJava）
         minSdk = 31
         targetSdk = 36
-        versionCode = 19
-        versionName = "1.5.0"
+        versionCode = 20
+        versionName = "1.5.1"
     }
 
     sourceSets {
