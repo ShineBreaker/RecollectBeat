@@ -68,7 +68,9 @@ release 的升级覆盖，要先卸载旧版。
 | `nativeInit(context)` | 装 `android_logger`、初始化 ndk-context（cpal 需要）、启动渲染线程；`RbApp.onCreate` 调一次 |
 | `nativeSetSurface(Surface?)` | `SurfaceView` 创建/销毁时传窗口或 `null` |
 | `nativeSetSurfaceSize(width, height)` | `surfaceChanged` 上报主 Surface 尺寸，渲染线程直接调整视口，不再每帧读取 native window 尺寸 |
-| `nativeLoadSong(dir, difficulty, playerSide, hiSpeed, recordsDir, justCollection, gaugeMode, showOpponent, autoplay, judgeAreaPercent, audioOffsetMs, verticalFall): String` | 读 `song.json` 与谱面、解码音频（调用线程，放 `Dispatchers.IO`）；`gaugeMode` 是 `standard`/`hard`，默认 `standard`；`showOpponent` 是单人游玩的对手半场显示开关（双人忽略，强制显示）；`autoplay` 装载成 AutoPlay 模式：机器全 JUST、忽略输入、不写成绩与 Just Collection 记录，对手半场仍由 `showOpponent` 控制；`judgeAreaPercent` 是判定矩形倍率（50–150，100 为原版，产品扩展），越界由原生钳制；`audioOffsetMs` 是初始用户音频偏移（钳制 ±300，经 `SessionSetup` 在首 play 前生效，后续由 `nativeSetAudioOffset` 实时更新）；`verticalFall` 仅改变场景中的 note 显示轨迹；返回 `{"ok":true,session,min_bpm,max_bpm,title,artist,difficulty,level,notes,duration_s}` 或 `{"ok":false,error}`；`session` 是这次装载的流水号。JNI 契约由 `crates/rbandroid/tests/jni_contract.rs` 显式签名表校验（arity 与顺序、`audioOffsetMs` ↔ `audio_offset_ms`、末尾 `verticalFall` ↔ `vertical_fall`；不按 snake/camel 归一逐名比较）
+| `nativeLoadSong(dir, difficulty, playerSide, hiSpeed, recordsDir, justCollection, gaugeMode, opponentOpacityPercent, autoplay, judgeAreaPercent, audioOffsetMs, verticalFall, infiniteJustReflec, opponentLevel, opponentJustReflec): String` | 读 `song.json` 与谱面、解码音频（调用线程，放 `Dispatchers.IO`）；`gaugeMode` 是 `standard`/`hard`，默认 `standard`；`opponentOpacityPercent` 是单人游玩的对手半场透明度 100/70/40/0（双人忽略，强制显示完整两半）；`autoplay` 装载成 AutoPlay 模式：机器全 JUST、忽略输入、不写成绩与 Just Collection 记录，对手半场仍由 `opponentOpacityPercent` 控制；`infiniteJustReflec` 移除 JUST REFLEC 蓄力消耗并标记练习不计成绩；`opponentLevel`(1–10) 只控制 CPU 自动判定的 Skip/Good/Great/Just 概率（10 级全 JUST），不影响本地谱面 note 与成绩；`opponentJustReflec` 控制 CPU 是否命中对手侧反射目标，对象仍照常生成，关闭后由超时判定处理；`judgeAreaPercent` 是判定矩形倍率（50–150，100 为原版，产品扩展），越界由原生钳制；`audioOffsetMs` 是初始用户音频偏移（钳制 ±300，经 `SessionSetup` 在首 play 前生效，后续由 `nativeSetAudioOffset` 实时更新）；`verticalFall` 仅改变场景中的 note 显示轨迹；返回 `{"ok":true,session,min_bpm,max_bpm,title,artist,difficulty,level,notes,duration_s}` 或 `{"ok":false,error}`；`session` 是这次装载的流水号。JNI 契约由 `crates/rbandroid/tests/jni_contract.rs` 显式签名表校验（arity 与顺序；不按 snake/camel 归一逐名比较） |
+| `nativeLoadReplay(dir, difficulty, recordsDir, trace): String?` | 以历史输入轨迹装载只读回放：不重新弹出 READY、忽略新的真实触摸、不写成绩与 Just Collection；用于从历史详情查看此前游玩。失败返回 `{"ok":false,error}` |
+| `nativeVerifyReplay(chart, difficulty, trace, expected): String` | 按记录重放手动单局：校验谱面 hash、轨迹完整性、难度与设置，以 60Hz 重算报告并比较确定性字段；忽略音频时序遥测。返回 `verified`/`mismatch` 与差异字段，或 `{"error":...}`；不写历史 |
 | `nativePlay: Boolean` / `nativePause` / `nativeResume` / `nativeStop` | 传输控制；`Play` 从 Ready/Ended 从头开始、从 Paused 继续 |
 | `nativeState: String` | 最近一帧的 HUD 快照，JSON。常用字段：`session,phase,playing,ended,autoplay,fall_mode,judge_area_percent,t,frame,score,combo,max_combo,gauge,gauge_max,just,great,good,keep,miss,objects,total,timing,calibration,audio_driven,timing_contaminated,run_offset_ms`（不含 `dev_ms`/逐条偏差字段；五个 timing 键在 `json!` 字面量之后赋值）；这只是其中一部分，结算、对手、入场演出等其余键见 `Session::state_json_for_field`（`session.rs`）与 Kotlin 的 `HudState`（`autoplay` 供结算豁免与界面标记，`judge_area_percent` 是本局生效的判定倍率，`fall_mode` 为 `arcade`/`vertical` 当前场景下落投影；`timing` 为共享 Rust `TimingSummary`，`calibration` 为 `ready/insufficient/no_audio/mixed_offset`，`run_offset_ms` 为本局原生基线或 null）。渲染线程采用新装载之前它仍报上一局，只有 `session` 等于 `nativeLoadSong` 返回的流水号的快照才代表当前这一局
 | `nativeTouch(event: MotionEvent)` | 整个事件传入；Rust 用 `AMotionEvent_fromJava` 读 action/指针/坐标/`eventTimeNanos` |
@@ -176,8 +178,8 @@ Import 走 SAF：目录导入在所选树下 3 层内找曲包，zip 按 `song.j
  避免等待显示帧回调再触发；`long_loop` 仍走 Rust 混音器。本地 SoundPool 未加载或播放失败时回落
  混音器（`installHitSfx` → `nativeInstallHitSfx` 装音库 + `HitSfxPlayer.loadSounds` 装 SoundPool，
  `nativeSetHitSfxConfig` 设音量，`Session::sound_new_judgements` 触发）：本地命中按等级 one-shot，JUST 再叠 `hit_correct`，长条头
-开 `long_on`/keyed `long_loop`、尾释放并放 `long_end`。对手半场（`player == 1`）的命中同样发声，且不受
-「显示对手半场」影响：取音色家族的 `rival`，没有则回退同等级音，音量为本地的 0.6 倍（沿用 viewer）；
+ 开 `long_on`/keyed `long_loop`、尾释放并放 `long_end`。对手半场（`player == 1`）的命中同样发声，由
+`rivalSfxEnabled` 控制（与单人对手半场透明度无关，双人忽略透明度）：取音色家族的 `rival`，没有则回退同等级音，音量为本地的 0.6 倍（沿用 viewer）；
 手动游玩时，名义到达落在本地物件（含开关点）±13 逻辑帧（约 ±217ms）内的对手命中不发声，不按槽位区分：
 随机槽位会为 1P/2P 各自独立抽取，同拍对象可能落在不同槽位；只按帧配对才能稳定避免玩家略早/略晚的
 触摸与完美定时的对手音形成双起音（本地 SoundPool 与对手混音器在 Waydroid 实测相差约 74ms）。该窗口
@@ -235,8 +237,8 @@ adb logcat -s RecollectBeat # 看到 "presenter ready: Vulkan / … on WxH" 即�
 `buildRust` 产出并打包 `.so`）→ 按上文安装与 `adb logcat -s RecollectBeat`。`just build-kotlin`
 与 `just clippy-android` 只是单侧编译，不能替代 APK 打包与设备冒烟。
 
-- a) 新 11 参数 `nativeLoadSong` 装载无 `UnsatisfiedLinkError`/崩溃，日志见 loading / song loaded。
-- b) 设置页第 3 页偏移 ±1、滑条（601 档，−300..+300/1 ms）、重置与「显示判定偏差」开关在
+- a) 新 15 参数 `nativeLoadSong` 装载无 `UnsatisfiedLinkError`/崩溃，日志见 loading / song loaded。
+- b) 设置页第 3 页偏移 ±1、滑条（601 档，−300..+300/1 ms）在
   zh/en/ja 下持久化（杀进程/重建后保持；预置超界旧值读出 ±300）。
 - c) READY 启动与跳过 READY 自动开始时初始偏移生效（含 AutoPlay/预排程音效对齐）。
 - d) 暂停/恢复无时间跳变（含非零偏移与 SilentSink）。
