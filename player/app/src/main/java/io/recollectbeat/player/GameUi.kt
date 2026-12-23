@@ -541,7 +541,7 @@ fun GameSkinButton(
     }
 }
 
-enum class GlassTone { Amethyst, Sapphire, GoldOutline, Danger }
+enum class GlassTone { Amethyst, Sapphire, GoldOutline, Parchment, Danger }
 
 /** Liquid Glass action button with directional specular rim hairline and press spring. */
 @Composable
@@ -552,6 +552,8 @@ fun GameGlassButton(
     tone: GlassTone = GlassTone.Amethyst,
     enabled: Boolean = true,
     icon: ImageVector? = null,
+    iconOnly: Boolean = false,
+    iconSize: Dp? = null,
     height: Dp = 44.dp,
     corner: Dp = 22.dp,
 ) {
@@ -573,6 +575,9 @@ fun GameGlassButton(
         GlassTone.GoldOutline -> Brush.verticalGradient(
             listOf(GameTheme.NocturneLight.copy(alpha = 0.92f), GameTheme.NocturneDark.copy(alpha = 0.95f)),
         )
+        GlassTone.Parchment -> Brush.verticalGradient(
+            listOf(Color(0xF7FFF9EA), Color(0xF2E9D5A9)),
+        )
         GlassTone.Danger -> Brush.verticalGradient(
             listOf(Color(0xFFE85A5E), Color(0xFFB52B31), Color(0xFF70141A)),
         )
@@ -585,6 +590,9 @@ fun GameGlassButton(
             listOf(GameTheme.SapphireRim.copy(alpha = 0.52f), GameTheme.SapphireLight.copy(alpha = 0.22f)),
         )
         GlassTone.GoldOutline -> Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
+        GlassTone.Parchment -> Brush.linearGradient(
+            listOf(GameTheme.GoldBright.copy(alpha = 0.9f), Color(0xFFB88A3A).copy(alpha = 0.55f)),
+        )
         GlassTone.Danger -> Brush.linearGradient(
             listOf(Color(0xFFFFC2C4).copy(alpha = 0.45f), Color(0xFFB52B31).copy(alpha = 0.25f)),
         )
@@ -597,6 +605,7 @@ fun GameGlassButton(
     }
     val fg = when (tone) {
         GlassTone.GoldOutline -> GameTheme.GoldBright
+        GlassTone.Parchment -> GameTheme.ArcadeInk
         else -> GameTheme.Gold98
     }
 
@@ -606,7 +615,11 @@ fun GameGlassButton(
             .scale(scale)
             .alpha(if (enabled) 1f else 0.42f)
             .shadow(
-                elevation = if (enabled && tone != GlassTone.GoldOutline) 6.dp else 0.dp,
+                elevation = when {
+                    !enabled || tone == GlassTone.GoldOutline -> 0.dp
+                    tone == GlassTone.Parchment -> 2.dp
+                    else -> 6.dp
+                },
                 shape = shape,
                 ambientColor = Color.Black,
                 spotColor = Color.Black,
@@ -624,36 +637,38 @@ fun GameGlassButton(
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = if (iconOnly) 0.dp else 16.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (iconOnly) 0.dp else 6.dp),
         ) {
             if (icon != null) {
                 Icon(
                     imageVector = icon,
-                    contentDescription = null,
+                    contentDescription = if (iconOnly) label else null,
                     tint = fg,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(iconSize ?: if (iconOnly) 20.dp else 18.dp),
                 )
             }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontFamily = GameSerif,
-                    fontWeight = FontWeight.Bold,
-                    shadow = if (tone != GlassTone.GoldOutline) {
-                        Shadow(Color(0x990B0F1E), Offset(0f, 1.5f), 4f)
-                    } else {
-                        null
-                    },
-                ),
-                color = fg,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (!iconOnly) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFamily = GameSerif,
+                        fontWeight = FontWeight.Bold,
+                        shadow = if (tone != GlassTone.GoldOutline && tone != GlassTone.Parchment) {
+                            Shadow(Color(0x990B0F1E), Offset(0f, 1.5f), 4f)
+                        } else {
+                            null
+                        },
+                    ),
+                    color = fg,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -1347,10 +1362,13 @@ fun GameModalDialog(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     headerExtra: (@Composable () -> Unit)? = null,
+    contentScrollState: ScrollState? = null,
     actions: @Composable RowScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val languageTag = LocalAppLocale.current
+    val defaultScrollState = rememberScrollState()
+    val scrollState = contentScrollState ?: defaultScrollState
     val safeV = symmetricVerticalSafePadding()
     val maxDialogHeight = (LocalConfiguration.current.screenHeightDp.dp - safeV * 2).coerceAtLeast(240.dp)
     Dialog(
@@ -1406,7 +1424,7 @@ fun GameModalDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f, fill = false)
-                            .fadingVerticalScroll()
+                            .fadingVerticalScroll(scrollState)
                             .padding(horizontal = 18.dp, vertical = 6.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         content = content,

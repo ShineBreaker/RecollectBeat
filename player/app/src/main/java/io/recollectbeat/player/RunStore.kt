@@ -20,7 +20,7 @@ internal class RunStore(root: File, songKey: String, difficulty: String) {
     }
 
     fun append(runId: Long, report: RunReport) {
-        if (report.autoplay) return
+        if (report.unranked) return
         val (matching, other) = rows().partition { it.optString("chartHash") == report.chartHash }
         if (matching.any { it.optLong("runId") == runId }) return
         val updated = matching + JSONObject(report.payload).apply {
@@ -43,11 +43,25 @@ internal class RunStore(root: File, songKey: String, difficulty: String) {
 
     fun read(chartHash: String): RunHistory {
         val (matching, other) = rows().partition { it.optString("chartHash") == chartHash }
-        val runs = matching.mapNotNull { row ->
-            val report = RunReport.parse(row.toString()) ?: return@mapNotNull null
-            SavedRun(row.getLong("savedAt"), chartHash, report.score, report.achievement, report.rank, report)
-        }
+        val runs = parseRuns(matching)
         return RunHistory(runs.asReversed(), other.size)
+    }
+
+    /** Return every valid manual run for this song/difficulty, including older chart hashes. */
+    fun readAll(): List<SavedRun> = parseRuns(rows()).sortedByDescending(SavedRun::savedAt)
+
+    private fun parseRuns(source: List<JSONObject>): List<SavedRun> = source.mapNotNull { row ->
+        if (row.optBoolean("autoplay")) return@mapNotNull null
+        val report = RunReport.parse(row.toString()) ?: return@mapNotNull null
+        val savedAt = row.optLong("savedAt", -1L).takeIf { it >= 0 } ?: return@mapNotNull null
+        SavedRun(
+            savedAt = savedAt,
+            chartHash = row.optString("chartHash"),
+            score = report.score,
+            achievement = report.achievement,
+            rank = report.rank,
+            report = report,
+        )
     }
 
     fun clear() {

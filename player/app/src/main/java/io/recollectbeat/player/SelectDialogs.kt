@@ -17,9 +17,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EmojiEvents
@@ -47,6 +49,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
 
 /** Rank labels by `nativeRankIndex` (rbsim `ResultRate::rank`). */
 internal val RANK_LABELS = listOf("C", "B", "A", "AA", "AAA", "AAA+", "S")
@@ -258,6 +264,7 @@ internal fun SongContextModal(
     onMoveTo: (String?) -> Unit,
     onNewFolder: () -> Unit,
     onViewScores: () -> Unit,
+    onViewAnalysis: () -> Unit,
     onClearScores: () -> Unit,
     onDeleteSong: () -> Unit,
     onDismiss: () -> Unit,
@@ -396,6 +403,14 @@ internal fun SongContextModal(
                 modifier = Modifier.weight(1f),
             )
             GameGlassButton(
+                label = stringResource(R.string.analysis_charts),
+                tone = GlassTone.Amethyst,
+                onClick = onViewAnalysis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            GameGlassButton(
                 label = stringResource(R.string.select_clear_scores),
                 tone = GlassTone.Danger,
                 icon = Icons.Rounded.DeleteOutline,
@@ -418,14 +433,47 @@ internal fun SongContextModal(
 @Composable
 internal fun SongScoresModal(
     song: SongEntry,
+    selectedDifficulty: String?,
+    visible: Boolean = true,
+    onDifficulty: (String?) -> Unit,
     onDismiss: () -> Unit,
+    onOpenRun: (String, SavedRun, RunHistory) -> Unit,
 ) {
     val context = LocalContext.current
     val cover = remember(song.coverFile) { song.coverFile?.let(::decodeCover) }
+    var histories by remember(song.dir.absolutePath) { mutableStateOf<Map<String, List<SavedRun>>?>(null) }
+    var currentHashes by remember(song.dir.absolutePath) { mutableStateOf<Map<String, String?>?>(null) }
+    var historyFailed by remember(song.dir.absolutePath) { mutableStateOf(false) }
+    val scrollState = rememberScrollState()
 
+    androidx.compose.runtime.LaunchedEffect(song.dir.absolutePath) {
+        val result = runCatching {
+            withContext(Dispatchers.IO) {
+                val hashes = song.availableDiffs.associateWith { diff ->
+                    runCatching {
+                        val chart = File(song.dir, song.charts.getValue(diff)).readText()
+                        JSONObject(RbPlayer.nativeAnalysis(chart, 0)).optString("chartHash").takeIf(String::isNotBlank)
+                    }.getOrNull()
+                }
+                val runs = song.availableDiffs.associateWith { diff ->
+                    RunStore(context.filesDir, song.dir.absolutePath, diff).readAll()
+                }
+                hashes to runs
+            }
+        }
+        result.onSuccess {
+            currentHashes = it.first
+            histories = it.second
+        }.onFailure { historyFailed = true }
+    }
+
+    if (!visible) return
     GameModalDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            if (selectedDifficulty != null) onDifficulty(null) else onDismiss()
+        },
         title = stringResource(R.string.select_scores_title),
+        contentScrollState = scrollState,
         headerExtra = {
             Row(
                 Modifier.fillMaxWidth(),
@@ -462,6 +510,14 @@ internal fun SongScoresModal(
             }
         },
         actions = {
+            if (selectedDifficulty != null) {
+                GameGlassButton(
+                    label = stringResource(R.string.common_back),
+                    tone = GlassTone.Sapphire,
+                    height = 38.dp,
+                    onClick = { onDifficulty(null) },
+                )
+            }
             GameGlassButton(
                 label = stringResource(R.string.common_close),
                 tone = GlassTone.Sapphire,
@@ -470,7 +526,79 @@ internal fun SongScoresModal(
             )
         },
     ) {
-        song.availableDiffs.forEach { diff ->
+        val historyDiff = selectedDifficulty?.takeIf { it in song.availableDiffs }
+        if (historyDiff != null) {
+            Text(
+                "${DIFF_NAMES[historyDiff] ?: historyDiff.uppercase()} · Lv.${song.levels[historyDiff] ?: "?"}",
+                color = GameTheme.GoldBright,
+                fontFamily = GameSerif,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            )
+            val runs = histories?.get(historyDiff).orEmpty()
+            val currentChart = currentHashes?.get(historyDiff)
+            val bestScore = runs.maxOfOrNull(SavedRun::score)
+            val bestRate = runs.maxOfOrNull(SavedRun::achievement)
+            if (historyFailed) {
+                Text(stringResource(R.string.analysis_history_error), color = Color(0xFFEF7886))
+            } else if (histories == null) {
+                Text(stringResource(R.string.analysis_history_loading), color = GameTheme.InkMuted)
+            } else if (runs.isEmpty()) {
+                Text(stringResource(R.string.analysis_history_empty), color = GameTheme.InkMuted)
+            } else {
+                Text(
+                    stringResource(
+                        R.string.select_scores_history_summary,
+                        runs.size,
+                        bestScore ?: 0,
+                        String.format(java.util.Locale.ROOT, "%.2f", (bestRate ?: 0) / 100.0),
+                    ),
+                    color = GameTheme.GoldBright,
+                    fontFamily = GameSerif,
+                )
+                runs.forEach { run ->
+                    val changed = currentChart != null && run.chartHash != currentChart
+                    val shape = RoundedCornerShape(12.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shape)
+                            .background(Color(0x88090D1A), shape)
+                            .clickable {
+                                val matching = runs.filter { it.chartHash == run.chartHash }
+                                onOpenRun(historyDiff, run, RunHistory(matching, runs.size - matching.size))
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.ROOT)
+                                    .format(java.util.Date(run.savedAt)),
+                                color = GameTheme.InkMuted,
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                            Text(
+                                "${run.rank} · ${run.score} · " + String.format(java.util.Locale.ROOT, "%.2f%%", run.achievement / 100.0),
+                                color = GameTheme.InkLight,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
+                            )
+                            if (changed) Text(
+                                stringResource(R.string.analysis_history_changed, 1),
+                                color = GameTheme.InkMuted,
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                        Text(
+                            stringResource(R.string.analysis_open),
+                            color = GameTheme.GoldBright,
+                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = GameSerif, fontWeight = FontWeight.Bold),
+                        )
+                    }
+                }
+            }
+        }
+        if (historyDiff == null) song.availableDiffs.forEach { diff ->
             val dv = difficultyVisual(diff)
             val score = Records.bestScore(context, song.id, diff)
             val rate = Records.bestRate(context, song.id, diff)
@@ -485,6 +613,7 @@ internal fun SongScoresModal(
                     .fillMaxWidth()
                     .clip(shape)
                     .background(Color(0x88090D1A), shape)
+                    .clickable { onDifficulty(diff) }
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -612,6 +741,12 @@ internal fun SongScoresModal(
                         maxLines = 1,
                     )
                 }
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = stringResource(R.string.analysis_open),
+                    tint = GameTheme.GoldBright,
+                    modifier = Modifier.size(20.dp),
+                )
             }
         }
     }

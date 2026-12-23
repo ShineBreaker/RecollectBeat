@@ -80,10 +80,16 @@ data class PlayerSettings(
      *  neither the score record nor the Just Collection progress is persisted. */
     val autoplay: Boolean = false,
     val dualPlay: Boolean = false,
-    /** Opponent-half presentation in single play. The arcade keeps the upper CPU half, but its
-     *  alignment is unverified against real hardware footage (2026-12: no capture exists yet),
-     *  so the default hides it; dual play always shows both halves regardless. */
-    val showOpponent: Boolean = false,
+    /** Opponent note-field opacity in single play; dual play always shows both halves. */
+    val opponentOpacityPercent: Int = 100,
+    /** Deterministic CPU rival performance level, 1 (weakest) through 10 (perfect). */
+    val opponentLevel: Int = 6,
+    /** Mutes only CPU rival hit sounds; local hit sounds remain controlled by hitSfxEnabled. */
+    val rivalSfxEnabled: Boolean = true,
+    /** Removes the local Just Reflec charge cost and marks the run as practice-only. */
+    val infiniteJustReflec: Boolean = false,
+    /** Let the CPU rival launch chart-authored Just Reflec targets after a JUST. */
+    val opponentJustReflec: Boolean = true,
     val verticalFall: Boolean = false,
     val debugMode: Boolean = false,
     /** Simultaneous-press connecting beam: a project extension the arcade does not have, so it
@@ -136,6 +142,7 @@ data class PlayerSettings(
         const val SFX_VOLUME_MAX = 100
         const val AUDIO_OFFSET_MIN = -300
         const val AUDIO_OFFSET_MAX = 300
+        val OPPONENT_OPACITIES = listOf(100, 70, 40, 0)
 
         fun load(context: Context): PlayerSettings =
             loadFrom(prefs(context)) { prefix, count -> scanAnimStyles(context, prefix, count) }
@@ -174,7 +181,16 @@ data class PlayerSettings(
             bigbangShake = prefs.getBoolean("bigbang_shake", true),
             autoplay = prefs.getBoolean("autoplay", false),
             dualPlay = prefs.getBoolean("dual_play", false),
-            showOpponent = prefs.getBoolean("show_opponent", false),
+            opponentOpacityPercent = migratedOpponentOpacity(
+                hasStoredPercent = prefs.contains("opponent_opacity_percent"),
+                storedPercent = prefs.getInt("opponent_opacity_percent", 0),
+                hasLegacySetting = prefs.contains("show_opponent"),
+                legacyVisible = prefs.getBoolean("show_opponent", false),
+            ),
+            opponentLevel = prefs.getInt("opponent_level", 6).coerceIn(1, 10),
+            rivalSfxEnabled = prefs.getBoolean("rival_sfx_enabled", true),
+            infiniteJustReflec = prefs.getBoolean("infinite_just_reflec", false),
+            opponentJustReflec = prefs.getBoolean("opponent_just_reflec", true),
             verticalFall = prefs.getBoolean("vertical_fall", false),
             debugMode = prefs.getBoolean("debug_mode", false),
             simBeam = prefs.getBoolean("sim_beam", true),
@@ -226,7 +242,11 @@ data class PlayerSettings(
             .putBoolean("bigbang_shake", bigbangShake)
             .putBoolean("autoplay", autoplay)
             .putBoolean("dual_play", dualPlay)
-            .putBoolean("show_opponent", showOpponent)
+            .putInt("opponent_opacity_percent", opponentOpacityPercent.coerceIn(0, 100))
+            .putInt("opponent_level", opponentLevel.coerceIn(1, 10))
+            .putBoolean("rival_sfx_enabled", rivalSfxEnabled)
+            .putBoolean("infinite_just_reflec", infiniteJustReflec)
+            .putBoolean("opponent_just_reflec", opponentJustReflec)
             .putBoolean("vertical_fall", verticalFall)
             .putBoolean("debug_mode", debugMode)
             .putBoolean("sim_beam", simBeam)
@@ -240,6 +260,17 @@ data class PlayerSettings(
             .putString(KEY_APP_LANGUAGE, language.savedValue)
             .apply()
     }
+}
+
+internal fun migratedOpponentOpacity(
+    hasStoredPercent: Boolean,
+    storedPercent: Int,
+    hasLegacySetting: Boolean,
+    legacyVisible: Boolean,
+): Int = when {
+    hasStoredPercent -> storedPercent.coerceIn(0, 100)
+    hasLegacySetting -> if (legacyVisible) 100 else 0
+    else -> 100
 }
 
 private val HIT_SFX_KEYS = listOf("hit_just", "hit_great", "hit_good", "hit_correct")
@@ -426,6 +457,7 @@ fun applyHitSfxConfig(settings: PlayerSettings) {
         hit.coerceIn(PlayerSettings.SFX_VOLUME_MIN, PlayerSettings.SFX_VOLUME_MAX),
         correct.coerceIn(PlayerSettings.SFX_VOLUME_MIN, PlayerSettings.SFX_VOLUME_MAX),
     )
+    RbPlayer.nativeSetRivalSfx(settings.rivalSfxEnabled)
 }
 
 /** Best-result records per (song id, difficulty), persisted as JSON-ish flat keys. */
@@ -495,7 +527,7 @@ object Records {
         val recordPrefs = prefs(context)
         val comboKey = "${key(song.id, diff)}:combo"
         val combo = maxOf(state.maxCombo, recordPrefs.getInt(comboKey, 0))
-        if (!state.autoplay) recordPrefs.edit().putInt(comboKey, combo).apply()
+        if (!state.unranked) recordPrefs.edit().putInt(comboKey, combo).apply()
         val before = skillPrefs.all.mapNotNull { (k, v) -> (v as? Int)?.let { k to it } }.toMap()
         val previous = total(before)
         val coefficient = song.skillCoefficients[diff]?.takeIf { it in 1..65535 }
@@ -506,9 +538,9 @@ object Records {
         val prior = before[key] ?: 0
         val best = maxOf(prior, value)
         val sum = total(before + (key to best))
-        if (best > prior && !state.autoplay) skillPrefs.edit().putInt(key, best).apply()
-        val chartUp = best > prior && !state.autoplay
-        val totalUp = sum > previous && !state.autoplay
+        if (best > prior && !state.unranked) skillPrefs.edit().putInt(key, best).apply()
+        val chartUp = best > prior && !state.unranked
+        val totalUp = sum > previous && !state.unranked
         return Skill(best, sum, chartUp, totalUp)
     }
 

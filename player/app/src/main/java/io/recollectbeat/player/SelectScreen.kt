@@ -3,6 +3,7 @@ package io.recollectbeat.player
 import android.content.Context
 import android.graphics.BitmapFactory
 import androidx.annotation.StringRes
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -44,6 +45,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
@@ -52,6 +54,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -415,6 +418,11 @@ enum class SongSortMode(@get:StringRes val labelRes: Int?) {
     Bpm(null),
 }
 
+internal fun selectHistoryDifficulty(available: List<String>, preferred: String?, current: String): String =
+    current.takeIf { it in available }
+        ?: preferred?.takeIf { it in available }
+        ?: available.firstOrNull().orEmpty()
+
 /** Record condition of the filter panel; [rank] applies only to [RankAtLeast]. */
 enum class RecordKind(@get:StringRes val labelRes: Int) {
     Any(R.string.select_filter_record_any),
@@ -680,6 +688,7 @@ fun SelectScreen(
     onSettings: (PlayerSettings) -> Unit,
     sfx: SfxPlayer?,
     onDecide: (SongEntry, String, CompletableFuture<Unit>) -> Unit,
+    onStartFromReady: (SongEntry, String, CompletableFuture<Unit>) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -691,8 +700,14 @@ fun SelectScreen(
     // Long-press card menu: the song the menu is for, plus the dialogs it opens.
     var menuSong by remember { mutableStateOf<SongEntry?>(null) }
     var newFolderTarget by remember { mutableStateOf<SongEntry?>(null) }
-    var analysisTab by remember { mutableStateOf<Int?>(null) }
+    var analysisTarget by remember { mutableStateOf<Pair<SongEntry, String>?>(null) }
+    var readySettingsTarget by remember { mutableStateOf<Pair<SongEntry, String>?>(null) }
+    var readySettingsTab by remember { mutableStateOf(ReadyTab.Overview) }
     var scoresSong by remember { mutableStateOf<SongEntry?>(null) }
+    var scoresDifficulty by remember { mutableStateOf<String?>(null) }
+    var selectedScore by remember { mutableStateOf<Triple<SongEntry, String, SavedRun>?>(null) }
+    var selectedScoreHistory by remember { mutableStateOf<RunHistory?>(null) }
+    var replayTarget by remember { mutableStateOf<Triple<SongEntry, String, String>?>(null) }
     var confirmClearSong by remember { mutableStateOf<SongEntry?>(null) }
     var confirmDeleteSong by remember { mutableStateOf<SongEntry?>(null) }
     var recordsVersion by remember { mutableIntStateOf(0) }
@@ -709,6 +724,9 @@ fun SelectScreen(
 
     val lib = library
     val all = lib?.allSongs.orEmpty()
+    LaunchedEffect(lib) {
+        if (lib != null) ChartAnalysisCache.prewarm(context, all)
+    }
     val browseSong = state.browsePath?.let { path -> all.firstOrNull { it.dir.absolutePath == path } }
 
     // Audition playback: selecting a song plays its recorded preview point (the arcade
@@ -1160,13 +1178,21 @@ fun SelectScreen(
                             )
                         }
                     },
+                    onPlaySettings = {
+                        val song = browseSong
+                        if (song != null && activeDiff in song.charts) {
+                            sfx?.play("open")
+                            readySettingsTab = ReadyTab.Overview
+                            readySettingsTarget = song to activeDiff
+                        }
+                    },
+                    onDetails = {
+                        browseSong?.let { song ->
+                            sfx?.play("open")
+                            menuSong = song
+                        }
+                    },
                 )
-                if (browseSong != null && activeDiff in browseSong.charts) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        GameGlassButton(stringResource(R.string.analysis_charts), { analysisTab = 0 }, Modifier.weight(1f), height = 38.dp)
-                        GameGlassButton(stringResource(R.string.analysis_runs), { analysisTab = 1 }, Modifier.weight(1f), tone = GlassTone.Sapphire, height = 38.dp)
-                    }
-                }
                 libraryError?.let { error ->
                     Text(
                         error.resolve(context),
@@ -1294,6 +1320,57 @@ fun SelectScreen(
         }
     }
 
+    readySettingsTarget?.let { (song, diff) ->
+        val songInfo = SongInfo(
+            title = song.title,
+            artist = song.artist,
+            difficulty = diff,
+            level = song.levels[diff],
+            notes = 0,
+            durationS = 0.0,
+            bpm = song.bpm?.let { bpm ->
+                if (bpm == bpm.toInt().toDouble()) bpm.toInt().toString()
+                else String.format(java.util.Locale.ROOT, "%.1f", bpm)
+            }.orEmpty(),
+        )
+        BackHandler { readySettingsTarget = null }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color(0xA6080B16))
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                )
+                .padding(horizontal = 16.dp, vertical = symmetricVerticalSafePadding() + 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            ReadyPanel(
+                entry = song,
+                song = songInfo,
+                loadingSong = false,
+                selectedTab = readySettingsTab,
+                onSelectTab = { readySettingsTab = it },
+                settings = settings,
+                onSettings = onSettings,
+                onReload = {},
+                onBack = {
+                    sfx?.play("back")
+                    readySettingsTarget = null
+                },
+                onPlay = {
+                    if (diff in song.charts) {
+                        readySettingsTarget = null
+                        sfx?.play("countdown")
+                        onStartFromReady(song, diff, previewPlayback.stopAndRelease())
+                    }
+                },
+                sfx = sfx,
+            )
+        }
+    }
+
     newFolderTarget?.let { target ->
         NewFolderModal(
             onConfirm = { name ->
@@ -1321,6 +1398,13 @@ fun SelectScreen(
             onViewScores = {
                 menuSong = null
                 scoresSong = song
+                scoresDifficulty = null
+                sfx?.play("open")
+            },
+            onViewAnalysis = {
+                menuSong = null
+                val diff = selectHistoryDifficulty(song.availableDiffs, song.preferredDiff(), activeDiff)
+                if (diff.isNotBlank()) analysisTarget = song to diff
                 sfx?.play("open")
             },
             onClearScores = {
@@ -1337,13 +1421,13 @@ fun SelectScreen(
         )
     }
 
-    analysisTab?.let { tab ->
-        if (browseSong != null) LibraryAnalysis(all, browseSong, activeDiff, tab,
-            onDismiss = { analysisTab = null },
+    analysisTarget?.let { (target, diff) ->
+        LibraryAnalysis(all, target, diff, 0,
+            onDismiss = { analysisTarget = null },
             onPractice = { song, diff ->
                 state.browsePath = song.dir.absolutePath
                 onSettings(settings.copy(currentDifficulty = diff))
-                analysisTab = null
+                analysisTarget = null
             },
         )
     }
@@ -1351,7 +1435,51 @@ fun SelectScreen(
     scoresSong?.let { song ->
         SongScoresModal(
             song = song,
-            onDismiss = { scoresSong = null },
+            selectedDifficulty = scoresDifficulty,
+            visible = selectedScore == null && replayTarget == null,
+            onDifficulty = { scoresDifficulty = it },
+            onDismiss = {
+                selectedScore = null
+                selectedScoreHistory = null
+                scoresDifficulty = null
+                scoresSong = null
+            },
+            onOpenRun = { diff, run, history ->
+                scoresDifficulty = diff
+                selectedScore = Triple(song, diff, run)
+                selectedScoreHistory = history
+            },
+        )
+    }
+
+    selectedScore?.let { (song, diff, run) ->
+        SavedRunResultScreen(
+            report = run.report,
+            failed = false,
+            title = song.title,
+            difficulty = diff,
+            history = selectedScoreHistory,
+            historyFailed = false,
+            chartPath = File(song.dir, song.charts.getValue(diff)).absolutePath,
+            onReplay = { trace -> replayTarget = Triple(song, diff, trace) },
+            onDismiss = {
+                selectedScore = null
+                selectedScoreHistory = null
+            },
+        )
+    }
+
+    replayTarget?.let { (song, diff, trace) ->
+        PlayScreen(
+            settings = settings,
+            onSettings = onSettings,
+            entry = song,
+            difficulty = diff,
+            previewReleased = CompletableFuture.completedFuture(Unit),
+            startImmediately = true,
+            sfx = sfx,
+            onExit = { replayTarget = null },
+            replayTrace = trace,
         )
     }
 
@@ -1360,7 +1488,10 @@ fun SelectScreen(
             songTitle = song.title,
             onConfirm = {
                 Records.clearSong(context, song.id)
-                scope.launch(Dispatchers.IO) { DIFFS.forEach { RunStore(context.filesDir, song.dir.absolutePath, it).clear() } }
+                scope.launch(Dispatchers.IO) {
+                    DIFFS.forEach { RunStore(context.filesDir, song.dir.absolutePath, it).clear() }
+                    ChartAnalysisCache.clearSongAchievements(context, song.dir.absolutePath)
+                }
                 recordsVersion++
                 confirmClearSong = null
                 sfx?.play("confirm")
@@ -1379,6 +1510,7 @@ fun SelectScreen(
                 scope.launch {
                     val deleted = withContext(Dispatchers.IO) { deletePackage(songsDir(context), song) }
                     if (deleted) {
+                        withContext(Dispatchers.IO) { ChartAnalysisCache.removeSong(context, song.dir.absolutePath) }
                         if (state.browsePath == song.dir.absolutePath) state.browsePath = null
                         libraryError = null
                         sfx?.play("confirm")
@@ -1533,6 +1665,8 @@ private fun DetailPanel(
     onSelect: (String) -> Unit,
     onCycle: () -> Unit,
     onDecide: () -> Unit,
+    onPlaySettings: () -> Unit,
+    onDetails: () -> Unit,
 ) {
     val base = uiBitmap("main_base")
     val decideBase = uiBitmap("main_decide_bt_base")
@@ -1659,13 +1793,46 @@ private fun DetailPanel(
             .width(w * 0.296f).height(h * 0.36f)
             .clickable(enabled = song != null, onClick = onCycle))
         DifficultySlots(song, diff, w / 752, skillRateMode, onToggleSkillRate, onSelect)
+        val actionSize = h * 0.30f
+        Row(
+            Modifier
+                .align(Alignment.BottomEnd)
+                .offset(x = -w * 0.02f, y = -h * 0.32f),
+            horizontalArrangement = Arrangement.spacedBy(h * 0.07f),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GameGlassButton(
+                label = stringResource(R.string.play_ready_title_short),
+                onClick = onPlaySettings,
+                tone = GlassTone.Parchment,
+                icon = Icons.Rounded.Tune,
+                iconOnly = true,
+                iconSize = 17.dp,
+                enabled = song != null && diff != null,
+                height = actionSize,
+                corner = actionSize / 2,
+                modifier = Modifier.width(actionSize),
+            )
+            GameGlassButton(
+                label = stringResource(R.string.select_details_short),
+                onClick = onDetails,
+                tone = GlassTone.Parchment,
+                icon = Icons.Rounded.Info,
+                iconOnly = true,
+                iconSize = 17.dp,
+                enabled = song != null,
+                height = actionSize,
+                corner = actionSize / 2,
+                modifier = Modifier.width(actionSize),
+            )
+        }
         // DECIDE: right 2%, bottom 5%, width 28.5%, height 29.6%.
         Box(
             Modifier
                 .align(Alignment.BottomEnd)
-                .offset(x = -w * 0.02f, y = -h * 0.05f)
+                .offset(x = -w * 0.02f, y = -h * 0.035f)
                 .width(w * 0.285f)
-                .height(h * 0.296f)
+                .height(h * 0.255f)
                 .clickable(enabled = song != null && diff != null, onClick = onDecide),
             contentAlignment = Alignment.Center,
         ) {

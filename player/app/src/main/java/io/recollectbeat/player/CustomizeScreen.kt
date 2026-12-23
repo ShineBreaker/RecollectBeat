@@ -432,183 +432,10 @@ private fun GameplayTabContent(
     onChange: (PlayerSettings) -> Unit,
     sfx: SfxPlayer?,
 ) {
-    val effectiveSpeed = if (settings.dualPlay) 1.0f else settings.hiSpeed
-    val speedFormatted = String.format(java.util.Locale.ROOT, "%.1f", effectiveSpeed)
-
-    GameSectionCard(
-        title = stringResource(R.string.settings_section_speed),
-        icon = Icons.Rounded.Speed,
-        trailing = { GameValuePill(text = "×$speedFormatted") },
-    ) {
-        if (settings.dualPlay) {
-            Text(
-                stringResource(R.string.settings_hi_speed_dual_hint),
-                style = MaterialTheme.typography.bodySmall.copy(fontFamily = GameSerif),
-                color = GameTheme.Gold,
-            )
-        }
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            StepperChip(
-                label = "−0.1",
-                enabled = !settings.dualPlay && settings.hiSpeed > PlayerSettings.HI_SPEED_MIN,
-                onClick = {
-                    onChange(settings.copy(hiSpeed = stepHiSpeed(settings.hiSpeed, -PlayerSettings.HI_SPEED_FINE)))
-                },
-            )
-            GameSlider(
-                value = effectiveSpeed,
-                enabled = !settings.dualPlay,
-                onValueChange = { raw ->
-                    onChange(settings.copy(hiSpeed = stepHiSpeed(raw, 0f)))
-                },
-                valueRange = PlayerSettings.HI_SPEED_MIN..PlayerSettings.HI_SPEED_MAX,
-                steps = 19,
-                modifier = Modifier.weight(1f),
-            )
-            StepperChip(
-                label = "+0.1",
-                enabled = !settings.dualPlay && settings.hiSpeed < PlayerSettings.HI_SPEED_MAX,
-                onClick = {
-                    onChange(settings.copy(hiSpeed = stepHiSpeed(settings.hiSpeed, PlayerSettings.HI_SPEED_FINE)))
-                },
-            )
-        }
-    }
-
     GameSectionCard(
         title = stringResource(R.string.settings_section_mode),
         icon = Icons.Rounded.SportsEsports,
     ) {
-        if (!settings.dualPlay) {
-            Text(
-                stringResource(R.string.settings_play_color),
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontFamily = GameSerif,
-                    fontWeight = FontWeight.SemiBold,
-                ),
-                color = GameTheme.InkLight,
-            )
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                listOf(
-                    Triple(PlayColor.Red, GameTheme.LocalPinkLight, GameTheme.LocalPink to Color(0xFF6B0C3A)),
-                    Triple(PlayColor.Random, Color(0xFFDAD5E6), Color(0xFF8B849E) to Color(0xFF3E3A4D)),
-                    Triple(PlayColor.Blue, GameTheme.OpponentBlueLight, GameTheme.OpponentBlue to Color(0xFF07326A)),
-                ).forEach { (colorChoice, light, coreDeep) ->
-                    val selected = settings.playColor == colorChoice
-                    val shape = RoundedCornerShape(12.dp)
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(shape)
-                            .background(
-                                if (selected) coreDeep.first.copy(alpha = 0.24f) else Color(0x66090D1A),
-                                shape,
-                            )
-                            .clickable(role = Role.RadioButton) {
-                                sfx?.play("cycle")
-                                onChange(settings.copy(playColor = colorChoice))
-                            }
-                            .padding(vertical = 10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        LiquidGlassOrb(
-                            colorLight = light,
-                            colorCore = coreDeep.first,
-                            colorDeep = coreDeep.second,
-                            selected = selected,
-                            size = 34.dp,
-                        )
-                        Text(
-                            stringResource(colorChoice.labelRes),
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = GameSerif,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                            ),
-                            color = if (selected) GameTheme.Gold98 else GameTheme.InkMuted,
-                        )
-                    }
-                }
-            }
-            Text(
-                stringResource(R.string.settings_play_color_hint),
-                style = MaterialTheme.typography.bodySmall.copy(fontFamily = GameSerif),
-                color = GameTheme.InkMuted,
-            )
-        }
-
-        // Gauge Rule visual selector
-        Text(
-            stringResource(R.string.play_ready_gauge),
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontFamily = GameSerif,
-                fontWeight = FontWeight.SemiBold,
-            ),
-            color = GameTheme.InkLight,
-        )
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            GaugeRule.entries.forEach { rule ->
-                val selected = settings.gaugeRule == rule
-                val isHard = rule == GaugeRule.Hard
-                val accent = if (isHard) GameTheme.DangerRed else GameTheme.OpponentBlueLight
-                val shape = RoundedCornerShape(12.dp)
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(shape)
-                        .background(
-                            if (selected) accent.copy(alpha = 0.22f) else Color(0x66090D1A),
-                            shape,
-                        )
-                        .clickable(role = Role.RadioButton) {
-                            sfx?.play("cycle")
-                            onChange(settings.copy(gaugeRule = rule))
-                        }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        stringResource(rule.labelRes),
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontFamily = GameSerif,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        color = if (selected) GameTheme.Gold98 else GameTheme.InkMuted,
-                    )
-                    // Mini visual gauge bar
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(Color(0x660B0F1E)),
-                    ) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth(if (isHard) 0.42f else 0.72f)
-                                .height(6.dp)
-                                .background(
-                                    Brush.horizontalGradient(
-                                        if (isHard) listOf(Color(0xFFFF8E8E), GameTheme.DangerRed)
-                                        else listOf(GameTheme.OpponentBlueLight, GameTheme.GoldBright),
-                                    ),
-                                ),
-                        )
-                    }
-                }
-            }
-        }
-
         SubtleDivider(Modifier.padding(vertical = 2.dp))
 
         GameSettingToggleRow(
@@ -617,34 +444,33 @@ private fun GameplayTabContent(
             checked = settings.dualPlay,
             onCheckedChange = { onChange(settings.copy(dualPlay = it)) },
         )
-        GameSettingToggleRow(
-            title = stringResource(R.string.settings_show_opponent),
-            hint = stringResource(
-                if (settings.dualPlay) R.string.settings_show_opponent_dual_hint
-                else R.string.settings_show_opponent_hint,
-            ),
-            checked = settings.showOpponent,
-            enabled = !settings.dualPlay,
-            onCheckedChange = { onChange(settings.copy(showOpponent = it)) },
+        Text(
+            stringResource(R.string.settings_opponent_opacity),
+            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
+            color = GameTheme.InkLight,
         )
-        GameSettingToggleRow(
-            title = stringResource(R.string.settings_autoplay),
-            hint = stringResource(R.string.settings_autoplay_hint),
-            checked = settings.autoplay,
-            onCheckedChange = { onChange(settings.copy(autoplay = it)) },
-        )
-        GameSettingToggleRow(
-            title = stringResource(R.string.settings_vertical_fall),
-            hint = stringResource(R.string.settings_vertical_fall_hint),
-            checked = settings.verticalFall,
-            onCheckedChange = { onChange(settings.copy(verticalFall = it)) },
-        )
-        GameSettingToggleRow(
-            title = stringResource(R.string.settings_skip_ready_panel),
-            hint = stringResource(R.string.settings_skip_ready_panel_hint),
-            checked = settings.skipReadyPanel,
-            onCheckedChange = { onChange(settings.copy(skipReadyPanel = it)) },
-        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PlayerSettings.OPPONENT_OPACITIES.forEach { percent ->
+                val selected = settings.opponentOpacityPercent == percent
+                val shape = RoundedCornerShape(10.dp)
+                Box(
+                    Modifier.weight(1f).clip(shape)
+                        .background(if (selected) GameTheme.OpponentBlue.copy(alpha = 0.28f) else Color(0x66090D1A), shape)
+                        .clickable(role = Role.RadioButton) {
+                            sfx?.play("cycle")
+                            onChange(settings.copy(opponentOpacityPercent = percent))
+                        }
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "$percent%",
+                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = GameSerif),
+                        color = if (selected) GameTheme.Gold98 else GameTheme.InkMuted,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -911,12 +737,6 @@ private fun DisplayTabContent(
             hint = stringResource(R.string.settings_lane_guide_hint),
             checked = settings.laneGuide,
             onCheckedChange = { onChange(settings.copy(laneGuide = it)) },
-        )
-        GameSettingToggleRow(
-            title = stringResource(R.string.play_ready_screen_shake),
-            hint = stringResource(R.string.play_ready_screen_shake_hint),
-            checked = settings.bigbangShake,
-            onCheckedChange = { onChange(settings.copy(bigbangShake = it)) },
         )
         GameSettingToggleRow(
             title = stringResource(R.string.settings_alternate_lower_hits),
@@ -1418,12 +1238,6 @@ private fun JudgementTabContent(
 
         SubtleDivider(Modifier.padding(vertical = 2.dp))
 
-        GameSettingToggleRow(
-            title = stringResource(R.string.settings_show_timing),
-            hint = stringResource(R.string.settings_show_timing_hint),
-            checked = settings.showTiming,
-            onCheckedChange = { onChange(settings.copy(showTiming = it)) },
-        )
     }
 
     GameSectionCard(

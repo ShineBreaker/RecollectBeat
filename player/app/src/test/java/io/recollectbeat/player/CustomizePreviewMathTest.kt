@@ -11,6 +11,16 @@ import java.io.File
 class CustomizePreviewMathTest {
 
     @Test
+    fun opponent_opacity_migrates_the_legacy_visibility_preference() {
+        assertEquals(100, migratedOpponentOpacity(false, 0, false, legacyVisible = false))
+        assertEquals(100, migratedOpponentOpacity(false, 0, true, legacyVisible = true))
+        assertEquals(0, migratedOpponentOpacity(false, 0, true, legacyVisible = false))
+        assertEquals(70, migratedOpponentOpacity(true, 70, true, legacyVisible = false))
+        assertEquals(100, migratedOpponentOpacity(true, 500, true, legacyVisible = true))
+        assertEquals(0, migratedOpponentOpacity(true, -10, true, legacyVisible = true))
+    }
+
+    @Test
     fun offset_bar_fraction_maps_bounds_and_clamps() {
         assertEquals(0.0f, offsetBarFraction(-300), 1e-5f)
         assertEquals(0.5f, offsetBarFraction(0), 1e-5f)

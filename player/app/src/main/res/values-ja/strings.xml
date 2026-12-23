@@ -50,6 +50,7 @@
     <string name="select_move_to">移動先</string>
     <string name="select_new_ellipsis">新規…</string>
     <string name="select_view_scores">スコア表示</string>
+    <string name="select_scores_history_summary">%1$d回・最高スコア%2$d・最高達成率%3$s%%</string>
     <string name="select_clear_scores">スコア消去</string>
     <string name="select_scores_title">スコア記録</string>
     <string name="select_clear_scores_confirm">「%1$s」の全難易度のスコアを消去しますか？元に戻せません。</string>
@@ -95,11 +96,26 @@
     <string name="settings_dual_play_hint">1画面で両側プレー（ハイスピード×1.0固定）</string>
     <string name="settings_play_color">カラーセレクト</string>
     <string name="settings_play_color_hint">レッド・ブルー選択（ランダムは毎曲抽選）</string>
-    <string name="settings_show_opponent">ライバル側オブジェクト表示</string>
+    <string name="settings_opponent_opacity">ライバル側の不透明度</string>
+    <string name="play_ready_tab_overview">OVERVIEW</string>
+    <string name="play_ready_tab_mods">MODS</string>
+    <string name="play_ready_tab_audio_course">AUDIO &amp; COURSE</string>
+    <string name="play_ready_title_short">プレー設定</string>
+    <string name="select_details_short">詳細</string>
+    <string name="play_ready_timing_group">GREAT / GOODのFAST / SLOWを表示</string>
+    <string name="play_ready_mods_group">MODS</string>
+    <string name="play_ready_opponent_jr">ライバルJUST REFLEC</string>
+    <string name="play_ready_opponent_jr_hint">CPUのJUSTで譜面の反射オブジェクトを生成</string>
+    <string name="play_ready_rival_sfx">ライバル打撃音</string>
+    <string name="play_ready_rival_sfx_hint">CPU側の打撃音のみを切り替えます</string>
+    <string name="play_ready_opponent_level">ライバルレベル</string>
+    <string name="play_ready_opponent_level_hint">CPUライバルの自動判定のみ変更</string>
+    <string name="play_ready_infinite_jr">無限JUST REFLEC</string>
+    <string name="play_ready_infinite_jr_hint">ゲージを消費せず、スコアは記録されません</string>
+    <string name="play_ready_unranked_tag">記録なし</string>
+    <string name="play_ready_practice_tag">練習 · 記録なし</string>
     <string name="settings_vertical_fall">垂直落下モード</string>
     <string name="settings_vertical_fall_hint">音符の表示のみ変更し、判定とタッチ位置は変わりません</string>
-    <string name="settings_show_opponent_dual_hint">2人モードでは常に表示</string>
-    <string name="settings_show_opponent_hint">上側のライバル譜面とスコアを表示</string>
     <string name="settings_autoplay">オートプレイ</string>
     <string name="settings_autoplay_hint">全JUST自動演奏（スコア記録なし）</string>
     <string name="settings_skip_ready_panel">READY画面をスキップ</string>
@@ -218,6 +234,7 @@
     <string name="play_native_load_unavailable">読み込み結果を取得できません</string>
     <string name="play_paused_title">一時停止中</string>
     <string name="play_autoplay_tag">オートプレイ</string>
+    <string name="play_replay_tag">入力リプレイ</string>
     <string name="play_hud_score">スコア</string>
     <string name="play_hud_combo">コンボ</string>
     <string name="play_hit_sfx_load_failed">オブジェクトショット音の読み込みに失敗しました：%1$s</string>
@@ -228,15 +245,17 @@
     <string name="play_ready_player_side">カラーセレクト</string>
     <string name="play_ready_gauge">ゲージ</string>
     <string name="play_ready_gauge_hard_hint">ハードはHP30%未満で危険警告</string>
-    <string name="play_ready_screen_shake">ビッグバンオブジェクト演出</string>
-    <string name="play_ready_screen_shake_hint">スライドヒット時に画面が揺れます</string>
+    <string name="play_ready_screen_shake">エラーバー</string>
+    <string name="play_ready_screen_shake_hint">曲と判定バーごとのリアルタイム偏差を表示</string>
     <string name="play_ready_start">プレーを始める</string>
     <string name="play_ready_start_directly">次回から直接プレー</string>
 
     <!-- Result -->
     <string name="play_timing_hud">ずれ%1$s ms · 平均%2$s ms · n=%3$d</string>
     <string name="result_title">リザルト</string>
+    <string name="result_scroll_hint">↓ 下にスワイプして詳細を表示</string>
     <string name="result_autoplay_note">オートプレイ · 記録なし</string>
+    <string name="result_unranked_note">練習モード · スコアと履歴は保存されません</string>
     <string name="result_judge_area">判定エリア%1$d%%</string>
     <string name="result_rival">ライバル</string>
     <string name="result_you">プレーヤー</string>
@@ -316,6 +335,17 @@
     <string name="analysis_title">プレー詳細</string>
     <string name="analysis_unavailable">プレー情報を読み込めません</string>
     <string name="analysis_loading">プレー情報を読み込み中</string>
+    <string name="analysis_chart_loading">選択中の譜面を分析中…</string>
+    <string name="analysis_corpus_progress">ライブラリの分位を読み込み中%1$d/%2$d譜面</string>
+    <string name="analysis_timeline_density">1秒ごとの物量</string>
+    <string name="analysis_side_distribution">譜面側の分布</string>
+    <string name="analysis_verify_replay">入力リプレイを検証</string>
+    <string name="analysis_watch_replay">リプレイを見る</string>
+    <string name="analysis_replay_running">固定ステップで再生し、保存結果と照合中…</string>
+    <string name="analysis_replay_verified">入力リプレイ検証済み：%1$d件のイベントが保存結果と一致</string>
+    <string name="analysis_replay_mismatch">リプレイ結果が保存された結果と一致しません</string>
+    <string name="analysis_replay_failed">入力リプレイを検証できません</string>
+    <string name="analysis_replay_unavailable">この記録には検証可能な入力履歴がありません</string>
     <string name="analysis_rank_summary">ランク%1$s · 達成率%2$s%%</string>
     <string name="analysis_clear">CLEAR</string>
     <string name="analysis_failed">FAILED</string>

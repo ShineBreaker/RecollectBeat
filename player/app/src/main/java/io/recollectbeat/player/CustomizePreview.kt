@@ -295,8 +295,8 @@ fun PlayfieldPreviewStage(
                     val noteDia = 24.dp.toPx() * noteScale
                     val ringDia = 28.dp.toPx() * noteScale
                     val beatGlow = 0.55f + 0.45f * (0.5f + 0.5f * cos(phase * 5.2f))
-                    val rivalVisible = settings.showOpponent || settings.dualPlay
-                    val rivalAlpha = if (rivalVisible) 0.94f else 0.24f
+                    val rivalVisible = settings.opponentOpacityPercent > 0 || settings.dualPlay
+                    val rivalAlpha = if (settings.dualPlay) 0.94f else settings.opponentOpacityPercent / 100f * 0.94f
 
                     // ---- Judgement Lines (real judge_bg_* + judge_line_*) ----
                     val rivalLineRole = if (rivalIsRed) "judge_line_local" else "judge_line_opponent"
@@ -508,7 +508,7 @@ fun PlayfieldPreviewStage(
                         }
                     }
 
-                    // ---- Real Rival Note (upper half when showOpponent || dualPlay) ----
+                    // ---- Real Rival Note (upper half when visible or in dual play) ----
                     if (rivalVisible) {
                         val rivalProg = (phase * speedCycle * 0.9f + 0.5f) % 1f
                         val rivalY = lowerJudgeY - (lowerJudgeY - upperJudgeY) * rivalProg

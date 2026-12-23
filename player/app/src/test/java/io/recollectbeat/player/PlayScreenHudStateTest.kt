@@ -59,6 +59,7 @@ class PlayScreenHudStateTest {
             base.copy(session = 8),
             base.copy(phase = Phase.PAUSED),
             base.copy(autoplay = true),
+            base.copy(unranked = true),
             base.copy(score = 11),
             base.copy(combo = 3),
             base.copy(maxCombo = 3),

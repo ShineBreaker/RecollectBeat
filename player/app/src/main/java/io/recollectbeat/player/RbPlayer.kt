@@ -50,7 +50,10 @@ object RbPlayer {
      * Loads a song directory (`song.json` + chart + audio). Blocking: decode happens here, so
      * call from a background thread. Returns `{"ok":true,...}` or `{"ok":false,"error":...}`.
      */
-    external fun nativeLoadSong(dir: String, difficulty: String, playerSide: Int, hiSpeed: Float, recordsDir: String, justCollection: Boolean, gaugeMode: String, showOpponent: Boolean, autoplay: Boolean, judgeAreaPercent: Int, audioOffsetMs: Int, verticalFall: Boolean): String?
+    external fun nativeLoadSong(dir: String, difficulty: String, playerSide: Int, hiSpeed: Float, recordsDir: String, justCollection: Boolean, gaugeMode: String, opponentOpacityPercent: Int, autoplay: Boolean, judgeAreaPercent: Int, audioOffsetMs: Int, verticalFall: Boolean, infiniteJustReflec: Boolean, opponentLevel: Int, opponentJustReflec: Boolean): String?
+
+    /** Rebuild a saved run from its frame-level input trace and play it read-only. */
+    external fun nativeLoadReplay(dir: String, difficulty: String, recordsDir: String, trace: String): String?
 
     /** Starts from the beginning (from Ready/Ended) or resumes from Paused. */
     external fun nativePlay(): Boolean
@@ -70,6 +73,7 @@ object RbPlayer {
 
     /** Judgement sound levels in percent (0-100); zero mutes the graded hit or 正解音 layer. */
     external fun nativeSetHitSfxConfig(hitVolume: Int, correctVolume: Int)
+    external fun nativeSetRivalSfx(enabled: Boolean)
 
     /** Renderer note scale (`1 + steps * 0.1`, MINI -3 .. MAX +1); never affects judgement. */
     external fun nativeSetObjectScale(scale: Float)
@@ -106,6 +110,8 @@ object RbPlayer {
     /** Latest HUD snapshot; cheap enough to poll every frame. */
     external fun nativeState(): String?
     external fun nativeAnalysis(input: String, mode: Int): String
+    /** Replay a recorded frame-level input trace and compare it with a saved run report. */
+    external fun nativeVerifyReplay(chart: String, difficulty: String, trace: String, expected: String): String
     external fun nativeRunReport(session: Long, startedNs: Long): String?
 
     /** Full debug snapshot (scene + renderer diagnostics); blocks up to two seconds. */

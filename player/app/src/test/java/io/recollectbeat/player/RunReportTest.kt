@@ -26,16 +26,23 @@ class RunReportTest {
         val store = RunStore(directory.root, "song", "h")
         store.append(1, report)
         store.append(1, report)
-        store.append(2, report.copy(autoplay = true))
+        store.append(2, report.copy(unranked = true))
         store.append(3, report)
+        val changedChart = report.copy(
+            chartHash = "fnv1a:34",
+            payload = report.payload.replace("fnv1a:12", "fnv1a:34"),
+        )
+        store.append(4, changedChart)
         val duplicateIdPackage = RunStore(directory.root, "folder/other/same-id", "h")
         duplicateIdPackage.append(1, report)
         assertEquals(1, duplicateIdPackage.read(report.chartHash).matching.size)
         directory.root.walk().first { it.extension == "jsonl" }.appendText("broken\n")
         val reopened = RunStore(directory.root, "song", "h")
         assertEquals(2, reopened.read(report.chartHash).matching.size)
-        assertEquals(2, reopened.read("different").changedChartRuns)
+        assertEquals(3, reopened.read("different").changedChartRuns)
         assertEquals(0, reopened.read("different").matching.size)
+        assertEquals(3, reopened.readAll().size)
+        assertEquals(setOf(report.chartHash, changedChart.chartHash), reopened.readAll().map(SavedRun::chartHash).toSet())
         reopened.clear()
         assertEquals(0, store.read(report.chartHash).matching.size)
     }

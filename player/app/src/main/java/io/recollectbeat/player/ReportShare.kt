@@ -1,6 +1,9 @@
 package io.recollectbeat.player
 
+import android.app.Activity
+import android.content.ClipData
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -52,15 +55,37 @@ internal suspend fun shareReport(context: Context, song: String, report: RunRepo
             } else output.writeText(report.payload)
             output
         }
-    } catch (error: IOException) {
-        Toast.makeText(context, error.localizedMessage ?: context.getString(R.string.analysis_unavailable), Toast.LENGTH_LONG).show()
+    } catch (error: Exception) {
+        withContext(Dispatchers.Main) {
+            Toast.makeText(context, error.localizedMessage ?: context.getString(R.string.analysis_unavailable), Toast.LENGTH_LONG).show()
+        }
         return
     }
-    val uri = FileProvider.getUriForFile(context, context.packageName + ".reports", file)
-    val intent = Intent(Intent.ACTION_SEND).apply {
-        type = if (image) "image/png" else "application/json"
-        putExtra(Intent.EXTRA_STREAM, uri)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    try {
+        val uri = FileProvider.getUriForFile(context, context.packageName + ".reports", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = if (image) "image/png" else "application/json"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newUri(context.contentResolver, file.name, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(intent, context.getString(R.string.analysis_share_title))
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val activity = context.findActivity()
+        if (activity != null) {
+            activity.startActivity(chooser)
+        } else {
+            context.startActivity(chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    } catch (error: Exception) {
+        withContext(Dispatchers.Main) {
+            Toast.makeText(context, error.localizedMessage ?: context.getString(R.string.analysis_unavailable), Toast.LENGTH_LONG).show()
+        }
     }
-    context.startActivity(Intent.createChooser(intent, context.getString(R.string.analysis_share_title)))
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
