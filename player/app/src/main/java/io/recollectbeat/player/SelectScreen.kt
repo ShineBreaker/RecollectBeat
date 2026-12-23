@@ -1797,12 +1797,15 @@ private fun DetailPanel(
             .width(w * 0.296f).height(h * 0.36f)
             .clickable(enabled = song != null, onClick = onCycle))
         DifficultySlots(song, diff, w / 752, skillRateMode, onToggleSkillRate, onSelect)
-        val actionSize = h * 0.30f
+        val decideWidth = w * 0.285f
+        val actionHeight = h * 0.26f
+        val actionGap = h * 0.04f
         Row(
             Modifier
                 .align(Alignment.BottomEnd)
-                .offset(x = -w * 0.02f, y = -h * 0.32f),
-            horizontalArrangement = Arrangement.spacedBy(h * 0.07f),
+                .offset(x = -w * 0.02f, y = -h * 0.32f)
+                .width(decideWidth),
+            horizontalArrangement = Arrangement.spacedBy(actionGap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             GameGlassButton(
@@ -1813,9 +1816,9 @@ private fun DetailPanel(
                 iconOnly = true,
                 iconSize = 17.dp,
                 enabled = song != null && diff != null,
-                height = actionSize,
-                corner = actionSize / 2,
-                modifier = Modifier.width(actionSize),
+                height = actionHeight,
+                corner = actionHeight / 2,
+                modifier = Modifier.weight(1f),
             )
             GameGlassButton(
                 label = stringResource(R.string.select_details_short),
@@ -1825,9 +1828,9 @@ private fun DetailPanel(
                 iconOnly = true,
                 iconSize = 17.dp,
                 enabled = song != null,
-                height = actionSize,
-                corner = actionSize / 2,
-                modifier = Modifier.width(actionSize),
+                height = actionHeight,
+                corner = actionHeight / 2,
+                modifier = Modifier.weight(1f),
             )
         }
         // DECIDE: right 2%, bottom 5%, width 28.5%, height 29.6%.
@@ -1835,7 +1838,7 @@ private fun DetailPanel(
             Modifier
                 .align(Alignment.BottomEnd)
                 .offset(x = -w * 0.02f, y = -h * 0.035f)
-                .width(w * 0.285f)
+                .width(decideWidth)
                 .height(h * 0.255f)
                 .clickable(enabled = song != null && diff != null, onClick = onDecide),
             contentAlignment = Alignment.Center,
