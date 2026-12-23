@@ -579,6 +579,164 @@ fn source_hit_spawns_reflection_child_at_target_and_child_flies_immediately() {
 }
 
 #[test]
+fn rival_just_reflec_toggle_controls_cpu_action_not_note_visibility() {
+    let mut source = note(0, 1, 1000, 1000, 0, 0, 0x10, 0);
+    source.reflectnotes = vec![1, 2];
+    source.numreflectnotes = 2;
+    let mut target = note(1, 0, 2000, 2000, 0, 6, 0x04, 0);
+    target.source = 0;
+    let mut rival_target = note(2, 1, 2000, 2000, 0, 6, 0x04, 0);
+    rival_target.source = 0;
+    let runtime = Runtime::build(&chart(vec![source, target, rival_target]), 7, 0)
+        .expect("synthetic rival-reflection runtime");
+    let mut enabled = Sim::new(runtime.clone(), -10, Box::new(OnTimeOpponent));
+    let mut disabled = Sim::new(runtime, -10, Box::new(OnTimeOpponent));
+    disabled.set_opponent_just_reflec(false);
+
+    while enabled.frame() < 120 {
+        enabled.step(&[]).expect("enabled simulation step");
+        disabled.step(&[]).expect("disabled simulation step");
+    }
+
+    assert!(enabled.actors().iter().any(|actor| actor.note_index == 1));
+    assert!(disabled.actors().iter().any(|actor| actor.note_index == 1));
+    assert!(enabled.actors().iter().any(|actor| actor.note_index == 2));
+    assert!(disabled.actors().iter().any(|actor| actor.note_index == 2));
+    while enabled.frame() < 260 {
+        enabled.step(&[]).expect("enabled simulation step");
+        disabled.step(&[]).expect("disabled simulation step");
+    }
+    assert!(enabled
+        .log()
+        .events()
+        .iter()
+        .any(|event| event.note_index == 2 && event.kind == EventKind::Hit));
+    assert!(disabled
+        .log()
+        .events()
+        .iter()
+        .any(|event| event.note_index == 2 && event.kind == EventKind::AutoMiss));
+    assert!(enabled
+        .log()
+        .events()
+        .iter()
+        .any(|event| event.note_index == 0));
+    assert!(disabled
+        .log()
+        .events()
+        .iter()
+        .any(|event| event.note_index == 0));
+}
+
+#[test]
+fn opponent_level_changes_only_cpu_outcomes_not_spawned_notes() {
+    let mut notes = Vec::new();
+    for index in 0..10i32 {
+        notes.push(note(index as u16, 0, 1000 + index * 100, 1000, 0, 0, 0, 0));
+    }
+    for index in 0..80i32 {
+        notes.push(note(
+            10 + index as u16,
+            1,
+            1000 + index * 100,
+            1000,
+            0,
+            0,
+            0,
+            0,
+        ));
+    }
+    let runtime = Runtime::build(&chart(notes), 7, 0).expect("mixed-side runtime");
+    let mut weak = Sim::new(runtime.clone(), -10, Box::new(OnTimeOpponent));
+    let mut strong = Sim::new(runtime, -10, Box::new(OnTimeOpponent));
+    weak.set_opponent_level(1);
+    strong.set_opponent_level(10);
+    while weak.frame() < 800 {
+        weak.step(&[]).expect("weak CPU step");
+        strong.step(&[]).expect("strong CPU step");
+    }
+    assert_eq!(weak.actors().len(), strong.actors().len());
+    assert_eq!(weak.players()[0].counters, strong.players()[0].counters);
+    assert_ne!(weak.players()[1].counters, strong.players()[1].counters);
+    assert_eq!(strong.players()[1].counters[Grade::Just.index()], 80);
+}
+
+#[test]
+fn missed_sources_still_spawn_all_reflection_descendants() {
+    struct AlwaysSkip;
+    impl OpponentPolicy for AlwaysSkip {
+        fn decide(&mut self, _note: &RuntimeNote) -> OpponentOutcome {
+            OpponentOutcome::Skip
+        }
+    }
+
+    let mut notes = vec![
+        note(0, 1, 1000, 1000, 0, 0, 0x10, 0),
+        note(1, 0, 2000, 2000, 0, 4, 0x04, 0),
+        note(2, 1, 3000, 2000, 0, 1, 0x04, 0),
+        note(3, 0, 4000, 2000, 0, 5, 0x04, 0),
+    ];
+    notes[0].reflectnotes = vec![1];
+    notes[0].numreflectnotes = 1;
+    notes[1].source = 0;
+    notes[1].reflectnotes = vec![2];
+    notes[1].numreflectnotes = 1;
+    notes[2].source = 1;
+    notes[2].reflectnotes = vec![3];
+    notes[2].numreflectnotes = 1;
+    notes[3].source = 2;
+    let runtime = Runtime::build(&chart(notes), 7, 0).expect("reflection chain runtime");
+    let mut sim = Sim::new(runtime, -10, Box::new(AlwaysSkip));
+    for _ in 0..800 {
+        sim.step(&[]).expect("simulation step");
+    }
+    let spawned: std::collections::BTreeSet<usize> =
+        sim.actors().iter().map(|actor| actor.note_index).collect();
+    for index in 0..4 {
+        assert!(
+            spawned.contains(&index),
+            "reflection chain note {index} must spawn even when its source misses"
+        );
+    }
+}
+
+#[test]
+fn missed_long_heads_still_spawn_reflection_children_on_both_sides() {
+    struct AlwaysSkip;
+    impl OpponentPolicy for AlwaysSkip {
+        fn decide(&mut self, _note: &RuntimeNote) -> OpponentOutcome {
+            OpponentOutcome::Skip
+        }
+    }
+
+    let mut notes = vec![
+        note(0, 0, 1000, 1000, 1, 0, 0x10, 1000),
+        note(1, 0, 2000, 2000, 0, 4, 0x04, 0),
+        note(2, 1, 1000, 1000, 1, 2, 0x10, 1000),
+        note(3, 0, 2000, 2000, 0, 5, 0x04, 0),
+    ];
+    notes[0].reflectnotes = vec![1];
+    notes[0].numreflectnotes = 1;
+    notes[1].source = 0;
+    notes[2].reflectnotes = vec![3];
+    notes[2].numreflectnotes = 1;
+    notes[3].source = 2;
+    let runtime = Runtime::build(&chart(notes), 7, 0).expect("long reflection runtime");
+    let mut sim = Sim::new(runtime, -10, Box::new(AlwaysSkip));
+    for _ in 0..900 {
+        sim.step(&[]).expect("simulation step");
+    }
+    let spawned: std::collections::BTreeSet<usize> =
+        sim.actors().iter().map(|actor| actor.note_index).collect();
+    for index in 0..4 {
+        assert!(
+            spawned.contains(&index),
+            "long reflection child {index} must spawn after a missed head"
+        );
+    }
+}
+
+#[test]
 fn reflection_entries_follow_the_hi_speed_target_slots() {
     // The route builder copies a reflected object's entry from the source object's target
     // point. Both halves compute that point through /, so the upper

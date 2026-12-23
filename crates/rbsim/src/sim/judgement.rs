@@ -134,26 +134,49 @@ impl Sim {
 
         if !is_local {
             // The opponent's objects are not touch-driven; only their time-out is checked here.
-            if !is_long && !self.actors[actor_index].head_done && !self.actors[actor_index].waiting
-            {
-                let actor = &self.actors[actor_index];
-                let passed = note.geo.passed(note.route_side, actor.y);
-                if passed {
-                    let c0 = actor.c0;
+            if self.actors[actor_index].head_done || self.actors[actor_index].waiting {
+                return Ok(events);
+            }
+            if is_long {
+                let c0 = self.actors[actor_index].c0;
+                if c0 <= LONG_HEAD_MISS_C0 {
                     events += self.record(
                         note_index,
                         Some(actor_index),
-                        EventKind::AutoMiss,
+                        EventKind::HeadMiss,
                         Grade::Miss,
                         c0,
                     );
-                    self.actors[actor_index].alive = false;
-                    // A timed-out object is gone: its scheduled hit (the opponent policy or
-                    // AutoPlay) must not fire later, or the object would be judged twice. This
-                    // triggers when the opponent policy schedules a hit so late that the object
-                    // passes the line first, or when the policy never decides at all.
+                    let actor = &mut self.actors[actor_index];
+                    actor.head_done = true;
+                    actor.long.head_missed = true;
+                    actor.long.switch_off_frame = Some(frame);
                     self.schedule.cancel_note(note_index);
+                    self.spawn_reflections(note_index, frame, None)?;
                 }
+                return Ok(events);
+            }
+            let actor = &self.actors[actor_index];
+            let passed = note.geo.passed(note.route_side, actor.y);
+            if passed {
+                let c0 = actor.c0;
+                events += self.record(
+                    note_index,
+                    Some(actor_index),
+                    EventKind::AutoMiss,
+                    Grade::Miss,
+                    c0,
+                );
+                self.actors[actor_index].alive = false;
+                // A timed-out object is gone: its scheduled hit (the opponent policy or
+                // AutoPlay) must not fire later, or the object would be judged twice. This
+                // triggers when the opponent policy schedules a hit so late that the object
+                // passes the line first, or when the policy never decides at all.
+                self.schedule.cancel_note(note_index);
+                // Reflections are chart-authored descendants of this source. A missed
+                // source still resolves, so its descendants must enter the scene instead of
+                // silently disappearing from the local player's side.
+                self.spawn_reflections(note_index, frame, None)?;
             }
             return Ok(events);
         }
@@ -217,6 +240,7 @@ impl Sim {
                 actor.head_done = true;
                 actor.long.head_missed = true;
                 actor.long.switch_off_frame = Some(frame);
+                self.spawn_reflections(note_index, frame, None)?;
             } else if let Some(touch_index) =
                 first_press(&self.actors[actor_index], note, touches, used, line_y, area)
             {
@@ -416,8 +440,13 @@ impl Sim {
                 };
                 (kind, grade, timing)
             } else if frame >= due_frame {
-                let grade = if autoplay { Grade::Just } else { Grade::Keep };
-                (EventKind::PointKeep, grade, 0)
+                if autoplay {
+                    (EventKind::PointKeep, Grade::Just, 0)
+                } else if held {
+                    (EventKind::PointKeep, Grade::Keep, 0)
+                } else {
+                    (EventKind::PointMiss, Grade::Miss, 0)
+                }
             } else {
                 break;
             };
@@ -514,22 +543,29 @@ impl Sim {
 
     /// Drive both sides in AutoPlay, or only successful opponent holds in normal play.
     pub(super) fn judge_automatic_bodies(&mut self) -> usize {
-        let mut policy = if self.autoplay {
-            BodyPolicy::Auto
-        } else {
-            BodyPolicy::Opponent {
-                holds: self.opponent.holds_long(),
-            }
-        };
         let mut events = 0;
         for i in 0..self.actors.len() {
             let actor = &self.actors[i];
-            if actor.alive && actor.head_done && actor.long.head.is_some() {
-                let note = self.runtime.note(actor.note_index);
-                if note.is_long() && (self.autoplay || !note.is_local()) {
-                    events += self.judge_long_body(i, &mut policy);
-                }
+            if !actor.alive || !actor.head_done {
+                continue;
             }
+            let note = self.runtime.note(actor.note_index);
+            let hit_head = actor.long.head.is_some();
+            let missed_opponent_head = !note.is_local() && actor.long.head_missed;
+            if !note.is_long()
+                || (!hit_head && !missed_opponent_head)
+                || (!self.autoplay && note.is_local())
+            {
+                continue;
+            }
+            let mut policy = if self.autoplay {
+                BodyPolicy::Auto
+            } else {
+                BodyPolicy::Opponent {
+                    holds: hit_head && self.opponent.holds_long(),
+                }
+            };
+            events += self.judge_long_body(i, &mut policy);
         }
         events
     }

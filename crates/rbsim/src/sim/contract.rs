@@ -70,6 +70,137 @@ impl OpponentPolicy for OnTimeOpponent {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct CpuOpponent {
+    level: u8,
+}
+
+impl CpuOpponent {
+    pub fn new(level: u8) -> Self {
+        Self {
+            level: level.clamp(1, 10),
+        }
+    }
+}
+
+impl OpponentPolicy for CpuOpponent {
+    fn decide(&mut self, note: &RuntimeNote) -> OpponentOutcome {
+        if self.level == 10 {
+            return OpponentOutcome::Hit {
+                grade: Grade::Just,
+                offset: 0,
+            };
+        }
+        let key = u64::from(note.id)
+            .wrapping_mul(0x9e37_79b9_7f4a_7c15)
+            .wrapping_add((note.start_frames as u32 as u64) << 17)
+            .wrapping_add((note.final_slot as u32 as u64) << 9)
+            .wrapping_add(note.index as u64);
+        let roll = cpu_roll(key);
+        let error = u32::from(10 - self.level);
+        if roll < error * 2 {
+            return OpponentOutcome::Skip;
+        }
+        let (grade, offset) = if roll < error * 4 {
+            (Grade::Good, timing_offset(key, 5, 7))
+        } else if roll < error * 7 {
+            (Grade::Great, timing_offset(key, 2, 4))
+        } else {
+            (Grade::Just, timing_offset(key, 0, 1))
+        };
+        OpponentOutcome::Hit { grade, offset }
+    }
+}
+
+fn cpu_roll(key: u64) -> u32 {
+    let mixed = key ^ (key >> 30);
+    (mixed.wrapping_mul(0xbf58_476d_1ce4_e5b9) % 100) as u32
+}
+
+fn timing_offset(key: u64, minimum: i32, maximum: i32) -> i32 {
+    if minimum == 0 {
+        return (key % 3) as i32 - 1;
+    }
+    let magnitude = minimum + ((key >> 8) % (maximum - minimum + 1) as u64) as i32;
+    if key & 1 == 0 {
+        -magnitude
+    } else {
+        magnitude
+    }
+}
+
+#[cfg(test)]
+mod cpu_tests {
+    use super::{cpu_roll, CpuOpponent, OpponentOutcome, OpponentPolicy};
+    use crate::runtime::RuntimeNote;
+    use crate::Grade;
+
+    #[test]
+    fn cpu_levels_are_deterministic_and_level_ten_is_perfect() {
+        let mut cpu = CpuOpponent::new(10);
+        for index in 0..256 {
+            let note = RuntimeNote {
+                index,
+                id: index as u16,
+                source: -1,
+                reflect_notes: Vec::new(),
+                also_reflected: 0,
+                side: 1,
+                kind: rbchart::Kind::Tap,
+                top: false,
+                lolength_ms: 0,
+                position: 0,
+                isset: 0,
+                magic: 0,
+                chain_last: -1,
+                chain_next: -1,
+                chain_id: -1,
+                chain_delta: 0,
+                start_frames: index as i32,
+                fly_frames: 0,
+                lol_frames: 0,
+                lane160: 0,
+                f148: 1,
+                t190: -1,
+                dur154: 0,
+                mask: [false; 10],
+                lane184: -1,
+                final_slot: 9,
+                rnd16c: -1,
+                rndpos170: -1,
+                entry: (0, 0),
+                route_side: 0,
+                geo: crate::geometry::Geo::new(1.0).unwrap(),
+                is_source: true,
+                switch_points: Vec::new(),
+                switch_markers: Vec::new(),
+            };
+            assert!(matches!(
+                cpu.decide(&note),
+                OpponentOutcome::Hit {
+                    grade: Grade::Just,
+                    ..
+                }
+            ));
+        }
+        assert_eq!(cpu_roll(17), cpu_roll(17));
+        assert_ne!(cpu_roll(17), cpu_roll(18));
+    }
+
+    #[test]
+    fn weaker_cpu_levels_miss_more_notes() {
+        let missed = |level: u8| {
+            (0..10_000u64)
+                .filter(|key| cpu_roll(*key) < u32::from(10 - level) * 2)
+                .count()
+        };
+        for level in 1..10 {
+            assert!(missed(level) >= missed(level + 1));
+        }
+        assert!(missed(1) > missed(9));
+    }
+}
+
 /// Event families recorded in the judgement log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EventKind {

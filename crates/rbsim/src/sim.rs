@@ -30,8 +30,8 @@ mod contract;
 mod judgement;
 mod schedule;
 pub use contract::{
-    EventKind, JudgementEvent, JudgementLog, OnTimeOpponent, OpponentOutcome, OpponentPolicy,
-    StepReport, Touch,
+    CpuOpponent, EventKind, JudgementEvent, JudgementLog, OnTimeOpponent, OpponentOutcome,
+    OpponentPolicy, StepReport, Touch,
 };
 use schedule::JudgementSchedule;
 
@@ -57,6 +57,8 @@ pub struct Sim {
     /// AutoPlay: judge every object of both halves at its arrival with JUST and keep every long /
     /// switch-long body, without touch input.
     autoplay: bool,
+    infinite_just_reflec: bool,
+    opponent_just_reflec: bool,
     /// Note indices ordered by chart start step (then file order), and the cursor.
     spawn_order: Vec<usize>,
     spawn_cursor: usize,
@@ -141,6 +143,8 @@ impl Sim {
             schedule: JudgementSchedule::default(),
             used_touches: Vec::new(),
             autoplay: mode == crate::SimulationMode::AutoPlay,
+            infinite_just_reflec: false,
+            opponent_just_reflec: true,
             spawn_order,
             spawn_cursor: 0,
             frame: first_frame - 1,
@@ -156,6 +160,18 @@ impl Sim {
     /// Whether this simulation runs the all-perfect AutoPlay mode.
     pub fn autoplay(&self) -> bool {
         self.autoplay
+    }
+
+    pub fn set_opponent_level(&mut self, level: u8) {
+        self.opponent = Box::new(CpuOpponent::new(level));
+    }
+
+    pub fn set_infinite_just_reflec(&mut self, enabled: bool) {
+        self.infinite_just_reflec = enabled;
+    }
+
+    pub fn set_opponent_just_reflec(&mut self, enabled: bool) {
+        self.opponent_just_reflec = enabled;
     }
 
     pub fn runtime(&self) -> &Runtime {
@@ -276,10 +292,12 @@ impl Sim {
                 continue;
             }
             let note = &self.runtime.notes()[actor.note_index];
-            if self.players[0].gauge >= 100 {
+            if self.infinite_just_reflec || self.players[0].gauge >= 100 {
                 if let Some((route, right)) = actor.reflec_swipe(frame, touches) {
                     actor.start_reflec(note, frame, route, right)?;
-                    self.players[0].gauge -= 100;
+                    if !self.infinite_just_reflec {
+                        self.players[0].gauge -= 100;
+                    }
                     self.players[0].reflec_launches += 1;
                     self.players[0].score = (self.players[0].score + 10).min(9999);
                     continue;
@@ -344,7 +362,13 @@ impl Sim {
                 offset: 0,
             }
         } else if !note.is_local() {
-            self.opponent.decide(note)
+            // The toggle controls CPU action on reflected targets, never whether the target
+            // exists in the scene. A disabled CPU lets the object time out normally.
+            if !self.opponent_just_reflec && note.source_index().is_some() {
+                OpponentOutcome::Skip
+            } else {
+                self.opponent.decide(note)
+            }
         } else {
             return Ok(());
         };

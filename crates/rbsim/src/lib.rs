@@ -106,6 +106,6 @@ pub use rng::{AreaMaker, Rng};
 pub use runtime::{BpmPoint, Runtime, RuntimeNote};
 pub use score::{gauge_tier, GaugeMode, Life, PlayerState, ResultRate};
 pub use sim::{
-    hold_tick_count, EventKind, JudgementEvent, JudgementLog, OnTimeOpponent, OpponentOutcome,
-    OpponentPolicy, Sim, StepReport, Touch,
+    hold_tick_count, CpuOpponent, EventKind, JudgementEvent, JudgementLog, OnTimeOpponent,
+    OpponentOutcome, OpponentPolicy, Sim, StepReport, Touch,
 };
