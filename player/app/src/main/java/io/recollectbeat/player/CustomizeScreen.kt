@@ -45,7 +45,6 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Tune
@@ -164,7 +163,7 @@ fun CustomizeScreen(
     onLibraryChanged: () -> Unit,
     sfx: SfxPlayer?,
     onDismiss: () -> Unit,
-    initialTab: CustomizeTab = CustomizeTab.Gameplay,
+    initialTab: CustomizeTab = CustomizeTab.Display,
     onClearBitmaps: () -> Unit = {},
 ) {
     var activeTab by remember(initialTab) { mutableStateOf(initialTab) }
@@ -175,13 +174,11 @@ fun CustomizeScreen(
     val bg = uiBitmap("bg_select")
     val closeBtnArt = uiBitmap("select_close_bt")
     val previewFocus = when (activeTab) {
-        CustomizeTab.Gameplay -> PreviewFocus.Speed
         CustomizeTab.Display -> PreviewFocus.NotesAndText
         CustomizeTab.Judgement -> PreviewFocus.Hitbox
         else -> PreviewFocus.General
     }
-    val showPreview = activeTab == CustomizeTab.Gameplay ||
-        activeTab == CustomizeTab.Display ||
+    val showPreview = activeTab == CustomizeTab.Display ||
         activeTab == CustomizeTab.Judgement
 
     Box(
@@ -298,7 +295,6 @@ fun CustomizeScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 when (activeTab) {
-                    CustomizeTab.Gameplay -> GameplayTabContent(settings, onChange, sfx)
                     CustomizeTab.Display -> DisplayTabContent(settings, onChange, sfx)
                     CustomizeTab.Audio -> AudioTabContent(settings, onChange)
                     CustomizeTab.Judgement -> JudgementTabContent(settings, onChange)
@@ -358,7 +354,6 @@ private fun CustomizeTabBar(
     modifier: Modifier = Modifier,
 ) {
     val tabs = listOf(
-        Triple(CustomizeTab.Gameplay, Icons.Rounded.SportsEsports, stringResource(R.string.settings_tab_gameplay)),
         Triple(CustomizeTab.Display, Icons.Rounded.AutoAwesome, stringResource(R.string.settings_tab_display)),
         Triple(CustomizeTab.Audio, Icons.Rounded.MusicNote, stringResource(R.string.settings_tab_audio)),
         Triple(CustomizeTab.Judgement, Icons.Rounded.Timer, stringResource(R.string.settings_tab_judgement)),
@@ -417,58 +412,6 @@ private fun CustomizeTabBar(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-            }
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Tab 1: Gameplay
-// ---------------------------------------------------------------------------
-
-@Composable
-private fun GameplayTabContent(
-    settings: PlayerSettings,
-    onChange: (PlayerSettings) -> Unit,
-    sfx: SfxPlayer?,
-) {
-    GameSectionCard(
-        title = stringResource(R.string.settings_section_mode),
-        icon = Icons.Rounded.SportsEsports,
-    ) {
-        SubtleDivider(Modifier.padding(vertical = 2.dp))
-
-        GameSettingToggleRow(
-            title = stringResource(R.string.settings_dual_play),
-            hint = stringResource(R.string.settings_dual_play_hint),
-            checked = settings.dualPlay,
-            onCheckedChange = { onChange(settings.copy(dualPlay = it)) },
-        )
-        Text(
-            stringResource(R.string.settings_opponent_opacity),
-            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
-            color = GameTheme.InkLight,
-        )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PlayerSettings.OPPONENT_OPACITIES.forEach { percent ->
-                val selected = settings.opponentOpacityPercent == percent
-                val shape = RoundedCornerShape(10.dp)
-                Box(
-                    Modifier.weight(1f).clip(shape)
-                        .background(if (selected) GameTheme.OpponentBlue.copy(alpha = 0.28f) else Color(0x66090D1A), shape)
-                        .clickable(role = Role.RadioButton) {
-                            sfx?.play("cycle")
-                            onChange(settings.copy(opponentOpacityPercent = percent))
-                        }
-                        .padding(vertical = 10.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        "$percent%",
-                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = GameSerif),
-                        color = if (selected) GameTheme.Gold98 else GameTheme.InkMuted,
-                    )
-                }
             }
         }
     }

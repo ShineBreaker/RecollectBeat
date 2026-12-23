@@ -97,13 +97,18 @@
     <string name="settings_play_color">游玩侧</string>
     <string name="settings_play_color_hint">选择红/蓝侧，随机时每曲重抽</string>
     <string name="settings_opponent_opacity">对手半场透明度</string>
-    <string name="play_ready_tab_overview">OVERVIEW</string>
-    <string name="play_ready_tab_mods">MODS</string>
-    <string name="play_ready_tab_audio_course">AUDIO &amp; COURSE</string>
+    <string name="play_ready_tab_overview">基础设置</string>
+    <string name="play_ready_tab_mods">特殊玩法</string>
+    <string name="play_ready_tab_rival_timing">对手与判定</string>
     <string name="play_ready_title_short">游玩设置</string>
     <string name="select_details_short">详细</string>
-    <string name="play_ready_timing_group">显示 GREAT / GOOD 的 FAST / SLOW</string>
-    <string name="play_ready_mods_group">MODS</string>
+    <string name="play_ready_mods_group_play">游玩调整</string>
+    <string name="play_ready_mods_group_rival">对手与练习</string>
+    <string name="play_ready_mod_detail_hint">点按图标切换开启 / 关闭，长按查看详细说明。</string>
+    <string name="play_ready_mod_enabled">已开启</string>
+    <string name="play_ready_mod_disabled">已关闭</string>
+    <string name="play_ready_rival_group">对手设置</string>
+    <string name="play_ready_mode_group">模式与判定</string>
     <string name="play_ready_opponent_jr">对手 JUST REFLEC</string>
     <string name="play_ready_opponent_jr_hint">CPU 命中后按谱面生成反射音符</string>
     <string name="play_ready_rival_sfx">对手打击音</string>
@@ -283,9 +288,6 @@
     <string name="result_timing_dismissed">已忽略校准建议</string>
 
     <!-- Customize Studio & redesigned UI -->
-    <string name="settings_tab_gameplay">游玩</string>
-    <string name="settings_section_mode">模式与规则</string>
-    <string name="settings_section_speed">流速设置</string>
     <string name="settings_section_notes">音符与判定文字</string>
     <string name="settings_section_effects">特效与引导</string>
     <string name="settings_section_stage">舞台与语言</string>

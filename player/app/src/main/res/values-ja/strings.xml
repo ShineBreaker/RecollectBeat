@@ -97,13 +97,18 @@
     <string name="settings_play_color">カラーセレクト</string>
     <string name="settings_play_color_hint">レッド・ブルー選択（ランダムは毎曲抽選）</string>
     <string name="settings_opponent_opacity">ライバル側の不透明度</string>
-    <string name="play_ready_tab_overview">OVERVIEW</string>
-    <string name="play_ready_tab_mods">MODS</string>
-    <string name="play_ready_tab_audio_course">AUDIO &amp; COURSE</string>
+    <string name="play_ready_tab_overview">基本設定</string>
+    <string name="play_ready_tab_mods">特殊プレー</string>
+    <string name="play_ready_tab_rival_timing">ライバル・判定</string>
     <string name="play_ready_title_short">プレー設定</string>
     <string name="select_details_short">詳細</string>
-    <string name="play_ready_timing_group">GREAT / GOODのFAST / SLOWを表示</string>
-    <string name="play_ready_mods_group">MODS</string>
+    <string name="play_ready_mods_group_play">プレー調整</string>
+    <string name="play_ready_mods_group_rival">ライバル・練習</string>
+    <string name="play_ready_mod_detail_hint">アイコンをタップで切替、長押しで詳細を表示します。</string>
+    <string name="play_ready_mod_enabled">オン</string>
+    <string name="play_ready_mod_disabled">オフ</string>
+    <string name="play_ready_rival_group">ライバル設定</string>
+    <string name="play_ready_mode_group">モード・判定</string>
     <string name="play_ready_opponent_jr">ライバルJUST REFLEC</string>
     <string name="play_ready_opponent_jr_hint">CPUのJUSTで譜面の反射オブジェクトを生成</string>
     <string name="play_ready_rival_sfx">ライバル打撃音</string>
@@ -283,9 +288,6 @@
     <string name="result_timing_dismissed">キャリブレーション提案を無視しました</string>
 
     <!-- Customize Studio & redesigned UI -->
-    <string name="settings_tab_gameplay">プレー</string>
-    <string name="settings_section_mode">モードとルール</string>
-    <string name="settings_section_speed">ハイスピード</string>
     <string name="settings_section_notes">ノーツと判定文字</string>
     <string name="settings_section_effects">エフェクトとガイド</string>
     <string name="settings_section_stage">ステージと言語</string>

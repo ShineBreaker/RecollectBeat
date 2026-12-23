@@ -60,8 +60,8 @@ class CustomizePreviewMathTest {
     }
 
     @Test
-    fun customize_tabs_cover_all_five_studio_pages() {
-        assertEquals(5, CustomizeTab.entries.size)
+    fun customize_tabs_cover_all_four_studio_pages() {
+        assertEquals(4, CustomizeTab.entries.size)
     }
 
     @Test

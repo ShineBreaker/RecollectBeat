@@ -1,6 +1,7 @@
 package io.recollectbeat.player
 
 import android.util.Log
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,7 +13,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -61,7 +62,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -84,7 +87,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.concurrent.CompletableFuture
+import kotlin.math.cos
 import kotlin.math.roundToLong
+import kotlin.math.sin
 
 private const val TAG = "RecollectBeat"
 private const val DUAL_PLAYER_SIDE = 2
@@ -480,7 +485,7 @@ fun PlayScreen(
     var reloadId by remember { mutableIntStateOf(0) }
     var loadingSong by remember { mutableStateOf(false) }
     // Owned above ReadyPanel so a song reload never recreates the tab state.
-    var readyTab by remember(songDir, difficulty) { mutableStateOf(ReadyTab.Overview) }
+    var readyTab by remember(songDir, difficulty) { mutableStateOf(ReadyTab.Basics) }
     // Read the same settings that Compose displays. A READY button can change
     // them and request another load in the same UI event.
     LaunchedEffect(songDir, difficulty, replayTrace, previewReleased, settings.playColor, settings.hiSpeed, settings.gaugeRule, settings.dualPlay, settings.justCollection, settings.opponentOpacityPercent, settings.autoplay, settings.judgeAreaPercent, settings.verticalFall, settings.infiniteJustReflec, settings.opponentLevel, settings.opponentJustReflec, reloadId) {
@@ -1396,7 +1401,7 @@ private fun ScoreBlock(
  * hero cover & best score header, HI-SPEED stepper + progress bar, Liquid Glass color orbs,
  * visual gauge cards, compact mod chips, and sapphire Back + amethyst Start actions.
  */
-internal enum class ReadyTab { Overview, Mods, AudioCourse }
+internal enum class ReadyTab { Basics, Mods, RivalTiming }
 
 @Composable
 internal fun ReadyPanel(
@@ -1523,9 +1528,9 @@ internal fun ReadyPanel(
                 ReadyTab.entries.forEach { tab ->
                     val selected = selectedTab == tab
                     val label = when (tab) {
-                        ReadyTab.Overview -> R.string.play_ready_tab_overview
+                        ReadyTab.Basics -> R.string.play_ready_tab_overview
                         ReadyTab.Mods -> R.string.play_ready_tab_mods
-                        ReadyTab.AudioCourse -> R.string.play_ready_tab_audio_course
+                        ReadyTab.RivalTiming -> R.string.play_ready_tab_rival_timing
                     }
                     Box(
                         Modifier.weight(1f)
@@ -1548,7 +1553,7 @@ internal fun ReadyPanel(
                 }
             }
 
-            if (selectedTab == ReadyTab.Overview && !loadingSong) {
+            if (selectedTab == ReadyTab.Basics && !loadingSong) {
             if (!settings.dualPlay) {
                 // HI-SPEED Console
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1726,63 +1731,10 @@ internal fun ReadyPanel(
                 modifier = Modifier.align(Alignment.End),
             )
 
-            } else if (selectedTab == ReadyTab.AudioCourse) {
-                ReadyOpponentLevelRow(settings = settings, sfx = sfx, onSettings = onSettings, onReload = onReload)
-            } else {
-                ReadyModCard(title = stringResource(R.string.play_ready_timing_group)) {
-                    ReadyModRow(
-                        icon = Icons.Rounded.Equalizer,
-                        accent = GameTheme.OpponentBlueLight,
-                        title = stringResource(R.string.settings_show_timing),
-                        checked = settings.showTiming,
-                    ) { onSettings(settings.copy(showTiming = it)); sfx?.play("cycle") }
-                }
-
-                ReadyModCard(title = stringResource(R.string.play_ready_mods_group)) {
-                    ReadyModRow(
-                        icon = Icons.Rounded.KeyboardArrowDown,
-                        accent = GameTheme.OpponentBlueLight,
-                        title = stringResource(R.string.settings_vertical_fall),
-                        checked = settings.verticalFall,
-                    ) { onSettings(settings.copy(verticalFall = it)); onReload(); sfx?.play("cycle") }
-                    SubtleDivider()
-                    ReadyModRow(
-                        icon = Icons.Rounded.AutoMode,
-                        accent = GameTheme.AmethystLight,
-                        title = stringResource(R.string.settings_autoplay),
-                        badge = stringResource(R.string.play_ready_unranked_tag),
-                        checked = settings.autoplay,
-                    ) { onSettings(settings.copy(autoplay = it)); onReload(); sfx?.play("cycle") }
-                    SubtleDivider()
-                    ReadyModRow(
-                        icon = Icons.Rounded.Speed,
-                        accent = GameTheme.LocalPinkLight,
-                        title = stringResource(R.string.play_ready_screen_shake),
-                        checked = settings.bigbangShake,
-                    ) { onSettings(settings.copy(bigbangShake = it)); sfx?.play("cycle") }
-                    SubtleDivider()
-                    ReadyModRow(
-                        icon = Icons.Rounded.AutoAwesome,
-                        accent = GameTheme.GoldBright,
-                        title = stringResource(R.string.play_ready_opponent_jr),
-                        checked = settings.opponentJustReflec,
-                    ) { onSettings(settings.copy(opponentJustReflec = it)); onReload(); sfx?.play("cycle") }
-                    SubtleDivider()
-                    ReadyModRow(
-                        icon = Icons.AutoMirrored.Rounded.VolumeUp,
-                        accent = GameTheme.LocalPinkLight,
-                        title = stringResource(R.string.play_ready_rival_sfx),
-                        checked = settings.rivalSfxEnabled,
-                    ) { onSettings(settings.copy(rivalSfxEnabled = it)); sfx?.play("cycle") }
-                    SubtleDivider()
-                    ReadyModRow(
-                        icon = Icons.Rounded.Refresh,
-                        accent = GameTheme.AmethystLight,
-                        title = stringResource(R.string.play_ready_infinite_jr),
-                        badge = stringResource(R.string.play_ready_practice_tag),
-                        checked = settings.infiniteJustReflec,
-                    ) { onSettings(settings.copy(infiniteJustReflec = it)); onReload(); sfx?.play("cycle") }
-                }
+            } else if (selectedTab == ReadyTab.RivalTiming) {
+                ReadyRivalTimingTab(settings = settings, onSettings = onSettings, onReload = onReload, sfx = sfx)
+            } else if (selectedTab == ReadyTab.Mods) {
+                ReadyModsTab(settings = settings, onSettings = onSettings, onReload = onReload, sfx = sfx)
             }
 
             // Bottom Action Row: Back (Sapphire) + Start (Amethyst DECIDE skin)
@@ -1905,29 +1857,21 @@ private fun ReadyModCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                title,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontFamily = GameSerif,
-                    fontWeight = FontWeight.Bold,
-                ),
-                color = GameTheme.GoldBright,
-                modifier = Modifier.weight(1f),
-            )
-            Box(
-                Modifier
-                    .size(22.dp)
-                    .clip(CircleShape)
-                    .background(GameTheme.LocalPinkLight.copy(alpha = 0.85f)),
-            )
-        }
+        Text(
+            title,
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontFamily = GameSerif,
+                fontWeight = FontWeight.Bold,
+            ),
+            color = GameTheme.GoldBright,
+        )
+        SubtleDivider()
         Column(
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
                 .background(Color(0xA6141C34))
-                .padding(10.dp),
+                .padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             content()
@@ -1935,71 +1879,318 @@ private fun ReadyModCard(
     }
 }
 
+private data class ReadyModSpec(
+    val icon: ImageVector,
+    val title: String,
+    val hint: String,
+    val badge: String? = null,
+    val checked: Boolean,
+    val onToggle: () -> Unit,
+)
+
 @Composable
-private fun ReadyModRow(
-    icon: ImageVector,
-    accent: Color,
-    title: String,
-    badge: String? = null,
-    checked: Boolean? = null,
-    onCheckedChange: ((Boolean) -> Unit)? = null,
+private fun ReadyModsTab(
+    settings: PlayerSettings,
+    onSettings: (PlayerSettings) -> Unit,
+    onReload: () -> Unit,
+    sfx: SfxPlayer?,
 ) {
-    val rowIcon: @Composable () -> Unit = {
-        Box(
-            Modifier
-                .size(32.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.92f), accent.copy(alpha = 0.50f)))),
-            contentAlignment = Alignment.Center,
+    var detail by remember { mutableStateOf<ReadyModSpec?>(null) }
+
+    val playMods = listOf(
+        ReadyModSpec(
+            icon = Icons.Rounded.KeyboardArrowDown,
+            title = stringResource(R.string.settings_vertical_fall),
+            hint = stringResource(R.string.settings_vertical_fall_hint),
+            checked = settings.verticalFall,
+            onToggle = {
+                onSettings(settings.copy(verticalFall = !settings.verticalFall))
+                onReload()
+                sfx?.play("cycle")
+            },
+        ),
+        ReadyModSpec(
+            icon = Icons.Rounded.AutoMode,
+            title = stringResource(R.string.settings_autoplay),
+            hint = stringResource(R.string.settings_autoplay_hint),
+            badge = stringResource(R.string.play_ready_unranked_tag),
+            checked = settings.autoplay,
+            onToggle = {
+                onSettings(settings.copy(autoplay = !settings.autoplay))
+                onReload()
+                sfx?.play("cycle")
+            },
+        ),
+        ReadyModSpec(
+            icon = Icons.Rounded.Speed,
+            title = stringResource(R.string.play_ready_screen_shake),
+            hint = stringResource(R.string.play_ready_screen_shake_hint),
+            checked = settings.bigbangShake,
+            onToggle = {
+                onSettings(settings.copy(bigbangShake = !settings.bigbangShake))
+                sfx?.play("cycle")
+            },
+        ),
+    )
+    val rivalMods = listOf(
+        ReadyModSpec(
+            icon = Icons.Rounded.AutoAwesome,
+            title = stringResource(R.string.play_ready_opponent_jr),
+            hint = stringResource(R.string.play_ready_opponent_jr_hint),
+            checked = settings.opponentJustReflec,
+            onToggle = {
+                onSettings(settings.copy(opponentJustReflec = !settings.opponentJustReflec))
+                onReload()
+                sfx?.play("cycle")
+            },
+        ),
+        ReadyModSpec(
+            icon = Icons.AutoMirrored.Rounded.VolumeUp,
+            title = stringResource(R.string.play_ready_rival_sfx),
+            hint = stringResource(R.string.play_ready_rival_sfx_hint),
+            checked = settings.rivalSfxEnabled,
+            onToggle = {
+                onSettings(settings.copy(rivalSfxEnabled = !settings.rivalSfxEnabled))
+                sfx?.play("cycle")
+            },
+        ),
+        ReadyModSpec(
+            icon = Icons.Rounded.Refresh,
+            title = stringResource(R.string.play_ready_infinite_jr),
+            hint = stringResource(R.string.play_ready_infinite_jr_hint),
+            badge = stringResource(R.string.play_ready_practice_tag),
+            checked = settings.infiniteJustReflec,
+            onToggle = {
+                onSettings(settings.copy(infiniteJustReflec = !settings.infiniteJustReflec))
+                onReload()
+                sfx?.play("cycle")
+            },
+        ),
+    )
+
+    ReadyModGroup(
+        title = stringResource(R.string.play_ready_mods_group_play),
+        mods = playMods,
+        onShowDetail = { detail = it },
+    )
+    ReadyModGroup(
+        title = stringResource(R.string.play_ready_mods_group_rival),
+        mods = rivalMods,
+        onShowDetail = { detail = it },
+    )
+
+    detail?.let { spec ->
+        GameModalDialog(
+            onDismissRequest = { detail = null },
+            title = spec.title,
+            subtitle = stringResource(
+                if (spec.checked) R.string.play_ready_mod_enabled else R.string.play_ready_mod_disabled,
+            ),
+            actions = {
+                GameGlassButton(
+                    label = stringResource(R.string.common_close),
+                    tone = GlassTone.Sapphire,
+                    height = 38.dp,
+                    onClick = { detail = null },
+                )
+            },
         ) {
-            Icon(icon, contentDescription = null, tint = GameTheme.Gold98, modifier = Modifier.size(18.dp))
-        }
-    }
-    val rowTitle: @Composable RowScope.() -> Unit = {
-        Text(
-            title,
-            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif, fontWeight = FontWeight.SemiBold),
-            color = GameTheme.InkLight,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-    }
-    val rowBadge: (@Composable () -> Unit)? = badge?.let {
-        {
             Text(
-                it,
-                style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif, fontWeight = FontWeight.Bold),
+                spec.hint,
+                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif, lineHeight = 20.sp),
+                color = GameTheme.InkLight,
+            )
+            if (spec.badge != null) {
+                GameValuePill(text = spec.badge, accent = GameTheme.LocalPinkLight)
+            }
+            Text(
+                stringResource(R.string.play_ready_mod_detail_hint),
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif, lineHeight = 16.sp),
                 color = GameTheme.InkMuted,
             )
         }
     }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(Color(0x4413172A))
-            .then(if (checked != null && onCheckedChange != null) {
-                val value = checked
-                val change = onCheckedChange
-                Modifier.clickable(role = Role.Switch) { change(!value) }
-            } else Modifier)
-            .padding(horizontal = 9.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(9.dp),
+}
+
+@Composable
+private fun ReadyModGroup(
+    title: String,
+    mods: List<ReadyModSpec>,
+    onShowDetail: (ReadyModSpec) -> Unit,
+) {
+    ReadyModCard(title = title) {
+        mods.chunked(3).forEach { rowMods ->
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                rowMods.forEach { spec ->
+                    ReadyModHex(
+                        spec = spec,
+                        modifier = Modifier.weight(1f),
+                        onLongClick = { onShowDetail(spec) },
+                    )
+                }
+                repeat(3 - rowMods.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun ReadyModHex(
+    spec: ReadyModSpec,
+    modifier: Modifier = Modifier,
+    onLongClick: () -> Unit,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .combinedClickable(onClick = spec.onToggle, onLongClick = onLongClick)
+            .padding(vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        rowIcon()
-        rowTitle.invoke(this)
-        rowBadge?.invoke()
-        if (checked != null && onCheckedChange != null) {
-            GameToggleSwitch(
-                checked = checked,
-                onCheckedChange = onCheckedChange,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(if (checked) Color(0x5542B87A) else Color(0x55161A2B)),
+        Box(Modifier.size(74.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxSize()) {
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                val radius = minOf(size.width, size.height) * 0.47f
+                fun hexPath(r: Float): Path {
+                    val path = Path()
+                    for (i in 0 until 6) {
+                        val angle = Math.toRadians((-90 + i * 60).toDouble())
+                        val x = cx + (r * cos(angle)).toFloat()
+                        val y = cy + (r * sin(angle)).toFloat()
+                        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    }
+                    path.close()
+                    return path
+                }
+                val outer = hexPath(radius)
+                val inner = hexPath(radius * 0.84f)
+                drawPath(
+                    outer,
+                    brush = Brush.verticalGradient(
+                        if (spec.checked) {
+                            listOf(Color(0xFF2F3B63), Color(0xFF10172B))
+                        } else {
+                            listOf(Color(0xFF1B233C), Color(0xFF0D1325))
+                        },
+                    ),
+                )
+                drawPath(
+                    outer,
+                    color = if (spec.checked) GameTheme.GoldBright else Color(0xFF3D4B6E),
+                    style = Stroke(width = 2.2.dp.toPx()),
+                )
+                drawPath(
+                    inner,
+                    color = if (spec.checked) GameTheme.GoldBright.copy(alpha = 0.32f) else Color(0xFF293552),
+                    style = Stroke(width = 1.dp.toPx()),
+                )
+            }
+            Icon(
+                imageVector = spec.icon,
+                contentDescription = null,
+                tint = if (spec.checked) GameTheme.Gold98 else GameTheme.InkMuted,
+                modifier = Modifier.size(28.dp),
             )
         }
+        Text(
+            spec.title,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = GameSerif,
+                fontWeight = if (spec.checked) FontWeight.Bold else FontWeight.Normal,
+                lineHeight = 14.sp,
+            ),
+            color = if (spec.checked) GameTheme.GoldBright else GameTheme.InkMuted,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (spec.badge != null) {
+            Text(
+                spec.badge,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = GameSerif,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 9.sp,
+                ),
+                color = if (spec.checked) GameTheme.LocalPinkLight else GameTheme.InkMuted,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReadyRivalTimingTab(
+    settings: PlayerSettings,
+    onSettings: (PlayerSettings) -> Unit,
+    onReload: () -> Unit,
+    sfx: SfxPlayer?,
+) {
+    ReadyModCard(title = stringResource(R.string.play_ready_rival_group)) {
+        ReadyOpponentLevelRow(settings = settings, sfx = sfx, onSettings = onSettings, onReload = onReload)
+    }
+    ReadyModCard(title = stringResource(R.string.play_ready_mode_group)) {
+        ReadyModSettingRow(
+            icon = Icons.Rounded.SportsEsports,
+            accent = GameTheme.LocalPinkLight,
+            title = stringResource(R.string.settings_dual_play),
+            hint = stringResource(R.string.settings_dual_play_hint),
+            checked = settings.dualPlay,
+            onCheckedChange = { onSettings(settings.copy(dualPlay = it)); sfx?.play("cycle") },
+        )
+        SubtleDivider()
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                stringResource(R.string.settings_opponent_opacity),
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontFamily = GameSerif,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = GameTheme.InkLight,
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PlayerSettings.OPPONENT_OPACITIES.forEach { percent ->
+                    val selected = settings.opponentOpacityPercent == percent
+                    val shape = RoundedCornerShape(10.dp)
+                    Box(
+                        Modifier.weight(1f).clip(shape)
+                            .background(
+                                if (selected) GameTheme.OpponentBlue.copy(alpha = 0.28f) else Color(0x66090D1A),
+                                shape,
+                            )
+                            .clickable(role = Role.RadioButton) {
+                                sfx?.play("cycle")
+                                onSettings(settings.copy(opponentOpacityPercent = percent))
+                            }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "$percent%",
+                            style = MaterialTheme.typography.labelLarge.copy(fontFamily = GameSerif),
+                            color = if (selected) GameTheme.Gold98 else GameTheme.InkMuted,
+                        )
+                    }
+                }
+            }
+        }
+        SubtleDivider()
+        ReadyModSettingRow(
+            icon = Icons.Rounded.Equalizer,
+            accent = GameTheme.OpponentBlueLight,
+            title = stringResource(R.string.settings_show_timing),
+            hint = stringResource(R.string.settings_show_timing_hint),
+            checked = settings.showTiming,
+            onCheckedChange = { onSettings(settings.copy(showTiming = it)); sfx?.play("cycle") },
+        )
     }
 }
 

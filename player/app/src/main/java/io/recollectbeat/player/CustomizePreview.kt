@@ -62,7 +62,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** Tabs of the full-screen Customize Studio. */
-enum class CustomizeTab { Gameplay, Display, Audio, Judgement, Library }
+enum class CustomizeTab { Display, Audio, Judgement, Library }
 
 /** Highlights which visual subsystem the live preview monitor emphasizes. */
 enum class PreviewFocus { General, Speed, NotesAndText, Effects, Hitbox }

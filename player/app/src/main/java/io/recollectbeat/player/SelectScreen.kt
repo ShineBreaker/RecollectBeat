@@ -694,7 +694,7 @@ fun SelectScreen(
     val scope = rememberCoroutineScope()
     var library by remember { mutableStateOf<Library?>(null) }
     var showSettings by remember { mutableStateOf(false) }
-    var settingsInitialTab by remember { mutableStateOf(CustomizeTab.Gameplay) }
+    var settingsInitialTab by remember { mutableStateOf(CustomizeTab.Display) }
     var showFilter by remember { mutableStateOf(false) }
     var libraryError by remember { mutableStateOf<UiText?>(null) }
     // Long-press card menu: the song the menu is for, plus the dialogs it opens.
@@ -702,7 +702,7 @@ fun SelectScreen(
     var newFolderTarget by remember { mutableStateOf<SongEntry?>(null) }
     var analysisTarget by remember { mutableStateOf<Pair<SongEntry, String>?>(null) }
     var readySettingsTarget by remember { mutableStateOf<Pair<SongEntry, String>?>(null) }
-    var readySettingsTab by remember { mutableStateOf(ReadyTab.Overview) }
+    var readySettingsTab by remember { mutableStateOf(ReadyTab.Basics) }
     var scoresSong by remember { mutableStateOf<SongEntry?>(null) }
     var scoresDifficulty by remember { mutableStateOf<String?>(null) }
     var selectedScore by remember { mutableStateOf<Triple<SongEntry, String, SavedRun>?>(null) }
@@ -890,7 +890,7 @@ fun SelectScreen(
                     corner = 18.dp,
                     onClick = {
                         sfx?.play("open")
-                        settingsInitialTab = CustomizeTab.Gameplay
+                        settingsInitialTab = CustomizeTab.Display
                         showSettings = true
                     },
                 )
@@ -1182,7 +1182,7 @@ fun SelectScreen(
                         val song = browseSong
                         if (song != null && activeDiff in song.charts) {
                             sfx?.play("open")
-                            readySettingsTab = ReadyTab.Overview
+                            readySettingsTab = ReadyTab.Basics
                             readySettingsTarget = song to activeDiff
                         }
                     },

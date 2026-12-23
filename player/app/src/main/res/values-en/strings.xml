@@ -99,13 +99,18 @@
     <string name="settings_play_color">Player Side</string>
     <string name="settings_play_color_hint">Red, Blue, or Random per song</string>
     <string name="settings_opponent_opacity">Rival field opacity</string>
-    <string name="play_ready_tab_overview">OVERVIEW</string>
-    <string name="play_ready_tab_mods">MODS</string>
-    <string name="play_ready_tab_audio_course">AUDIO &amp; COURSE</string>
+    <string name="play_ready_tab_overview">Play Basics</string>
+    <string name="play_ready_tab_mods">Special Mods</string>
+    <string name="play_ready_tab_rival_timing">Rival &amp; Timing</string>
     <string name="play_ready_title_short">Play Settings</string>
     <string name="select_details_short">Details</string>
-    <string name="play_ready_timing_group">Show FAST / SLOW on GREAT / GOOD</string>
-    <string name="play_ready_mods_group">MODS</string>
+    <string name="play_ready_mods_group_play">Play Tweaks</string>
+    <string name="play_ready_mods_group_rival">Rival &amp; Practice</string>
+    <string name="play_ready_mod_detail_hint">Tap an icon to toggle it; long-press for details.</string>
+    <string name="play_ready_mod_enabled">Enabled</string>
+    <string name="play_ready_mod_disabled">Off</string>
+    <string name="play_ready_rival_group">Rival Settings</string>
+    <string name="play_ready_mode_group">Mode &amp; Timing</string>
     <string name="play_ready_opponent_jr">Rival JUST REFLEC</string>
     <string name="play_ready_opponent_jr_hint">Let the CPU launch chart-authored reflected notes</string>
     <string name="play_ready_rival_sfx">Rival hit sounds</string>
@@ -286,9 +291,6 @@
     <string name="result_timing_dismissed">Calibration suggestion dismissed</string>
 
     <!-- Customize Studio & redesigned UI -->
-    <string name="settings_tab_gameplay">Play</string>
-    <string name="settings_section_mode">Mode &amp; Rules</string>
-    <string name="settings_section_speed">Scroll Speed</string>
     <string name="settings_section_notes">Notes &amp; Captions</string>
     <string name="settings_section_effects">Effects &amp; Guides</string>
     <string name="settings_section_stage">Stage &amp; Language</string>
