@@ -11,6 +11,7 @@ use rbviewer_core::layout::{playfield_to_logical_fit, Fit};
 use rbviewer_core::playback::{
     CollectionDisplay, BUILTIN_READY_FRAMES, CHART_PREROLL_FRAMES, STAGE_ENTRY_FRAMES,
 };
+use rbviewer_core::replay::{validate_trace_for_chart, InputTrace, TraceEvent};
 use rbviewer_core::{
     time_at_frame, CaptionRows, LocalSoundFrames, Mode, Options, Playback, PointerAction,
     PointerEvent, PointerTracker, Scene, AUDIO_OFFSET_MAX_MS, AUDIO_OFFSET_MIN_MS, DEFAULT_SEED,
@@ -144,7 +145,12 @@ pub struct SessionSetup {
     pub hi_speed: f32,
     pub gauge_mode: rbsim::GaugeMode,
     pub opponent: OpponentVisibility,
+    pub opponent_opacity_percent: u8,
+    pub rival_sfx_enabled: bool,
     pub autoplay: AutoPlay,
+    pub infinite_just_reflec: bool,
+    pub opponent_level: u8,
+    pub opponent_just_reflec: bool,
     pub judge_area_percent: u16,
     pub audio_offset_ms: i32,
     pub fall_mode: rbviewer_core::FallMode,
@@ -229,11 +235,15 @@ struct FinishedResult {
 
 // waits for the 40-step transition, then waits 60 more steps.
 pub(crate) const RESULT_ENTRANCE_LEAD: i32 = 40 + 60;
+const MAX_TRACE_EVENTS: usize = 100_000;
 
 pub struct Session {
     playback: Playback,
     collection: Option<super::collection::SavedCollection>,
     tracker: PointerTracker,
+    input_trace: Vec<TraceEvent>,
+    input_trace_complete: bool,
+    replay_events: Option<Vec<PointerEvent>>,
     clock: ClockModel,
     lead_s: f64,
     audio: Box<dyn AudioSink>,
@@ -247,6 +257,7 @@ pub struct Session {
     telemetry: TouchTelemetry,
     sfx_telemetry: SfxTelemetry,
     sfx: SfxConfig,
+    rival_sfx_enabled: bool,
     scheduled_sfx: Vec<ScheduledSfx>,
     /// Local chart attacks for the manual-mode rival yield gate; `None` in AutoPlay.
     local_sound_frames: Option<LocalSoundFrames>,
@@ -282,6 +293,7 @@ pub struct Session {
     timing_contaminated: bool,
     /// Whether the sink's stream drove the chart clock for this session.
     audio_driven: bool,
+    opponent_level: u8,
 }
 
 /// Running statistics of touch-to-step latency, logged periodically.
@@ -380,7 +392,12 @@ impl Session {
                 hi_speed,
                 gauge_mode,
                 opponent,
+                opponent_opacity_percent: u8::from(opponent.is_shown()) * 100,
+                rival_sfx_enabled: true,
                 autoplay,
+                infinite_just_reflec: false,
+                opponent_level: 10,
+                opponent_just_reflec: true,
                 judge_area_percent,
                 audio_offset_ms: 0,
                 fall_mode: rbviewer_core::FallMode::Arcade,
@@ -403,7 +420,12 @@ impl Session {
             hi_speed,
             gauge_mode,
             opponent,
+            opponent_opacity_percent,
+            rival_sfx_enabled,
             autoplay,
+            infinite_just_reflec,
+            opponent_level,
+            opponent_just_reflec,
             judge_area_percent,
             audio_offset_ms,
             fall_mode,
@@ -434,6 +456,10 @@ impl Session {
             judge_area_percent,
         };
         let mut playback = Playback::new(loaded.chart, options)?;
+        playback.set_opponent_opacity_percent(if dual { 100 } else { opponent_opacity_percent });
+        playback.set_infinite_just_reflec(infinite_just_reflec)?;
+        playback.set_opponent_level(opponent_level)?;
+        playback.set_opponent_just_reflec(opponent_just_reflec);
         playback.set_ready_frames(ready_frames)?;
         if let Some(difficulty) = crate::song::parse_difficulty(&loaded.summary.difficulty) {
             playback.set_difficulty(difficulty);
@@ -460,6 +486,9 @@ impl Session {
             playback,
             collection: None,
             tracker: PointerTracker::new(),
+            input_trace: Vec::new(),
+            input_trace_complete: true,
+            replay_events: None,
             clock,
             lead_s,
             audio,
@@ -471,6 +500,7 @@ impl Session {
             telemetry: TouchTelemetry::default(),
             sfx_telemetry: SfxTelemetry::default(),
             sfx: SfxConfig::default(),
+            rival_sfx_enabled,
             scheduled_sfx,
             local_sound_frames,
             reflection_sfx_frame: std::cell::Cell::new(i32::MIN),
@@ -488,6 +518,7 @@ impl Session {
             run_offset_ms: None,
             timing_contaminated: false,
             audio_driven,
+            opponent_level: opponent_level.clamp(1, 10),
         })
     }
 
@@ -509,6 +540,10 @@ impl Session {
 
     pub fn set_surface(&mut self, width: u32, height: u32) {
         self.surface = (width.max(1), height.max(1));
+    }
+
+    pub fn set_rival_sfx_enabled(&mut self, enabled: bool) {
+        self.rival_sfx_enabled = enabled;
     }
 
     pub fn phase(&self) -> Phase {
@@ -568,6 +603,9 @@ impl Session {
         match self.phase {
             Phase::Paused => self.resume(now_ns),
             Phase::Ready => {
+                self.reset_replay_tracker();
+                self.input_trace.clear();
+                self.input_trace_complete = true;
                 self.audio.prepare();
                 self.schedule_autoplay_sfx();
                 let anchor = self.audio.start(now_ns);
@@ -580,7 +618,9 @@ impl Session {
             Phase::Ended => {
                 self.result = None;
                 self.playback.restart()?;
-                self.tracker.reset();
+                self.reset_replay_tracker();
+                self.input_trace.clear();
+                self.input_trace_complete = true;
                 self.clock.reset();
                 self.chart_t = None;
                 self.sfx_cursor = 0;
@@ -635,6 +675,8 @@ impl Session {
         self.audio.release_all_sfx_loops();
         self.playback.restart()?;
         self.tracker.reset();
+        self.input_trace.clear();
+        self.input_trace_complete = true;
         self.clock.reset();
         self.rebase_clock_on_anchor = false;
         self.sfx_cursor = 0;
@@ -650,10 +692,36 @@ impl Session {
         Ok(())
     }
 
+    /// Load a saved frame-level input trace so the next play reproduces it deterministically.
+    /// Replays are read-only and never become new score records.
+    pub fn begin_replay(&mut self, trace: &InputTrace) -> Result<(), String> {
+        validate_trace_for_chart(self.playback.chart(), &self.difficulty, trace, true)?;
+        self.replay_events = Some(
+            trace
+                .events
+                .iter()
+                .map(|event| event.to_pointer())
+                .collect(),
+        );
+        self.reset_replay_tracker();
+        Ok(())
+    }
+
+    fn reset_replay_tracker(&mut self) {
+        if let Some(events) = &self.replay_events {
+            self.tracker.reset();
+            for event in events {
+                self.tracker.push(*event);
+            }
+        } else {
+            self.tracker.reset();
+        }
+    }
+
     /// Queue a decoded touch. Presses outside the playfield are ignored; releases are always
     /// forwarded (clamped) so a pointer that leaves the field cannot stay held.
     pub fn push_touch(&mut self, raw: RawTouch) {
-        if self.phase != Phase::Playing {
+        if self.phase != Phase::Playing || self.replay_events.is_some() {
             return;
         }
         let (width, height) = self.surface;
@@ -688,6 +756,16 @@ impl Session {
             y,
             time_s,
         };
+        if self.playback.options().mode == Mode::Game
+            && !self.playback.infinite_just_reflec()
+            && self.input_trace_complete
+        {
+            if self.input_trace.len() >= MAX_TRACE_EVENTS {
+                self.input_trace_complete = false;
+            } else {
+                self.input_trace.push(TraceEvent::from_pointer(event));
+            }
+        }
         // Timing telemetry: how many logic steps late the render thread saw this event relative
         // to the step it belongs to (0 = in time). Summarised every 64 events for A3 calibration.
         let lag = self
@@ -762,7 +840,10 @@ impl Session {
             });
             // AutoPlay is machine play: every judgement is a perfect hit, so persisting the
             // Just Collection progress or the result would corrupt the player's records.
-            if self.playback.options().mode != Mode::Auto {
+            if self.replay_events.is_none()
+                && self.playback.options().mode != Mode::Auto
+                && !self.playback.infinite_just_reflec()
+            {
                 if let Some(saved) = &mut self.collection {
                     match saved.finish(&self.playback) {
                         Ok(collection) => {

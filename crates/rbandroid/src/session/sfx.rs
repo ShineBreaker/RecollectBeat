@@ -315,8 +315,17 @@ impl Session {
     /// bank has one, else the graded tap, at `RIVAL_GAIN`; the JUST accent stays local.
     /// Returns whether the bank provided the tap.
     fn sound_tap(&self, key: &'static str, grade: Grade, side: SoundSide) -> bool {
-        let sounded = self.sfx.hit_gain > 0.0 && {
-            let gain = self.sfx.hit_gain * if side.is_rival() { RIVAL_GAIN } else { 1.0 };
+        let side_gain = if side.is_rival() {
+            if self.rival_sfx_enabled {
+                RIVAL_GAIN
+            } else {
+                0.0
+            }
+        } else {
+            1.0
+        };
+        let sounded = self.sfx.hit_gain * side_gain > 0.0 && {
+            let gain = self.sfx.hit_gain * side_gain;
             if side.is_rival() && self.audio.trigger_sfx("rival", gain) {
                 true
             } else {
@@ -484,7 +493,7 @@ impl Session {
         event: &rbsim::JudgementEvent,
         note: &rbsim::RuntimeNote,
     ) -> bool {
-        if self.sfx.hit_gain <= 0.0 {
+        if self.sfx.hit_gain <= 0.0 || !self.rival_sfx_enabled {
             return false;
         }
         let nominal = match event.kind {
@@ -532,7 +541,16 @@ impl Session {
                 } => {
                     let gain = match layer {
                         ScheduledLayer::Hit { rival } => {
-                            self.sfx.hit_gain * if *rival { RIVAL_GAIN } else { 1.0 }
+                            self.sfx.hit_gain
+                                * if *rival {
+                                    if self.rival_sfx_enabled {
+                                        RIVAL_GAIN
+                                    } else {
+                                        0.0
+                                    }
+                                } else {
+                                    1.0
+                                }
                         }
                         ScheduledLayer::Correct => self.sfx.correct_gain,
                     };
@@ -546,7 +564,17 @@ impl Session {
                     let loop_id = format!("keep{}", entry.note_index);
                     let gain = match layer {
                         ScheduledLayer::Hit { rival } => {
-                            self.sfx.hit_gain * if *rival { RIVAL_GAIN } else { 1.0 } * 0.8
+                            self.sfx.hit_gain
+                                * if *rival {
+                                    if self.rival_sfx_enabled {
+                                        RIVAL_GAIN
+                                    } else {
+                                        0.0
+                                    }
+                                } else {
+                                    1.0
+                                }
+                                * 0.8
                         }
                         ScheduledLayer::Correct => 0.0,
                     };

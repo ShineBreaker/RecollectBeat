@@ -22,7 +22,12 @@ fn setup(offset_ms: i32, autoplay: AutoPlay) -> SessionSetup {
         hi_speed: 1.0,
         gauge_mode: rbsim::GaugeMode::Standard,
         opponent: OpponentVisibility::Shown,
+        opponent_opacity_percent: 100,
+        rival_sfx_enabled: true,
         autoplay,
+        infinite_just_reflec: false,
+        opponent_level: 10,
+        opponent_just_reflec: true,
         judge_area_percent: 100,
         audio_offset_ms: offset_ms,
         fall_mode: rbviewer_core::FallMode::Arcade,
@@ -284,4 +289,99 @@ fn pre_scheduled_effects_shift_with_the_setup_offset() {
             "a 50 ms offset moves every queued stream frame by 50 ms"
         );
     }
+}
+
+#[test]
+fn manual_play_records_frame_level_touches_and_stop_clears_them() {
+    let mut session = Session::with_setup(
+        loaded(chart_with(120.0, note_json(0, 3))),
+        setup(0, AutoPlay::Off),
+        |_| Box::new(SilentSink::new(48_000)),
+    )
+    .unwrap();
+    session.set_surface(768, 1366);
+    session.play(0).unwrap();
+    session.push_touch(RawTouch {
+        pointer: 2,
+        action: TouchAction::Down,
+        x: 384.0,
+        y: 700.0,
+        event_time_ns: 8_000_000_000,
+    });
+    assert_eq!(session.input_trace.len(), 1);
+    assert!(session.input_trace_complete);
+    assert_eq!(session.input_trace[0].pointer, 2);
+    assert!(session.input_trace[0].frame > 0);
+
+    session.stop().unwrap();
+    assert!(session.input_trace.is_empty());
+    assert!(session.input_trace_complete);
+}
+
+#[test]
+fn autoplay_and_infinite_just_reflec_do_not_record_inputs() {
+    for autoplay in [AutoPlay::On, AutoPlay::Off] {
+        let mut options = setup(0, autoplay);
+        options.infinite_just_reflec = autoplay == AutoPlay::Off;
+        let mut session =
+            Session::with_setup(loaded(chart_with(120.0, note_json(0, 3))), options, |_| {
+                Box::new(SilentSink::new(48_000))
+            })
+            .unwrap();
+        session.set_surface(768, 1366);
+        session.play(0).unwrap();
+        session.push_touch(RawTouch {
+            pointer: 1,
+            action: TouchAction::Down,
+            x: 384.0,
+            y: 700.0,
+            event_time_ns: 8_000_000_000,
+        });
+        assert!(session.input_trace.is_empty());
+    }
+}
+
+#[test]
+fn replay_preloads_its_trace_and_ignores_live_touches() {
+    let chart = chart_with(120.0, note_json(0, 3));
+    let mut session = Session::with_setup(loaded(chart.clone()), setup(0, AutoPlay::Off), |_| {
+        Box::new(SilentSink::new(48_000))
+    })
+    .unwrap();
+    let trace = rbviewer_core::replay::InputTrace {
+        schema_version: rbviewer_core::replay::TRACE_SCHEMA_VERSION,
+        chart_hash: rbviewer_core::replay::chart_hash(&chart).unwrap(),
+        difficulty: "m".to_owned(),
+        player_side: 0,
+        seed: rbviewer_core::DEFAULT_SEED,
+        hi_speed: 1.0,
+        gauge_mode: "standard".to_owned(),
+        show_opponent: true,
+        opponent_opacity_percent: 100,
+        fall_mode: "arcade".to_owned(),
+        judge_area_percent: 100,
+        opponent_level: 10,
+        opponent_just_reflec: true,
+        complete: true,
+        events: vec![rbviewer_core::replay::TraceEvent {
+            frame: 120,
+            time_ms: 2000.0,
+            pointer: 1,
+            action: rbviewer_core::replay::TraceAction::Down,
+            x: 384,
+            y: 600,
+        }],
+    };
+    session.begin_replay(&trace).unwrap();
+    session.set_surface(768, 1366);
+    session.play(0).unwrap();
+    session.push_touch(RawTouch {
+        pointer: 2,
+        action: TouchAction::Down,
+        x: 384.0,
+        y: 700.0,
+        event_time_ns: 8_000_000_000,
+    });
+    assert_eq!(session.tracker.pending_len(), 1);
+    assert!(session.input_trace.is_empty());
 }

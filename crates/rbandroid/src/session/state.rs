@@ -1,4 +1,5 @@
 use super::*;
+use rbviewer_core::replay::{InputTrace, TRACE_SCHEMA_VERSION};
 use rbviewer_core::CaptionRows;
 
 fn snap_to_judge_ring(x: i32) -> i32 {
@@ -16,9 +17,43 @@ impl Session {
         {
             return Err("result no longer active".to_owned());
         }
-        self.playback
+        let raw = self
+            .playback
             .run_report_json(0)?
-            .ok_or_else(|| "missing result".to_owned())
+            .ok_or_else(|| "missing result".to_owned())?;
+        let mut report: serde_json::Value =
+            serde_json::from_str(&raw).map_err(|error| format!("invalid run report: {error}"))?;
+        let options = self.playback.options();
+        if self.replay_events.is_none()
+            && options.mode == Mode::Game
+            && !self.playback.infinite_just_reflec()
+        {
+            let chart_hash = report
+                .get("chartHash")
+                .and_then(serde_json::Value::as_str)
+                .ok_or_else(|| "run report has no chart hash".to_owned())?
+                .to_owned();
+            let trace = InputTrace {
+                schema_version: TRACE_SCHEMA_VERSION,
+                chart_hash,
+                difficulty: self.difficulty.clone(),
+                player_side: options.player_side,
+                seed: options.seed,
+                hi_speed: options.hi_speed,
+                gauge_mode: options.gauge_mode.as_str().to_owned(),
+                show_opponent: options.show_opponent,
+                opponent_opacity_percent: self.playback.opponent_opacity_percent(),
+                fall_mode: options.fall_mode.as_str().to_owned(),
+                judge_area_percent: options.judge_area_percent,
+                opponent_level: self.opponent_level,
+                opponent_just_reflec: self.playback.opponent_just_reflec(),
+                complete: self.input_trace_complete,
+                events: self.input_trace.clone(),
+            };
+            report["inputTrace"] = serde_json::to_value(trace)
+                .map_err(|error| format!("input trace serialization: {error}"))?;
+        }
+        serde_json::to_string(&report).map_err(|error| format!("run report serialization: {error}"))
     }
 
     /// Full-fidelity snapshot for visual debugging: the playback inputs (they fully determine
@@ -211,6 +246,11 @@ impl Session {
         });
         state["session"] = session.into();
         state["judge_area_percent"] = self.judge_area_percent.into();
+        state["unranked"] = (self.playback.options().mode == Mode::Auto
+            || self.playback.infinite_just_reflec())
+        .into();
+        state["opponent_opacity_percent"] = self.playback.opponent_opacity_percent().into();
+        state["opponent_level"] = self.opponent_level.into();
         state["fall_mode"] = self.playback.options().fall_mode.as_str().into();
         // Timing fields are assigned after the literal for the same recursion-budget reason.
         state["timing"] = serde_json::json!(self.playback.timing_summary());

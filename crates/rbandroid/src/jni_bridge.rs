@@ -336,11 +336,14 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeLoadSong<'local>(
     records_dir: JString<'local>,
     collection_enabled: jboolean,
     gauge_mode: JString<'local>,
-    show_opponent: jboolean,
+    opponent_opacity_percent: jint,
     autoplay: jboolean,
     judge_area_percent: jint,
     audio_offset_ms: jint,
     vertical_fall: jboolean,
+    infinite_just_reflec: jboolean,
+    opponent_level: jint,
+    opponent_just_reflec: jboolean,
 ) -> JString<'local> {
     let Some(dir) = java_string(&mut env, &dir) else {
         return string_error(&mut env, "invalid directory string");
@@ -356,66 +359,161 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeLoadSong<'local>(
     };
     let dir = PathBuf::from(dir);
     let records_dir = PathBuf::from(records_dir);
-    let gauge_mode = match gauge_mode.as_str() {
+    let reply = enqueue_song(
+        dir,
+        difficulty,
+        records_dir,
+        match gauge_mode.as_str() {
+            "hard" => rbsim::GaugeMode::Hard,
+            _ => rbsim::GaugeMode::Standard,
+        },
+        player_side,
+        hi_speed,
+        collection_enabled == JNI_TRUE,
+        opponent_opacity_percent,
+        autoplay == JNI_TRUE,
+        judge_area_percent,
+        audio_offset_ms,
+        vertical_fall == JNI_TRUE,
+        infinite_just_reflec == JNI_TRUE,
+        opponent_level,
+        opponent_just_reflec == JNI_TRUE,
+        None,
+    )
+    .unwrap_or_else(|error| serde_json::json!({"ok": false, "error": error}));
+    json_string(&mut env, &reply)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn enqueue_song(
+    dir: PathBuf,
+    difficulty: String,
+    records_dir: PathBuf,
+    gauge_mode: rbsim::GaugeMode,
+    player_side: jint,
+    hi_speed: f32,
+    collection_enabled: bool,
+    opponent_opacity_percent: jint,
+    autoplay: bool,
+    judge_area_percent: jint,
+    audio_offset_ms: jint,
+    vertical_fall: bool,
+    infinite_just_reflec: bool,
+    opponent_level: jint,
+    opponent_just_reflec: bool,
+    replay_trace: Option<rbviewer_core::replay::InputTrace>,
+) -> Result<serde_json::Value, String> {
+    let loaded = song::load_dir(&dir, &difficulty)?;
+    let paths = crate::collection::record_paths(&records_dir, &dir, &difficulty, &loaded.chart)
+        .map_err(|error| error.to_string())?;
+    let player_side = player_side.clamp(0, 2) as u8;
+    let record_path = paths[usize::from(player_side)].clone();
+    let other_record = (player_side < 2).then(|| paths[usize::from(1 - player_side)].clone());
+    let info = rbviewer_core::ChartInfo::from_chart(&loaded.chart)?;
+    let serial = shell::next_session_serial();
+    let summary = serde_json::json!({
+        "ok": true,
+        "session": serial,
+        "min_bpm": info.min_bpm.round() as i32,
+        "max_bpm": info.max_bpm.round() as i32,
+        "title": loaded.summary.title,
+        "artist": loaded.summary.artist,
+        "difficulty": loaded.summary.difficulty,
+        "level": loaded.summary.level,
+        "notes": loaded.summary.notes,
+        "duration_s": loaded.summary.duration_s,
+    });
+    // Decoding is the slow part and happens here, on the caller's thread.
+    let pcm = match loaded.audio_path.as_deref() {
+        Some(path) => Some(Arc::new(
+            rbaudio::decode_file(path).map_err(|e| format!("audio: {e}"))?,
+        )),
+        None => None,
+    };
+    let delivered = shell::send(Command::LoadSong(Box::new(shell::LoadSong {
+        serial,
+        loaded,
+        record_path,
+        other_record,
+        collection_enabled,
+        player_side,
+        hi_speed,
+        gauge_mode,
+        opponent_opacity_percent: opponent_opacity_percent.clamp(0, 100) as u8,
+        autoplay,
+        judge_area_percent: judge_area_percent.clamp(
+            i32::from(rbsim::JUDGE_AREA_MIN_PERCENT),
+            i32::from(rbsim::JUDGE_AREA_MAX_PERCENT),
+        ) as u16,
+        audio_offset_ms: audio_offset_ms.clamp(
+            rbviewer_core::AUDIO_OFFSET_MIN_MS,
+            rbviewer_core::AUDIO_OFFSET_MAX_MS,
+        ),
+        vertical_fall,
+        infinite_just_reflec,
+        opponent_level: opponent_level.clamp(1, 10) as u8,
+        opponent_just_reflec,
+        replay_trace,
+        pcm,
+    })));
+    Ok(if delivered {
+        summary
+    } else {
+        serde_json::json!({"ok": false, "error": "render thread unavailable"})
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeLoadReplay<'local>(
+    mut env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    dir: JString<'local>,
+    difficulty: JString<'local>,
+    records_dir: JString<'local>,
+    trace_json: JString<'local>,
+) -> JString<'local> {
+    let (Some(dir), Some(difficulty), Some(records_dir), Some(trace_json)) = (
+        java_string(&mut env, &dir),
+        java_string(&mut env, &difficulty),
+        java_string(&mut env, &records_dir),
+        java_string(&mut env, &trace_json),
+    ) else {
+        return string_error(&mut env, "invalid replay input");
+    };
+    let trace: rbviewer_core::replay::InputTrace = match serde_json::from_str(&trace_json) {
+        Ok(trace) => trace,
+        Err(error) => {
+            return string_error(&mut env, &format!("invalid input trace: {error}"));
+        }
+    };
+    let gauge_mode = match trace.gauge_mode.as_str() {
         "hard" => rbsim::GaugeMode::Hard,
         _ => rbsim::GaugeMode::Standard,
     };
-    let reply = song::load_dir(&dir, &difficulty).and_then(|loaded| {
-        let paths = crate::collection::record_paths(&records_dir, &dir, &difficulty, &loaded.chart)
-            .map_err(|error| error.to_string())?;
-        let player_side = player_side.clamp(0, 2) as u8;
-        let record_path = paths[usize::from(player_side)].clone();
-        let other_record = (player_side < 2).then(|| paths[usize::from(1 - player_side)].clone());
-        let info = rbviewer_core::ChartInfo::from_chart(&loaded.chart)?;
-        let serial = shell::next_session_serial();
-        let summary = serde_json::json!({
-            "ok": true,
-            "session": serial,
-            "min_bpm": info.min_bpm.round() as i32,
-            "max_bpm": info.max_bpm.round() as i32,
-            "title": loaded.summary.title,
-            "artist": loaded.summary.artist,
-            "difficulty": loaded.summary.difficulty,
-            "level": loaded.summary.level,
-            "notes": loaded.summary.notes,
-            "duration_s": loaded.summary.duration_s,
-        });
-        // Decoding is the slow part and happens here, on the caller's thread.
-        let pcm = match loaded.audio_path.as_deref() {
-            Some(path) => Some(Arc::new(
-                rbaudio::decode_file(path).map_err(|e| format!("audio: {e}"))?,
-            )),
-            None => None,
-        };
-        let delivered = shell::send(Command::LoadSong(Box::new(shell::LoadSong {
-            serial,
-            loaded,
-            record_path,
-            other_record,
-            collection_enabled: collection_enabled == JNI_TRUE,
-            player_side,
-            hi_speed,
-            gauge_mode,
-            show_opponent: show_opponent == JNI_TRUE,
-            autoplay: autoplay == JNI_TRUE,
-            judge_area_percent: judge_area_percent.clamp(
-                i32::from(rbsim::JUDGE_AREA_MIN_PERCENT),
-                i32::from(rbsim::JUDGE_AREA_MAX_PERCENT),
-            ) as u16,
-            audio_offset_ms: audio_offset_ms.clamp(
-                rbviewer_core::AUDIO_OFFSET_MIN_MS,
-                rbviewer_core::AUDIO_OFFSET_MAX_MS,
-            ),
-            vertical_fall: vertical_fall == JNI_TRUE,
-            pcm,
-        })));
-        Ok(if delivered {
-            summary
-        } else {
-            serde_json::json!({"ok": false, "error": "render thread unavailable"})
-        })
-    });
-    let reply = reply.unwrap_or_else(|error| serde_json::json!({"ok": false, "error": error}));
+    let opacity = if trace.show_opponent {
+        i32::from(trace.opponent_opacity_percent.max(1))
+    } else {
+        0
+    };
+    let reply = enqueue_song(
+        PathBuf::from(dir),
+        difficulty,
+        PathBuf::from(records_dir),
+        gauge_mode,
+        i32::from(trace.player_side),
+        trace.hi_speed,
+        false,
+        opacity,
+        false,
+        i32::from(trace.judge_area_percent),
+        0,
+        trace.fall_mode == "vertical",
+        false,
+        i32::from(trace.opponent_level),
+        trace.opponent_just_reflec,
+        Some(trace),
+    )
+    .unwrap_or_else(|error| serde_json::json!({"ok": false, "error": error}));
     json_string(&mut env, &reply)
 }
 
@@ -445,6 +543,15 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetHitSfxConfig<'
         hit_gain: pct(hit_volume),
         correct_gain: pct(correct_volume),
     }));
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetRivalSfx<'local>(
+    _env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    enabled: jboolean,
+) {
+    shell::send(Command::SetRivalSfx(enabled == JNI_TRUE));
 }
 
 /// Note size in renderer scale units (`1 + steps * 0.1`, MINI -3.. MAX +1 like the viewer).
@@ -617,6 +724,29 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeAnalysis<'local>(
     };
     match result {
         Ok(value) => rust_string(&mut env, &value, "nativeAnalysis"),
+        Err(error) => string_error(&mut env, &error),
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeVerifyReplay<'local>(
+    mut env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    chart: JString<'local>,
+    difficulty: JString<'local>,
+    trace: JString<'local>,
+    expected: JString<'local>,
+) -> JString<'local> {
+    let (Some(chart), Some(difficulty), Some(trace), Some(expected)) = (
+        java_string(&mut env, &chart),
+        java_string(&mut env, &difficulty),
+        java_string(&mut env, &trace),
+        java_string(&mut env, &expected),
+    ) else {
+        return string_error(&mut env, "invalid replay input");
+    };
+    match rbviewer_core::replay::verify_replay_json(&chart, &difficulty, &trace, &expected) {
+        Ok(value) => rust_string(&mut env, &value, "nativeVerifyReplay"),
         Err(error) => string_error(&mut env, &error),
     }
 }

@@ -4,7 +4,7 @@
 //! Commands travel over a bounded channel, and the looper handle wakes the render thread. The
 //! thread owns the presenter (surface + renderer) and the play session; nothing else touches them.
 
-use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
@@ -60,6 +60,7 @@ pub enum Command {
     SetAudioOffsetMs(i32),
     /// Judgement sound volumes; zero mutes. Applies to the running session and future ones.
     SetSfxConfig(session::SfxConfig),
+    SetRivalSfx(bool),
     /// Note object scale (renderer-only, never judgement).
     SetObjectScale(f32),
     SetCaptionLayout(f32, f32),
@@ -106,8 +107,8 @@ pub struct LoadSong {
     pub hi_speed: f32,
     /// Gauge rule of the play request (`+0x434`); a play option, never the difficulty.
     pub gauge_mode: rbsim::GaugeMode,
-    /// Presentation toggle for the opponent half; dual play forces it on (session).
-    pub show_opponent: bool,
+    /// Single-play rival note opacity (0, 40, 70 or 100); dual play always shows both halves.
+    pub opponent_opacity_percent: u8,
     /// AutoPlay: the engine judges both halves perfectly; no records are persisted.
     pub autoplay: bool,
     /// Judgement rectangle scale in percent (50..=150), a load-time play option.
@@ -115,6 +116,11 @@ pub struct LoadSong {
     /// Initial user audio offset in milliseconds (clamped in the session setup).
     pub audio_offset_ms: i32,
     pub vertical_fall: bool,
+    pub infinite_just_reflec: bool,
+    pub opponent_level: u8,
+    pub opponent_just_reflec: bool,
+    /// Saved input trace to reproduce read-only; settings are already taken from the trace.
+    pub replay_trace: Option<rbviewer_core::replay::InputTrace>,
     pub pcm: Option<Arc<Pcm>>,
 }
 
@@ -165,6 +171,12 @@ static SFX_CONFIG: Mutex<session::SfxConfig> = Mutex::new(session::SfxConfig {
     hit_gain: 0.0,
     correct_gain: 0.0,
 });
+
+static RIVAL_SFX_ENABLED: AtomicBool = AtomicBool::new(true);
+
+pub fn rival_sfx_enabled() -> bool {
+    RIVAL_SFX_ENABLED.load(Ordering::Acquire)
+}
 
 pub fn sfx_config() -> session::SfxConfig {
     SFX_CONFIG.lock().map(|guard| *guard).unwrap_or_default()

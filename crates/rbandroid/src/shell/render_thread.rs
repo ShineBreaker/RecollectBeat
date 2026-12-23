@@ -174,14 +174,18 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                         player_side,
                         hi_speed,
                         gauge_mode,
-                        show_opponent,
+                        opponent_opacity_percent,
                         autoplay,
                         judge_area_percent,
                         audio_offset_ms,
                         vertical_fall,
+                        infinite_just_reflec,
+                        opponent_level,
+                        opponent_just_reflec,
+                        replay_trace,
                         pcm,
                     } = *load;
-                    let opponent = if show_opponent {
+                    let opponent = if opponent_opacity_percent > 0 || player_side == 2 {
                         crate::session::OpponentVisibility::Shown
                     } else {
                         crate::session::OpponentVisibility::Hidden
@@ -234,6 +238,8 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                             hi_speed,
                             gauge_mode,
                             opponent,
+                            opponent_opacity_percent,
+                            rival_sfx_enabled: crate::shell::rival_sfx_enabled(),
                             autoplay,
                             judge_area_percent,
                             audio_offset_ms,
@@ -242,20 +248,31 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                             } else {
                                 rbviewer_core::FallMode::Arcade
                             },
+                            infinite_just_reflec,
+                            opponent_level,
+                            opponent_just_reflec,
                             ready_frames,
                         },
                         |lead| audio::sink_for(pcm, lead, sfx_bank()),
                     ) {
                         Ok(mut fresh) => {
-                            fresh.load_collection(
-                                record_path,
-                                other_record.as_deref(),
-                                if collection_enabled {
-                                    rbviewer_core::playback::CollectionDisplay::Show
-                                } else {
-                                    rbviewer_core::playback::CollectionDisplay::Hide
-                                },
-                            );
+                            let replay =
+                                replay_trace.as_ref().map(|trace| fresh.begin_replay(trace));
+                            if let Some(Err(message)) = replay {
+                                error!("replay rejected: {message}");
+                                continue;
+                            }
+                            if replay_trace.is_none() {
+                                fresh.load_collection(
+                                    record_path,
+                                    other_record.as_deref(),
+                                    if collection_enabled {
+                                        rbviewer_core::playback::CollectionDisplay::Show
+                                    } else {
+                                        rbviewer_core::playback::CollectionDisplay::Hide
+                                    },
+                                );
+                            }
                             fresh.set_sfx_config(sfx_config());
                             if let Some(current) = presenter.as_mut() {
                                 current.attach_session(&mut fresh);
@@ -422,6 +439,12 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                     }
                     if let Some(active) = session.as_mut() {
                         active.set_sfx_config(config);
+                    }
+                }
+                Ok(Command::SetRivalSfx(enabled)) => {
+                    crate::shell::RIVAL_SFX_ENABLED.store(enabled, Ordering::Release);
+                    if let Some(active) = session.as_mut() {
+                        active.set_rival_sfx_enabled(enabled);
                     }
                 }
                 Ok(Command::Animations(asset)) => {

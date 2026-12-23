@@ -184,18 +184,36 @@ fn native_load_song_signature_is_explicitly_pinned() {
             "jboolean",
         ),
         ("gaugeMode", "String", "gauge_mode", "JString"),
-        ("showOpponent", "Boolean", "show_opponent", "jboolean"),
+        (
+            "opponentOpacityPercent",
+            "Int",
+            "opponent_opacity_percent",
+            "jint",
+        ),
         ("autoplay", "Boolean", "autoplay", "jboolean"),
         ("judgeAreaPercent", "Int", "judge_area_percent", "jint"),
         ("audioOffsetMs", "Int", "audio_offset_ms", "jint"),
         ("verticalFall", "Boolean", "vertical_fall", "jboolean"),
+        (
+            "infiniteJustReflec",
+            "Boolean",
+            "infinite_just_reflec",
+            "jboolean",
+        ),
+        ("opponentLevel", "Int", "opponent_level", "jint"),
+        (
+            "opponentJustReflec",
+            "Boolean",
+            "opponent_just_reflec",
+            "jboolean",
+        ),
     ];
     let kotlin_params = kotlin.get("nativeLoadSong").expect("Kotlin nativeLoadSong");
     let rust_params = rust.get("nativeLoadSong").expect("Rust nativeLoadSong");
-    assert_eq!(kotlin_params.len(), 12, "Kotlin nativeLoadSong arity");
+    assert_eq!(kotlin_params.len(), 15, "Kotlin nativeLoadSong arity");
     assert_eq!(
         rust_params.len(),
-        12,
+        15,
         "Rust nativeLoadSong arity after env/this"
     );
     for (index, (k_name, k_type, r_name, r_type)) in expected.iter().enumerate() {
