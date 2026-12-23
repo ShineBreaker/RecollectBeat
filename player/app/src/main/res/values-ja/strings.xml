@@ -250,8 +250,6 @@
     <string name="play_ready_player_side">カラーセレクト</string>
     <string name="play_ready_gauge">ゲージ</string>
     <string name="play_ready_gauge_hard_hint">ハードはHP30%未満で危険警告</string>
-    <string name="play_ready_screen_shake">エラーバー</string>
-    <string name="play_ready_screen_shake_hint">曲と判定バーごとのリアルタイム偏差を表示</string>
     <string name="play_ready_start">プレーを始める</string>
     <string name="play_ready_start_directly">次回から直接プレー</string>
 

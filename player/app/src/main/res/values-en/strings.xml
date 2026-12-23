@@ -253,8 +253,6 @@
     <string name="play_ready_player_side">Player Side</string>
     <string name="play_ready_gauge">Gauge</string>
     <string name="play_ready_gauge_hard_hint">Warns when HP drops below 30%</string>
-    <string name="play_ready_screen_shake">Error Bar</string>
-    <string name="play_ready_screen_shake_hint">Shows live timing deviation by song and judgement bar</string>
     <string name="play_ready_start">Start</string>
     <string name="play_ready_start_directly">Skip READY next time</string>
 

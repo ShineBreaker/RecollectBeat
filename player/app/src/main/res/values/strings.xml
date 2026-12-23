@@ -250,8 +250,6 @@
     <string name="play_ready_player_side">游玩侧</string>
     <string name="play_ready_gauge">量表</string>
     <string name="play_ready_gauge_hard_hint">HP 低于 30% 时显示危险警告</string>
-    <string name="play_ready_screen_shake">误差条</string>
-    <string name="play_ready_screen_shake_hint">按游玩曲目与判定条显示实时偏差</string>
     <string name="play_ready_start">开始</string>
     <string name="play_ready_start_directly">下次直接开始</string>
 
