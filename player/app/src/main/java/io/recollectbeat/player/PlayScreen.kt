@@ -442,7 +442,6 @@ fun PlayScreen(
     entry: SongEntry,
     difficulty: String,
     previewReleased: CompletableFuture<Unit>,
-    startImmediately: Boolean = false,
     sfx: SfxPlayer?,
     onExit: () -> Unit,
     replayTrace: String? = null,
@@ -461,26 +460,15 @@ fun PlayScreen(
     val hudTiming = remember { mutableStateOf<TimingState?>(null) }
     var surfaceView by remember { mutableStateOf<RbSurfaceView?>(null) }
     var pausedByLifecycle by remember { mutableStateOf(false) }
-    // Retrying from the pause menu reloads the chart and starts it straight away, skipping
-    // the READY panel regardless of the "don't remind" setting.
-    var retryAutoPlay by remember { mutableStateOf(false) }
     val reportKey = hud?.takeIf { it.phase == Phase.ENDED }?.resultStartNs
     var runReport by remember(reportKey) { mutableStateOf<RunReport?>(null) }
     var reportFailure by remember(reportKey) { mutableStateOf(false) }
-    var requestedPlay by remember { mutableStateOf(false) }
     var installedHitSound by remember { mutableStateOf<String?>(null) }
     var hitSfxFailure by remember { mutableStateOf<UiText?>(null) }
     var hitSfxReloadId by remember { mutableIntStateOf(0) }
-    // READY is shown once per entry. Changing the "skip next time" preference while the panel
-    // is open must affect the next run, not launch the current one.
-    val startWithoutReady = remember(songDir, difficulty) {
-        startImmediately || replaying || settings.skipReadyPanel
-    }
 
     var reloadId by remember { mutableIntStateOf(0) }
     var loadingSong by remember { mutableStateOf(false) }
-    // Owned above ReadyPanel so a song reload never recreates the tab state.
-    var readyTab by remember(songDir, difficulty) { mutableStateOf(ReadyTab.Basics) }
     // Read the same settings that Compose displays. A READY button can change
     // them and request another load in the same UI event.
     LaunchedEffect(songDir, difficulty, replayTrace, previewReleased, settings.playColor, settings.hiSpeed, settings.gaugeRule, settings.dualPlay, settings.justCollection, settings.opponentOpacityPercent, settings.autoplay, settings.judgeAreaPercent, settings.verticalFall, settings.infiniteJustReflec, settings.opponentLevel, settings.opponentJustReflec, reloadId) {
@@ -587,22 +575,10 @@ fun PlayScreen(
     // Renderer/session commands only land once the song is loaded; re-run when values change.
     val songReady = load is LoadState.Ready
     val hitSoundsReady = installedHitSound == settings.hitSound
-    // "下次不再提醒" for the READY panel: once the chart is loaded, start playback immediately.
-    // `retryAutoPlay` stays set until native reports PLAYING, which keeps the READY panel from
-    // flashing during the polls in between.
-    LaunchedEffect(
-        songReady,
-        hitSoundsReady,
-        startWithoutReady,
-        hud?.phase,
-        retryAutoPlay,
-    ) {
-        if (
-            songReady && hitSoundsReady &&
-            (startWithoutReady || retryAutoPlay || requestedPlay) &&
-            hud?.phase == Phase.READY
-        ) {
-            requestedPlay = false
+    // READY settings are confirmed before entering this screen, so start playback as soon as
+    // the chart and hit sounds are loaded.
+    LaunchedEffect(songReady, hitSoundsReady, hud?.phase) {
+        if (songReady && hitSoundsReady && hud?.phase == Phase.READY) {
             sfx?.play("countdown")
             RbPlayer.nativePlay()
         }
@@ -700,7 +676,6 @@ fun PlayScreen(
     // The playfield only takes touches while the chart runs.
     LaunchedEffect(hud?.phase) {
         surfaceView?.acceptTouch = hud?.phase == Phase.PLAYING
-        if (hud?.phase == Phase.PLAYING) retryAutoPlay = false
         if (hud?.phase == Phase.ENDED) sfx?.play("result_in")
     }
 
@@ -926,46 +901,7 @@ fun PlayScreen(
                         modifier = Modifier.align(Alignment.Center).padding(horizontal = 24.dp, vertical = safeV),
                     )
                     hud != null -> when (hud?.phase ?: Phase.READY) {
-                        Phase.READY -> if (!startWithoutReady && !retryAutoPlay) {
-                            Box(
-                                Modifier
-                                    .fillMaxSize()
-                                    .background(Color(0xA6080B16))
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                        onClick = {},
-                                    )
-                                    .padding(top = safeV, bottom = safeV),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                ReadyPanel(
-                                    entry = entry,
-                                    song = song,
-                                    loadingSong = loadingSong,
-                                    selectedTab = readyTab,
-                                    onSelectTab = { readyTab = it },
-                                    settings = settings,
-                                    onSettings = onSettings,
-                                    onReload = { reloadId++ },
-                                    onBack = {
-                                        sfx?.play("back")
-                                        RbPlayer.nativeStop()
-                                        onExit()
-                                    },
-                                    onPlay = {
-                                        if (hitSoundsReady) {
-                                            sfx?.play("countdown")
-                                            RbPlayer.nativePlay()
-                                        } else {
-                                            requestedPlay = true
-                                        }
-                                    },
-                                    sfx = sfx,
-                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 20.dp),
-                                )
-                            }
-                        }
+                        Phase.READY -> Unit
                         Phase.ENDED -> hud?.let {
                             ResultEntrance(it) { numberTick ->
                                 ResultBoard(
@@ -1010,7 +946,6 @@ fun PlayScreen(
                 combo = hud?.combo ?: 0,
                 onResume = { RbPlayer.nativeResume() },
                 onRetry = {
-                    retryAutoPlay = true
                     reloadId++
                 },
                 onExit = {

@@ -123,8 +123,6 @@
     <string name="settings_vertical_fall_hint">仅改变音符显示轨迹，判定与触摸位置不变</string>
     <string name="settings_autoplay">自动游玩</string>
     <string name="settings_autoplay_hint">自动全 JUST，不记录成绩</string>
-    <string name="settings_skip_ready_panel">跳过准备页</string>
-    <string name="settings_skip_ready_panel_hint">选曲后直接开始游玩</string>
     <string name="settings_hi_speed_value">流速 ×%1$s</string>
     <string name="settings_hi_speed_dual_hint">双人模式锁定 ×1.0</string>
     <string name="settings_note_size_value">音符大小 %1$d</string>
@@ -251,7 +249,7 @@
     <string name="play_ready_gauge">量表</string>
     <string name="play_ready_gauge_hard_hint">HP 低于 30% 时显示危险警告</string>
     <string name="play_ready_start">开始</string>
-    <string name="play_ready_start_directly">下次直接开始</string>
+    <string name="play_ready_start_directly">下次直接开始（跳过设置）</string>
 
     <!-- Result -->
     <string name="play_timing_hud">偏差 %1$s ms · 平均 %2$s ms · n=%3$d</string>

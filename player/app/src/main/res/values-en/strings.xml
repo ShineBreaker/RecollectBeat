@@ -125,8 +125,6 @@
     <string name="settings_vertical_fall_hint">Changes only note rendering; judgement and touch positions stay unchanged</string>
     <string name="settings_autoplay">Autoplay</string>
     <string name="settings_autoplay_hint">Auto all-JUST; scores not saved</string>
-    <string name="settings_skip_ready_panel">Skip READY Screen</string>
-    <string name="settings_skip_ready_panel_hint">Play immediately after song select</string>
     <string name="settings_hi_speed_value">HI-SPEED ×%1$s</string>
     <string name="settings_hi_speed_dual_hint">Locked to ×1.0 in Dual Mode</string>
     <string name="settings_note_size_value">Note Size %1$d</string>
@@ -254,7 +252,7 @@
     <string name="play_ready_gauge">Gauge</string>
     <string name="play_ready_gauge_hard_hint">Warns when HP drops below 30%</string>
     <string name="play_ready_start">Start</string>
-    <string name="play_ready_start_directly">Skip READY next time</string>
+    <string name="play_ready_start_directly">Skip settings next time</string>
 
     <!-- Result -->
     <string name="play_timing_hud">Deviation %1$s ms · Avg %2$s ms · n=%3$d</string>

@@ -123,8 +123,6 @@
     <string name="settings_vertical_fall_hint">音符の表示のみ変更し、判定とタッチ位置は変わりません</string>
     <string name="settings_autoplay">オートプレイ</string>
     <string name="settings_autoplay_hint">全JUST自動演奏（スコア記録なし）</string>
-    <string name="settings_skip_ready_panel">READY画面をスキップ</string>
-    <string name="settings_skip_ready_panel_hint">選曲後すぐにプレー開始</string>
     <string name="settings_hi_speed_value">ハイスピード×%1$s</string>
     <string name="settings_hi_speed_dual_hint">2人モードでは×1.0に固定</string>
     <string name="settings_note_size_value">オブジェクトサイズ%1$d</string>
@@ -251,7 +249,7 @@
     <string name="play_ready_gauge">ゲージ</string>
     <string name="play_ready_gauge_hard_hint">ハードはHP30%未満で危険警告</string>
     <string name="play_ready_start">プレーを始める</string>
-    <string name="play_ready_start_directly">次回から直接プレー</string>
+    <string name="play_ready_start_directly">次回から設定をスキップ</string>
 
     <!-- Result -->
     <string name="play_timing_hud">ずれ%1$s ms · 平均%2$s ms · n=%3$d</string>

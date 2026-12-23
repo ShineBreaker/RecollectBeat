@@ -687,8 +687,7 @@ fun SelectScreen(
     settings: PlayerSettings,
     onSettings: (PlayerSettings) -> Unit,
     sfx: SfxPlayer?,
-    onDecide: (SongEntry, String, CompletableFuture<Unit>) -> Unit,
-    onStartFromReady: (SongEntry, String, CompletableFuture<Unit>) -> Unit,
+    onStartPlay: (SongEntry, String, CompletableFuture<Unit>) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1170,12 +1169,18 @@ fun SelectScreen(
                     onDecide = {
                         val song = browseSong
                         if (song != null && activeDiff in song.charts) {
-                            sfx?.play("decide")
-                            onDecide(
-                                song,
-                                activeDiff,
-                                previewPlayback.stopAndRelease(),
-                            )
+                            if (settings.skipReadyPanel) {
+                                sfx?.play("decide")
+                                onStartPlay(
+                                    song,
+                                    activeDiff,
+                                    previewPlayback.stopAndRelease(),
+                                )
+                            } else {
+                                sfx?.play("open")
+                                readySettingsTab = ReadyTab.Basics
+                                readySettingsTarget = song to activeDiff
+                            }
                         }
                     },
                     onPlaySettings = {
@@ -1363,7 +1368,7 @@ fun SelectScreen(
                     if (diff in song.charts) {
                         readySettingsTarget = null
                         sfx?.play("countdown")
-                        onStartFromReady(song, diff, previewPlayback.stopAndRelease())
+                        onStartPlay(song, diff, previewPlayback.stopAndRelease())
                     }
                 },
                 sfx = sfx,
@@ -1476,7 +1481,6 @@ fun SelectScreen(
             entry = song,
             difficulty = diff,
             previewReleased = CompletableFuture.completedFuture(Unit),
-            startImmediately = true,
             sfx = sfx,
             onExit = { replayTarget = null },
             replayTrace = trace,

@@ -23,7 +23,6 @@ private sealed interface Screen {
         val song: SongEntry,
         val difficulty: String,
         val previewReleased: CompletableFuture<Unit>,
-        val startImmediately: Boolean = false,
     ) : Screen
 }
 
@@ -67,11 +66,8 @@ fun RecollectBeatApp() {
                     next.save(base)
                 },
                 sfx = sfx,
-                onDecide = { song, diff, previewReleased ->
+                onStartPlay = { song, diff, previewReleased ->
                     screen = Screen.Play(song, diff, previewReleased)
-                },
-                onStartFromReady = { song, diff, previewReleased ->
-                    screen = Screen.Play(song, diff, previewReleased, startImmediately = true)
                 },
             )
 
@@ -87,7 +83,6 @@ fun RecollectBeatApp() {
                     entry = current.song,
                     difficulty = current.difficulty,
                     previewReleased = current.previewReleased,
-                    startImmediately = current.startImmediately,
                     sfx = sfx,
                     onExit = { screen = Screen.Select },
                 )
