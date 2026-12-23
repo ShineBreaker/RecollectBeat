@@ -28,6 +28,7 @@ pub mod analysis;
 pub mod info;
 pub mod layout;
 pub mod playback;
+pub mod replay;
 pub mod scene;
 pub mod timing;
 
