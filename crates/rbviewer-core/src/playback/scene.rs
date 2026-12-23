@@ -253,6 +253,7 @@ impl Playback {
                 frame,
                 point_events,
                 step_fraction,
+                opponent_alpha: self.opponent_opacity_percent as f32 / 100.0,
             };
             if notes_written < notes.len() {
                 scene_note_into(&mut notes[notes_written], input);

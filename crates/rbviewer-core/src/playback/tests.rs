@@ -168,6 +168,44 @@ fn vertical_fall_reaches_the_fixed_target_line() {
 }
 
 #[test]
+fn preplay_mods_persist_into_restarts_and_scale_rival_notes() {
+    let chart = Chart::from_json(include_str!(
+        "../../../../viewer/tests/fixtures/synthetic.json"
+    ))
+    .unwrap();
+    let mut playback = Playback::new(chart, Options::default()).unwrap();
+    playback.set_opponent_opacity_percent(40);
+    playback.set_opponent_level(3).unwrap();
+    playback.set_infinite_just_reflec(true).unwrap();
+    playback.set_opponent_just_reflec(false);
+    assert_eq!(playback.opponent_opacity_percent(), 40);
+    assert_eq!(playback.opponent_level(), 3);
+    assert!(playback.infinite_just_reflec());
+    assert!(!playback.opponent_just_reflec());
+
+    let rival_start = playback
+        .runtime()
+        .notes()
+        .iter()
+        .find(|note| !note.is_local())
+        .map(|note| note.start_frames)
+        .expect("synthetic fixture includes rival-side notes");
+    playback.advance_to(time_at_frame(rival_start + 1)).unwrap();
+    let rival = playback
+        .scene()
+        .notes
+        .into_iter()
+        .find(|note| !note.local)
+        .expect("visible rival note is present");
+    assert_eq!(rival.opacity(), 0.4);
+
+    playback.restart().unwrap();
+    assert_eq!(playback.opponent_level(), 3);
+    assert!(playback.infinite_just_reflec());
+    assert!(!playback.opponent_just_reflec());
+}
+
+#[test]
 fn run_report_json_uses_the_same_playback_log_and_state() {
     let chart = Chart::from_json(include_str!(
         "../../../../viewer/tests/fixtures/synthetic.json"
@@ -252,6 +290,7 @@ fn top_and_ordinary_heads_face_their_arcade_directions() {
                     frame,
                     point_events: Some(&[]),
                     step_fraction: 0.0,
+                    opponent_alpha: 1.0,
                 });
                 let (vx, vy) = actor.velocity();
                 let expected = if note.top {
@@ -344,6 +383,7 @@ fn reflected_top_hold_grows_after_its_first_step_and_locks_its_tail() {
                 frame,
                 point_events: Some(&[]),
                 step_fraction: 0.0,
+                opponent_alpha: 1.0,
             });
             assert_eq!(
                 ((actual.x, actual.y), actual.tail_pos),
@@ -402,6 +442,7 @@ fn source_hold_flight_matches_the_run4_head_and_tail() {
                 frame,
                 point_events: Some(&[]),
                 step_fraction: 0.0,
+                opponent_alpha: 1.0,
             });
             assert_eq!(
                 (head.y, head.tail_pos),
@@ -447,6 +488,7 @@ fn pinned_reflected_hold_matches_the_arcade_actor_snapshot() {
                 frame,
                 point_events: Some(&[]),
                 step_fraction: 0.0,
+                opponent_alpha: 1.0,
             });
             assert_eq!(head.tail_pos, Some((87.0, 735.0)));
         }
@@ -461,6 +503,7 @@ fn pinned_reflected_hold_matches_the_arcade_actor_snapshot() {
         frame: 920,
         point_events: Some(&[]),
         step_fraction: 0.0,
+        opponent_alpha: 1.0,
     });
     assert_eq!((head.c0, head.x, head.y), (-55, 192.0, 1098.0));
     assert_eq!(head.body_window_steps, 73.0);

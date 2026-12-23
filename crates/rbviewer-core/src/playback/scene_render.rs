@@ -367,6 +367,7 @@ fn empty_scene_note() -> SceneNote {
         isset: 0,
         top: false,
         local: false,
+        display_alpha: 1.0,
         route_side: 0,
         red: false,
         x: 0.0,
@@ -405,6 +406,7 @@ pub(super) struct SceneNoteInput<'a> {
     pub(super) frame: i32,
     pub(super) point_events: Option<&'a [(bool, i32)]>,
     pub(super) step_fraction: f32,
+    pub(super) opponent_alpha: f32,
 }
 
 pub(super) fn scene_note(input: SceneNoteInput<'_>) -> SceneNote {
@@ -422,8 +424,10 @@ pub(super) fn scene_note_into(target: &mut SceneNote, input: SceneNoteInput<'_>)
         frame,
         point_events,
         step_fraction,
+        opponent_alpha,
     } = input;
     target.collection_points.clear();
+    target.display_alpha = if visual.local { 1.0 } else { opponent_alpha };
     target.switch_chain.clear();
     target.switch_marks.clear();
     target.switch_points.clear();

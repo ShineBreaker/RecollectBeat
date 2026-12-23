@@ -14,6 +14,24 @@ pub(super) enum Engine {
 }
 
 impl Engine {
+    pub(super) fn set_opponent_level(&mut self, level: u8) {
+        if let Engine::Game(sim) = self {
+            sim.set_opponent_level(level);
+        }
+    }
+
+    pub(super) fn set_infinite_just_reflec(&mut self, enabled: bool) {
+        if let Engine::Game(sim) = self {
+            sim.set_infinite_just_reflec(enabled);
+        }
+    }
+
+    pub(super) fn set_opponent_just_reflec(&mut self, enabled: bool) {
+        if let Engine::Game(sim) = self {
+            sim.set_opponent_just_reflec(enabled);
+        }
+    }
+
     /// Build the engine of one playback configuration. `judge_area` is the product extension
     /// that scales every touch judgement rectangle; Preview never judges and ignores it.
     pub(super) fn build(

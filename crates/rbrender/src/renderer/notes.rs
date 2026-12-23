@@ -357,7 +357,7 @@ fn draw_slide(
         _ => return false,
     };
     let (x, y) = note_position(note);
-    let alpha = note.entry_alpha();
+    let alpha = note.entry_alpha() * note.display_alpha;
     if clips.sprite(out, movie, (x, y), note.age, scale, 0.0, alpha) {
         return true;
     }

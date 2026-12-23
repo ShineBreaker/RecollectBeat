@@ -50,6 +50,10 @@ pub struct Playback {
     chart: Chart,
     info: ChartInfo,
     options: Options,
+    opponent_opacity_percent: u8,
+    infinite_just_reflec: bool,
+    opponent_just_reflec: bool,
+    opponent_level: u8,
     runtime: Runtime,
     visuals: Vec<NoteVisual>,
     engine: Engine,
@@ -113,11 +117,16 @@ impl Playback {
             .collect();
         let finish_beams = scene::finish_beam_positions(&runtime)?;
         let point_events = vec![None; runtime.len()];
+        let opponent_opacity_percent = if options.shows_opponent() { 100 } else { 0 };
 
         let mut playback = Playback {
             chart,
             info,
+            opponent_opacity_percent,
             options,
+            infinite_just_reflec: false,
+            opponent_just_reflec: true,
+            opponent_level: 10,
             runtime,
             visuals,
             engine,
@@ -155,6 +164,15 @@ impl Playback {
         let chart = self.chart.clone();
         let mut next = Playback::new(chart, options)?;
         next.set_difficulty(self.difficulty);
+        next.set_opponent_opacity_percent(self.opponent_opacity_percent);
+        next.opponent_level = self.opponent_level;
+        next.infinite_just_reflec = self.infinite_just_reflec;
+        next.opponent_just_reflec = self.opponent_just_reflec;
+        next.engine.set_opponent_level(next.opponent_level);
+        next.engine
+            .set_infinite_just_reflec(next.infinite_just_reflec);
+        next.engine
+            .set_opponent_just_reflec(next.opponent_just_reflec);
         if let Some(frames) = self.ready_frames {
             next.set_ready_frames(frames)?;
         }
@@ -198,6 +216,50 @@ impl Playback {
             .into_iter()
             .map(crate::scene::SceneJudgeOutline::from)
             .collect();
+    }
+
+    pub fn set_opponent_opacity_percent(&mut self, percent: u8) {
+        self.opponent_opacity_percent = percent.min(100);
+        self.options.show_opponent = self.opponent_opacity_percent > 0;
+    }
+
+    pub fn opponent_opacity_percent(&self) -> u8 {
+        self.opponent_opacity_percent
+    }
+
+    pub fn set_opponent_level(&mut self, level: u8) -> Result<(), String> {
+        self.opponent_level = level.clamp(1, 10);
+        self.engine.set_opponent_level(self.opponent_level);
+        if self.time_s == self.first_time() {
+            self.restart()?;
+        }
+        Ok(())
+    }
+
+    pub fn opponent_level(&self) -> u8 {
+        self.opponent_level
+    }
+
+    pub fn set_infinite_just_reflec(&mut self, enabled: bool) -> Result<(), String> {
+        self.infinite_just_reflec = enabled;
+        self.engine.set_infinite_just_reflec(enabled);
+        if self.time_s == self.first_time() {
+            self.restart()?;
+        }
+        Ok(())
+    }
+
+    pub fn infinite_just_reflec(&self) -> bool {
+        self.infinite_just_reflec
+    }
+
+    pub fn set_opponent_just_reflec(&mut self, enabled: bool) {
+        self.opponent_just_reflec = enabled;
+        self.engine.set_opponent_just_reflec(enabled);
+    }
+
+    pub fn opponent_just_reflec(&self) -> bool {
+        self.opponent_just_reflec
     }
 
     /// The READY component finishes before the chart clock leaves -150.
@@ -297,6 +359,11 @@ impl Playback {
             self.options.gauge_mode,
             self.options.judge_area(),
         );
+        self.engine.set_opponent_level(self.opponent_level);
+        self.engine
+            .set_infinite_just_reflec(self.infinite_just_reflec);
+        self.engine
+            .set_opponent_just_reflec(self.opponent_just_reflec);
         self.set_difficulty(self.difficulty);
         self.motion.clear();
         self.point_events.fill(None);
@@ -425,6 +492,7 @@ impl Playback {
             difficulty: &'a str,
             chart_analysis: rbchart::analysis::ChartFeatures,
             timing: Option<crate::TimingSummary>,
+            unranked: bool,
         }
         let chart_json = self.chart.to_json().map_err(|error| error.to_string())?;
         serde_json::to_string(&Summary {
@@ -441,6 +509,7 @@ impl Playback {
             difficulty: self.difficulty.key(),
             chart_analysis: rbchart::analysis::analyze_chart(&self.chart)?,
             timing: (index == 0 && self.options.mode == Mode::Game).then(|| self.timing.summary()),
+            unranked: self.options.mode == Mode::Auto || self.infinite_just_reflec,
         })
         .map(Some)
         .map_err(|error| format!("run report serialization: {error}"))

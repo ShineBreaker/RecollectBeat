@@ -67,6 +67,8 @@ pub struct SceneNote {
     /// True for the local player's half (`+0x148 == 0`). In dual play every object is local,
     /// so renderers that need the screen half must use `route_side` instead.
     pub local: bool,
+    #[serde(skip)]
+    pub display_alpha: f32,
     /// Screen half the object flies in: 0 upper, 1 lower. Matches `local` inverted in single
     /// play; in dual play it is the chart half (0 upper, 1 lower) because every object is
     /// local there.
@@ -181,9 +183,9 @@ impl SceneNote {
             // The cabinet subtracts 0.15f at each update. Its rounded alpha
             // also applies to the cap throughout all seven terminal steps.
             let steps = (1 - self.body_steps - self.c0).clamp(0, 7) as usize;
-            return self.entry_alpha() * TERMINAL_HOLD_ALPHA[steps];
+            return self.entry_alpha() * self.display_alpha * TERMINAL_HOLD_ALPHA[steps];
         }
-        self.entry_alpha()
+        self.entry_alpha() * self.display_alpha
     }
 
     /// The validated note kind used by core consumers. The serialized `kind` field stays a raw
@@ -550,6 +552,7 @@ mod tests {
             isset: 0,
             top: false,
             local: true,
+            display_alpha: 1.0,
             route_side: 1,
             red: true,
             x: 0.0,
@@ -578,6 +581,25 @@ mod tests {
             body_failed: false,
             body_angle: 0.0,
         }
+    }
+
+    #[test]
+    fn scene_note_opacity_applies_entry_hold_fade_and_opponent_alpha() {
+        let mut tap = note(Kind::Tap.code());
+        tap.local = false;
+        tap.display_alpha = 0.4;
+        assert_eq!(tap.opacity(), 0.4);
+        tap.waiting = true;
+        tap.age = 5;
+        tap.hold_beat_steps = 10.0;
+        assert_eq!(tap.opacity(), 0.2);
+
+        let mut hold = note(Kind::Long.code());
+        hold.local = false;
+        hold.display_alpha = 0.7;
+        hold.body_steps = 10;
+        hold.c0 = -1;
+        assert_eq!(hold.opacity(), 0.7 * TERMINAL_HOLD_ALPHA[0]);
     }
 
     #[test]
