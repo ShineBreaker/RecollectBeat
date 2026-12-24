@@ -63,6 +63,7 @@ fn route_model_covers_the_uncapped_run1a_capture() {
             gauge_mode: Default::default(),
             // The capture was recorded with the arcade rectangle.
             judge_area_percent: 100,
+            mods: Default::default(),
         },
     )
     .expect("playback");

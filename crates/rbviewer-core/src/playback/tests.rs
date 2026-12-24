@@ -694,3 +694,330 @@ fn reusing_scene_buffers_preserves_fresh_snapshot_values_across_seek_and_play() 
         previous = Some(actual);
     }
 }
+
+fn mod_note(start_ms: i32, fly_ms: i32, kind: u8, lolength: u16) -> rbchart::Note {
+    rbchart::Note {
+        starttime: start_ms,
+        flytime: fly_ms,
+        id: 0,
+        source: -1,
+        numreflectnotes: 0,
+        reflectnotes: Vec::new(),
+        numalsoreflectednotes: 0,
+        side: 0,
+        istop: 0,
+        kind,
+        lolength,
+        position: 0,
+        isset: 0,
+        magicnumber: 0,
+        param36: 0,
+        chainlastid: -1,
+        chainnextid: -1,
+        chainid: 0,
+        chaindeltatime: 0,
+    }
+}
+
+fn mod_chart(notes: Vec<rbchart::Note>) -> Chart {
+    Chart {
+        header: rbchart::HEADER_MAGIC,
+        format_type: rbchart::FORMAT_VERSION_CURRENT,
+        startbpm: 120.0,
+        length: 30_000,
+        numnotes: notes.len() as u32,
+        numbpmchanges: 0,
+        numgeneratednotes: 0,
+        numsopoints: 0,
+        notes,
+        bpmchanges: Vec::new(),
+        sopoints: Vec::new(),
+    }
+}
+
+fn mod_single_tap() -> Chart {
+    mod_chart(vec![mod_note(1000, 1000, 0, 0)])
+}
+
+fn press_mod_tap_at_c0(playback: &mut Playback, c0: i32) {
+    let arrival = playback.runtime().note(0).arrival();
+    let frame = arrival - c0 + 1;
+    playback.advance_to(time_at_frame(frame - 1)).unwrap();
+    let note = playback
+        .scene()
+        .notes
+        .into_iter()
+        .find(|note| note.index == 0)
+        .expect("tap visible before press");
+    let (x, y) = (note.x.round() as i32, note.y.round() as i32);
+    let mut tracker = PointerTracker::new();
+    tracker.push(PointerEvent {
+        pointer: 1,
+        action: PointerAction::Down,
+        x,
+        y,
+        time_s: time_at_frame(frame),
+    });
+    tracker.push(PointerEvent {
+        pointer: 1,
+        action: PointerAction::Up,
+        x,
+        y,
+        time_s: time_at_frame(frame + 2),
+    });
+    playback
+        .advance_to_with_input(time_at_frame(frame + 3), Some(&mut tracker))
+        .unwrap();
+}
+
+fn report_value(playback: &Playback) -> serde_json::Value {
+    serde_json::from_str(&playback.run_report_json(0).unwrap().unwrap()).unwrap()
+}
+
+#[test]
+fn sudden_death_fails_local_misses_and_clears_normal_clear() {
+    let mods = rbsim::Mods {
+        sudden_death: true,
+        ..Default::default()
+    };
+    let mut failed = Playback::new(
+        mod_single_tap(),
+        Options {
+            mods,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(failed.options().gauge_mode, rbsim::GaugeMode::Standard);
+    failed.run_to_end().unwrap();
+    let state = failed.game_state().unwrap();
+    assert_eq!(state.mod_failure, Some(rbsim::ModFailure::SuddenDeath));
+    assert!(!state.normal_clear);
+    assert_eq!(failed.mod_failure(), Some(rbsim::ModFailure::SuddenDeath));
+    assert!(failed.failed_age().is_some());
+    assert!(failed.scene().failed_age.is_some());
+    let report = report_value(&failed);
+    assert_eq!(report["unranked"], true);
+    assert_eq!(report["failureReason"], "sudden_death");
+    assert_eq!(
+        report["mods"]["enabled"],
+        serde_json::json!(["sudden_death"])
+    );
+
+    let mut clean = Playback::new(
+        mod_single_tap(),
+        Options {
+            mods,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    press_mod_tap_at_c0(&mut clean, 1);
+    clean.run_to_end().unwrap();
+    assert_eq!(clean.mod_failure(), None);
+    assert_eq!(clean.failed_age(), None);
+    assert!(clean.game_state().unwrap().normal_clear);
+}
+
+#[test]
+fn perfect_fails_on_non_maximum_grades_but_accepts_keeps_and_autoplay() {
+    let mods = rbsim::Mods {
+        perfect: true,
+        ..Default::default()
+    };
+    for c0 in [4, 8] {
+        let mut playback = Playback::new(
+            mod_single_tap(),
+            Options {
+                mods,
+                ..Options::default()
+            },
+        )
+        .unwrap();
+        press_mod_tap_at_c0(&mut playback, c0);
+        playback.run_to_end().unwrap();
+        assert_eq!(playback.mod_failure(), Some(rbsim::ModFailure::Perfect));
+        assert!(playback.failed_age().is_some());
+        let state = playback.game_state().unwrap();
+        assert_eq!(state.mod_failure, Some(rbsim::ModFailure::Perfect));
+        assert!(!state.normal_clear);
+        let report = report_value(&playback);
+        assert_eq!(report["failureReason"], "perfect");
+        assert_eq!(report["unranked"], true);
+    }
+
+    let mut miss = Playback::new(
+        mod_single_tap(),
+        Options {
+            mods,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    miss.run_to_end().unwrap();
+    assert_eq!(miss.mod_failure(), Some(rbsim::ModFailure::Perfect));
+    assert!(miss.failed_age().is_some());
+    assert!(!miss.game_state().unwrap().normal_clear);
+
+    let mut held = Playback::new(
+        mod_chart(vec![mod_note(1000, 1000, 1, 1000)]),
+        Options {
+            mods,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    let arrival = held.runtime().note(0).arrival();
+    let (tx, ty) = held.runtime().note(0).target_point().unwrap();
+    let mut tracker = PointerTracker::new();
+    tracker.push(PointerEvent {
+        pointer: 1,
+        action: PointerAction::Down,
+        x: tx,
+        y: ty,
+        time_s: time_at_frame(arrival),
+    });
+    let end = held.end_time();
+    held.advance_to_with_input(end, Some(&mut tracker)).unwrap();
+    let tick_keeps = held
+        .judgement_events()
+        .iter()
+        .filter(|event| event.kind == rbsim::EventKind::TickKeep)
+        .count();
+    let tail_keeps = held
+        .judgement_events()
+        .iter()
+        .filter(|event| event.kind == rbsim::EventKind::TailKeep)
+        .count();
+    assert_eq!(tick_keeps, 4);
+    assert_eq!(tail_keeps, 1);
+    assert_eq!(held.mod_failure(), None);
+    assert_eq!(held.failed_age(), None);
+    assert!(held
+        .judgement_events()
+        .iter()
+        .filter(|event| matches!(
+            event.kind,
+            rbsim::EventKind::TickKeep | rbsim::EventKind::TailKeep
+        ))
+        .all(|event| event.grade == rbsim::Grade::Keep));
+
+    let synthetic = Chart::from_json(include_str!(
+        "../../../../viewer/tests/fixtures/synthetic.json"
+    ))
+    .unwrap();
+    let mut autoplay = Playback::new(
+        synthetic,
+        Options {
+            mode: Mode::Auto,
+            mods,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    autoplay.run_to_end().unwrap();
+    assert_eq!(autoplay.mod_failure(), None);
+    assert_eq!(autoplay.failed_age(), None);
+    let state = autoplay.game_state().unwrap();
+    assert_eq!(state.mod_failure, None);
+    assert!(state.normal_clear);
+    let report = report_value(&autoplay);
+    assert!(report.get("failureReason").is_none());
+}
+
+#[test]
+fn autoplay_and_mods_normalize_into_options_and_reports() {
+    let auto = Options {
+        mode: Mode::Auto,
+        ..Options::default()
+    };
+    assert!(auto.normalized().mods.autoplay);
+    assert!(auto.validate().is_ok());
+
+    let game_autoplay = Options {
+        mods: rbsim::Mods {
+            autoplay: true,
+            ..Default::default()
+        },
+        ..Options::default()
+    };
+    assert_eq!(game_autoplay.normalized().mode, Mode::Auto);
+    assert!(game_autoplay.validate().is_ok());
+
+    let auto_relax = Options {
+        mode: Mode::Auto,
+        mods: rbsim::Mods {
+            relax: true,
+            ..Default::default()
+        },
+        ..Options::default()
+    };
+    assert!(auto_relax.normalized().mods.autoplay);
+    assert_eq!(
+        auto_relax.validate(),
+        Err("autoplay and relax conflict".to_owned())
+    );
+    let game_relax = Options {
+        mods: rbsim::Mods {
+            autoplay: true,
+            relax: true,
+            ..Default::default()
+        },
+        ..Options::default()
+    };
+    assert_eq!(
+        game_relax.validate(),
+        Err("autoplay and relax conflict".to_owned())
+    );
+    let preview = Options {
+        mode: Mode::Preview,
+        mods: rbsim::Mods {
+            autoplay: true,
+            ..Default::default()
+        },
+        ..Options::default()
+    };
+    assert_eq!(preview.normalized().mode, Mode::Preview);
+    assert!(preview.validate().is_ok());
+
+    let snapshot = Options {
+        mods: rbsim::Mods {
+            easy: true,
+            rate: Some(rbsim::RateConfig::half_time(0.75)),
+            ..Default::default()
+        },
+        ..Options::default()
+    }
+    .snapshot();
+    assert_eq!(
+        snapshot.mods.enabled,
+        vec!["easy".to_owned(), "half_time".to_owned()]
+    );
+    assert_eq!(
+        snapshot.mods.rate,
+        Some(rbsim::RateSnapshot {
+            kind: rbsim::RateKind::HalfTime,
+            rate: Some(0.75),
+            initial: Some(0.75),
+            final_rate: Some(0.75),
+            pitch: Some(rbsim::PitchMode::Preserve),
+        })
+    );
+
+    let mut playback = Playback::new(
+        mod_single_tap(),
+        Options {
+            mods: rbsim::Mods {
+                autoplay: true,
+                ..Default::default()
+            },
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(playback.mode(), Mode::Auto);
+    assert!(playback.options().mods.autoplay);
+    playback.run_to_end().unwrap();
+    assert_eq!(playback.mod_failure(), None);
+    assert_eq!(report_value(&playback)["unranked"], true);
+}

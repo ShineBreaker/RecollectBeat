@@ -40,6 +40,7 @@ impl Engine {
         mode: Mode,
         gauge_mode: rbsim::GaugeMode,
         judge_area: rbsim::JudgeArea,
+        mods: rbsim::Mods,
     ) -> Engine {
         let mut engine = match mode {
             Mode::Game => Engine::Game(Box::new(Sim::new(
@@ -53,6 +54,7 @@ impl Engine {
         if let Engine::Game(sim) = &mut engine {
             sim.set_gauge_mode(gauge_mode);
             sim.set_judge_area(judge_area);
+            sim.set_mods(mods);
         }
         engine
     }
@@ -72,6 +74,20 @@ impl Engine {
         match self {
             Engine::Game(sim) => sim.judge_outlines(),
             Engine::Preview(_) => Vec::new(),
+        }
+    }
+
+    pub(super) fn mod_failure(&self) -> Option<rbsim::ModFailure> {
+        match self {
+            Engine::Game(sim) => sim.mod_failure(),
+            Engine::Preview(_) => None,
+        }
+    }
+
+    pub(super) fn mod_failure_frame(&self) -> Option<i32> {
+        match self {
+            Engine::Game(sim) => sim.mod_failure_frame(),
+            Engine::Preview(_) => None,
         }
     }
 

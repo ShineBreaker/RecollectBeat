@@ -454,6 +454,7 @@ impl Session {
             hi_speed: if dual { 1.0 } else { hi_speed },
             gauge_mode,
             judge_area_percent,
+            mods: Default::default(),
         };
         let mut playback = Playback::new(loaded.chart, options)?;
         playback.set_opponent_opacity_percent(if dual { 100 } else { opponent_opacity_percent });

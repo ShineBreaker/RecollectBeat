@@ -39,6 +39,7 @@
 pub mod actor;
 pub mod geometry;
 pub mod judge;
+pub mod mods;
 pub mod report;
 pub mod rng;
 pub mod route;
@@ -101,6 +102,7 @@ pub use judge::{
     Windows, JUDGE_AREA_DEFAULT_PERCENT, JUDGE_AREA_MAX_PERCENT, JUDGE_AREA_MIN_PERCENT, WINDOWS_A,
     WINDOWS_B,
 };
+pub use mods::{ModFailure, Mods, ModsSnapshot, PitchMode, RateConfig, RateKind, RateSnapshot};
 pub use report::RunReport;
 pub use rng::{AreaMaker, Rng};
 pub use runtime::{BpmPoint, Runtime, RuntimeNote};

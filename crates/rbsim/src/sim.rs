@@ -71,6 +71,11 @@ pub struct Sim {
     gauge_mode: crate::GaugeMode,
     /// Scale of every touch judgement rectangle (`judge::JudgeArea`), a load-time play option.
     judge_area: JudgeArea,
+    mods: crate::Mods,
+    windows_a: crate::judge::Windows,
+    windows_b: crate::judge::Windows,
+    mod_failure: Option<crate::ModFailure>,
+    mod_failure_frame: Option<i32>,
     finalized: bool,
 }
 
@@ -133,6 +138,13 @@ impl Sim {
             players[1].reflec_limit = runtime.reflec_limits[side ^ 1];
         }
         let spawn_order = runtime.spawn_order();
+        let mut mods = crate::Mods::default();
+        let autoplay = mode == crate::SimulationMode::AutoPlay;
+        if autoplay {
+            mods.autoplay = true;
+        }
+        let windows_a = crate::mods::windows_a(mods);
+        let windows_b = crate::mods::windows_b(mods);
         Sim {
             runtime,
             actors: Vec::new(),
@@ -142,7 +154,7 @@ impl Sim {
             opponent,
             schedule: JudgementSchedule::default(),
             used_touches: Vec::new(),
-            autoplay: mode == crate::SimulationMode::AutoPlay,
+            autoplay,
             infinite_just_reflec: false,
             opponent_just_reflec: true,
             spawn_order,
@@ -153,6 +165,11 @@ impl Sim {
             tiers,
             gauge_mode: crate::GaugeMode::default(),
             judge_area: JudgeArea::default(),
+            mods,
+            windows_a,
+            windows_b,
+            mod_failure: None,
+            mod_failure_frame: None,
             finalized: false,
         }
     }
@@ -160,6 +177,25 @@ impl Sim {
     /// Whether this simulation runs the all-perfect AutoPlay mode.
     pub fn autoplay(&self) -> bool {
         self.autoplay
+    }
+
+    pub fn set_mods(&mut self, mods: crate::Mods) {
+        self.mods = mods;
+        self.windows_a = crate::mods::windows_a(mods);
+        self.windows_b = crate::mods::windows_b(mods);
+        self.autoplay = self.autoplay || mods.autoplay;
+    }
+
+    pub fn mods(&self) -> crate::Mods {
+        self.mods
+    }
+
+    pub fn mod_failure(&self) -> Option<crate::ModFailure> {
+        self.mod_failure
+    }
+
+    pub fn mod_failure_frame(&self) -> Option<i32> {
+        self.mod_failure_frame
     }
 
     pub fn set_opponent_level(&mut self, level: u8) {

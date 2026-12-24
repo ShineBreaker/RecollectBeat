@@ -86,6 +86,8 @@ pub struct Options {
     /// half width and half height together and leaves the timing windows alone
     /// (`rbsim::JudgeArea`).
     pub judge_area_percent: u16,
+    /// Active play mods. Normalisation syncs `Mode::Auto` and `mods.autoplay`.
+    pub mods: rbsim::Mods,
 }
 
 /// Stable serialized view of playback options shared by native and web callers.
@@ -100,6 +102,7 @@ pub struct OptionsSnapshot {
     pub hi_speed: f32,
     pub gauge: &'static str,
     pub judge_area_percent: u16,
+    pub mods: rbsim::ModsSnapshot,
 }
 
 impl Default for Options {
@@ -113,6 +116,7 @@ impl Default for Options {
             hi_speed: 1.0,
             gauge_mode: rbsim::GaugeMode::Standard,
             judge_area_percent: JUDGE_AREA_DEFAULT_PERCENT,
+            mods: rbsim::Mods::default(),
         }
     }
 }
@@ -131,6 +135,18 @@ impl Options {
         rbsim::JudgeArea::from_percent(self.judge_area_percent).unwrap_or_default()
     }
 
+    /// Sync Mode::Auto with `mods.autoplay`: Auto implies autoplay, and enabling autoplay in
+    /// Game mode switches to Auto. Preview stays the chart reader.
+    pub fn normalized(mut self) -> Self {
+        if self.mode == Mode::Auto {
+            self.mods.autoplay = true;
+        }
+        if self.mods.autoplay && self.mode == Mode::Game {
+            self.mode = Mode::Auto;
+        }
+        self
+    }
+
     pub fn snapshot(self) -> OptionsSnapshot {
         OptionsSnapshot {
             seed: self.seed,
@@ -142,6 +158,7 @@ impl Options {
             hi_speed: self.hi_speed,
             gauge: self.gauge_mode.as_str(),
             judge_area_percent: self.judge_area_percent,
+            mods: self.normalized().mods.to_snapshot(),
         }
     }
 
@@ -171,6 +188,8 @@ impl Options {
                 rbsim::JUDGE_AREA_MAX_PERCENT
             ));
         }
+        let norm = self.normalized();
+        norm.mods.validate()?;
         Ok(())
     }
 }
@@ -190,6 +209,7 @@ mod tests {
             hi_speed: 2.0,
             gauge_mode: rbsim::GaugeMode::Hard,
             judge_area_percent: 125,
+            mods: rbsim::Mods::default(),
         }
         .snapshot();
         assert_eq!(snapshot.seed_hex, "0x12ab34cd");
@@ -280,6 +300,8 @@ pub struct GameState {
     pub achievement: f32,
     pub opponent_achievement: f32,
     pub normal_clear: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mod_failure: Option<rbsim::ModFailure>,
     pub counters: [[u32; 5]; 2],
     pub events: usize,
     pub hash: u64,

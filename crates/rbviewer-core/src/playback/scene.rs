@@ -121,15 +121,19 @@ impl Playback {
     }
 
     pub fn failed_age(&self) -> Option<i32> {
-        if !self.options.gauge_mode.is_hard() {
-            return None;
-        }
-        let players = self.engine.players()?;
-        let failed = if self.options.player_side == 2 {
-            players.iter().filter_map(|side| side.failed_frame).min()?
+        let mod_fail = self.engine.mod_failure_frame();
+        let hard_fail = if self.options.gauge_mode.is_hard() {
+            self.engine.players().and_then(|players| {
+                if self.options.player_side == 2 {
+                    players.iter().filter_map(|side| side.failed_frame).min()
+                } else {
+                    players[0].failed_frame
+                }
+            })
         } else {
-            players[0].failed_frame?
+            None
         };
+        let failed = mod_fail.into_iter().chain(hard_fail).min()?;
         Some(self.frame() - failed)
     }
 

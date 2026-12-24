@@ -360,6 +360,7 @@ fn replay_preloads_its_trace_and_ignores_live_touches() {
         opponent_opacity_percent: 100,
         fall_mode: "arcade".to_owned(),
         judge_area_percent: 100,
+        mods: Default::default(),
         opponent_level: 10,
         opponent_just_reflec: true,
         complete: true,

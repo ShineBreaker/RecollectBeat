@@ -45,6 +45,7 @@ impl Session {
                 opponent_opacity_percent: self.playback.opponent_opacity_percent(),
                 fall_mode: options.fall_mode.as_str().to_owned(),
                 judge_area_percent: options.judge_area_percent,
+                mods: options.mods.to_snapshot(),
                 opponent_level: self.opponent_level,
                 opponent_just_reflec: self.playback.opponent_just_reflec(),
                 complete: self.input_trace_complete,

@@ -7,7 +7,7 @@ use crate::actor::Actor;
 use crate::judge::{
     bucket_for, grade_for_hit, judge_outlines, judge_zones, point_in_rect_with_area,
     point_in_switch_release, Grade, JudgeArea, JudgeOutline, JudgeZone, LONG_HEAD_MISS_C0,
-    SWITCH_POINT_WINDOW, WINDOWS_A, WINDOWS_B,
+    SWITCH_POINT_WINDOW,
 };
 use crate::runtime::{hold_tick_c0, hold_tick_count, tail_keep_c0, tail_miss_c0, RuntimeNote};
 
@@ -16,6 +16,7 @@ enum BodyPolicy<'a> {
         touches: &'a [Touch],
         line_y: i32,
         used: &'a mut [bool],
+        relax: bool,
     },
     Auto,
     Opponent {
@@ -90,6 +91,22 @@ impl Sim {
             self.players[player].life = life_before;
             self.players[life_player].life.apply(grade);
         }
+        if note.is_local() {
+            let failure = if self.mods.sudden_death && grade == Grade::Miss {
+                Some(crate::ModFailure::SuddenDeath)
+            } else if self.mods.perfect && !is_max_grade(kind, grade) {
+                Some(crate::ModFailure::Perfect)
+            } else {
+                None
+            };
+            if let Some(failure) = failure {
+                if self.mod_failure.is_none() {
+                    self.mod_failure = Some(failure);
+                    self.mod_failure_frame = Some(self.frame);
+                }
+                self.players[player].failed_frame.get_or_insert(self.frame);
+            }
+        }
         1
     }
 
@@ -130,6 +147,8 @@ impl Sim {
         let is_long = note.is_long();
         let line_y = note.geo.judge_line(note.route_side);
         let area = self.judge_area;
+        let relax = self.mods.relax;
+        let windows_a = self.windows_a;
         let mut events = 0;
 
         if !is_local {
@@ -204,12 +223,36 @@ impl Sim {
                 self.spawn_reflections(note_index, frame, None)?;
                 return Ok(events);
             }
+            if relax {
+                if self.actors[actor_index].c0 == 1 {
+                    if let Some(touch_index) = first_relax_contact(note, touches, used, area) {
+                        used[touch_index] = true;
+                        let c0 = self.actors[actor_index].c0;
+                        events += self.record(
+                            note_index,
+                            Some(actor_index),
+                            EventKind::Hit,
+                            Grade::Just,
+                            c0,
+                        );
+                        let actor = &mut self.actors[actor_index];
+                        actor.head_done = true;
+                        actor.alive = false;
+                        self.spawn_reflections(
+                            note_index,
+                            frame,
+                            just_contact(Grade::Just, &touches[touch_index]),
+                        )?;
+                    }
+                }
+                return Ok(events);
+            }
             if let Some(touch_index) =
                 first_press(&self.actors[actor_index], note, touches, used, line_y, area)
             {
                 used[touch_index] = true;
                 let actor = &self.actors[actor_index];
-                let grade = grade_for_hit(WINDOWS_A, actor.c0);
+                let grade = grade_for_hit(windows_a, actor.c0);
                 let c0 = actor.c0;
                 events += self.record(note_index, Some(actor_index), EventKind::Hit, grade, c0);
                 let actor = &mut self.actors[actor_index];
@@ -241,12 +284,38 @@ impl Sim {
                 actor.long.head_missed = true;
                 actor.long.switch_off_frame = Some(frame);
                 self.spawn_reflections(note_index, frame, None)?;
+            } else if relax {
+                if c0 == 1 {
+                    if let Some(touch_index) = first_relax_contact(note, touches, used, area) {
+                        used[touch_index] = true;
+                        let is_switch_long = note.is_switch_long();
+                        events += self.record(
+                            note_index,
+                            Some(actor_index),
+                            EventKind::Hit,
+                            Grade::Just,
+                            c0,
+                        );
+                        let actor = &mut self.actors[actor_index];
+                        actor.head_done = true;
+                        actor.long.head = Some(Grade::Just.index() as u8);
+                        actor.long.switch_light_frame = Some(self.frame);
+                        if !is_switch_long {
+                            actor.long.contact_frame = Some(self.frame);
+                        }
+                        self.spawn_reflections(
+                            note_index,
+                            frame,
+                            just_contact(Grade::Just, &touches[touch_index]),
+                        )?;
+                    }
+                }
             } else if let Some(touch_index) =
                 first_press(&self.actors[actor_index], note, touches, used, line_y, area)
             {
                 used[touch_index] = true;
                 let actor = &self.actors[actor_index];
-                let grade = grade_for_hit(WINDOWS_A, actor.c0);
+                let grade = grade_for_hit(windows_a, actor.c0);
                 let c0 = actor.c0;
                 events += self.record(note_index, Some(actor_index), EventKind::Hit, grade, c0);
                 let actor = &mut self.actors[actor_index];
@@ -271,6 +340,7 @@ impl Sim {
                     touches,
                     line_y,
                     used,
+                    relax,
                 },
             ))
     }
@@ -282,11 +352,13 @@ impl Sim {
         let is_local = matches!(policy, BodyPolicy::Local { .. });
         let autoplay = matches!(policy, BodyPolicy::Auto);
         let area = self.judge_area;
-        let (held, new_press, mut switch_press) = match policy {
+        let windows_b = self.windows_b;
+        let (held, new_press, press_index, relax) = match policy {
             BodyPolicy::Local {
                 touches,
                 line_y,
                 used,
+                relax,
             } => {
                 let actor = &self.actors[actor_index];
                 let switch_release =
@@ -311,22 +383,16 @@ impl Sim {
                         )
                     })
                 };
-                // : switch actions share the per-step press claims with note heads.
-                // An ordinary hold also starts its contact effect on its own head press.
                 let claims = if note.is_switch_long() {
                     &used[..]
                 } else {
                     &[]
                 };
                 let press = first_press(actor, note, touches, claims, *line_y, area);
-                (
-                    contact,
-                    press.is_some(),
-                    press.map(|index| &mut used[index]),
-                )
+                (contact, *relax || press.is_some(), press, *relax)
             }
-            BodyPolicy::Auto => (true, true, None),
-            BodyPolicy::Opponent { holds } => (*holds, *holds, None),
+            BodyPolicy::Auto => (true, true, None, false),
+            BodyPolicy::Opponent { holds } => (*holds, *holds, None, false),
         };
         let mut events = 0;
         let c0 = self.actors[actor_index].c0;
@@ -361,7 +427,7 @@ impl Sim {
                 if c0 > next {
                     break;
                 }
-                if is_local && !held && !self.actors[actor_index].long.head_missed {
+                if is_local && !relax && !held && !self.actors[actor_index].long.head_missed {
                     // Head hit but the note is not held: the tick event is discarded (no MISS,
                     // no score). Ledger and the special-objects report.
                     self.actors[actor_index].long.ticks_done += 1;
@@ -420,33 +486,77 @@ impl Sim {
         if self.actors[actor_index].long.seg_start_frame == 0 {
             self.actors[actor_index].long.seg_start_frame = arrival;
         }
+        if is_local && relax {
+            let state = &mut self.actors[actor_index].long;
+            if held {
+                state.contact_gap = 0;
+                if state.switch_lit_since().is_some() {
+                    state.switch_off_frame = None;
+                }
+            } else if state.switch_lit_since().is_some() {
+                state.switch_off_frame = Some(frame);
+            }
+        }
         while self.actors[actor_index].long.body_ticks_done < n_points {
             let index = self.actors[actor_index].long.body_ticks_done;
             let due_frame = arrival + self.runtime.note(note_index).switch_points[index as usize];
             let offset = frame - due_frame;
             let (kind, grade, timing) = if is_local {
-                let Some((kind, grade, timing)) = switch_input(
-                    &mut self.actors[actor_index].long,
-                    frame,
-                    offset,
-                    (
-                        if held {
-                            crate::ContactState::Held
-                        } else {
-                            crate::ContactState::Released
-                        },
-                        switch_press.take(),
-                    ),
-                    if index + 1 == n_points {
-                        crate::SwitchPointOrder::Last
+                if relax {
+                    if offset > SWITCH_POINT_WINDOW.max + 2 {
+                        (EventKind::PointMiss, Grade::Miss, SWITCH_POINT_WINDOW.max)
+                    } else if offset == 0 {
+                        let claimed = match &mut *policy {
+                            BodyPolicy::Local { touches, used, .. } => first_relax_contact(
+                                self.runtime.note(note_index),
+                                touches,
+                                used,
+                                area,
+                            )
+                            .map(|index| {
+                                used[index] = true;
+                            }),
+                            _ => None,
+                        };
+                        if claimed.is_none() {
+                            break;
+                        }
+                        (EventKind::PointKeep, Grade::Just, 0)
                     } else {
-                        crate::SwitchPointOrder::Intermediate
-                    },
-                    body_frames + c0,
-                ) else {
-                    break;
-                };
-                (kind, grade, timing)
+                        break;
+                    }
+                } else {
+                    let outcome = match &mut *policy {
+                        BodyPolicy::Local { used, .. } => {
+                            let mut fresh_press = press_index.map(|index| &mut used[index]);
+                            switch_input(
+                                &mut self.actors[actor_index].long,
+                                frame,
+                                offset,
+                                (
+                                    if held {
+                                        crate::ContactState::Held
+                                    } else {
+                                        crate::ContactState::Released
+                                    },
+                                    fresh_press.take(),
+                                ),
+                                if index + 1 == n_points {
+                                    crate::SwitchPointOrder::Last
+                                } else {
+                                    crate::SwitchPointOrder::Intermediate
+                                },
+                                body_frames + c0,
+                                windows_b,
+                            )
+                        }
+                        _ => None,
+                    };
+                    let Some((kind, grade, timing)) = outcome else {
+                        break;
+                    };
+                    (kind, grade, timing)
+                }
             } else if frame >= due_frame {
                 if autoplay {
                     (EventKind::PointKeep, Grade::Just, 0)
@@ -596,6 +706,7 @@ fn switch_input(
     (contact, fresh_press): (crate::ContactState, Option<&mut bool>),
     order: crate::SwitchPointOrder,
     remaining: i32,
+    windows_b: crate::judge::Windows,
 ) -> Option<(EventKind, Grade, i32)> {
     let pressing = state.body_ticks_done % 2 != 0;
     let lit = state.switch_lit_since().is_some();
@@ -615,7 +726,7 @@ fn switch_input(
         }
         return Some((
             EventKind::PointKeep,
-            grade_for_hit(WINDOWS_B, offset),
+            grade_for_hit(windows_b, offset),
             offset,
         ));
     }
@@ -677,6 +788,55 @@ fn first_press(
         .map(|(_, i)| i)
 }
 
+fn arrival_judge_rect(note: &RuntimeNote, area: JudgeArea) -> Option<crate::judge::Rect> {
+    let (tx, ty) = note.target_point().ok()?;
+    let line_y = note.geo.judge_line(note.route_side);
+    crate::judge::judge_rect(
+        note.kind,
+        note.object_position(),
+        note.t190,
+        note.isset,
+        tx,
+        ty,
+        line_y,
+        area,
+    )
+}
+
+fn first_relax_contact(
+    note: &RuntimeNote,
+    touches: &[Touch],
+    used: &[bool],
+    area: JudgeArea,
+) -> Option<usize> {
+    let rect = arrival_judge_rect(note, area)?;
+    let (tx, ty) = note.target_point().ok()?;
+    touches
+        .iter()
+        .enumerate()
+        .filter_map(|(i, t)| {
+            if used.get(i).copied().unwrap_or(false) || !rect.contains(t.x, t.y) {
+                return None;
+            }
+            let dx = i64::from(t.x) - i64::from(tx);
+            let dy = i64::from(t.y) - i64::from(ty);
+            Some((dx * dx + dy * dy, i))
+        })
+        .min()
+        .map(|(_, i)| i)
+}
+
+fn is_max_grade(kind: EventKind, grade: Grade) -> bool {
+    match kind {
+        EventKind::Hit | EventKind::PointKeep => grade == Grade::Just,
+        EventKind::TickKeep | EventKind::TailKeep => grade == Grade::Keep,
+        EventKind::HeadMiss
+        | EventKind::TickMiss
+        | EventKind::TailMiss
+        | EventKind::PointMiss
+        | EventKind::AutoMiss => false,
+    }
+}
 #[cfg(test)]
 #[path = "judgement/tests.rs"]
 mod tests;

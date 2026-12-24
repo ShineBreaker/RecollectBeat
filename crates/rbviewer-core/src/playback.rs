@@ -80,6 +80,7 @@ impl Playback {
     /// cannot skip the checks.
     pub fn new(chart: Chart, options: Options) -> Result<Playback, String> {
         options.validate()?;
+        let options = options.normalized();
         let runtime =
             Runtime::build_with_speed(&chart, options.seed, options.player_side, options.hi_speed)?;
         let first_frame = runtime
@@ -104,6 +105,7 @@ impl Playback {
             options.mode,
             options.gauge_mode,
             options.judge_area(),
+            options.mods,
         );
         let judge_zones = engine
             .judge_zones()
@@ -358,6 +360,7 @@ impl Playback {
             self.options.mode,
             self.options.gauge_mode,
             self.options.judge_area(),
+            self.options.mods,
         );
         self.engine.set_opponent_level(self.opponent_level);
         self.engine
@@ -446,7 +449,9 @@ impl Playback {
             // Non-zero gauge rules clear while the HARD life is still positive (both
             // players in dual play); the CLEAR gauge uses the difficulty-adjusted 7000
             // threshold (/).
-            normal_clear: if self.options.gauge_mode.is_hard() {
+            normal_clear: if sim.mod_failure().is_some() {
+                false
+            } else if self.options.gauge_mode.is_hard() {
                 if self.options.player_side == 2 {
                     players.iter().all(|side| side.life.current > 0)
                 } else {
@@ -455,11 +460,16 @@ impl Playback {
             } else {
                 players[0].clear_basis_points(self.difficulty) >= 7000
             },
+            mod_failure: sim.mod_failure(),
             counters: [players[0].counters, players[1].counters],
             events: self.engine.judgement_events().len(),
             hash: self.engine.judgement_hash().unwrap_or_default(),
             timing: self.timing_summary(),
         })
+    }
+
+    pub fn mod_failure(&self) -> Option<rbsim::ModFailure> {
+        self.engine.mod_failure()
     }
 
     /// Serialize the deterministic report for one simulation player. Preview has no judgement
@@ -493,6 +503,10 @@ impl Playback {
             chart_analysis: rbchart::analysis::ChartFeatures,
             timing: Option<crate::TimingSummary>,
             unranked: bool,
+            #[serde(skip_serializing_if = "rbsim::ModsSnapshot::is_empty")]
+            mods: rbsim::ModsSnapshot,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            failure_reason: Option<&'static str>,
         }
         let chart_json = self.chart.to_json().map_err(|error| error.to_string())?;
         serde_json::to_string(&Summary {
@@ -509,7 +523,11 @@ impl Playback {
             difficulty: self.difficulty.key(),
             chart_analysis: rbchart::analysis::analyze_chart(&self.chart)?,
             timing: (index == 0 && self.options.mode == Mode::Game).then(|| self.timing.summary()),
-            unranked: self.options.mode == Mode::Auto || self.infinite_just_reflec,
+            unranked: self.options.mode == Mode::Auto
+                || self.options.mods.unranked()
+                || self.infinite_just_reflec,
+            mods: self.options.mods.to_snapshot(),
+            failure_reason: sim.mod_failure().map(rbsim::ModFailure::as_str),
         })
         .map(Some)
         .map_err(|error| format!("run report serialization: {error}"))

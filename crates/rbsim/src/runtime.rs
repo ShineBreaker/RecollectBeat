@@ -166,6 +166,11 @@ impl Runtime {
         judge_line_glow_from_predicted(predicted)
     }
 
+    /// Continuous beat position at `frame` on the field BPM timeline.
+    pub fn beat_position_at(&self, frame: i32) -> f32 {
+        self.tempo_at(frame).beat_at(frame)
+    }
+
     /// Base object count of one chart side, which selects the gauge increment tier
     /// (ledger : the tier is chosen by the base object count of the side).
     pub fn base_object_count(&self, player_side: u8) -> usize {

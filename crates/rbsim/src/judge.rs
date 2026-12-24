@@ -52,7 +52,7 @@ impl Grade {
 }
 
 /// A pair of inclusive `c0` bounds.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Window {
     pub min: i32,
     pub max: i32,
@@ -65,7 +65,7 @@ impl Window {
 }
 
 /// The A window (normal objects, long heads, switch-long heads).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Windows {
     pub just: Window,
     pub great: Window,

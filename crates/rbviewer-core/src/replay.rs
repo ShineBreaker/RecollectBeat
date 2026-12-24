@@ -88,6 +88,8 @@ pub struct InputTrace {
     #[serde(default)]
     pub fall_mode: String,
     pub judge_area_percent: u16,
+    #[serde(default)]
+    pub mods: rbsim::ModsSnapshot,
     pub opponent_level: u8,
     pub opponent_just_reflec: bool,
     pub complete: bool,
@@ -214,6 +216,7 @@ pub fn verify_replay_json(
         return Err("saved report difficulty does not match the chart".to_owned());
     }
 
+    let mods = rbsim::Mods::from_snapshot(&trace.mods)?;
     let options = Options {
         seed: trace.seed,
         player_side: trace.player_side,
@@ -223,6 +226,7 @@ pub fn verify_replay_json(
         hi_speed: trace.hi_speed,
         gauge_mode: gauge_from_name(&trace.gauge_mode)?,
         judge_area_percent: trace.judge_area_percent,
+        mods,
     };
     options.validate()?;
     let mut playback = Playback::from_json(chart_json, options)?;
@@ -354,12 +358,23 @@ mod tests {
             opponent_opacity_percent: 100,
             fall_mode: options.fall_mode.as_str().to_owned(),
             judge_area_percent: options.judge_area_percent,
+            mods: Default::default(),
             opponent_level: 7,
             opponent_just_reflec: true,
             complete: true,
             events: vec![TraceEvent::from_pointer(down), TraceEvent::from_pointer(up)],
         };
         let trace_json = serde_json::to_string(&trace).unwrap();
+        let mut legacy: Value = serde_json::from_str(&trace_json).unwrap();
+        legacy.as_object_mut().unwrap().remove("mods");
+        let legacy_trace: InputTrace = serde_json::from_value(legacy.clone()).unwrap();
+        assert!(legacy_trace.mods.enabled.is_empty());
+        assert!(legacy_trace.mods.rate.is_none());
+        let verdict: Value = serde_json::from_str(
+            &verify_replay_json(chart_json, "h", &legacy.to_string(), &report_json).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(verdict["status"], "verified");
         let verdict: Value = serde_json::from_str(
             &verify_replay_json(chart_json, "h", &trace_json, &report_json).unwrap(),
         )
@@ -404,5 +419,61 @@ mod tests {
             .as_array()
             .unwrap()
             .contains(&Value::String("score".to_owned())));
+    }
+
+    #[test]
+    fn recorded_replay_verifies_active_mods_and_rejects_missing_mods() {
+        let chart_json = include_str!("../../../viewer/tests/fixtures/synthetic.json");
+        let chart = rbchart::Chart::from_json(chart_json).unwrap();
+        let options = Options {
+            mods: rbsim::Mods {
+                easy: true,
+                sudden_death: true,
+                ..Default::default()
+            },
+            ..Options::default()
+        };
+        let mut playback = Playback::new(chart, options).unwrap();
+        playback.set_difficulty(rbchart::Difficulty::Hard);
+        playback.run_to_end().unwrap();
+        let report_json = playback.run_report_json(0).unwrap().unwrap();
+        let report: Value = serde_json::from_str(&report_json).unwrap();
+        assert_eq!(report["failureReason"], "sudden_death");
+        assert_eq!(
+            report["mods"]["enabled"],
+            serde_json::json!(["easy", "sudden_death"])
+        );
+        let trace = InputTrace {
+            schema_version: TRACE_SCHEMA_VERSION,
+            chart_hash: report["chartHash"].as_str().unwrap().to_owned(),
+            difficulty: "h".to_owned(),
+            player_side: options.player_side,
+            seed: options.seed,
+            hi_speed: options.hi_speed,
+            gauge_mode: options.gauge_mode.as_str().to_owned(),
+            show_opponent: options.show_opponent,
+            opponent_opacity_percent: 0,
+            fall_mode: options.fall_mode.as_str().to_owned(),
+            judge_area_percent: options.judge_area_percent,
+            mods: options.mods.to_snapshot(),
+            opponent_level: 10,
+            opponent_just_reflec: true,
+            complete: true,
+            events: Vec::new(),
+        };
+        let trace_json = serde_json::to_string(&trace).unwrap();
+        let verdict: Value = serde_json::from_str(
+            &verify_replay_json(chart_json, "h", &trace_json, &report_json).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(verdict["status"], "verified");
+
+        let mut without_mods: Value = serde_json::from_str(&trace_json).unwrap();
+        without_mods.as_object_mut().unwrap().remove("mods");
+        let verdict: Value = serde_json::from_str(
+            &verify_replay_json(chart_json, "h", &without_mods.to_string(), &report_json).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(verdict["status"], "mismatch");
     }
 }
