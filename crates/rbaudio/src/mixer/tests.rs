@@ -2,7 +2,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use super::{convert_pcm, Mixer, SfxQueue, SfxVoice, MAX_CONVERTED_SFX};
-use crate::Pcm;
+use crate::{Pcm, PitchMode, TempoMap};
 
 fn pcm(rate: u32, channels: u16, samples: Vec<f32>) -> Arc<Pcm> {
     Arc::new(Pcm {
@@ -10,6 +10,53 @@ fn pcm(rate: u32, channels: u16, samples: Vec<f32>) -> Arc<Pcm> {
         channels,
         samples,
     })
+}
+
+fn sine_samples(rate: u32, seconds: f64, frequency: f64, channels: u16) -> Vec<f32> {
+    let channel_count = usize::from(channels);
+    let frames = (seconds * f64::from(rate)).round() as usize;
+    let mut samples = Vec::with_capacity(frames * channel_count);
+    for frame in 0..frames {
+        let sample =
+            (std::f64::consts::TAU * frequency * frame as f64 / f64::from(rate)).sin() as f32;
+        for _ in 0..channel_count {
+            samples.push(sample);
+        }
+    }
+    samples
+}
+
+fn zero_crossing_frequency(samples: &[f32], channels: usize, channel: usize, rate: u32) -> f64 {
+    let frames = samples.len() / channels;
+    let start = (frames / 10).max(1);
+    let end = frames - frames / 10;
+    let mut crossing_count = 0usize;
+    let mut first = None;
+    let mut last = None;
+    for frame in start..end {
+        let previous = samples[(frame - 1) * channels + channel];
+        let current = samples[frame * channels + channel];
+        if previous <= 0.0 && current > 0.0 {
+            if first.is_none() {
+                first = Some(frame);
+            }
+            last = Some(frame);
+            crossing_count += 1;
+        }
+    }
+    match (first, last) {
+        (Some(first), Some(last)) if crossing_count >= 2 && last > first => {
+            (crossing_count - 1) as f64 * f64::from(rate) / (last - first) as f64
+        }
+        _ => 0.0,
+    }
+}
+
+fn audible_frames(samples: &[f32], channels: usize, threshold: f32) -> usize {
+    samples
+        .chunks_exact(channels)
+        .rposition(|frame| frame.iter().any(|sample| sample.abs() > threshold))
+        .map_or(0, |index| index + 1)
 }
 
 #[test]
@@ -479,4 +526,246 @@ fn pause_during_render_keeps_the_rendered_position() {
     mixer.commit_render(in_flight, 4);
     assert!(!mixer.is_playing());
     assert_eq!(mixer.position_frames(), 4);
+}
+#[test]
+fn muted_silences_song_while_sfx_still_renders() {
+    let mixer = Mixer::new(1000, 1);
+    mixer.set_song(pcm(1000, 1, vec![0.5; 100]), 0.0);
+    mixer.play();
+    mixer.set_song_muted(true);
+    assert_eq!(mixer.song_gain(), 0.0);
+    mixer.trigger_gain(pcm(1000, 1, vec![0.5; 5]), 1.0);
+    mixer.schedule_gain_at(pcm(1000, 1, vec![0.5; 2]), 1.0, 7);
+
+    let mut out = vec![0.0f32; 10];
+    mixer.render(&mut out);
+    assert!(out[..5]
+        .iter()
+        .all(|sample| (*sample - 0.5f32.tanh()).abs() < 1e-6));
+    assert!(out[5..7].iter().all(|sample| *sample == 0.0));
+    assert!(out[7..9]
+        .iter()
+        .all(|sample| (*sample - 0.5f32.tanh()).abs() < 1e-6));
+    assert!(out[9..].iter().all(|sample| *sample == 0.0));
+    assert_eq!(mixer.position_frames(), 10);
+
+    mixer.set_song_muted(false);
+    assert_eq!(mixer.song_gain(), 1.0);
+}
+
+#[test]
+fn song_gain_scales_only_the_song_and_clamps_invalid_gains() {
+    let mixer = Mixer::new(1000, 1);
+    mixer.set_song(pcm(1000, 1, vec![0.8; 20]), 0.0);
+    mixer.set_song_gain(0.5);
+    assert_eq!(mixer.song_gain(), 0.5);
+    mixer.play();
+    mixer.trigger_gain(pcm(1000, 1, vec![0.4; 4]), 1.0);
+
+    let mut out = vec![0.0f32; 8];
+    mixer.render(&mut out);
+    let with_sfx = (0.8f32 * 0.5 + 0.4).tanh();
+    let song_only = (0.8f32 * 0.5).tanh();
+    assert!(out[..4]
+        .iter()
+        .all(|sample| (*sample - with_sfx).abs() < 1e-6));
+    assert!(out[4..]
+        .iter()
+        .all(|sample| (*sample - song_only).abs() < 1e-6));
+
+    for invalid in [-2.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        mixer.set_song_gain(invalid);
+        assert_eq!(mixer.song_gain(), 0.0, "invalid={invalid}");
+    }
+    mixer.set_song_gain(2.5);
+    assert_eq!(mixer.song_gain(), 2.5);
+}
+
+fn assert_preserve_tempo(ratio: f64) {
+    let rate = 48_000u32;
+    let input = sine_samples(rate, 2.0, 440.0, 2);
+    let in_frames = input.len() / 2;
+    let tempo = TempoMap::constant(ratio);
+    let expected_frames = (in_frames as f64 / ratio).round() as usize;
+    let mixer = Mixer::new(rate, 2);
+    mixer.set_song_with_tempo(pcm(rate, 2, input), 0.0, tempo, PitchMode::Preserve);
+    mixer.play();
+
+    let total_frames = expected_frames + 2048;
+    let mut out = vec![0.0f32; total_frames * 2];
+    mixer.render(&mut out);
+    assert!(out.iter().all(|sample| sample.is_finite()));
+    let audible = audible_frames(&out, 2, 1e-5);
+    assert!(
+        (audible as f64 - expected_frames as f64).abs() <= 4.0,
+        "ratio={ratio} audible={audible} expected={expected_frames}"
+    );
+    let frequency = zero_crossing_frequency(&out[..audible * 2], 2, 0, rate);
+    assert!(
+        (frequency - 440.0).abs() / 440.0 < 0.03,
+        "ratio={ratio} frequency={frequency}"
+    );
+}
+
+#[test]
+fn half_time_preserve_stretches_duration_and_keeps_pitch() {
+    assert_preserve_tempo(0.75);
+}
+
+#[test]
+fn double_time_preserve_shortens_duration_and_keeps_pitch() {
+    assert_preserve_tempo(1.5);
+}
+
+#[test]
+fn nightcore_follow_rate_shortens_duration_and_shifts_pitch() {
+    let rate = 48_000u32;
+    let input = sine_samples(rate, 2.0, 440.0, 2);
+    let in_frames = input.len() / 2;
+    let tempo = TempoMap::constant(1.5);
+    let expected_frames = (in_frames as f64 / 1.5).round() as usize;
+    let mixer = Mixer::new(rate, 2);
+    mixer.set_song_with_tempo(pcm(rate, 2, input), 0.0, tempo, PitchMode::FollowRate);
+    mixer.play();
+
+    let total_frames = expected_frames + 2048;
+    let mut out = vec![0.0f32; total_frames * 2];
+    mixer.render(&mut out);
+    assert!(out.iter().all(|sample| sample.is_finite()));
+    let audible = audible_frames(&out, 2, 1e-5);
+    assert!(
+        (audible as f64 - expected_frames as f64).abs() <= 2.0,
+        "audible={audible} expected={expected_frames}"
+    );
+    let frequency = zero_crossing_frequency(&out[..audible * 2], 2, 0, rate);
+    assert!(
+        (frequency - 660.0).abs() / 660.0 < 0.03,
+        "frequency={frequency}"
+    );
+}
+
+fn assert_follow_rate_duration(tempo: TempoMap) {
+    let rate = 48_000u32;
+    let frames = 96_000usize;
+    let expected = tempo.real_at_chart(frames as f64 / f64::from(rate)) * f64::from(rate);
+    let mixer = Mixer::new(rate, 1);
+    mixer.set_song_with_tempo(
+        pcm(rate, 1, vec![0.25; frames]),
+        0.0,
+        tempo,
+        PitchMode::FollowRate,
+    );
+    mixer.play();
+
+    let total_frames = expected.ceil() as usize + 2048;
+    let mut out = vec![0.0f32; total_frames];
+    mixer.render(&mut out);
+    assert!(out.iter().all(|sample| sample.is_finite()));
+    let audible = out
+        .iter()
+        .rposition(|sample| *sample != 0.0)
+        .map_or(0, |index| index + 1);
+    assert!(
+        (audible as f64 - expected).abs() <= 2.0,
+        "tempo={tempo:?} audible={audible} expected={expected}"
+    );
+}
+
+#[test]
+fn wind_up_follow_rate_follows_tempo_map_duration() {
+    assert_follow_rate_duration(TempoMap::linear_ramp(1.0, 1.5, 1.0));
+}
+
+#[test]
+fn wind_down_follow_rate_follows_tempo_map_duration() {
+    assert_follow_rate_duration(TempoMap::linear_ramp(1.0, 0.75, 1.0));
+}
+
+#[test]
+fn pause_resume_mid_song_under_rate_mod_preserves_exact_position() {
+    let rate = 1000u32;
+    let samples = sine_samples(rate, 4.0, 10.0, 1);
+    let tempo = TempoMap::constant(1.5);
+    let mixer = Mixer::new(rate, 1);
+    mixer.set_song_with_tempo(
+        pcm(rate, 1, samples.clone()),
+        0.0,
+        tempo,
+        PitchMode::FollowRate,
+    );
+    let reference = Mixer::new(rate, 1);
+    reference.set_song_with_tempo(pcm(rate, 1, samples), 0.0, tempo, PitchMode::FollowRate);
+    mixer.play();
+    reference.play();
+
+    let mut continuous = vec![0.0f32; 300];
+    reference.render(&mut continuous);
+
+    let mut before = vec![0.0f32; 100];
+    mixer.render(&mut before);
+    assert!(before.iter().all(|sample| sample.is_finite()));
+    assert!(before
+        .iter()
+        .zip(&continuous[..100])
+        .all(|(actual, expected)| (actual - expected).abs() < 1e-6));
+    assert_eq!(mixer.position_frames(), 100);
+
+    mixer.pause();
+    let position = mixer.position_frames();
+    let mut paused = vec![1.0f32; 64];
+    mixer.render(&mut paused);
+    assert!(paused.iter().all(|sample| *sample == 0.0));
+    assert_eq!(mixer.position_frames(), position);
+
+    mixer.play();
+    let mut resumed = vec![0.0f32; 200];
+    mixer.render(&mut resumed);
+    assert_eq!(mixer.position_frames(), 300);
+    assert!(resumed.iter().all(|sample| sample.is_finite()));
+    for (index, (actual, expected)) in resumed.iter().zip(&continuous[100..]).enumerate() {
+        assert!(
+            (actual - expected).abs() < 1e-6,
+            "index={index} actual={actual} expected={expected}"
+        );
+    }
+    let boundary_step = (resumed[0] - before[99]).abs();
+    assert!(boundary_step < 0.2, "boundary_step={boundary_step}");
+}
+
+#[test]
+fn set_song_with_tempo_scales_lead_for_both_pitch_modes() {
+    let rate = 1000u32;
+    let source_frames = 2000usize;
+    let lead_s = 0.5;
+    for ratio in [0.75, 1.5] {
+        let tempo = TempoMap::constant(ratio);
+        let expected_lead = (lead_s / ratio * f64::from(rate)).round() as usize;
+        for pitch in [PitchMode::Preserve, PitchMode::FollowRate] {
+            let mixer = Mixer::new(rate, 1);
+            mixer.set_song_with_tempo(
+                pcm(rate, 1, vec![0.25; source_frames]),
+                lead_s,
+                tempo,
+                pitch,
+            );
+            mixer.play();
+
+            let mut out = vec![0.0f32; expected_lead + source_frames + 1024];
+            mixer.render(&mut out);
+            assert!(out.iter().all(|sample| sample.is_finite()));
+            let onset = out
+                .iter()
+                .position(|sample| *sample != 0.0)
+                .expect("song audio starts");
+            assert!(
+                (onset as f64 - expected_lead as f64).abs() <= 1.0,
+                "ratio={ratio} pitch={pitch:?} onset={onset} expected_lead={expected_lead}"
+            );
+            assert!(
+                (out[onset] - 0.25f32.tanh()).abs() < 1e-3,
+                "ratio={ratio} pitch={pitch:?} first_sample={}",
+                out[onset]
+            );
+        }
+    }
 }

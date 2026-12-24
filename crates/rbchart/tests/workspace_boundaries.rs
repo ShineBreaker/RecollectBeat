@@ -21,8 +21,8 @@ const ALLOWED_WORKSPACE_DEPS: &[(&str, &[&str])] = &[
     ("rbviewer-web", &["rbrender", "rbviewer-core"]),
     // Time: pure clock arithmetic, no workspace dependencies.
     ("rbtime", &[]),
-    // Audio: decoding, mixing and device output; independent of the play core.
-    ("rbaudio", &[]),
+    // Audio: decoding, mixing, device output and tempo stretching over the shared clock model.
+    ("rbaudio", &["rbtime"]),
     // Platform shells sit on the presentation layer and never become dependencies of it.
     (
         "rbandroid",

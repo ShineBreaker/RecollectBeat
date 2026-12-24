@@ -21,6 +21,8 @@
 //! downmix behaviour is **unknown**, so this is not claimed to match the original engine.
 //! Output samples are soft-clipped with `tanh`, keeping the callback output in `[-1, 1]`.
 
+pub mod tempo;
+
 mod decode;
 mod mixer;
 mod output;
@@ -30,6 +32,7 @@ use std::fmt;
 pub use decode::decode_file;
 pub use mixer::Mixer;
 pub use output::{Output, StreamAnchor};
+pub use rbtime::TempoMap;
 
 /// Decoded, interleaved audio. `channels` is the number of interleaved samples per frame.
 #[derive(Debug, Clone, PartialEq)]
@@ -37,6 +40,15 @@ pub struct Pcm {
     pub rate: u32,
     pub channels: u16,
     pub samples: Vec<f32>,
+}
+
+/// How playback-rate changes affect the rendered song audio.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PitchMode {
+    /// Time-stretch the song so its pitch stays constant while tempo follows the map.
+    Preserve,
+    /// Resample the song at the effective rate, shifting pitch with playback speed.
+    FollowRate,
 }
 
 /// Errors produced while decoding or opening the output device.

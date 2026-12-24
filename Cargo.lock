@@ -1078,6 +1078,7 @@ version = "0.1.0"
 dependencies = [
  "cpal",
  "log",
+ "rbtime",
  "symphonia",
 ]
 
@@ -1112,6 +1113,7 @@ version = "0.1.0"
 dependencies = [
  "rbchart",
  "serde",
+ "serde_json",
 ]
 
 [[package]]

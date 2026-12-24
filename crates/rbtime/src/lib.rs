@@ -11,6 +11,10 @@
 //! unit-tested with synthetic anchors. The only platform code is [`SystemMonotonic`], which
 //! reads `CLOCK_MONOTONIC` — the same time base as AAudio timestamps and NDK input events.
 
+pub mod tempo;
+
+pub use tempo::TempoMap;
+
 use std::time::Duration;
 
 /// Nanosecond precision monotonic instant, in the system `CLOCK_MONOTONIC` time base.
@@ -76,8 +80,10 @@ impl Default for Smoothing {
 pub struct ClockModel {
     sample_rate: u32,
     lead_s: f64,
+    /// Playback-speed mapping applied on top of the real audio clock.
+    tempo: TempoMap,
     smoothing: Smoothing,
-    /// `chart_time(monotonic) = (monotonic_s + offset_s) - lead_s`.
+    /// Audio-time offset established by anchors: `audio_s = monotonic_s + offset_s`.
     offset_s: Option<f64>,
     /// User calibration: positive delays the chart relative to the audio clock (the player
     /// experiences notes arriving later); applied last in `chart_time`. This is a manual
@@ -96,6 +102,7 @@ impl ClockModel {
         ClockModel {
             sample_rate: sample_rate.max(1),
             lead_s,
+            tempo: TempoMap::identity(),
             smoothing: Smoothing::default(),
             offset_s: None,
             user_offset_s: 0.0,
@@ -107,6 +114,19 @@ impl ClockModel {
     pub fn with_smoothing(mut self, smoothing: Smoothing) -> ClockModel {
         self.smoothing = smoothing;
         self
+    }
+
+    pub fn with_tempo(mut self, tempo: TempoMap) -> ClockModel {
+        self.tempo = tempo;
+        self
+    }
+
+    pub fn set_tempo(&mut self, tempo: TempoMap) {
+        self.tempo = tempo;
+    }
+
+    pub fn tempo(&self) -> TempoMap {
+        self.tempo
     }
 
     pub fn lead_s(&self) -> f64 {
@@ -171,7 +191,24 @@ impl ClockModel {
             (monotonic_ns.saturating_sub(last.monotonic_ns)) as f64 * 1e-9
         });
         let audio_s = mono_s + offset + since * (self.rate / f64::from(self.sample_rate) - 1.0);
-        Some(audio_s - self.lead_s - self.user_offset_s)
+        if self.tempo.is_identity() {
+            Some(audio_s - self.lead_s - self.user_offset_s)
+        } else {
+            Some(
+                self.tempo
+                    .chart_at_real_from(-self.lead_s, audio_s - self.user_offset_s),
+            )
+        }
+    }
+
+    /// Stream time (including lead-in) at which `chart_s` is reached, relative to the
+    /// stream origin.
+    pub fn stream_time_for_chart(&self, chart_s: f64) -> f64 {
+        if self.tempo.is_identity() {
+            chart_s + self.lead_s + self.user_offset_s
+        } else {
+            self.tempo.real_time_from(-self.lead_s, chart_s) + self.user_offset_s
+        }
     }
 
     /// User calibration offset in seconds; see the field docs for the sign convention.
@@ -339,5 +376,124 @@ mod tests {
         let t = model.chart_time(clock.now_ns()).expect("chart time");
         // 3 s of audio, minus 2 s lead-in, minus 30 ms user delay.
         assert!((t - 0.97).abs() < 1e-6, "t={t}");
+    }
+    #[test]
+    fn clock_model_tempo_accessors_default_to_identity() {
+        let mut model = ClockModel::new(SR, 0.5);
+        assert_eq!(model.tempo(), TempoMap::identity());
+
+        let ramp = TempoMap::linear_ramp(1.0, 1.5, 2.0);
+        model.set_tempo(ramp);
+        assert_eq!(model.tempo(), ramp);
+
+        let model = model.with_tempo(TempoMap::constant(1.5));
+        assert_eq!(model.tempo(), TempoMap::constant(1.5));
+    }
+
+    #[test]
+    fn clock_model_half_time_maps_stream_time_through_the_tempo_map() {
+        let mut model = ClockModel::new(SR, 1.0).with_tempo(TempoMap::constant(0.75));
+        model.anchor(anchor(0.0, 0));
+
+        let at_start = model.chart_time(0).expect("chart time");
+        assert!((at_start - -1.0).abs() < 1e-9, "at_start={at_start}");
+
+        let zero_stream_s = model.stream_time_for_chart(0.0);
+        assert!((zero_stream_s - 1.0 / 0.75).abs() < 1e-12);
+        let mapped_zero = model
+            .chart_time((zero_stream_s * 1e9) as u128)
+            .expect("chart time");
+        assert!(mapped_zero.abs() < 1e-6, "mapped_zero={mapped_zero}");
+
+        let half_stream_s = model.stream_time_for_chart(0.5);
+        assert!((half_stream_s - 1.5 / 0.75).abs() < 1e-12);
+        let mapped_half = model
+            .chart_time((half_stream_s * 1e9) as u128)
+            .expect("chart time");
+        assert!(
+            (mapped_half - 0.5).abs() < 1e-6,
+            "mapped_half={mapped_half}"
+        );
+
+        // One real second after chart zero advances half-time by 0.75 chart seconds.
+        let progressed = model
+            .chart_time(((zero_stream_s + 1.0) * 1e9) as u128)
+            .expect("chart time");
+        assert!((progressed - 0.75).abs() < 1e-6, "progressed={progressed}");
+    }
+
+    #[test]
+    fn clock_model_double_time_with_user_offset_roundtrips_stream_time() {
+        let tempo = TempoMap::constant(1.5);
+        let lead_s = 2.0;
+        let user_offset_s = 0.04;
+        let mut model = ClockModel::new(SR, lead_s).with_tempo(tempo);
+        model.set_user_offset_s(user_offset_s);
+        model.anchor(anchor(0.0, 0));
+
+        for &chart_s in &[-2.0, -0.5, 0.0, 0.25, 1.0, 4.0] {
+            let stream_s = model.stream_time_for_chart(chart_s);
+            let expected = tempo.real_time_from(-lead_s, chart_s) + user_offset_s;
+            assert!((stream_s - expected).abs() < 1e-12);
+            let mapped = model
+                .chart_time((stream_s * 1e9) as u128)
+                .expect("chart time");
+            assert!(
+                (mapped - chart_s).abs() < 1e-6,
+                "chart_s={chart_s} mapped={mapped}"
+            );
+        }
+    }
+
+    #[test]
+    fn clock_model_wind_up_and_wind_down_roundtrip_stream_time() {
+        let lead_s = 1.5;
+        let user_offset_s = 0.02;
+        for tempo in [
+            TempoMap::linear_ramp(1.0, 1.5, 1.0),
+            TempoMap::linear_ramp(1.0, 0.75, 1.5),
+        ] {
+            let mut model = ClockModel::new(SR, lead_s).with_tempo(tempo);
+            model.set_user_offset_s(user_offset_s);
+            model.anchor(anchor(0.0, 0));
+
+            for &chart_s in &[-lead_s, -0.5, 0.0, 0.5, 1.0, 2.0, 4.0] {
+                let stream_s = model.stream_time_for_chart(chart_s);
+                let expected = tempo.real_time_from(-lead_s, chart_s) + user_offset_s;
+                assert!(stream_s >= 0.0);
+                assert!((stream_s - expected).abs() < 1e-12);
+                let mapped = model
+                    .chart_time((stream_s * 1e9) as u128)
+                    .expect("chart time");
+                assert!(
+                    (mapped - chart_s).abs() < 1e-6,
+                    "tempo={tempo:?} chart_s={chart_s} mapped={mapped}"
+                );
+            }
+
+            let mut last = f64::NEG_INFINITY;
+            for step in 0..80 {
+                let monotonic_ns = ((step as f64 * 0.05) * 1e9) as u128;
+                let chart_s = model.chart_time(monotonic_ns).expect("chart time");
+                assert!(chart_s > last, "tempo={tempo:?} step={step}");
+                last = chart_s;
+            }
+        }
+    }
+
+    #[test]
+    fn clock_model_identity_keeps_stream_time_for_chart_unchanged() {
+        let mut model = ClockModel::new(SR, 2.0);
+        model.anchor(anchor(0.0, 0));
+        model.set_user_offset_s(0.03);
+
+        for &chart_s in &[-2.0, -0.5, 0.0, 1.0, 5.0] {
+            let stream_s = model.stream_time_for_chart(chart_s);
+            assert!((stream_s - (chart_s + 2.0 + 0.03)).abs() < 1e-12);
+            let mapped = model
+                .chart_time((stream_s * 1e9) as u128)
+                .expect("chart time");
+            assert!((mapped - chart_s).abs() < 1e-6);
+        }
     }
 }

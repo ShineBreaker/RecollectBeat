@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 cpal = "=0.18.2"
 log = "0.4"
+rbtime = { path = "../rbtime" }
 symphonia = { version = "=0.5.4", default-features = false, features = [
     "ogg",
     "vorbis",

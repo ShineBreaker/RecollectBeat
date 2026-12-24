@@ -1,8 +1,9 @@
 use std::collections::{BinaryHeap, HashMap, VecDeque};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use crate::Pcm;
+use crate::tempo::stretch_interleaved;
+use crate::{Pcm, PitchMode, TempoMap};
 
 const MAX_SFX_VOICES: usize = 64;
 const MAX_CONVERTED_SFX: usize = 32;
@@ -85,6 +86,8 @@ pub(crate) struct RenderReport {
 pub struct Mixer {
     pub(crate) rate: u32,
     pub(crate) channels: u16,
+    /// Independent song gain applied only to the song sample in the callback.
+    song_gain: AtomicU32,
     /// Playing flag, generation and position packed into one atomic so the audio callback
     /// snapshots and commits a block without taking a mutex.
     transport: AtomicU64,
@@ -98,6 +101,13 @@ struct Song {
     frames: usize,
     channels: u16,
     lead_frames: u64,
+    playback: SongPlayback,
+}
+
+#[derive(Clone, Copy)]
+enum SongPlayback {
+    Direct,
+    FollowRate { tempo: TempoMap, lead_s: f64 },
 }
 
 enum SongSamples {
@@ -106,26 +116,69 @@ enum SongSamples {
 }
 
 impl Song {
-    fn new(pcm: Arc<Pcm>, rate: u32, channels: u16, lead_s: f64) -> Option<Self> {
+    fn new_with_tempo(
+        pcm: Arc<Pcm>,
+        rate: u32,
+        channels: u16,
+        lead_s: f64,
+        tempo: TempoMap,
+        pitch: PitchMode,
+    ) -> Option<Self> {
         if pcm.rate == 0 || pcm.channels == 0 {
             return None;
         }
 
+        let out_channels = usize::from(channels);
         let (samples, frames) = if pcm.rate == rate && pcm.channels == channels {
-            let frames = pcm.samples.len() / usize::from(channels);
+            let frames = pcm.samples.len() / out_channels;
             (SongSamples::Shared(pcm), frames)
         } else {
             let converted = convert_pcm(&pcm, rate, channels);
-            let frames = converted.len() / usize::from(channels);
+            let frames = converted.len() / out_channels;
             (SongSamples::Converted(converted), frames)
         };
 
-        Some(Self {
-            samples,
-            frames,
-            channels,
-            lead_frames: seconds_to_frames(lead_s, rate),
-        })
+        if tempo.is_identity() {
+            return Some(Self {
+                samples,
+                frames,
+                channels,
+                lead_frames: seconds_to_frames(lead_s, rate),
+                playback: SongPlayback::Direct,
+            });
+        }
+
+        let lead_s = if lead_s.is_finite() && lead_s > 0.0 {
+            lead_s
+        } else {
+            0.0
+        };
+        let lead_real_s = tempo.real_time_from(-lead_s, 0.0);
+
+        match pitch {
+            PitchMode::Preserve => {
+                let source = match &samples {
+                    SongSamples::Shared(pcm) => &pcm.samples[..frames * out_channels],
+                    SongSamples::Converted(samples) => &samples[..],
+                };
+                let stretched = stretch_interleaved(source, out_channels, rate, tempo);
+                let stretched_frames = stretched.len() / out_channels;
+                Some(Self {
+                    samples: SongSamples::Converted(stretched),
+                    frames: stretched_frames,
+                    channels,
+                    lead_frames: seconds_to_frames(lead_real_s, rate),
+                    playback: SongPlayback::Direct,
+                })
+            }
+            PitchMode::FollowRate => Some(Self {
+                samples,
+                frames,
+                channels,
+                lead_frames: seconds_to_frames(lead_real_s, rate),
+                playback: SongPlayback::FollowRate { tempo, lead_s },
+            }),
+        }
     }
 
     fn sample(&self, frame: usize, channel: usize) -> f32 {
@@ -135,6 +188,40 @@ impl Song {
             SongSamples::Shared(pcm) => pcm.samples[index],
             SongSamples::Converted(samples) => samples[index],
         }
+    }
+}
+
+fn hermite_sample(song: &Song, src_pos: f64, channel: usize) -> f32 {
+    if song.frames == 0 || !src_pos.is_finite() || src_pos < 0.0 {
+        return 0.0;
+    }
+    if src_pos >= song.frames as f64 {
+        return 0.0;
+    }
+    if song.frames == 1 {
+        return song.sample(0, channel);
+    }
+    if src_pos >= (song.frames - 1) as f64 {
+        return song.sample(song.frames - 1, channel);
+    }
+
+    let index = src_pos.floor() as usize;
+    let t = src_pos - index as f64;
+    let before = index.saturating_sub(1);
+    let next = (index + 1).min(song.frames - 1);
+    let after = (index + 2).min(song.frames - 1);
+    let p0 = f64::from(song.sample(before, channel));
+    let p1 = f64::from(song.sample(index, channel));
+    let p2 = f64::from(song.sample(next, channel));
+    let p3 = f64::from(song.sample(after, channel));
+    let a = -0.5 * p0 + 1.5 * p1 - 1.5 * p2 + 0.5 * p3;
+    let b = p0 - 2.5 * p1 + 2.0 * p2 - 0.5 * p3;
+    let c = -0.5 * p0 + 0.5 * p2;
+    let value = ((a * t + b) * t + c) * t + p1;
+    if value.is_finite() {
+        value as f32
+    } else {
+        0.0
     }
 }
 
@@ -229,6 +316,7 @@ impl Mixer {
         Self {
             rate,
             channels,
+            song_gain: AtomicU32::new(1.0_f32.to_bits()),
             transport: AtomicU64::new(0),
             song: Mutex::new(None),
             sfx: Mutex::new(SfxQueue::new()),
@@ -253,13 +341,31 @@ impl Mixer {
         }
     }
 
-    /// Install a song that starts after `lead_s` seconds of silence.
+    /// Install a song that starts after `lead_s` seconds of silence at 1.0x tempo.
     ///
     /// The song is converted to the mixer's rate and channel count now, not in the audio callback.
     /// Installing a song stops playback, resets the position to zero and drops pending effects.
     /// Negative, NaN or infinite lead values are treated as zero.
     pub fn set_song(&self, pcm: Arc<Pcm>, lead_s: f64) {
-        let song = Song::new(pcm, self.rate, self.channels, lead_s).map(Arc::new);
+        self.set_song_with_tempo(pcm, lead_s, TempoMap::identity(), PitchMode::Preserve);
+    }
+
+    /// Install a song with a tempo map and a pitch policy.
+    ///
+    /// Prepares format conversion and pitch-preserving stretching on the calling thread.
+    /// `PitchMode::Preserve` stretches the song to the real-time length implied by `tempo` and
+    /// plays it 1:1; `PitchMode::FollowRate` resamples the original samples in the callback,
+    /// shifting pitch with the playback rate. Negative, NaN or infinite lead values are
+    /// treated as zero.
+    pub fn set_song_with_tempo(
+        &self,
+        pcm: Arc<Pcm>,
+        lead_s: f64,
+        tempo: TempoMap,
+        pitch: PitchMode,
+    ) {
+        let song =
+            Song::new_with_tempo(pcm, self.rate, self.channels, lead_s, tempo, pitch).map(Arc::new);
         self.reset_transport();
         if let Ok(mut slot) = self.song.lock() {
             *slot = song;
@@ -484,6 +590,21 @@ impl Mixer {
         self.channels
     }
 
+    /// Set the independent song gain. Negative, NaN or infinite gains become zero.
+    pub fn set_song_gain(&self, gain: f32) {
+        let gain = if gain.is_finite() { gain.max(0.0) } else { 0.0 };
+        self.song_gain.store(gain.to_bits(), Ordering::Relaxed);
+    }
+
+    /// Silence or restore the song without affecting sound effects.
+    pub fn set_song_muted(&self, muted: bool) {
+        self.set_song_gain(if muted { 0.0 } else { 1.0 });
+    }
+
+    pub fn song_gain(&self) -> f32 {
+        f32::from_bits(self.song_gain.load(Ordering::Relaxed))
+    }
+
     pub fn is_playing(&self) -> bool {
         transport_playing(self.transport.load(Ordering::Acquire))
     }
@@ -521,22 +642,41 @@ impl Mixer {
             .lock()
             .ok()
             .and_then(|slot| slot.as_ref().cloned());
+        let song_gain = f32::from_bits(self.song_gain.load(Ordering::Relaxed));
         let end_frame = start_frame.saturating_add(frames as u64);
         for frame in 0..frames {
             let position = start_frame.saturating_add(frame as u64);
             let output_start = frame * channels;
-            for channel in 0..channels {
-                out[output_start + channel] = song.as_ref().map_or(0.0, |song| {
-                    if position < song.lead_frames {
-                        return 0.0;
+            match song.as_deref() {
+                None => out[output_start..output_start + channels].fill(0.0),
+                Some(song) => match song.playback {
+                    SongPlayback::Direct => {
+                        let song_frame = if position < song.lead_frames {
+                            None
+                        } else {
+                            let song_frame = position - song.lead_frames;
+                            (song_frame < song.frames as u64).then_some(song_frame as usize)
+                        };
+                        for channel in 0..channels {
+                            let sample =
+                                song_frame.map_or(0.0, |frame| song.sample(frame, channel));
+                            out[output_start + channel] = sample * song_gain;
+                        }
                     }
-                    let song_frame = position - song.lead_frames;
-                    if song_frame < song.frames as u64 {
-                        song.sample(song_frame as usize, channel)
-                    } else {
-                        0.0
+                    SongPlayback::FollowRate { tempo, lead_s } => {
+                        let real_s = position as f64 / f64::from(self.rate);
+                        let chart_s = tempo.chart_at_real_from(-lead_s, real_s);
+                        let src_pos = chart_s * f64::from(self.rate);
+                        if chart_s < 0.0 || src_pos >= song.frames as f64 {
+                            out[output_start..output_start + channels].fill(0.0);
+                        } else {
+                            for channel in 0..channels {
+                                out[output_start + channel] =
+                                    hermite_sample(song, src_pos, channel) * song_gain;
+                            }
+                        }
                     }
-                });
+                },
             }
         }
 
