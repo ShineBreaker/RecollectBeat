@@ -3,7 +3,7 @@ import { parseViewerUrl, songUrl } from '../www/url.mjs';
 
 function parse() {
   const route = parseViewerUrl(
-    'https://example.test/viewer?mode=preview&side=1&seed=0x12&opponent=0&settings=1&speed=1.5&hispeed=2.5&q=foo%20bar&version=6&diffFilter=t4&sort=new&chart=a%2Fb.json&t=1.25&playing=1',
+    'https://example.test/viewer?mode=preview&side=1&seed=0x12&opponent=0&settings=1&speed=1.5&hispeed=2.5&mods=easy%2Chalf_time&modrate=0.75&q=foo%20bar&version=6&diffFilter=t4&sort=new&chart=a%2Fb.json&t=1.25&playing=1',
   );
   assert.deepEqual(route, {
     mode: 'preview',
@@ -14,6 +14,8 @@ function parse() {
     speed: '1.5',
     hiSpeed: 2.5,
     gauge: null,
+    mods: 'easy,half_time',
+    modrate: '0.75',
     filters: { query: 'foo bar', version: '6', diff: 't4', sort: 'new' },
     filtersChanged: true,
     chart: 'a/b.json',
@@ -30,6 +32,8 @@ function preserveInvalidAndMissingValues() {
   assert.equal(route.hiSpeed, null);
   assert.equal(route.gauge, null);
   assert.equal(parseViewerUrl('https://example.test/viewer?gauge=hard').gauge, 'hard');
+  assert.equal(route.mods, null);
+  assert.equal(route.modrate, null);
   assert.equal(parseViewerUrl('https://example.test/viewer?gauge=bogus').gauge, null);
   assert.equal(route.time, 0);
   assert.equal(route.side, null);

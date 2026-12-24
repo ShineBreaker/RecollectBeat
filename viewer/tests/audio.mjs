@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { AudioEngine } from '../www/audio.mjs';
+import { TempoMap } from '../www/mods.mjs';
 import {
   EVENT_KIND,
   PACKED_EVENTS_HEADER,
@@ -85,6 +86,50 @@ class FakeContext {
   resume() {
     this.state = 'running';
     return Promise.resolve();
+  }
+}
+
+class FakeBuffer {
+  constructor(channels, sampleRate) {
+    this.channels = channels;
+    this.numberOfChannels = channels.length;
+    this.sampleRate = sampleRate;
+  }
+
+  get length() {
+    return this.channels[0]?.length ?? 0;
+  }
+
+  get duration() {
+    return this.length / this.sampleRate;
+  }
+
+  getChannelData(channel) {
+    return this.channels[channel];
+  }
+
+  copyToChannel(data, channel) {
+    this.channels[channel].set(data);
+  }
+}
+
+class TempoFakeContext extends FakeContext {
+  decodeAudioData(data) {
+    const sampleRate = 8000;
+    const frames = Math.max(1, Math.round((data.duration ?? 2) * sampleRate));
+    const left = new Float32Array(frames);
+    const right = new Float32Array(frames);
+    for (let frame = 0; frame < frames; frame += 1) {
+      const sample = Math.sin((Math.PI * 2 * 440 * frame) / sampleRate);
+      left[frame] = sample;
+      right[frame] = sample;
+    }
+    return Promise.resolve(new FakeBuffer([left, right], sampleRate));
+  }
+
+  createBuffer(channelCount, length, sampleRate) {
+    const channels = Array.from({ length: channelCount }, () => new Float32Array(length));
+    return new FakeBuffer(channels, sampleRate);
   }
 }
 
@@ -645,6 +690,119 @@ async function shortAndLongAudioEventSequences() {
   assert.equal(longSource.onended, null);
 }
 
+async function muteAndTempo() {
+  const engine = new AudioEngine(resources(), () => FakeContext);
+  assert.equal(engine.songGain, null);
+  await engine.loadFile(file('song.ogg', 3), {
+    time: 0,
+    speed: 1,
+    playing: false,
+    onDecodeError() {},
+  });
+  assert.ok(engine.songGain, 'ensureContext creates a dedicated song gain');
+  assert.deepEqual(engine.songGain.connections, [engine.masterGain]);
+  assert.equal(engine.songGain.gain.value, 1);
+  assert.equal(engine.startAt(0, 1), true);
+  const songSource = engine.context.sources.at(-1);
+  assert.equal(songSource.connections[0], engine.songGain, 'song plays through songGain only');
+  engine.setSongMuted(true);
+  assert.equal(engine.songGain.gain.value, 0);
+  await engine.loadSfxSet('arcade', {
+    just: 'just.ogg',
+    great: 'great.ogg',
+    rival: 'rival.ogg',
+  });
+  engine.playEvent([0, 0, 0, 'hit', 0], true);
+  const sfxSource = engine.context.sources.at(-1);
+  assert.equal(sfxSource.connections[0].gain.value, 0.75);
+  assert.deepEqual(
+    sfxSource.connections[0].connections,
+    [engine.masterGain],
+    'hit sounds bypass the song gain and stay audible while muted',
+  );
+  engine.setSongMuted(false);
+  assert.equal(engine.songGain.gain.value, 1);
+  engine.setSongMuted(true);
+  engine.clear();
+  await engine.loadFile(file('next.ogg', 2), {
+    time: 0,
+    speed: 1,
+    playing: false,
+    onDecodeError() {},
+  });
+  assert.equal(engine.songGain.gain.value, 0, 'mute persists across clear and reload');
+  assert.equal(engine.startAt(0, 1), true);
+  assert.equal(engine.context.sources.at(-1).connections[0], engine.songGain);
+
+  const tempoEngine = new AudioEngine(resources(), () => TempoFakeContext);
+  await tempoEngine.loadFile(file('tempo.ogg', 2), {
+    time: 0,
+    speed: 1,
+    playing: false,
+    onDecodeError() {},
+  });
+  assert.equal(tempoEngine.setTempo(TempoMap.constant(0.75), true), true);
+  assert.equal(tempoEngine.startAt(1, 1), true);
+  let source = tempoEngine.context.sources.at(-1);
+  assert.notEqual(source.buffer, tempoEngine.buffer, 'pitch preservation stretches the buffer');
+  assert.equal(source.buffer.sampleRate, tempoEngine.buffer.sampleRate);
+  assert.equal(source.playbackRate.value, 1);
+  assert.ok(Math.abs(source.startCalls[0][1] - 1 / 0.75) < 1e-9);
+  tempoEngine.context.currentTime = 10 + 4 / 3;
+  assert.ok(Math.abs(tempoEngine.clockTime(0, 1) - 2) < 1e-9);
+  assert.equal(tempoEngine.syncPlaybackRate(2, 1), true);
+  assert.equal(source.playbackRate.value, 1);
+  const cached = tempoEngine.stretchedBuffer;
+  assert.equal(tempoEngine.setTempo(TempoMap.constant(0.75), true), false);
+  assert.equal(tempoEngine.activeSongBuffer().buffer, cached);
+  assert.equal(tempoEngine.setTempo(TempoMap.constant(1.25), true), true);
+  assert.equal(tempoEngine.stretchedBuffer, null, 'key change invalidates the stretched cache');
+
+  assert.equal(tempoEngine.setTempo(TempoMap.constant(1.5), false), true);
+  tempoEngine.context.currentTime = 10;
+  assert.equal(tempoEngine.startAt(1, 1), true);
+  source = tempoEngine.context.sources.at(-1);
+  assert.equal(source.buffer, tempoEngine.buffer, 'follow-rate keeps the original buffer');
+  assert.equal(source.playbackRate.value, 1.5);
+  assert.equal(source.startCalls[0][1], 1);
+  tempoEngine.context.currentTime = 10 + 2 / 1.5;
+  assert.ok(Math.abs(tempoEngine.clockTime(0, 1) - 3) < 1e-9);
+
+  const ramp = TempoMap.linearRamp(1, 1.5, 1);
+  tempoEngine.context.currentTime = 10;
+  tempoEngine.setTempo(ramp, false);
+  tempoEngine.startAt(0, 1);
+  source = tempoEngine.context.sources.at(-1);
+  assert.equal(source.playbackRate.value, 1);
+  tempoEngine.syncPlaybackRate(0.5, 1);
+  assert.ok(Math.abs(source.playbackRate.value - 1.25) < 1e-9);
+  tempoEngine.syncPlaybackRate(1, 2);
+  assert.ok(Math.abs(source.playbackRate.value - 3) < 1e-9);
+
+  await tempoEngine.loadSfxSet('arcade', {
+    just: 'just.ogg',
+    great: 'great.ogg',
+  });
+  tempoEngine.setTempo(TempoMap.constant(1.5), false);
+  tempoEngine.setSfxSchedule(Float64Array.from([1, 30, 0, 0, 1]), 'auto');
+  tempoEngine.context.currentTime = 10;
+  tempoEngine.pumpSfxSchedule(0.4, 1, true);
+  const scheduled = tempoEngine.context.sources.at(-1);
+  assert.ok(Math.abs(scheduled.startCalls[0][0] - (10 + 0.1 / 1.5)) < 1e-9);
+
+  const fallback = new AudioEngine(resources(), () => FakeContext);
+  await fallback.loadFile(file('fallback.ogg', 2), {
+    time: 0,
+    speed: 1,
+    playing: false,
+    onDecodeError() {},
+  });
+  fallback.setTempo(TempoMap.constant(0.75), true);
+  assert.equal(fallback.startAt(0, 1), true);
+  const fallbackSource = fallback.context.sources.at(-1);
+  assert.equal(fallbackSource.buffer, fallback.buffer);
+  assert.ok(Math.abs(fallbackSource.playbackRate.value - 0.75) < 1e-12);
+}
 await playbackLifecycle();
 await songAndStaleFileRequests();
 await sfxLifecycle();
@@ -653,4 +811,5 @@ await scheduledSfx();
 await ensureRunningChecks();
 await resourceIdentityAndEvents();
 await shortAndLongAudioEventSequences();
+await muteAndTempo();
 console.log('audio engine tests passed');

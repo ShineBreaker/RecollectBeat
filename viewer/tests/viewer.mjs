@@ -45,6 +45,10 @@ function rawBinding() {
       calls.push(['set_options', ...args]);
       return json({ loaded: true });
     },
+    set_mods: (payload) => {
+      calls.push(['set_mods', payload]);
+      return json({ loaded: true });
+    },
     set_skin: (...args) => {
       calls.push(['set_skin', ...args]);
       return json({ sprites: 4 });
@@ -88,6 +92,7 @@ function adapterContract() {
   assert.deepEqual(viewer.analyzeChart('{}', ['{}']), { axes: { volume: 4 }, tags: ['bpm_changes'] });
   assert.deepEqual(viewer.setChart('{}', 'chart.json'), { loaded: true, name: 'chart.json' });
   assert.deepEqual(viewer.setOptions(1, 0, true, 'auto', 1), { loaded: true });
+  assert.deepEqual(viewer.setMods({ enabled: ['half_time'] }), { loaded: true });
   assert.deepEqual(viewer.setSkin('{}', new Uint8Array([0]), 1, 1), { sprites: 4 });
   assert.deepEqual(viewer.timeline(480), { bins: 480, counts: [1, 2] });
   assert.deepEqual(viewer.events(3), { total: 4, events: [] });
@@ -117,6 +122,7 @@ function adapterContract() {
     ['analyze_chart_json', '{}', '["{}"]'],
     ['set_chart', '{}', 'chart.json'],
     ['set_options', 1, 0, 1, 'auto', 1],
+    ['set_mods', '{"enabled":["half_time"]}'],
     ['set_skin', '{}', new Uint8Array([0]), 1, 1],
     ['advance', 1.5],
     ['advance', 2],
@@ -161,6 +167,8 @@ function optionalExports() {
   assert.equal(viewer.timeline(480), null);
   assert.equal(viewer.calibration(true, false), null);
   assert.equal(viewer.analyzeChart('{}'), null);
+  const legacyMods = new ViewerBridge({ loaded_json: () => JSON.stringify({ loaded: false }) });
+  assert.deepEqual(legacyMods.setMods({ enabled: [] }), { loaded: false });
 }
 
 function legacyEventFallback() {

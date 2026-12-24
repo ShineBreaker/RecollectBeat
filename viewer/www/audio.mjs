@@ -4,6 +4,7 @@
 // buffers, source replacement, clock offsets, and hit-sound playback. It has no DOM dependency.
 
 import { EVENT_KIND, PACKED_EVENTS_HEADER, PACKED_EVENT_STRIDE } from './viewer.mjs';
+import { TempoMap, wsolaStretchChannels } from './mods.mjs';
 
 export class AudioEngine {
   constructor(resources, contextFactory = defaultContextFactory) {
@@ -37,6 +38,13 @@ export class AudioEngine {
     this.scheduledSources = new Set();
     this.scheduleLookahead = 0.25;
     this.sfxEnabled = true;
+    this.songGain = null;
+    this.songMuted = false;
+    this.tempo = TempoMap.identity();
+    this.pitchPreserve = true;
+    this.stretchedBuffer = null;
+    this.stretchedKey = null;
+    this.stretchedSource = false;
   }
 
   ensureContext() {
@@ -53,6 +61,9 @@ export class AudioEngine {
       this.masterGain = this.context.createGain();
       this.masterGain.gain.value = this.volume;
       this.masterGain.connect(this.context.destination);
+      this.songGain = this.context.createGain();
+      this.songGain.gain.value = this.songMuted ? 0 : 1;
+      this.songGain.connect(this.masterGain);
       this.context.onstatechange = () => {
         this.emit({
           type: 'context',
@@ -109,6 +120,26 @@ export class AudioEngine {
   setVolume(volume) {
     this.volume = volume;
     if (this.masterGain) this.masterGain.gain.value = volume;
+  }
+
+  setSongMuted(muted) {
+    this.songMuted = Boolean(muted);
+    if (this.songGain) this.songGain.gain.value = this.songMuted ? 0 : 1;
+  }
+
+  setTempo(tempo, pitchPreserve = true) {
+    const next = tempo ?? TempoMap.identity();
+    const preserve = Boolean(pitchPreserve);
+    const previousKey = this.tempo?.key?.() ?? '';
+    const nextKey = next?.key?.() ?? '';
+    const changed = previousKey !== nextKey || this.pitchPreserve !== preserve;
+    this.tempo = next;
+    this.pitchPreserve = preserve;
+    if (changed) {
+      this.stretchedBuffer = null;
+      this.stretchedKey = null;
+    }
+    return changed;
   }
 
   hasBuffer() {
@@ -170,11 +201,73 @@ export class AudioEngine {
 
   clockTime(fallback, speed) {
     if (!this.context) return fallback;
+    if (!this.tempo.isIdentity()) {
+      const real =
+        this.startOffset +
+        (this.context.currentTime - this.startContext) * speed;
+      return this.tempo.chartAtReal(real) - this.userOffset;
+    }
     return (
       this.startOffset +
       (this.context.currentTime - this.startContext) * speed -
       this.userOffset
     );
+  }
+
+  syncPlaybackRate(chartTime, speed) {
+    if (!this.source) return false;
+    if (this.tempo.isIdentity() || this.stretchedSource) {
+      this.source.playbackRate.value = speed;
+      return true;
+    }
+    const position = Math.max(0, chartTime + this.userOffset);
+    this.source.playbackRate.value = this.tempo.rateAtChart(position) * speed;
+    return true;
+  }
+
+  activeSongBuffer() {
+    if (!this.buffer) return { buffer: null, stretched: false };
+    if (this.tempo.isIdentity() || !this.pitchPreserve || !this.context) {
+      return { buffer: this.buffer, stretched: false };
+    }
+    const key = `${this.bufferId}:${this.tempo.key?.() ?? ''}`;
+    if (this.stretchedBuffer && this.stretchedKey === key) {
+      return { buffer: this.stretchedBuffer, stretched: true };
+    }
+    if (
+      typeof this.context.createBuffer !== 'function' ||
+      typeof this.buffer.getChannelData !== 'function' ||
+      !(this.buffer.numberOfChannels > 0) ||
+      !(this.buffer.sampleRate > 0)
+    ) {
+      return { buffer: this.buffer, stretched: false };
+    }
+    const channelCount = this.buffer.numberOfChannels;
+    const channels = [];
+    for (let channel = 0; channel < channelCount; channel += 1) {
+      channels.push(this.buffer.getChannelData(channel));
+    }
+    const stretched = wsolaStretchChannels(channels, this.buffer.sampleRate, this.tempo);
+    let created;
+    try {
+      created = this.context.createBuffer(
+        channelCount,
+        Math.max(1, stretched.length),
+        this.buffer.sampleRate,
+      );
+    } catch {
+      return { buffer: this.buffer, stretched: false };
+    }
+    for (let channel = 0; channel < channelCount; channel += 1) {
+      const data = stretched.channels[channel] ?? new Float32Array(stretched.length);
+      if (typeof created.copyToChannel === 'function') created.copyToChannel(data, channel);
+      else if (typeof created.getChannelData === 'function') {
+        created.getChannelData(channel).set(data);
+      }
+    }
+    this.stretchedBuffer = created;
+    this.stretchedKey = key;
+    return { buffer: created, stretched: true };
   }
 
   async loadFile(file, options) {
@@ -218,6 +311,9 @@ export class AudioEngine {
       this.src = src;
       this.ok = true;
       this.bufferId += 1;
+      this.stretchedBuffer = null;
+      this.stretchedKey = null;
+      this.stretchedSource = false;
       decoded = true;
       const playback = options.getPlayback?.() ?? options;
       this.seek(playback.time, playback.playing, playback.speed);
@@ -244,10 +340,13 @@ export class AudioEngine {
       this.startAt(time, speed);
     } else {
       this.stopSource();
-      this.startOffset = Math.max(
+      const position = Math.max(
         0,
         Math.min(time + this.userOffset, this.buffer.duration),
       );
+      this.startOffset = this.tempo.isIdentity()
+        ? position
+        : this.tempo.realAtChart(position);
       this.startContext = this.context ? this.context.currentTime : 0;
     }
   }
@@ -270,10 +369,37 @@ export class AudioEngine {
       return false;
     }
     const offset = Math.max(0, position);
+    const identity = this.tempo.isIdentity();
+    const selected = this.activeSongBuffer();
     const source = context.createBufferSource();
-    source.buffer = this.buffer;
-    source.playbackRate.value = speed;
-    source.connect(this.masterGain || context.destination);
+    source.buffer = selected.buffer;
+    const connectTarget = this.songGain || this.masterGain || context.destination;
+    let startOffset;
+    let clockOffset;
+    let start;
+    if (identity) {
+      source.playbackRate.value = speed;
+      startOffset = offset;
+      clockOffset = offset;
+      const now = context.currentTime;
+      start = now + Math.max(0, -position) / speed;
+    } else {
+      const realPosition = this.tempo.realAtChart(position);
+      if (selected.stretched) {
+        source.playbackRate.value = speed;
+        startOffset = this.tempo.realAtChart(Math.max(0, position));
+        clockOffset = startOffset;
+      } else {
+        source.playbackRate.value =
+          this.tempo.rateAtChart(Math.max(0, position)) * speed;
+        startOffset = offset;
+        clockOffset = this.tempo.realAtChart(Math.max(0, position));
+      }
+      this.stretchedSource = selected.stretched;
+      const now = context.currentTime;
+      start = now + Math.max(0, -realPosition) / speed;
+    }
+    source.connect(connectTarget);
     source.onended = () => {
       if (this.source !== source) return;
       this.source = null;
@@ -284,12 +410,11 @@ export class AudioEngine {
         driving: false,
       });
     };
-    const now = context.currentTime;
-    const start = now + Math.max(0, -position) / speed;
-    source.start(start, offset);
+    source.start(start, startOffset);
     this.source = source;
-    this.startOffset = offset;
+    this.startOffset = clockOffset;
     this.startContext = start;
+    if (identity) this.stretchedSource = false;
     // State is committed before the event: listeners see the new source already driving.
     this.emit({
       type: 'source',
@@ -334,6 +459,9 @@ export class AudioEngine {
     this.kind = null;
     this.ok = false;
     this.bufferId += 1;
+    this.stretchedBuffer = null;
+    this.stretchedKey = null;
+    this.stretchedSource = false;
     this.emit({
       type: 'clear',
       resource: this.resource(),
@@ -503,7 +631,9 @@ export class AudioEngine {
     ) {
       return;
     }
-    const until = chartNow + this.scheduleLookahead * speed;
+    const until = this.tempo.isIdentity()
+      ? chartNow + this.scheduleLookahead * speed
+      : this.tempo.chartAtRealFrom(chartNow, this.scheduleLookahead * speed);
     let index = this.scheduleCursor;
     while (
       index < this.scheduleTimes.length &&
@@ -511,7 +641,9 @@ export class AudioEngine {
     ) {
       const eventTime = this.scheduleTimes[index];
       const offset = index * 4;
-      const delay = (eventTime - chartNow) / speed;
+      const delay = this.tempo.isIdentity()
+        ? (eventTime - chartNow) / speed
+        : this.tempo.realTimeFrom(chartNow, eventTime) / speed;
       const when = delay <= 0.003 ? undefined : this.context.currentTime + delay;
       this.startSfx(
         this.scheduleRows[offset + 1],

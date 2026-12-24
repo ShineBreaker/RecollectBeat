@@ -68,6 +68,7 @@ viewer-tests:
     cd viewer && node tests/viewer.mjs
     cd viewer && node tests/timeline.mjs
     cd viewer && node tests/options.mjs
+    cd viewer && node tests/mods.mjs
     cd viewer && node tests/url.mjs
     cd viewer && node tests/loop.mjs
     cd viewer && node tests/transport.mjs

@@ -1,0 +1,331 @@
+// DOM adapter for viewer play mods.
+//
+// mods.mjs owns the value conversion, conflict rules, rate invariants and snapshot shape. This
+// module owns the settings grid, rate controls, HUD pills and localized labels, while page
+// callbacks apply backend and audio side effects.
+
+import { t } from './i18n.mjs';
+import {
+  DEFAULT_RATES,
+  MODS,
+  MOD_CATEGORIES,
+  activeRateMod,
+  clearMods,
+  createModState,
+  rateLabel,
+  setModRate,
+  toggleMod,
+} from './mods.mjs';
+
+const round2 = (value) => Math.round(value * 100) / 100;
+
+const RATE_LIMITS = {
+  half_time: [0.5, 0.99],
+  double_time: [1.01, 2],
+  nightcore: [1.01, 2],
+  custom_speed: [0.5, 2],
+  wind_up: [0.5, 2],
+  wind_down: [0.5, 2],
+};
+
+export class ModsView {
+  constructor({
+    controls,
+    initialState = createModState(),
+    onModsChange,
+    documentRef = globalThis.document,
+  }) {
+    this.controls = controls;
+    this.state = initialState;
+    this.onModsChange = onModsChange;
+    this.document = documentRef;
+    this.chips = new Map();
+    this.groupTitles = new Map();
+    this.hud = null;
+    this.swap = null;
+    this.bound = false;
+  }
+
+  bind() {
+    if (this.bound) return;
+    this.bound = true;
+    this.controls.clear?.addEventListener('click', () => {
+      this.swap = null;
+      this.commit(clearMods());
+    });
+    this.buildGrid();
+    this.render();
+  }
+
+  buildGrid() {
+    const grid = this.controls.grid;
+    if (!grid) return;
+    const doc = this.document;
+    grid.replaceChildren();
+    this.chips.clear();
+    this.groupTitles.clear();
+    for (const category of MOD_CATEGORIES) {
+      const group = doc.createElement('div');
+      group.className = 'mod-group';
+      group.dataset.category = category;
+      const title = doc.createElement('div');
+      title.className = 'mod-group-title';
+      title.textContent = t(`mods.category.${category}`);
+      group.appendChild(title);
+      const chips = doc.createElement('div');
+      chips.className = 'mod-chips';
+      for (const descriptor of MODS.filter((mod) => mod.category === category)) {
+        const button = doc.createElement('button');
+        button.type = 'button';
+        button.className = `mod-chip cat-${descriptor.category}`;
+        button.setAttribute('data-mod', descriptor.id);
+        const code = doc.createElement('span');
+        code.className = 'mod-code';
+        code.textContent = descriptor.code;
+        const name = doc.createElement('span');
+        name.className = 'mod-name';
+        button.appendChild(code);
+        button.appendChild(name);
+        button.addEventListener('click', () => this.toggle(descriptor.id));
+        chips.appendChild(button);
+        this.chips.set(descriptor.id, { button, code, name, descriptor });
+      }
+      group.appendChild(chips);
+      grid.appendChild(group);
+      this.groupTitles.set(category, title);
+    }
+  }
+
+  toggle(id) {
+    const { state, removedConflicts } = toggleMod(this.state, id);
+    const added = !this.state.enabled.has(id);
+    this.swap =
+      removedConflicts.length > 0 ? { added: id, removed: removedConflicts } : null;
+    this.commit(state);
+    return added;
+  }
+
+  commit(nextState) {
+    this.state = nextState;
+    this.render();
+    this.onModsChange?.(this.state);
+  }
+
+  setState(state) {
+    this.state = state;
+    this.render();
+  }
+
+  updateHud(hud) {
+    this.hud = hud;
+    this.renderHud();
+  }
+
+  refreshLocalized() {
+    this.render();
+  }
+
+  nameOf(id) {
+    return t(`mods.item.${id}.name`);
+  }
+
+  render() {
+    this.renderGrid();
+    this.renderSummary();
+    this.renderRateControls();
+    this.renderHud();
+  }
+
+  renderGrid() {
+    if (this.controls.grid) {
+      for (const [category, title] of this.groupTitles) {
+        title.textContent = t(`mods.category.${category}`);
+      }
+    }
+    for (const [id, entry] of this.chips) {
+      const enabled = this.state?.enabled?.has(id) ?? false;
+      const conflicts = entry.descriptor.conflicts.some((other) =>
+        this.state?.enabled?.has(other),
+      );
+      entry.button.classList.toggle('on', enabled);
+      entry.button.classList.toggle('conflict', !enabled && conflicts);
+      entry.button.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+      entry.button.title =
+        t(`mods.item.${id}.desc`) + (!enabled && conflicts ? ` · ${t('mods.conflict_hint')}` : '');
+      entry.code.textContent = entry.descriptor.code;
+      entry.name.textContent = this.nameOf(id);
+    }
+  }
+
+  renderSummary() {
+    const count = this.state?.enabled?.size ?? 0;
+    if (this.controls.summary) {
+      this.controls.summary.textContent =
+        count === 0 ? t('mods.summary_none') : t('mods.summary_active', { count });
+    }
+    if (this.controls.clear) this.controls.clear.disabled = count === 0;
+    if (this.controls.swapNote) {
+      if (this.swap && this.swap.removed.length > 0) {
+        const removed = this.swap.removed.map((id) => this.nameOf(id)).join(t('mods.list_separator'));
+        this.controls.swapNote.textContent = t('mods.swap_note', {
+          added: this.nameOf(this.swap.added),
+          removed,
+        });
+      } else {
+        this.controls.swapNote.textContent = '';
+      }
+    }
+  }
+
+  appendRateRow(container, { label, min, max, value, key }) {
+    const doc = this.document;
+    const row = doc.createElement('div');
+    row.className = 'crow mods-rate-row';
+    const labelEl = doc.createElement('label');
+    labelEl.className = 'cname';
+    labelEl.textContent = label;
+    const input = doc.createElement('input');
+    input.type = 'range';
+    input.className = 'mods-rate-slider';
+    input.min = String(min);
+    input.max = String(max);
+    input.step = '0.01';
+    input.value = String(value);
+    input.setAttribute('aria-label', label);
+    const readout = doc.createElement('span');
+    readout.className = 'cvalue mono';
+    readout.textContent = Number(value).toFixed(2);
+    input.addEventListener('input', () => {
+      readout.textContent = Number(input.value).toFixed(2);
+    });
+    input.addEventListener('change', () => {
+      const next = setModRate(this.state, { [key]: Number(input.value) });
+      this.swap = null;
+      this.commit(next);
+    });
+    row.appendChild(labelEl);
+    row.appendChild(input);
+    row.appendChild(readout);
+    container.appendChild(row);
+  }
+
+  renderRateControls() {
+    const container = this.controls.rateControls;
+    if (!container) return;
+    container.replaceChildren();
+    const active = activeRateMod(this.state);
+    container.classList.toggle('hidden', !active);
+    if (!active) return;
+    const config = this.state.rates[active.id];
+    const doc = this.document;
+    const head = doc.createElement('div');
+    head.className = 'mods-rate-head';
+    const name = doc.createElement('span');
+    name.className = 'mods-rate-name';
+    name.textContent = this.nameOf(active.id);
+    const readout = doc.createElement('span');
+    readout.className = 'mods-rate-value mono';
+    readout.textContent = rateLabel(this.state);
+    head.appendChild(name);
+    head.appendChild(readout);
+    container.appendChild(head);
+
+    const limits = RATE_LIMITS[active.id];
+    if (active.id === 'wind_up' || active.id === 'wind_down') {
+      const step = 0.01;
+      let initialMin = limits[0];
+      let initialMax = limits[1];
+      let finalMin = limits[0];
+      let finalMax = limits[1];
+      if (active.id === 'wind_up') {
+        initialMax = Math.min(limits[1], Math.max(limits[0], round2(config.final_rate - step)));
+        finalMin = Math.max(limits[0], Math.min(limits[1], round2(config.initial + step)));
+      } else {
+        initialMin = Math.max(limits[0], Math.min(limits[1], round2(config.final_rate + step)));
+        finalMax = Math.min(limits[1], Math.max(limits[0], round2(config.initial - step)));
+      }
+      this.appendRateRow(container, {
+        label: t('mods.rate.initial'),
+        min: initialMin,
+        max: Math.max(initialMin, initialMax),
+        value: config.initial,
+        key: 'initial',
+      });
+      this.appendRateRow(container, {
+        label: t('mods.rate.final'),
+        min: Math.min(finalMin, finalMax),
+        max: finalMax,
+        value: config.final_rate,
+        key: 'final_rate',
+      });
+    } else {
+      this.appendRateRow(container, {
+        label: t('mods.rate.rate'),
+        min: limits[0],
+        max: limits[1],
+        value: config.rate,
+        key: 'rate',
+      });
+    }
+
+    const foot = doc.createElement('div');
+    foot.className = 'crow mods-rate-foot';
+    const pitch = this.state.rates[active.id]?.pitch ?? active.defaultPitch;
+    const pitchLabel = doc.createElement('span');
+    pitchLabel.className = 'cnote mods-rate-pitch';
+    pitchLabel.textContent = t('mods.rate.pitch_label', {
+      pitch: t(pitch === 'follow_rate' ? 'mods.pitch.follow_rate' : 'mods.pitch.preserve'),
+    });
+    const reset = doc.createElement('button');
+    reset.type = 'button';
+    reset.className = 'pill pill-small';
+    reset.textContent = t('mods.rate.reset');
+    reset.addEventListener('click', () => {
+      const next = setModRate(this.state, DEFAULT_RATES[active.id]);
+      this.swap = null;
+      this.commit(next);
+    });
+    foot.appendChild(pitchLabel);
+    foot.appendChild(reset);
+    container.appendChild(foot);
+  }
+
+  renderHud() {
+    const hudEl = this.controls.hud;
+    if (!hudEl) return;
+    hudEl.replaceChildren();
+    const enabled = MODS.filter((descriptor) => this.state?.enabled?.has(descriptor.id));
+    const failure = this.hud?.game?.mod_failure;
+    const failureKey =
+      failure === 'perfect'
+        ? 'mods.failure.perfect'
+        : failure === 'sudden_death'
+          ? 'mods.failure.sudden_death'
+          : null;
+    if (enabled.length === 0 && !failureKey) {
+      hudEl.classList.add('hidden');
+      return;
+    }
+    const doc = this.document;
+    hudEl.classList.remove('hidden');
+    for (const descriptor of enabled) {
+      const pill = doc.createElement('span');
+      pill.className = `hud-mod-pill cat-${descriptor.category}`;
+      pill.textContent = descriptor.code;
+      pill.title = this.nameOf(descriptor.id);
+      hudEl.appendChild(pill);
+    }
+    if (failureKey) {
+      const fail = doc.createElement('span');
+      fail.className = 'hud-fail-pill';
+      fail.textContent = t(failureKey);
+      hudEl.appendChild(fail);
+    }
+    if (enabled.length > 0) {
+      const unranked = doc.createElement('span');
+      unranked.className = 'hud-mod-pill hud-unranked';
+      unranked.textContent = t('mods.unranked');
+      hudEl.appendChild(unranked);
+    }
+  }
+}

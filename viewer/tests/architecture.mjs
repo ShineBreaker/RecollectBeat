@@ -24,7 +24,7 @@ const ownedByModules = {
   ],
   'viewer': [
     'state_json', 'loaded_json', 'debug_json', 'diagnostics_json', 'timeline_json',
-    'events_json', 'events_packed', 'set_chart', 'set_options',
+    'events_json', 'events_packed', 'set_chart', 'set_options', 'set_mods',
   ],
   'timeline': [
     'function densityFromChart', 'function frameAtTime', 'function timeAtX',
@@ -101,6 +101,12 @@ const ownedByModules = {
     'const MODES =', 'function readOptions(', 'function parseSeed(',
     'function parseMode(', 'function normalizeMode(', 'seedText',
   ],
+  'mods': [
+    'const MODS =', 'function toggleMod(', 'class TempoMap', 'wsolaStretchChannels(',
+  ],
+  'mods-view': [
+    'class ModsView', 'mod-group', 'mod-chip', 'buildGrid(', 'renderRateControls(',
+  ],
 };
 for (const [owner, expressions] of Object.entries(ownedByModules)) {
   for (const expression of expressions) {
@@ -112,11 +118,11 @@ assert.equal(main.includes('state.viewer.eventsPacked('), true, 'judgement polli
 assert.equal(main.includes('audio.playEvents('), true, 'judgement polling batches SFX');
 assert.equal(main.includes("$('analyzeChart').addEventListener"), false, 'analysis click handling belongs to analysis.mjs');
 
-for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs', 'options.mjs', 'url.mjs', 'loop.mjs', 'transport.mjs', 'keyboard.mjs', 'files.mjs', 'i18n.mjs']) {
+for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs', 'options.mjs', 'url.mjs', 'loop.mjs', 'transport.mjs', 'keyboard.mjs', 'files.mjs', 'i18n.mjs', 'mods.mjs']) {
   assert.equal(read(module).includes('document'), false, `${module} must remain DOM-free`);
 }
 
-for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs', 'analysis.mjs', 'options.mjs', 'url.mjs', 'loop.mjs', 'transport.mjs', 'detail.mjs', 'cards.mjs', 'keyboard.mjs', 'timeline-view.mjs', 'library-view.mjs', 'audio-view.mjs', 'timing-view.mjs', 'options-view.mjs', 'layout-view.mjs', 'file-input-view.mjs', 'playback-view.mjs', 'skin-view.mjs', 'playback-controls-view.mjs', 'visual-settings-view.mjs', 'i18n.mjs', 'i18n-view.mjs']) {
+for (const module of ['library.mjs', 'audio.mjs', 'skin.mjs', 'viewer.mjs', 'timeline.mjs', 'analysis.mjs', 'options.mjs', 'url.mjs', 'loop.mjs', 'transport.mjs', 'detail.mjs', 'cards.mjs', 'keyboard.mjs', 'timeline-view.mjs', 'library-view.mjs', 'audio-view.mjs', 'timing-view.mjs', 'options-view.mjs', 'mods-view.mjs', 'layout-view.mjs', 'file-input-view.mjs', 'playback-view.mjs', 'skin-view.mjs', 'playback-controls-view.mjs', 'visual-settings-view.mjs', 'i18n.mjs', 'i18n-view.mjs']) {
   assert.equal(main.includes(`from './${module}'`), true, `main.js must import ${module}`);
 }
 
@@ -125,4 +131,5 @@ assert.equal(read('cards.mjs').includes("from './difficulty.mjs'"), true, 'cards
 assert.equal(read('timeline-view.mjs').includes("from './timeline.mjs'"), true, 'timeline-view.mjs must use timeline.mjs');
 assert.equal(read('file-input-view.mjs').includes("from './files.mjs'"), true, 'file-input-view.mjs must use files.mjs');
 assert.equal(read('skin-view.mjs').includes("from './skin.mjs'"), false, 'skin-view.mjs must use injected SkinCatalog');
+assert.equal(read('mods-view.mjs').includes("from './mods.mjs'"), true, 'mods-view.mjs must use mods.mjs');
 console.log('viewer architecture boundary tests passed');

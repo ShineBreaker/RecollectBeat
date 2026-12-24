@@ -106,6 +106,11 @@ export class ViewerBridge {
     return parseJson(this.raw.set_fall_mode(mode));
   }
 
+  setMods(snapshot) {
+    if (typeof this.raw.set_mods !== 'function') return this.loaded();
+    return parseJson(this.raw.set_mods(JSON.stringify(snapshot)));
+  }
+
   runReport(player = 0) {
     if (typeof this.raw.run_report_json !== 'function') return null;
     return parseJson(this.raw.run_report_json(player));

@@ -10,7 +10,7 @@ const clamp = (value, lo, hi) => Math.min(hi, Math.max(lo, value));
 
 /// Advance the fallback wall clock. The optional `out` object lets the render loop reuse its
 /// result storage instead of allocating on every frame.
-export function advanceClock({ time, lastNow, now, speed, audioTime = null }, out = {}) {
+export function advanceClock({ time, lastNow, now, speed, audioTime = null, tempo = null }, out = {}) {
   out.lastNow = now;
   if (audioTime != null) {
     out.time = audioTime;
@@ -18,7 +18,10 @@ export function advanceClock({ time, lastNow, now, speed, audioTime = null }, ou
   }
   const previous = lastNow || now;
   const elapsed = clamp((now - previous) / 1000, 0, MAX_WALL_CLOCK_STEP);
-  out.time = time + elapsed * speed;
+  out.time =
+    tempo && !tempo.isIdentity()
+      ? tempo.chartAtRealFrom(time, elapsed * speed)
+      : time + elapsed * speed;
   return out;
 }
 

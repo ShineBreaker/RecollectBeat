@@ -44,6 +44,7 @@ pub use playback::{
     PointerAction, PointerEvent, PointerTracker, SfxGate, DEFAULT_SEED,
 };
 pub use rbchart::Difficulty;
+pub use rbsim::{ModFailure, Mods, ModsSnapshot, PitchMode, RateConfig, RateKind, RateSnapshot};
 pub use scene::{
     CaptionRows, Scene, SceneFlashlight, SceneGeo, SceneJudgeOutline, SceneJudgeZone, SceneNote,
 };

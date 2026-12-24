@@ -41,6 +41,14 @@ import { AudioView } from './audio-view.mjs';
 import { TimingRunState, TimingView } from './timing-view.mjs';
 import { normalizeGauge, normalizeMode } from './options.mjs';
 import { OptionsView } from './options-view.mjs';
+import {
+  TempoMap,
+  createModState,
+  fromModsSnapshot,
+  parseModsUrlParam,
+  toModsSnapshot,
+} from './mods.mjs';
+import { ModsView } from './mods-view.mjs';
 import { LayoutView } from './layout-view.mjs';
 import { FileInputView } from './file-input-view.mjs';
 import { classifyEntries, importFromFiles } from './importer.mjs';
@@ -69,6 +77,7 @@ let inputOverflow = false;
 let replaying = false;
 const importStore = new ImportStore();
 let storedImports = null;
+let modState = createModState();
 
 const state = {
   viewer: null,
@@ -91,6 +100,7 @@ const state = {
   first: 0,
   end: 1,
   speed: 1,
+  tempo: TempoMap.identity(),
   lastNow: 0,
   fps: 0,
   fpsAt: 0,
@@ -114,7 +124,7 @@ const HUD_INTERVAL_MS = 250;
 const DIAGNOSTICS_INTERVAL_MS = 1000;
 
 // Reused by the render loop so per-frame clock, boundary and timeline reads do not allocate.
-const clockFields = { time: 0, lastNow: 0, now: 0, speed: 1, audioTime: null };
+const clockFields = { time: 0, lastNow: 0, now: 0, speed: 1, audioTime: null, tempo: null };
 const clockResult = { time: 0, lastNow: 0 };
 const boundaryFields = { time: 0, first: 0, end: 0, loop: null };
 const boundaryResult = { time: 0, action: 'continue' };
@@ -282,6 +292,18 @@ const optionsView = new OptionsView({
       timelineView.draw();
     }
   },
+});
+const modsView = new ModsView({
+  controls: {
+    grid: $('modsGrid'),
+    summary: $('modsSummary'),
+    clear: $('modsClear'),
+    swapNote: $('modsSwapNote'),
+    rateControls: $('modsRateControls'),
+    hud: $('hudMods'),
+  },
+  initialState: modState,
+  onModsChange: (nextState) => applyMods(nextState),
 });
 const columns = new CardColumns($('songList'));
 const cardSelection = new CardSelection(create_viewer, builtin_card_touch, columns);
@@ -502,6 +524,7 @@ function refreshLocalizedUi() {
   timelineView.hideTip();
   audioView.populateSfxSets();
   timingView.refreshLocalized();
+  modsView.refreshLocalized();
   optionsView.refreshSkinTooltip(skinView.hasArcade());
   visualSettingsView.syncAnimStyles(skinView.animationArchiveNames());
   skinView.refreshLabels();
@@ -772,6 +795,9 @@ async function handleUrlParams() {
     libraryView.render();
   }
   await applyOptions();
+  if (route.mods != null || route.modrate != null) {
+    applyMods(parseModsUrlParam(route.mods, route.modrate));
+  }
 
   try {
     if (route.chart != null) {
@@ -863,6 +889,7 @@ function stepFrame(now) {
     state.viewer.advance(state.time, pollJudgements);
     state.lastRenderedTime = state.time;
   }
+  if (state.playing) audio.syncPlaybackRate(state.time, state.speed);
   audio.pumpSfxSchedule(state.time, state.speed, state.playing);
   if (finished) {
     state.viewer.finishCollection();
@@ -913,6 +940,7 @@ function sampleClock(now) {
   clockFields.lastNow = state.lastNow;
   clockFields.now = now;
   clockFields.speed = state.speed;
+  clockFields.tempo = state.tempo;
   clockFields.audioTime = audio.isDrivingClock()
     ? audio.clockTime(state.time, state.speed) : null;
   return advanceClock(clockFields, clockResult);
@@ -1193,6 +1221,7 @@ function applyLoaded(loaded, keepTime = false) {
   state.hud = null;
 
   optionsView.applySnapshot(loaded.options);
+  syncModsFromLoadedOptions(loaded.options, { restart: false });
 
   playbackView.updateInfo(loaded);
   updateModeUi();
@@ -1372,6 +1401,7 @@ async function applyOptions() {
     );
     loaded = state.viewer.setFallMode(options.fallMode);
     state.viewer.setSpeed(state.speed);
+    syncModsFromLoadedOptions(loaded.options, { restart: false });
     if (state.loaded) {
       runState.reset();
       timingView.resetRun();
@@ -1388,6 +1418,80 @@ async function applyOptions() {
     setStatus('error.settings_apply_failed', { reason: errorDescriptor(error) }, true, true);
     return state.viewer.loaded();
   }
+}
+
+function currentTempo() {
+  return TempoMap.fromModState(modState, state.loaded?.duration ?? 0);
+}
+
+function syncAudioMods({ restart = false } = {}) {
+  audio.setSongMuted(modState.enabled.has('muted'));
+  const tempo = currentTempo();
+  state.tempo = tempo;
+  const snapshot = toModsSnapshot(modState);
+  audio.setTempo(tempo, snapshot.rate?.pitch !== 'follow_rate');
+  if (restart) {
+    if (state.playing && audio.hasBuffer()) audio.startAt(state.time, state.speed);
+    audio.resetSfxSchedule(state.time, state.playing, state.speed);
+  }
+}
+
+function syncModsFromLoadedOptions(options, { restart = false } = {}) {
+  if (!options?.mods) return;
+  modState = fromModsSnapshot(options.mods, modState);
+  modsView.setState(modState);
+  syncAudioMods({ restart });
+}
+
+function applyMods(nextState) {
+  modState = nextState;
+  modsView.setState(modState);
+  if (!state.viewer) {
+    syncAudioMods({ restart: false });
+    updateHud();
+    return null;
+  }
+  const time = state.loaded ? state.time : 0;
+  const wasPlaying = state.playing;
+  let loaded;
+  try {
+    loaded = state.viewer.setMods(toModsSnapshot(modState));
+  } catch (error) {
+    setStatus('error.settings_apply_failed', { reason: errorDescriptor(error) }, true, true);
+    return state.viewer.loaded();
+  }
+  if (loaded?.options) {
+    if (loaded.options.mode) optionsView.setValues({ mode: loaded.options.mode });
+    if (loaded.options.mods) {
+      modState = fromModsSnapshot(loaded.options.mods, modState);
+      modsView.setState(modState);
+    }
+  }
+  syncAudioMods({ restart: false });
+  if (state.loaded) {
+    recordedInputs = [];
+    inputOverflow = false;
+    replayEvents = null;
+    runState.reset();
+    timingView.resetRun();
+    applyLoaded(loaded, true);
+    refreshSfxSchedule();
+    state.time = clamp(time, state.first, state.end);
+    synchronizeViewerAt(state.time);
+    updateHud();
+    timelineView.draw();
+    if (wasPlaying) {
+      if (audio.hasBuffer()) audio.startAt(state.time, state.speed);
+      audio.resetSfxSchedule(state.time, true, state.speed);
+      state.lastNow = performance.now();
+    } else {
+      audio.resetSfxSchedule(state.time, false, state.speed);
+    }
+  } else {
+    updateModeUi();
+    updateHud();
+  }
+  return loaded;
 }
 
 function applyFallMode() {
@@ -1430,6 +1534,7 @@ function updateHud() {
       timing: null,
     });
     runState.observeSamples(0);
+    modsView.updateHud(null);
     return;
   }
   let hud;
@@ -1465,6 +1570,7 @@ function updateHud() {
     ab: state.ab,
     canPlay,
   });
+  modsView.updateHud(hud);
 }
 
 function refreshDensity() {
@@ -1641,6 +1747,7 @@ function bindUi() {
   audioView.bind();
   timingView.bind();
   optionsView.bind();
+  modsView.bind();
   layoutView.bind();
   fileInputView.bind();
   $('clearImports')?.addEventListener('click', () => clearImportedResources());

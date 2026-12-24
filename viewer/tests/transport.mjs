@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { advanceClock, resolveBoundary } from '../www/transport.mjs';
+import { TempoMap } from '../www/mods.mjs';
 
 function clocks() {
   assert.deepEqual(
@@ -16,6 +17,23 @@ function clocks() {
   );
   const songEnd = advanceClock({ time: 10, lastNow: 100, now: 10100, speed: 1, audioTime: 10.5 });
   assert.equal(advanceClock({ ...songEnd, now: 10116, speed: 1 }).time, 10.516);
+  const ramped = advanceClock({
+    time: 0,
+    lastNow: 1000,
+    now: 1100,
+    speed: 1,
+    tempo: TempoMap.constant(0.75),
+  });
+  assert.ok(Math.abs(ramped.time - 0.075) < 1e-12);
+  assert.equal(ramped.lastNow, 1100);
+  const ramp = advanceClock({
+    time: 0,
+    lastNow: 1000,
+    now: 1100,
+    speed: 2,
+    tempo: TempoMap.linearRamp(1, 1.5, 1),
+  });
+  assert.ok(Math.abs(ramp.time - TempoMap.linearRamp(1, 1.5, 1).chartAtRealFrom(0, 0.2)) < 1e-12);
   const scratch = { time: 0, lastNow: 0 };
   const first = advanceClock({ time: 1, lastNow: 1000, now: 1016, speed: 1 }, scratch);
   assert.equal(first, scratch);

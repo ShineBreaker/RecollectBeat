@@ -126,7 +126,7 @@ impl Viewer {
         };
         let game = playback
             .game_state()
-            .map(|state| json!({ "events": state.events }));
+            .map(|state| json!({ "events": state.events, "mod_failure": state.mod_failure }));
         json!({
             "loaded": true,
             "frame": playback.frame(),

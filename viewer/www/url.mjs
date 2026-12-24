@@ -38,6 +38,8 @@ export function parseViewerUrl(value) {
     speed: valueOrNull(params, 'speed'),
     hiSpeed: parseHiSpeed(valueOrNull(params, 'hispeed')),
     gauge: parseGauge(params.get('gauge')),
+    mods: valueOrNull(params, 'mods'),
+    modrate: valueOrNull(params, 'modrate'),
     filters,
     filtersChanged: Object.values(filters).some((value) => value !== null),
     chart: valueOrNull(params, 'chart'),

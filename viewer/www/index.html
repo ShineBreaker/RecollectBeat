@@ -103,6 +103,7 @@
           <div id="hudTime" class="hud-time mono">--:--.---</div>
           <div id="hudSub" class="hud-sub mono">第 — 帧 · BPM —</div>
           <div id="hudTiming" class="hud-sub mono hidden"></div>
+          <div id="hudMods" class="hud-mods hidden"></div>
         </div>
         <div class="hud hud-right">
           <div id="hudFps" class="mono">— fps</div>
@@ -298,6 +299,19 @@
               <button id="reroll" class="pill pill-small" type="button" title="随机生成" data-i18n-attr="title:settings.seed_reroll_title">↻</button>
               <span class="cnote" data-i18n="settings.seed_note">决定随机轨道分配</span>
             </div>
+          </div>
+        </section>
+
+        <section class="csec" id="modsSection">
+          <header class="csec-head"><span class="csec-name" data-i18n="mods.section_title">游玩 Mod</span><span class="csec-desc" data-i18n="mods.section_desc">判定、速度与视觉变化</span></header>
+          <div class="csec-body">
+            <div class="mods-summary-row">
+              <span id="modsSummary" class="cnote"></span>
+              <button id="modsClear" class="pill pill-small" type="button" data-i18n="mods.clear">清空 Mod</button>
+            </div>
+            <div id="modsSwapNote" class="cnote mods-swap-note"></div>
+            <div id="modsRateControls" class="mods-rate-panel hidden"></div>
+            <div id="modsGrid" class="mods-grid"></div>
           </div>
         </section>
 

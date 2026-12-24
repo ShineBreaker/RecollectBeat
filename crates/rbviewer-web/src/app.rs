@@ -352,6 +352,11 @@ impl Viewer {
         hi_speed: f32,
     ) -> Result<String, JsValue> {
         let mode = Mode::parse(mode).ok_or_else(|| js_error(format!("unknown mode {mode}")))?;
+        let mut mods = self.options.mods;
+        mods.autoplay = mode == Mode::Auto;
+        if mods.autoplay && mods.relax {
+            mods.relax = false;
+        }
         let options = Options {
             seed,
             player_side,
@@ -361,6 +366,7 @@ impl Viewer {
             hi_speed,
             gauge_mode: self.options.gauge_mode,
             judge_area_percent: self.options.judge_area_percent,
+            mods,
         };
         options.validate().map_err(js_error)?;
         if let Some(playback) = &mut self.playback {
@@ -377,6 +383,40 @@ impl Viewer {
         self.input.reset();
         self.options = options;
         self.renderer.set_player_side(player_side);
+        self.render();
+        Ok(self.loaded_json())
+    }
+
+    /// Replace the active play mods while keeping the loaded chart and current play time.
+    /// Enabling autoplay switches the playback mode to Auto; leaving Auto falls back to Game.
+    pub fn set_mods(&mut self, json: &str) -> Result<String, JsValue> {
+        let mods = rbviewer_core::Mods::from_json(json).map_err(js_error)?;
+        let mode = if mods.autoplay {
+            Mode::Auto
+        } else if self.options.mode == Mode::Auto {
+            Mode::Game
+        } else {
+            self.options.mode
+        };
+        let options = Options {
+            mode,
+            mods,
+            ..self.options
+        };
+        options.validate().map_err(js_error)?;
+        if let Some(playback) = &mut self.playback {
+            playback.rebuild(options).map_err(js_error)?;
+        }
+        self.sfx_gate = self
+            .playback
+            .as_ref()
+            .map(SfxGate::from_playback)
+            .transpose()
+            .map_err(js_error)?
+            .flatten();
+        self.sfx_schedule = None;
+        self.input.reset();
+        self.options = options;
         self.render();
         Ok(self.loaded_json())
     }
