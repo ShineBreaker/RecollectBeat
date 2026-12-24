@@ -179,7 +179,14 @@ fun PlayfieldPreviewStage(
                 maxLines = 1,
             )
             if (settings.dualPlay) PreviewTag("DUAL", GameTheme.OpponentBlueLight)
-            if (settings.autoplay) PreviewTag("AUTO", GameTheme.GoldBright)
+            if (settings.mods.anyEnabled) {
+                val tag = if (settings.mods.enabled == setOf(ModId.AUTOPLAY)) {
+                    "AUTO"
+                } else {
+                    "MOD ×${settings.mods.enabled.size}"
+                }
+                PreviewTag(tag, GameTheme.GoldBright)
+            }
             if (settings.multiFxClassic) PreviewTag("CLASSIC", GameTheme.AmethystLight)
             Box(Modifier.weight(1f))
             Text(

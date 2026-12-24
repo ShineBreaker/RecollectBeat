@@ -306,10 +306,14 @@
           <header class="csec-head"><span class="csec-name" data-i18n="mods.section_title">游玩 Mod</span><span class="csec-desc" data-i18n="mods.section_desc">判定、速度与视觉变化</span></header>
           <div class="csec-body">
             <div class="mods-summary-row">
-              <span id="modsSummary" class="cnote"></span>
+              <div class="mods-summary-meta">
+                <span id="modsSummary" class="cnote"></span>
+                <span id="modsUnranked" class="mods-unranked-pill hidden" data-i18n="mods.unranked">UNRANKED</span>
+              </div>
               <button id="modsClear" class="pill pill-small" type="button" data-i18n="mods.clear">清空 Mod</button>
             </div>
-            <div id="modsSwapNote" class="cnote mods-swap-note"></div>
+            <div id="modsSwapNote" class="cnote mods-swap-note hidden"></div>
+            <div id="modsDetail" class="mods-detail-bar"></div>
             <div id="modsRateControls" class="mods-rate-panel hidden"></div>
             <div id="modsGrid" class="mods-grid"></div>
           </div>

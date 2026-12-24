@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -1828,11 +1829,12 @@ private fun DetailPanel(
                     Box(
                         Modifier
                             .align(Alignment.TopEnd)
-                            .offset(x = 4.dp, y = (-4).dp)
-                            .size(18.dp)
-                            .clip(CircleShape)
+                            .offset(x = 2.dp, y = (-3).dp)
+                            .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
+                            .clip(RoundedCornerShape(9.dp))
                             .background(GameTheme.LocalPink)
-                            .border(1.dp, GameTheme.GoldBright, CircleShape),
+                            .border(1.dp, GameTheme.GoldBright, RoundedCornerShape(9.dp))
+                            .padding(horizontal = 4.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(

@@ -72,12 +72,17 @@ class PlayScreenHudStateTest {
               "session": 7,
               "phase": "playing",
               "mods": ["double_time", "easy"],
+              "mods_snapshot": {
+                "enabled": ["easy", "double_time"],
+                "rate": { "kind": "double_time", "rate": 1.5, "initial": 1.5, "final_rate": 1.5, "pitch": "preserve" }
+              },
               "failure_reason": "sudden_death",
               "rate": 1.45
             }
         """.trimIndent()
         val hud = requireNotNull(HudState.parse(json))
         assertEquals(listOf("double_time", "easy"), hud.mods)
+        assertEquals("1.50×", hud.modsRateLabel)
         assertEquals("sudden_death", hud.failureReason)
         assertEquals(1.45, hud.rate, 1e-6)
 
@@ -99,6 +104,7 @@ class PlayScreenHudStateTest {
             base.copy(autoplay = true),
             base.copy(unranked = true),
             base.copy(mods = listOf("easy")),
+            base.copy(modsRateLabel = "1.50×"),
             base.copy(failureReason = "sudden_death"),
             base.copy(score = 11),
             base.copy(combo = 3),

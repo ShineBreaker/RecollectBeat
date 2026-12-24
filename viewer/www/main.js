@@ -297,8 +297,10 @@ const modsView = new ModsView({
   controls: {
     grid: $('modsGrid'),
     summary: $('modsSummary'),
+    unranked: $('modsUnranked'),
     clear: $('modsClear'),
     swapNote: $('modsSwapNote'),
+    detail: $('modsDetail'),
     rateControls: $('modsRateControls'),
     hud: $('hudMods'),
   },

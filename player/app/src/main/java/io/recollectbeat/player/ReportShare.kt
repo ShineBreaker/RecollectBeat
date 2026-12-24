@@ -33,7 +33,26 @@ internal suspend fun shareReport(context: Context, song: String, report: RunRepo
                     typeface = Typeface.SERIF
                     textSize = 38f
                 }
-                canvas.drawText("RecollectBeat   /   " + report.difficulty.uppercase(Locale.ROOT) + if (report.autoplay) "   ·   AUTO" else "", 68f, 90f, paint)
+                val modCodes = report.mods.mapNotNull { ModId.fromWireId(it) }.joinToString(" ") { mod ->
+                    if (mod.isRate && report.modsRateLabel != null) "${mod.code} ${report.modsRateLabel}" else mod.code
+                }
+                val headerSuffix = when {
+                    modCodes.isNotEmpty() -> "   ·   $modCodes"
+                    report.autoplay -> "   ·   AUTO"
+                    report.unranked -> "   ·   UNRANKED"
+                    else -> ""
+                }
+                canvas.drawText(
+                    TextUtils.ellipsize(
+                        "RecollectBeat   /   " + report.difficulty.uppercase(Locale.ROOT) + headerSuffix,
+                        paint,
+                        944f,
+                        TextUtils.TruncateAt.END,
+                    ).toString(),
+                    68f,
+                    90f,
+                    paint,
+                )
                 canvas.drawRect(68f, 120f, 1012f, 123f, paint)
                 paint.textSize = 60f
                 canvas.drawText(TextUtils.ellipsize(song, paint, 930f, TextUtils.TruncateAt.END).toString(), 68f, 215f, paint)
@@ -41,7 +60,12 @@ internal suspend fun shareReport(context: Context, song: String, report: RunRepo
                 canvas.drawText(String.format(Locale.ROOT, "%s   %.2f%%", report.rank, report.achievement / 100.0), 68f, 350f, paint)
                 paint.textSize = 46f
                 paint.color = 0xfff5ecd9.toInt()
-                canvas.drawText((if (report.clear) "CLEAR" else "FAILED") + "   ·   SCORE  " + report.score, 68f, 430f, paint)
+                val statusLabel = when (report.failureReason) {
+                    "sudden_death" -> "FAILED (SD)"
+                    "perfect" -> "FAILED (PF)"
+                    else -> if (report.clear) "CLEAR" else "FAILED"
+                }
+                canvas.drawText("$statusLabel   ·   SCORE  ${report.score}", 68f, 430f, paint)
                 val counts = report.counters
                 val values = listOf(counts.just, counts.great, counts.good, counts.keep, counts.miss)
                 values.forEachIndexed { index, count ->

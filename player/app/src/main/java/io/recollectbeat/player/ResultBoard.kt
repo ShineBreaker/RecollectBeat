@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -251,6 +253,7 @@ internal fun ResultBoard(
             if (activeMods.isNotEmpty() || state.failureReason != null) {
                 ResultBoardModRow(
                     activeMods = activeMods,
+                    rateLabel = state.modsRateLabel,
                     mods = settings.mods,
                     failureReason = state.failureReason,
                     unit = unit,
@@ -260,7 +263,7 @@ internal fun ResultBoard(
                 stringResource(R.string.result_scroll_hint),
                 unit * 12,
                 GameTheme.Gold,
-                frame(unit, 384, 94, 600, 22),
+                frame(unit, 384, 97, 600, 22),
                 true,
             )
             ResultPlacement(layout, pose, "music", unit, 384, 247, 752, 270) {
@@ -1135,6 +1138,7 @@ private fun ResultFramingTrim(slack: Dp, modifier: Modifier, bottom: Boolean) {
 @Composable
 private fun ResultBoardModRow(
     activeMods: List<ModId>,
+    rateLabel: String?,
     mods: ModConfig,
     failureReason: String?,
     unit: Dp,
@@ -1146,14 +1150,17 @@ private fun ResultBoardModRow(
         "perfect" -> stringResource(R.string.mod_failure_perfect)
         else -> null
     }
-    Box(frame(unit, 384, 66, 720, 24), contentAlignment = Alignment.Center) {
+    val maxMods = if (failureLabel != null) 4 else 6
+    val visibleMods = activeMods.take(maxMods)
+    val overflow = activeMods.size - visibleMods.size
+    Box(frame(unit, 384, 70, 720, 26), contentAlignment = Alignment.Center) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(unit * 4f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            activeMods.forEach { mod ->
+            visibleMods.forEach { mod ->
                 val label = if (mod.isRate) {
-                    mods.rateSummary(mod)?.let { "${mod.code} $it" } ?: mod.code
+                    (rateLabel ?: mods.rateSummary(mod))?.let { "${mod.code} $it" } ?: mod.code
                 } else {
                     mod.code
                 }
@@ -1165,6 +1172,9 @@ private fun ResultBoardModRow(
                     ModCategory.Fun -> GameTheme.AmethystLight
                 }
                 BoardPill(text = label, accent = accent, font = font, unit = unit)
+            }
+            if (overflow > 0) {
+                BoardPill(text = "+$overflow", accent = GameTheme.Gold, font = font, unit = unit)
             }
             if (failureLabel != null) {
                 BoardPill(text = failureLabel, accent = GameTheme.GoldBright, font = font, unit = unit, danger = true)
@@ -1203,6 +1213,7 @@ private fun BoardPill(text: String, accent: Color, font: TextUnit, unit: Dp, dan
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ResultAnalysisModStrip(report: RunReport) {
     val activeMods = report.mods.mapNotNull { ModId.fromWireId(it) }
@@ -1220,12 +1231,32 @@ private fun ResultAnalysisModStrip(report: RunReport) {
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (activeMods.isNotEmpty()) {
-            ActiveModBadges(mods = activeMods, config = null, maxVisible = 8, compact = true)
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                activeMods.forEach { mod ->
+                    val label = if (mod.isRate && report.modsRateLabel != null) {
+                        "${mod.code} ${report.modsRateLabel}"
+                    } else {
+                        mod.code
+                    }
+                    val accent = when (mod.category) {
+                        ModCategory.DifficultyReduction -> GameTheme.TopEmeraldLight
+                        ModCategory.DifficultyIncrease -> GameTheme.LocalPinkLight
+                        ModCategory.Automation -> GameTheme.SapphireLight
+                        ModCategory.Conversion -> GameTheme.DoujiGoldLight
+                        ModCategory.Fun -> GameTheme.AmethystLight
+                    }
+                    GameValuePill(text = label, accent = accent)
+                }
+            }
         }
-        Row(
+        FlowRow(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             report.modsRateLabel?.let { label ->
                 GameValuePill(

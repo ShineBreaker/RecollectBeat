@@ -51,7 +51,7 @@ internal class RunStore(root: File, songKey: String, difficulty: String) {
     fun readAll(): List<SavedRun> = parseRuns(rows()).sortedByDescending(SavedRun::savedAt)
 
     private fun parseRuns(source: List<JSONObject>): List<SavedRun> = source.mapNotNull { row ->
-        if (row.optBoolean("autoplay")) return@mapNotNull null
+        if (row.optBoolean("autoplay") || row.optBoolean("unranked")) return@mapNotNull null
         val report = RunReport.parse(row.toString()) ?: return@mapNotNull null
         val savedAt = row.optLong("savedAt", -1L).takeIf { it >= 0 } ?: return@mapNotNull null
         SavedRun(

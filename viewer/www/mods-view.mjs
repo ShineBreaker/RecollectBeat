@@ -43,6 +43,7 @@ export class ModsView {
     this.groupTitles = new Map();
     this.hud = null;
     this.swap = null;
+    this.focusedId = null;
     this.bound = false;
   }
 
@@ -51,6 +52,7 @@ export class ModsView {
     this.bound = true;
     this.controls.clear?.addEventListener('click', () => {
       this.swap = null;
+      this.focusedId = null;
       this.commit(clearMods());
     });
     this.buildGrid();
@@ -87,6 +89,8 @@ export class ModsView {
         button.appendChild(code);
         button.appendChild(name);
         button.addEventListener('click', () => this.toggle(descriptor.id));
+        button.addEventListener('mouseenter', () => this.previewMod(descriptor.id));
+        button.addEventListener('focus', () => this.previewMod(descriptor.id));
         chips.appendChild(button);
         this.chips.set(descriptor.id, { button, code, name, descriptor });
       }
@@ -96,9 +100,16 @@ export class ModsView {
     }
   }
 
+  previewMod(id) {
+    if (this.focusedId === id) return;
+    this.focusedId = id;
+    this.renderDetail();
+  }
+
   toggle(id) {
     const { state, removedConflicts } = toggleMod(this.state, id);
     const added = !this.state.enabled.has(id);
+    this.focusedId = id;
     this.swap =
       removedConflicts.length > 0 ? { added: id, removed: removedConflicts } : null;
     this.commit(state);
@@ -132,6 +143,7 @@ export class ModsView {
   render() {
     this.renderGrid();
     this.renderSummary();
+    this.renderDetail();
     this.renderRateControls();
     this.renderHud();
   }
@@ -162,6 +174,11 @@ export class ModsView {
     if (this.controls.summary) {
       this.controls.summary.textContent =
         count === 0 ? t('mods.summary_none') : t('mods.summary_active', { count });
+      this.controls.summary.classList.toggle('active', count > 0);
+    }
+    if (this.controls.unranked) {
+      this.controls.unranked.textContent = t('mods.unranked');
+      this.controls.unranked.classList.toggle('hidden', count === 0);
     }
     if (this.controls.clear) this.controls.clear.disabled = count === 0;
     if (this.controls.swapNote) {
@@ -171,10 +188,44 @@ export class ModsView {
           added: this.nameOf(this.swap.added),
           removed,
         });
+        this.controls.swapNote.classList.remove('hidden');
       } else {
         this.controls.swapNote.textContent = '';
+        this.controls.swapNote.classList.add('hidden');
       }
     }
+  }
+
+  renderDetail() {
+    const detail = this.controls.detail;
+    if (!detail) return;
+    detail.replaceChildren();
+    const doc = this.document;
+    const focus = this.focusedId ? MODS.find((mod) => mod.id === this.focusedId) : null;
+    if (!focus) {
+      const idle = doc.createElement('span');
+      idle.className = 'mods-detail-idle';
+      idle.textContent = t('mods.detail_idle');
+      detail.appendChild(idle);
+      return;
+    }
+    const badge = doc.createElement('span');
+    badge.className = `mods-detail-code cat-${focus.category}`;
+    badge.textContent = focus.code;
+    const title = doc.createElement('strong');
+    title.className = 'mods-detail-name';
+    title.textContent = this.nameOf(focus.id);
+    const desc = doc.createElement('span');
+    desc.className = 'mods-detail-desc';
+    const conflicts = focus.conflicts.filter((other) => this.state?.enabled?.has(other));
+    const conflictNote =
+      !this.state?.enabled?.has(focus.id) && conflicts.length > 0
+        ? ` · ${t('mods.conflict_hint')}`
+        : '';
+    desc.textContent = `${t(`mods.item.${focus.id}.desc`)}${conflictNote}`;
+    detail.appendChild(badge);
+    detail.appendChild(title);
+    detail.appendChild(desc);
   }
 
   appendRateRow(container, { label, min, max, value, key }) {
@@ -184,6 +235,17 @@ export class ModsView {
     const labelEl = doc.createElement('label');
     labelEl.className = 'cname';
     labelEl.textContent = label;
+    const minus = doc.createElement('button');
+    minus.type = 'button';
+    minus.className = 'pill pill-small mods-step-btn';
+    minus.textContent = '−';
+    minus.setAttribute('aria-label', t('mods.rate.step_down'));
+    minus.disabled = value <= min + 1e-6;
+    minus.addEventListener('click', () => {
+      const next = setModRate(this.state, { [key]: round2(Number(value) - 0.05) });
+      this.swap = null;
+      this.commit(next);
+    });
     const input = doc.createElement('input');
     input.type = 'range';
     input.className = 'mods-rate-slider';
@@ -191,12 +253,24 @@ export class ModsView {
     input.max = String(max);
     input.step = '0.01';
     input.value = String(value);
+    input.disabled = max <= min + 1e-6;
     input.setAttribute('aria-label', label);
+    const plus = doc.createElement('button');
+    plus.type = 'button';
+    plus.className = 'pill pill-small mods-step-btn';
+    plus.textContent = '+';
+    plus.setAttribute('aria-label', t('mods.rate.step_up'));
+    plus.disabled = value >= max - 1e-6;
+    plus.addEventListener('click', () => {
+      const next = setModRate(this.state, { [key]: round2(Number(value) + 0.05) });
+      this.swap = null;
+      this.commit(next);
+    });
     const readout = doc.createElement('span');
     readout.className = 'cvalue mono';
-    readout.textContent = Number(value).toFixed(2);
+    readout.textContent = `${Number(value).toFixed(2)}×`;
     input.addEventListener('input', () => {
-      readout.textContent = Number(input.value).toFixed(2);
+      readout.textContent = `${Number(input.value).toFixed(2)}×`;
     });
     input.addEventListener('change', () => {
       const next = setModRate(this.state, { [key]: Number(input.value) });
@@ -204,7 +278,9 @@ export class ModsView {
       this.commit(next);
     });
     row.appendChild(labelEl);
+    row.appendChild(minus);
     row.appendChild(input);
+    row.appendChild(plus);
     row.appendChild(readout);
     container.appendChild(row);
   }
@@ -308,10 +384,12 @@ export class ModsView {
     }
     const doc = this.document;
     hudEl.classList.remove('hidden');
+    const activeRate = rateLabel(this.state);
     for (const descriptor of enabled) {
       const pill = doc.createElement('span');
       pill.className = `hud-mod-pill cat-${descriptor.category}`;
-      pill.textContent = descriptor.code;
+      pill.textContent =
+        descriptor.isRate && activeRate ? `${descriptor.code} ${activeRate}` : descriptor.code;
       pill.title = this.nameOf(descriptor.id);
       hudEl.appendChild(pill);
     }
