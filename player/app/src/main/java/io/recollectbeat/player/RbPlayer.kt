@@ -50,7 +50,7 @@ object RbPlayer {
      * Loads a song directory (`song.json` + chart + audio). Blocking: decode happens here, so
      * call from a background thread. Returns `{"ok":true,...}` or `{"ok":false,"error":...}`.
      */
-    external fun nativeLoadSong(dir: String, difficulty: String, playerSide: Int, hiSpeed: Float, recordsDir: String, justCollection: Boolean, gaugeMode: String, opponentOpacityPercent: Int, autoplay: Boolean, judgeAreaPercent: Int, audioOffsetMs: Int, verticalFall: Boolean, infiniteJustReflec: Boolean, opponentLevel: Int, opponentJustReflec: Boolean): String?
+    external fun nativeLoadSong(dir: String, difficulty: String, playerSide: Int, hiSpeed: Float, recordsDir: String, justCollection: Boolean, gaugeMode: String, opponentOpacityPercent: Int, autoplay: Boolean, judgeAreaPercent: Int, audioOffsetMs: Int, verticalFall: Boolean, infiniteJustReflec: Boolean, opponentLevel: Int, opponentJustReflec: Boolean, modsJson: String): String?
 
     /** Rebuild a saved run from its frame-level input trace and play it read-only. */
     external fun nativeLoadReplay(dir: String, difficulty: String, recordsDir: String, trace: String): String?

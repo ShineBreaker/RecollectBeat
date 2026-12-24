@@ -138,6 +138,9 @@ pub(super) fn build_scheduled_sfx(
     use rbsim::EventKind;
 
     let mut replay = Playback::new(source.chart().clone(), source.options())?;
+    replay.set_opponent_level(source.opponent_level())?;
+    replay.set_infinite_just_reflec(source.infinite_just_reflec())?;
+    replay.set_opponent_just_reflec(source.opponent_just_reflec());
     let mut schedule = Vec::new();
     let note_meta = |index: usize| {
         source
@@ -510,7 +513,7 @@ impl Session {
         if self.reflection_sfx_frame.get() == event.frame {
             return false;
         }
-        let stream_seconds = time_at_frame(event.frame) + self.lead_s + self.clock.user_offset_s();
+        let stream_seconds = self.clock.stream_time_for_chart(time_at_frame(event.frame));
         if !stream_seconds.is_finite() || stream_seconds < 0.0 {
             return false;
         }
@@ -527,8 +530,7 @@ impl Session {
         }
         let rate = self.audio.sample_rate();
         for entry in &self.scheduled_sfx {
-            let stream_seconds =
-                time_at_frame(entry.frame) + self.lead_s + self.clock.user_offset_s();
+            let stream_seconds = self.clock.stream_time_for_chart(time_at_frame(entry.frame));
             if !stream_seconds.is_finite() || stream_seconds < 0.0 {
                 continue;
             }

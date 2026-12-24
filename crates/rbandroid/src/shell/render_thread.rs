@@ -182,6 +182,7 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                         infinite_just_reflec,
                         opponent_level,
                         opponent_just_reflec,
+                        mods,
                         replay_trace,
                         pcm,
                     } = *load;
@@ -231,7 +232,7 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                         "notes": loaded.summary.notes,
                         "duration_s": loaded.summary.duration_s,
                     });
-                    match Session::with_setup(
+                    match Session::with_setup_tempo(
                         loaded,
                         session::SessionSetup {
                             player_side,
@@ -252,8 +253,11 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                             opponent_level,
                             opponent_just_reflec,
                             ready_frames,
+                            mods,
                         },
-                        |lead| audio::sink_for(pcm, lead, sfx_bank()),
+                        |lead, tempo, pitch, muted| {
+                            audio::sink_for_with_tempo(pcm, lead, sfx_bank(), tempo, pitch, muted)
+                        },
                     ) {
                         Ok(mut fresh) => {
                             let replay =

@@ -32,6 +32,7 @@ fn setup(offset_ms: i32, autoplay: AutoPlay) -> SessionSetup {
         audio_offset_ms: offset_ms,
         fall_mode: rbviewer_core::FallMode::Arcade,
         ready_frames: 30,
+        mods: rbsim::Mods::default(),
     }
 }
 
@@ -385,4 +386,343 @@ fn replay_preloads_its_trace_and_ignores_live_touches() {
     });
     assert_eq!(session.tracker.pending_len(), 1);
     assert!(session.input_trace.is_empty());
+}
+
+struct RecordingSink {
+    scheduled: std::sync::Arc<std::sync::Mutex<Vec<(String, u64)>>>,
+    muted: std::sync::Arc<std::sync::Mutex<Vec<bool>>>,
+}
+
+impl AudioSink for RecordingSink {
+    fn schedule_sfx(&self, key: &str, _gain: f32, stream_frame: u64) -> bool {
+        self.scheduled
+            .lock()
+            .unwrap()
+            .push((key.to_owned(), stream_frame));
+        true
+    }
+
+    fn set_song_muted(&self, muted: bool) {
+        self.muted.lock().unwrap().push(muted);
+    }
+
+    fn sample_rate(&self) -> u32 {
+        48_000
+    }
+
+    fn prepare(&mut self) {}
+
+    fn start(&mut self, now_ns: MonotonicNs) -> Anchor {
+        Anchor {
+            monotonic_ns: now_ns,
+            audio_frames: 0,
+        }
+    }
+
+    fn latest_anchor(&self) -> Option<Anchor> {
+        None
+    }
+
+    fn pause(&mut self) {}
+
+    fn resume(&mut self, now_ns: MonotonicNs, chart_frames: u64) -> Anchor {
+        Anchor {
+            monotonic_ns: now_ns,
+            audio_frames: chart_frames,
+        }
+    }
+
+    fn stop(&mut self) {}
+}
+
+fn state_value(session: &Session) -> serde_json::Value {
+    serde_json::from_str(&session.state_json().unwrap()).unwrap()
+}
+
+#[test]
+fn rate_mods_drive_chart_time_touches_effects_pause_and_end() {
+    use rbsim::{Mods, PitchMode as SimPitch, RateConfig, RateKind};
+
+    let cases = [
+        ("double_time", RateConfig::double_time(1.5)),
+        ("half_time", RateConfig::half_time(0.75)),
+        ("wind_up", RateConfig::wind_up(1.0, 1.5)),
+    ];
+    for (name, rate) in cases {
+        let mods = Mods {
+            rate: Some(rate),
+            ..Default::default()
+        };
+        let (tempo, pitch) = tempo_for_mods(mods, 6.0);
+        let expected_pitch = match rate.pitch {
+            SimPitch::Preserve => rbaudio::PitchMode::Preserve,
+            SimPitch::FollowRate => rbaudio::PitchMode::FollowRate,
+        };
+        assert_eq!(pitch, expected_pitch, "{name}: pitch policy");
+
+        let mut options = setup(0, AutoPlay::Off);
+        options.mods = mods;
+        let mut session =
+            Session::with_setup(loaded(chart_with(120.0, note_json(0, 3))), options, |_| {
+                Box::new(SilentSink::new(48_000))
+            })
+            .unwrap();
+        let lead = -session.chart_time();
+        let index = session.first_local_note().expect("a local object");
+        let arrival_s = session.arrival_time_s(index);
+        session.set_surface(768, 1360);
+        session.play(0).unwrap();
+
+        session.advance(500_000_000).unwrap();
+        let t_half = session.chart_time();
+        let expected_half = match rate.kind {
+            RateKind::DoubleTime => -lead + 0.5 * 1.5,
+            RateKind::HalfTime => -lead + 0.5 * 0.75,
+            _ => tempo.chart_at_real_from(-lead, 0.5),
+        };
+        assert!(
+            (t_half - expected_half).abs() < 1e-6,
+            "{name}: half-second chart time {t_half} != {expected_half}"
+        );
+        let half_state = state_value(&session);
+        let rate_now = half_state["rate"].as_f64().unwrap();
+        assert!(
+            (rate_now - tempo.rate_at_chart(t_half)).abs() < 1e-9,
+            "{name}: reported rate {rate_now}"
+        );
+
+        let touch_ns = (session.clock.stream_time_for_chart(arrival_s) * 1e9).round() as i64;
+        let target = session.target_point(index).unwrap();
+        session.push_touch(RawTouch {
+            pointer: 1,
+            action: TouchAction::Down,
+            x: target.0 as f32,
+            y: target.1 as f32,
+            event_time_ns: touch_ns,
+        });
+        session.push_touch(RawTouch {
+            pointer: 1,
+            action: TouchAction::Up,
+            x: target.0 as f32,
+            y: target.1 as f32,
+            event_time_ns: touch_ns + 8_000_000,
+        });
+        let judged_ns = (touch_ns as u128) + 150_000_000;
+        session.advance(judged_ns).unwrap();
+        let judged = state_value(&session);
+        assert_eq!(
+            judged["just"], 1,
+            "{name}: the on-arrival touch hits JUST: {judged}"
+        );
+        assert_eq!(judged["miss"], 0, "{name}: no miss: {judged}");
+        assert_eq!(judged["unranked"], true, "{name}");
+        assert_eq!(
+            judged["mods"],
+            serde_json::json!([rate.kind.id()]),
+            "{name}"
+        );
+
+        let paused_t = session.chart_time();
+        session.pause();
+        session.advance(judged_ns + 500_000_000).unwrap();
+        assert_eq!(session.chart_time(), paused_t, "{name}: paused time holds");
+        let resume_ns = judged_ns + 500_000_000;
+        session.resume(resume_ns);
+        session.advance(resume_ns + 250_000_000).unwrap();
+        let expected_resume = tempo.chart_at_real_from(paused_t, 0.25);
+        assert!(
+            (session.chart_time() - expected_resume).abs() < 1e-3,
+            "{name}: resume chart time {} != {expected_resume}",
+            session.chart_time()
+        );
+        session.advance(60_000_000_000).unwrap();
+        assert_eq!(session.phase(), Phase::Ended, "{name}: reaches Ended");
+
+        // AutoPlay pre-schedules its effects through the same tempo map.
+        let scheduled = std::sync::Arc::new(std::sync::Mutex::new(Vec::<(String, u64)>::new()));
+        let muted = std::sync::Arc::new(std::sync::Mutex::new(Vec::<bool>::new()));
+        let sink_scheduled = std::sync::Arc::clone(&scheduled);
+        let sink_muted = std::sync::Arc::clone(&muted);
+        let mut auto_options = setup(0, AutoPlay::On);
+        auto_options.mods = mods;
+        let mut auto = Session::with_setup(
+            loaded(chart_with(120.0, note_json(0, 3))),
+            auto_options,
+            move |_| {
+                Box::new(RecordingSink {
+                    scheduled: sink_scheduled,
+                    muted: sink_muted,
+                })
+            },
+        )
+        .unwrap();
+        auto.set_sfx_config(SfxConfig {
+            hit_gain: 1.0,
+            correct_gain: 0.0,
+        });
+        auto.play(0).unwrap();
+        let rows = scheduled.lock().unwrap().clone();
+        let expected_frame = (tempo.real_time_from(-lead, arrival_s) * 48_000.0).round() as u64;
+        assert!(
+            rows.iter()
+                .any(|(key, frame)| key == "hit_just" && *frame == expected_frame),
+            "{name}: scheduled SFX frames {rows:?} lack hit_just at {expected_frame}"
+        );
+        assert!(
+            muted.lock().unwrap().iter().all(|muted| !*muted),
+            "{name}: rate-only mods keep the song unmuted"
+        );
+    }
+}
+
+#[test]
+fn sudden_death_mod_fails_on_a_local_miss() {
+    let mut options = setup(0, AutoPlay::Off);
+    options.mods = rbsim::Mods {
+        sudden_death: true,
+        ..Default::default()
+    };
+    let mut session =
+        Session::with_setup(loaded(chart_with(120.0, note_json(0, 3))), options, |_| {
+            Box::new(SilentSink::new(48_000))
+        })
+        .unwrap();
+    session.play(0).unwrap();
+    let lead = -session.chart_time();
+    session
+        .advance(((lead + 5.0) * 1e9).round() as u128)
+        .unwrap();
+    assert_eq!(session.phase(), Phase::Ended);
+    assert!(!session.result_is_clear(), "a failed mod run is not clear");
+    let state = state_value(&session);
+    assert_eq!(state["failure_reason"], "sudden_death");
+    assert_eq!(state["unranked"], true);
+    assert_eq!(state["mods"], serde_json::json!(["sudden_death"]));
+    assert_eq!(state["normal_clear"], false);
+}
+
+#[test]
+fn perfect_mod_fails_on_a_local_great() {
+    let mut options = setup(0, AutoPlay::Off);
+    options.mods = rbsim::Mods {
+        perfect: true,
+        ..Default::default()
+    };
+    let mut session =
+        Session::with_setup(loaded(chart_with(120.0, note_json(0, 3))), options, |_| {
+            Box::new(SilentSink::new(48_000))
+        })
+        .unwrap();
+    session.set_surface(768, 1360);
+    session.play(0).unwrap();
+    let lead = -session.chart_time();
+    let index = session.first_local_note().expect("a local object");
+    let target = session.target_point(index).unwrap();
+    let arrival_ns = ((lead + session.arrival_time_s(index)) * 1e9).round() as i64;
+    // Four frames late is inside GREAT, outside JUST.
+    let event_ns = arrival_ns + 66_666_667;
+    session.push_touch(RawTouch {
+        pointer: 1,
+        action: TouchAction::Down,
+        x: target.0 as f32,
+        y: target.1 as f32,
+        event_time_ns: event_ns,
+    });
+    session.push_touch(RawTouch {
+        pointer: 1,
+        action: TouchAction::Up,
+        x: target.0 as f32,
+        y: target.1 as f32,
+        event_time_ns: event_ns + 8_000_000,
+    });
+    session.advance((event_ns as u128) + 100_000_000).unwrap();
+    let judged = state_value(&session);
+    assert_eq!(judged["great"], 1, "the late touch is a GREAT: {judged}");
+    assert_eq!(judged["unranked"], true);
+    assert_eq!(judged["mods"], serde_json::json!(["perfect"]));
+    session
+        .advance(((lead + 5.0) * 1e9).round() as u128)
+        .unwrap();
+    assert_eq!(session.phase(), Phase::Ended);
+    assert!(!session.result_is_clear());
+    let state = state_value(&session);
+    assert_eq!(state["failure_reason"], "perfect");
+    assert_eq!(state["unranked"], true);
+    assert_eq!(state["normal_clear"], false);
+}
+
+#[test]
+fn muted_mod_silences_the_song_and_skips_the_input_trace() {
+    let muted_log = std::sync::Arc::new(std::sync::Mutex::new(Vec::<bool>::new()));
+    let scheduled = std::sync::Arc::new(std::sync::Mutex::new(Vec::<(String, u64)>::new()));
+    let sink_muted = std::sync::Arc::clone(&muted_log);
+    let sink_scheduled = std::sync::Arc::clone(&scheduled);
+    let mut options = setup(0, AutoPlay::Off);
+    options.mods = rbsim::Mods {
+        muted: true,
+        ..Default::default()
+    };
+    let mut session = Session::with_setup(
+        loaded(chart_with(120.0, note_json(0, 3))),
+        options,
+        move |_| {
+            Box::new(RecordingSink {
+                scheduled: sink_scheduled,
+                muted: sink_muted,
+            })
+        },
+    )
+    .unwrap();
+    assert_eq!(muted_log.lock().unwrap().as_slice(), &[true]);
+    let state = state_value(&session);
+    assert_eq!(state["unranked"], true);
+    assert_eq!(state["mods"], serde_json::json!(["muted"]));
+    assert_eq!(
+        state["mods_snapshot"]["enabled"],
+        serde_json::json!(["muted"])
+    );
+    session.set_surface(768, 1360);
+    session.play(0).unwrap();
+    session.push_touch(RawTouch {
+        pointer: 1,
+        action: TouchAction::Down,
+        x: 384.0,
+        y: 600.0,
+        event_time_ns: 8_000_000_000,
+    });
+    assert!(
+        session.input_trace.is_empty(),
+        "unranked runs record no trace"
+    );
+}
+
+#[test]
+fn autoplay_and_relax_mod_conflict_is_rejected_at_setup() {
+    let mut options = setup(0, AutoPlay::On);
+    options.mods = rbsim::Mods {
+        relax: true,
+        ..Default::default()
+    };
+    let error =
+        match Session::with_setup(loaded(chart_with(120.0, note_json(0, 3))), options, |_| {
+            Box::new(SilentSink::new(48_000))
+        }) {
+            Ok(_) => panic!("autoplay + relax must be rejected"),
+            Err(error) => error,
+        };
+    assert!(error.contains("autoplay and relax"), "{error}");
+    let mut options = setup(0, AutoPlay::Off);
+    options.mods = rbsim::Mods {
+        autoplay: true,
+        relax: true,
+        ..Default::default()
+    };
+    let error =
+        match Session::with_setup(loaded(chart_with(120.0, note_json(0, 3))), options, |_| {
+            Box::new(SilentSink::new(48_000))
+        }) {
+            Ok(_) => panic!("mods autoplay + relax must be rejected"),
+            Err(error) => error,
+        };
+    assert!(error.contains("autoplay and relax"), "{error}");
 }

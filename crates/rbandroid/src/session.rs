@@ -41,6 +41,29 @@ pub const LEAD_S: f64 = (STAGE_ENTRY_FRAMES + BUILTIN_READY_FRAMES + CHART_PRERO
 /// Arcade gauge ceiling (`rbsim::score` clamps to this value).
 pub const GAUGE_MAX: i32 = 500;
 
+/// Resolve the playback tempo map and pitch policy for a play mod set.
+pub fn tempo_for_mods(
+    mods: rbsim::Mods,
+    chart_duration_s: f64,
+) -> (rbtime::TempoMap, rbaudio::PitchMode) {
+    let Some(rate) = mods.rate else {
+        return (rbtime::TempoMap::identity(), rbaudio::PitchMode::Preserve);
+    };
+    let pitch = match rate.pitch {
+        rbsim::PitchMode::Preserve => rbaudio::PitchMode::Preserve,
+        rbsim::PitchMode::FollowRate => rbaudio::PitchMode::FollowRate,
+    };
+    let tempo = match rate.kind {
+        rbsim::RateKind::WindUp | rbsim::RateKind::WindDown => rbtime::TempoMap::linear_ramp(
+            f64::from(rate.initial),
+            f64::from(rate.final_rate),
+            chart_duration_s.max(1.0),
+        ),
+        _ => rbtime::TempoMap::constant(f64::from(rate.rate)),
+    };
+    (tempo, pitch)
+}
+
 /// What the session needs from an audio output. Implementations: [`SilentSink`] and, once the
 /// audio crate is wired in, the real mixer/output pair.
 pub trait AudioSink {
@@ -76,6 +99,10 @@ pub trait AudioSink {
     /// reports true; silent and recorder sinks keep the monotonic fallback and report false.
     fn drives_clock(&self) -> bool {
         false
+    }
+    /// Silence or restore the song without affecting sound effects.
+    fn set_song_muted(&self, muted: bool) {
+        let _ = muted;
     }
     /// Drop every keyed loop at once (session end/restart).
     fn release_all_sfx_loops(&self) {}
@@ -155,6 +182,7 @@ pub struct SessionSetup {
     pub audio_offset_ms: i32,
     pub fall_mode: rbviewer_core::FallMode,
     pub ready_frames: i32,
+    pub mods: rbsim::Mods,
 }
 
 impl SilentSink {
@@ -402,6 +430,7 @@ impl Session {
                 audio_offset_ms: 0,
                 fall_mode: rbviewer_core::FallMode::Arcade,
                 ready_frames,
+                mods: rbsim::Mods::default(),
             },
             make_audio,
         )
@@ -414,6 +443,18 @@ impl Session {
         loaded: LoadedSong,
         setup: SessionSetup,
         make_audio: impl FnOnce(f64) -> Box<dyn AudioSink>,
+    ) -> Result<Session, String> {
+        Self::with_setup_tempo(loaded, setup, |lead_s, _tempo, _pitch, _muted| {
+            make_audio(lead_s)
+        })
+    }
+
+    /// Same as [`Session::with_setup`], but hands the resolved tempo map, pitch policy and mute
+    /// state to the sink factory so device audio follows rate mods and mute from the start.
+    pub fn with_setup_tempo(
+        loaded: LoadedSong,
+        setup: SessionSetup,
+        make_audio: impl FnOnce(f64, rbtime::TempoMap, rbaudio::PitchMode, bool) -> Box<dyn AudioSink>,
     ) -> Result<Session, String> {
         let SessionSetup {
             player_side,
@@ -430,7 +471,18 @@ impl Session {
             audio_offset_ms,
             fall_mode,
             ready_frames,
+            mods,
         } = setup;
+        let mut mods = mods;
+        if autoplay.is_on() {
+            mods.autoplay = true;
+        }
+        mods.validate()?;
+        let mode = if mods.autoplay {
+            Mode::Auto
+        } else {
+            Mode::Game
+        };
         let audio_offset_ms = audio_offset_ms.clamp(AUDIO_OFFSET_MIN_MS, AUDIO_OFFSET_MAX_MS);
         // Normal play keeps the arcade's two-sided presentation. creates both
         // `jr_gauge_tubu` and `jr_gauge_rival`, and creates the YOU/RIVAL score
@@ -445,17 +497,14 @@ impl Session {
             seed: DEFAULT_SEED,
             player_side,
             show_opponent: opponent.is_shown() || dual,
-            mode: if autoplay.is_on() {
-                Mode::Auto
-            } else {
-                Mode::Game
-            },
+            mode,
             fall_mode,
             hi_speed: if dual { 1.0 } else { hi_speed },
             gauge_mode,
             judge_area_percent,
-            mods: Default::default(),
+            mods,
         };
+        let chart_length_s = f64::from(loaded.chart.length) / 1000.0;
         let mut playback = Playback::new(loaded.chart, options)?;
         playback.set_opponent_opacity_percent(if dual { 100 } else { opponent_opacity_percent });
         playback.set_infinite_just_reflec(infinite_just_reflec)?;
@@ -465,6 +514,12 @@ impl Session {
         if let Some(difficulty) = crate::song::parse_difficulty(&loaded.summary.difficulty) {
             playback.set_difficulty(difficulty);
         }
+        let chart_duration_s = if chart_length_s > 0.0 {
+            chart_length_s
+        } else {
+            playback.end_time().max(1.0)
+        };
+        let (tempo, pitch) = tempo_for_mods(mods, chart_duration_s);
         playback.advance_to(playback.first_time())?;
         let lead_s = -playback.first_time();
         let local_sound_frames = if options.mode != Mode::Auto {
@@ -479,9 +534,10 @@ impl Session {
             .iter()
             .filter(|note| note.is_local())
             .count();
-        let audio = make_audio(lead_s);
+        let audio = make_audio(lead_s, tempo, pitch, mods.muted);
+        audio.set_song_muted(mods.muted);
         let audio_driven = audio.drives_clock();
-        let mut clock = ClockModel::new(audio.sample_rate(), lead_s);
+        let mut clock = ClockModel::new(audio.sample_rate(), lead_s).with_tempo(tempo);
         clock.set_user_offset_s(f64::from(audio_offset_ms) / 1000.0);
         Ok(Session {
             playback,
@@ -567,8 +623,14 @@ impl Session {
     /// Transport time in seconds, including the silent lead-in, imported READY clip and the
     /// user audio offset that the clock subtracts from the audio position.
     pub fn chart_time(&self) -> f64 {
-        self.chart_t
-            .unwrap_or(-self.lead_s - self.clock.user_offset_s())
+        self.chart_t.unwrap_or_else(|| {
+            let tempo = self.clock.tempo();
+            if tempo.is_identity() {
+                -self.lead_s - self.clock.user_offset_s()
+            } else {
+                tempo.chart_at_real_from(-self.lead_s, -self.clock.user_offset_s())
+            }
+        })
     }
 
     pub fn first_time(&self) -> f64 {
@@ -657,11 +719,11 @@ impl Session {
         if self.phase != Phase::Paused {
             return;
         }
-        let chart_frames = ((self.chart_time() + self.lead_s + self.clock.user_offset_s())
+        let stream_frames = (self.clock.stream_time_for_chart(self.chart_time())
             * f64::from(self.audio.sample_rate()))
         .round()
         .max(0.0) as u64;
-        let anchor = self.audio.resume(now_ns, chart_frames);
+        let anchor = self.audio.resume(now_ns, stream_frames);
         // The song resumes at a different position than the monotonic clock predicts, so the
         // model is rebuilt from this anchor instead of smoothing it in.
         self.clock.reset();
@@ -759,6 +821,7 @@ impl Session {
         };
         if self.playback.options().mode == Mode::Game
             && !self.playback.infinite_just_reflec()
+            && !self.playback.options().mods.unranked()
             && self.input_trace_complete
         {
             if self.input_trace.len() >= MAX_TRACE_EVENTS {
@@ -844,6 +907,7 @@ impl Session {
             if self.replay_events.is_none()
                 && self.playback.options().mode != Mode::Auto
                 && !self.playback.infinite_just_reflec()
+                && !self.playback.options().mods.unranked()
             {
                 if let Some(saved) = &mut self.collection {
                     match saved.finish(&self.playback) {

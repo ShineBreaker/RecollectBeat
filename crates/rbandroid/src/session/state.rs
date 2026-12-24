@@ -27,6 +27,7 @@ impl Session {
         if self.replay_events.is_none()
             && options.mode == Mode::Game
             && !self.playback.infinite_just_reflec()
+            && !options.mods.unranked()
         {
             let chart_hash = report
                 .get("chartHash")
@@ -98,6 +99,7 @@ impl Session {
             "mode": options.mode.as_str(),
             "show_opponent": options.show_opponent,
             "gauge": options.gauge_mode.as_str(),
+            "mods": options.mods.to_snapshot(),
             "chart_time": (self.chart_time() * 1_000_000.0).round() / 1_000_000.0,
             "playback_frame": self.playback.frame(),
             "surface": [self.surface.0, self.surface.1],
@@ -247,9 +249,16 @@ impl Session {
         });
         state["session"] = session.into();
         state["judge_area_percent"] = self.judge_area_percent.into();
-        state["unranked"] = (self.playback.options().mode == Mode::Auto
+        let options = self.playback.options();
+        state["unranked"] = (options.mode == Mode::Auto
+            || options.mods.unranked()
             || self.playback.infinite_just_reflec())
         .into();
+        state["mods"] = serde_json::json!(options.mods.enabled_ids());
+        state["mods_snapshot"] = serde_json::json!(options.mods.to_snapshot());
+        state["failure_reason"] =
+            serde_json::json!(self.playback.mod_failure().map(rbsim::ModFailure::as_str));
+        state["rate"] = serde_json::json!(self.clock.tempo().rate_at_chart(self.chart_time()));
         state["opponent_opacity_percent"] = self.playback.opponent_opacity_percent().into();
         state["opponent_level"] = self.opponent_level.into();
         state["fall_mode"] = self.playback.options().fall_mode.as_str().into();

@@ -4,8 +4,8 @@ use std::cell::Cell;
 use std::sync::Arc;
 
 use log::{info, warn};
-use rbaudio::{AudioError, Mixer, Output, Pcm, StreamAnchor};
-use rbtime::{Anchor, MonotonicNs};
+use rbaudio::{AudioError, Mixer, Output, Pcm, PitchMode, StreamAnchor};
+use rbtime::{Anchor, MonotonicNs, TempoMap};
 
 use crate::session::AudioSink;
 
@@ -19,6 +19,9 @@ pub struct Sink {
     pcm: Arc<Pcm>,
     lead_s: f64,
     sfx_bank: Arc<SfxBank>,
+    tempo: TempoMap,
+    pitch: PitchMode,
+    muted: bool,
     /// `frames_submitted` of the last anchor handed to the clock.
     seen_stream_frames: Cell<Option<u64>>,
     /// Transport generation of the current play/resume; older stream anchors are ignored.
@@ -30,6 +33,26 @@ pub struct Sink {
 impl Sink {
     /// Decoded song plus lead-in; opens the default output device matching the song's format.
     pub fn new(pcm: Arc<Pcm>, lead_s: f64, sfx_bank: Arc<SfxBank>) -> Result<Sink, AudioError> {
+        Self::new_with_tempo(
+            pcm,
+            lead_s,
+            sfx_bank,
+            TempoMap::identity(),
+            PitchMode::Preserve,
+            false,
+        )
+    }
+
+    /// Decoded song plus lead-in, tempo map, pitch policy and mute state; opens the default
+    /// output device matching the song's format.
+    pub fn new_with_tempo(
+        pcm: Arc<Pcm>,
+        lead_s: f64,
+        sfx_bank: Arc<SfxBank>,
+        tempo: TempoMap,
+        pitch: PitchMode,
+        muted: bool,
+    ) -> Result<Sink, AudioError> {
         let mixer = Arc::new(Mixer::new(pcm.rate, pcm.channels));
         preload_bank(&mixer, &sfx_bank);
         let output = Output::open(Arc::clone(&mixer))?;
@@ -41,12 +64,16 @@ impl Sink {
                 .latency_frames()
                 .map_or_else(|| "?".to_owned(), |f| f.to_string())
         );
+        mixer.set_song_muted(muted);
         Ok(Sink {
             mixer,
             output,
             pcm,
             lead_s,
             sfx_bank,
+            tempo,
+            pitch,
+            muted,
             seen_stream_frames: Cell::new(None),
             generation: Cell::new(0),
             latency_logged: Cell::new(false),
@@ -174,13 +201,19 @@ impl AudioSink for Sink {
         self.mixer.release_all_loops();
     }
 
+    fn set_song_muted(&self, muted: bool) {
+        self.mixer.set_song_muted(muted);
+    }
+
     fn sample_rate(&self) -> u32 {
         self.mixer.rate()
     }
 
     fn prepare(&mut self) {
         preload_bank(&self.mixer, &self.sfx_bank);
-        self.mixer.set_song(Arc::clone(&self.pcm), self.lead_s);
+        self.mixer
+            .set_song_with_tempo(Arc::clone(&self.pcm), self.lead_s, self.tempo, self.pitch);
+        self.mixer.set_song_muted(self.muted);
     }
 
     fn start(&mut self, now_ns: MonotonicNs) -> Anchor {
@@ -237,9 +270,28 @@ fn preload_bank(mixer: &Mixer, sfx_bank: &SfxBank) {
 /// Builds the best available sink for a decoded song: the device when it accepts the song's
 /// format, otherwise silence with a logged reason.
 pub fn sink_for(pcm: Option<Arc<Pcm>>, lead_s: f64, sfx_bank: Arc<SfxBank>) -> Box<dyn AudioSink> {
+    sink_for_with_tempo(
+        pcm,
+        lead_s,
+        sfx_bank,
+        TempoMap::identity(),
+        PitchMode::Preserve,
+        false,
+    )
+}
+
+/// Same as [`sink_for`], with the tempo map, pitch policy and mute state applied to the song.
+pub fn sink_for_with_tempo(
+    pcm: Option<Arc<Pcm>>,
+    lead_s: f64,
+    sfx_bank: Arc<SfxBank>,
+    tempo: TempoMap,
+    pitch: PitchMode,
+    muted: bool,
+) -> Box<dyn AudioSink> {
     match pcm {
         Some(pcm) => {
-            match Sink::new(pcm, lead_s, sfx_bank) {
+            match Sink::new_with_tempo(pcm, lead_s, sfx_bank, tempo, pitch, muted) {
                 Ok(sink) => Box::new(sink),
                 Err(error) => {
                     warn!("audio unavailable ({error}); the chart runs on the monotonic clock in silence");

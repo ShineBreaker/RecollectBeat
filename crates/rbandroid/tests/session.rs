@@ -3036,6 +3036,7 @@ fn session_setup(offset_ms: i32, autoplay: AutoPlay, ready_frames: i32) -> Sessi
         audio_offset_ms: offset_ms,
         fall_mode: rbviewer_core::FallMode::Arcade,
         ready_frames,
+        mods: rbsim::Mods::default(),
     }
 }
 

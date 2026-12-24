@@ -119,6 +119,8 @@ pub struct LoadSong {
     pub infinite_just_reflec: bool,
     pub opponent_level: u8,
     pub opponent_just_reflec: bool,
+    /// Play mods of this load (rate, mute, unranked toggles, failure rules).
+    pub mods: rbsim::Mods,
     /// Saved input trace to reproduce read-only; settings are already taken from the trace.
     pub replay_trace: Option<rbviewer_core::replay::InputTrace>,
     pub pcm: Option<Arc<Pcm>>,

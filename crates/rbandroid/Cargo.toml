@@ -18,6 +18,7 @@ rbviewer-core = { path = "../rbviewer-core" }
 rbtime = { path = "../rbtime" }
 rbsim = { path = "../rbsim" }
 rbchart = { path = "../rbchart" }
+rbaudio = { path = "../rbaudio" }
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -28,7 +29,6 @@ png = "0.18"
 rbrender = { path = "../rbrender" }
 
 [target.'cfg(target_os = "android")'.dependencies]
-rbaudio = { path = "../rbaudio" }
 rbrender = { path = "../rbrender" }
 ndk = { version = "0.9", features = ["nativewindow"] }
 ndk-sys = "0.6"

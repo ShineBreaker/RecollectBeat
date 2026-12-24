@@ -344,6 +344,7 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeLoadSong<'local>(
     infinite_just_reflec: jboolean,
     opponent_level: jint,
     opponent_just_reflec: jboolean,
+    mods_json: JString<'local>,
 ) -> JString<'local> {
     let Some(dir) = java_string(&mut env, &dir) else {
         return string_error(&mut env, "invalid directory string");
@@ -357,6 +358,19 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeLoadSong<'local>(
     let Some(gauge_mode) = java_string(&mut env, &gauge_mode) else {
         return string_error(&mut env, "invalid gauge mode string");
     };
+    let Some(mods_json) = java_string(&mut env, &mods_json) else {
+        return string_error(&mut env, "invalid mods json string");
+    };
+    let mut mods = match rbsim::Mods::from_json(&mods_json) {
+        Ok(mods) => mods,
+        Err(error) => return string_error(&mut env, &format!("invalid mods: {error}")),
+    };
+    if autoplay == JNI_TRUE {
+        mods.autoplay = true;
+    }
+    if let Err(error) = mods.validate() {
+        return string_error(&mut env, &format!("invalid mods: {error}"));
+    }
     let dir = PathBuf::from(dir);
     let records_dir = PathBuf::from(records_dir);
     let reply = enqueue_song(
@@ -378,6 +392,7 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeLoadSong<'local>(
         infinite_just_reflec == JNI_TRUE,
         opponent_level,
         opponent_just_reflec == JNI_TRUE,
+        mods,
         None,
     )
     .unwrap_or_else(|error| serde_json::json!({"ok": false, "error": error}));
@@ -401,6 +416,7 @@ fn enqueue_song(
     infinite_just_reflec: bool,
     opponent_level: jint,
     opponent_just_reflec: bool,
+    mods: rbsim::Mods,
     replay_trace: Option<rbviewer_core::replay::InputTrace>,
 ) -> Result<serde_json::Value, String> {
     let loaded = song::load_dir(&dir, &difficulty)?;
@@ -453,6 +469,7 @@ fn enqueue_song(
         infinite_just_reflec,
         opponent_level: opponent_level.clamp(1, 10) as u8,
         opponent_just_reflec,
+        mods,
         replay_trace,
         pcm,
     })));
@@ -495,6 +512,10 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeLoadReplay<'local
     } else {
         0
     };
+    let mods = match rbsim::Mods::from_snapshot(&trace.mods) {
+        Ok(mods) => mods,
+        Err(error) => return string_error(&mut env, &format!("invalid mods: {error}")),
+    };
     let reply = enqueue_song(
         PathBuf::from(dir),
         difficulty,
@@ -511,6 +532,7 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeLoadReplay<'local
         false,
         i32::from(trace.opponent_level),
         trace.opponent_just_reflec,
+        mods,
         Some(trace),
     )
     .unwrap_or_else(|error| serde_json::json!({"ok": false, "error": error}));
