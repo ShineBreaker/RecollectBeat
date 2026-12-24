@@ -25,18 +25,22 @@ pub(super) struct NoteVisual {
     /// Target pixel x on the judgement line, fixed for the whole flight.
     pub(super) target_x: i32,
     pub(super) fall_mode: FallMode,
+    pub(super) is_first_local: bool,
+    pub(super) synesthesia_tint: Option<[f32; 4]>,
 }
 
 impl NoteVisual {
     #[cfg(test)]
     pub(super) fn new(note: &rbsim::RuntimeNote, bpm: f64) -> Result<NoteVisual, String> {
-        Self::new_with_mode(note, bpm, FallMode::Arcade)
+        Self::new_with_mode(note, bpm, FallMode::Arcade, false, None)
     }
 
     pub(super) fn new_with_mode(
         note: &rbsim::RuntimeNote,
         bpm: f64,
         fall_mode: FallMode,
+        is_first_local: bool,
+        synesthesia_tint: Option<[f32; 4]>,
     ) -> Result<NoteVisual, String> {
         let body_steps = note.body_frames();
         let beat_steps = if bpm.is_finite() && bpm > 0.0 {
@@ -53,8 +57,33 @@ impl NoteVisual {
             beat_steps,
             target_x: note.target_point()?.0,
             fall_mode,
+            is_first_local,
+            synesthesia_tint,
         })
     }
+}
+
+/// Hidden fade-out window over the flight progress.
+pub(super) const HIDDEN_FADE_START: f32 = 0.55;
+pub(super) const HIDDEN_FADE_END: f32 = 0.92;
+
+/// Beat-snapped Synesthesia tint for a continuous beat position.
+pub(super) fn synesthesia_tint(beat: f32) -> [f32; 4] {
+    let fraction = beat.rem_euclid(1.0);
+    for (divisor, color) in [
+        (1u32, [1.00, 0.82, 0.24, 1.0]),
+        (2, [0.98, 0.28, 0.56, 1.0]),
+        (3, [0.24, 0.78, 1.00, 1.0]),
+        (4, [0.26, 0.90, 0.54, 1.0]),
+        (6, [0.72, 0.44, 1.00, 1.0]),
+        (8, [0.96, 0.97, 1.00, 1.0]),
+    ] {
+        let scaled = fraction * divisor as f32;
+        if (scaled - scaled.round()).abs() <= 0.08 {
+            return color;
+        }
+    }
+    [0.78, 0.80, 0.88, 1.0]
 }
 
 /// Type 1 body states in, and. Offsets
@@ -395,6 +424,8 @@ fn empty_scene_note() -> SceneNote {
         hold_beat_steps: 0.0,
         body_failed: false,
         body_angle: 0.0,
+        visibility_alpha: 1.0,
+        tint: None,
     }
 }
 
@@ -407,6 +438,7 @@ pub(super) struct SceneNoteInput<'a> {
     pub(super) point_events: Option<&'a [(bool, i32)]>,
     pub(super) step_fraction: f32,
     pub(super) opponent_alpha: f32,
+    pub(super) mods: rbsim::Mods,
 }
 
 pub(super) fn scene_note(input: SceneNoteInput<'_>) -> SceneNote {
@@ -425,6 +457,7 @@ pub(super) fn scene_note_into(target: &mut SceneNote, input: SceneNoteInput<'_>)
         point_events,
         step_fraction,
         opponent_alpha,
+        mods,
     } = input;
     target.collection_points.clear();
     target.display_alpha = if visual.local { 1.0 } else { opponent_alpha };
@@ -462,6 +495,19 @@ pub(super) fn scene_note_into(target: &mut SceneNote, input: SceneNoteInput<'_>)
         0.0
     } else {
         ((frame as f32 + step_fraction - flight_start) / flight_duration).clamp(0.0, 1.0)
+    };
+    let visibility_alpha = if mods.invisible {
+        0.0
+    } else if mods.hidden {
+        if visual.is_first_local || vertical_progress <= HIDDEN_FADE_START {
+            1.0
+        } else if vertical_progress >= HIDDEN_FADE_END {
+            0.0
+        } else {
+            1.0 - (vertical_progress - HIDDEN_FADE_START) / (HIDDEN_FADE_END - HIDDEN_FADE_START)
+        }
+    } else {
+        1.0
     };
     let vertical_y = note.entry.1 as f32 + (target_y - note.entry.1) as f32 * vertical_progress;
     let (vx, vy) = if visual.fall_mode == FallMode::Vertical {
@@ -758,6 +804,8 @@ pub(super) fn scene_note_into(target: &mut SceneNote, input: SceneNoteInput<'_>)
     target.head_kept = head_kept;
     target.hold_beat_steps = visual.beat_steps;
     target.body_failed = actor.long.head_missed || actor.long.body_missed;
+    target.visibility_alpha = visibility_alpha;
+    target.tint = visual.synesthesia_tint;
     // fixes normal/gold/slide sprites to their participant's
     // orientation. TOP and long heads use the live velocity.
     target.body_angle = if visual.top || matches!(head_kind, Kind::Long | Kind::SwitchLong) {

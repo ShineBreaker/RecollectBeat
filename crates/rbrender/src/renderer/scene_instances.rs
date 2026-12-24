@@ -4,13 +4,14 @@
 //! needed to turn one playback scene into ordered draw instances, so scene interpretation does not
 //! become renderer state.
 
-use rbviewer_core::{Scene, SceneJudgeOutline};
+use rbviewer_core::layout::{PLAY_H, PLAY_W};
+use rbviewer_core::{Scene, SceneFlashlight, SceneJudgeOutline};
 use rustc_hash::FxHashMap;
 
 use super::note_animation::NoteClips;
 use super::notes::{push_chain_links, push_douji_rings, push_note};
 use super::primitives::{
-    push_bound_sprite_rotated, push_rect, push_rotated_rect, push_rotated_rect_trig,
+    encode, push_bound_sprite_rotated, push_rect, push_rotated_rect, push_rotated_rect_trig,
 };
 use super::skin::HotRole;
 use super::{ColorSpace, Instance, Skin, VisualStyle};
@@ -19,7 +20,7 @@ pub(super) struct SceneInstanceBuilder {
     visible_notes: FxHashMap<u32, usize>,
     visible_note_indices: Vec<u32>,
     beam_group_indices: FxHashMap<(u8, bool, i32), usize>,
-    beam_groups: Vec<Vec<(f32, f32)>>,
+    beam_groups: Vec<Vec<(f32, f32, f32)>>,
     collection_note_indices: Vec<usize>,
     chain_note_indices: [Vec<usize>; 2],
 }
@@ -57,21 +58,26 @@ impl SceneInstanceBuilder {
         style: VisualStyle,
     ) -> std::ops::Range<u32> {
         clips.stage_damage(out, scene.stage_damage, skin, surface_srgb);
-        for &flash in &scene.wall_reflections {
-            clips.wall_reflection(out, flash);
+        if !scene.hide_notes {
+            for &flash in &scene.wall_reflections {
+                clips.wall_reflection(out, flash);
+            }
         }
-        if style.lane_guide {
+        if style.lane_guide && !scene.hide_lane_guide {
             push_lane_guides(out, scene, surface_srgb, skin, clips);
         }
         self.collection_note_indices.clear();
         self.beam_group_indices.clear();
         self.chain_note_indices[0].clear();
         self.chain_note_indices[1].clear();
-        let group_beams = style.beam_color.is_some();
+        let group_beams = style.beam_color.is_some() && !scene.hide_notes;
         let mut has_chain = false;
         let mut visible_stable = self.visible_note_indices.len() == scene.notes.len();
         for (index, note) in scene.notes.iter().enumerate() {
             visible_stable &= !visible_stable || self.visible_note_indices[index] == note.index;
+            if scene.hide_notes {
+                continue;
+            }
             if note.chain_next >= 0 {
                 has_chain = true;
                 self.chain_note_indices[usize::from(note.red)].push(index);
@@ -79,7 +85,7 @@ impl SceneInstanceBuilder {
             if note.collection_head.is_some() || !note.collection_points.is_empty() {
                 self.collection_note_indices.push(index);
             }
-            if group_beams {
+            if group_beams && note.opacity() > 0.02 {
                 // In dual play both halves are local. Group by screen half, TOP and
                 // remaining steps; adding the common scene frame does not change equality.
                 let key = (note.route_side, note.top, note.c0);
@@ -88,35 +94,36 @@ impl SceneInstanceBuilder {
                 if group == self.beam_groups.len() {
                     self.beam_groups.push(Vec::new());
                 }
-                self.beam_groups[group].push((note.x, note.y));
+                self.beam_groups[group].push((note.x, note.y, note.opacity()));
             }
         }
-        if has_chain {
-            if !visible_stable {
-                self.rebuild_visible_notes(&scene.notes);
-            }
-            push_chain_links(
-                out,
-                scene,
-                surface_srgb,
-                skin,
-                &self.visible_notes,
-                &self.chain_note_indices[0],
-                &self.chain_note_indices[1],
-            );
-        }
-        clips.reflec_flights(out, scene, skin, surface_srgb);
-
-        if let Some(beam_rgb) = style.beam_color {
-            for group in &mut self.beam_groups[..self.beam_group_indices.len()] {
-                group.sort_by(|a, b| a.0.total_cmp(&b.0));
-                for &[(x0, y0), (x1, y1)] in group.array_windows() {
-                    push_beam(out, x0, y0, x1, y1, beam_rgb, surface_srgb);
+        if !scene.hide_notes {
+            if has_chain {
+                if !visible_stable {
+                    self.rebuild_visible_notes(&scene.notes);
                 }
-                group.clear();
+                push_chain_links(
+                    out,
+                    scene,
+                    surface_srgb,
+                    skin,
+                    &self.visible_notes,
+                    &self.chain_note_indices[0],
+                    &self.chain_note_indices[1],
+                );
+            }
+            clips.reflec_flights(out, scene, skin, surface_srgb);
+            if let Some(beam_rgb) = style.beam_color {
+                for group in &mut self.beam_groups[..self.beam_group_indices.len()] {
+                    group.sort_by(|a, b| a.0.total_cmp(&b.0));
+                    for &[(x0, y0, a0), (x1, y1, a1)] in group.array_windows() {
+                        push_beam(out, x0, y0, x1, y1, a0.min(a1), beam_rgb, surface_srgb);
+                    }
+                    group.clear();
+                }
             }
         }
-        if style.judge_area_overlay {
+        if style.judge_area_overlay && !scene.hide_judge_overlays {
             for zone in &scene.judge_zones {
                 push_judge_zone(out, zone.rect, surface_srgb);
             }
@@ -124,37 +131,42 @@ impl SceneInstanceBuilder {
                 push_judge_outline(out, outline, surface_srgb);
             }
         }
-        for note in &scene.notes {
-            push_note(out, note, surface_srgb, skin, style.object_scale, clips);
-            if note.simultaneous_ring || !note.switch_rings.is_empty() {
-                push_douji_rings(
+        if !scene.hide_notes {
+            for note in &scene.notes {
+                if note.opacity() <= 0.0 && !note.waiting {
+                    continue;
+                }
+                push_note(out, note, surface_srgb, skin, style.object_scale, clips);
+                if note.simultaneous_ring || !note.switch_rings.is_empty() {
+                    push_douji_rings(
+                        out,
+                        note,
+                        skin,
+                        surface_srgb,
+                        style.object_scale,
+                        style.multi_fx,
+                    );
+                }
+            }
+            for &index in &self.collection_note_indices {
+                let note = &scene.notes[index];
+                super::notes::push_collection_marks(
                     out,
                     note,
+                    clips,
                     skin,
-                    surface_srgb,
                     style.object_scale,
-                    style.multi_fx,
+                    surface_srgb,
                 );
             }
-        }
-        for &index in &self.collection_note_indices {
-            let note = &scene.notes[index];
-            super::notes::push_collection_marks(
+            super::reflec::particles(
                 out,
-                note,
-                clips,
+                &scene.reflec_particles,
+                scene.frame,
                 skin,
-                style.object_scale,
                 surface_srgb,
             );
         }
-        super::reflec::particles(
-            out,
-            &scene.reflec_particles,
-            scene.frame,
-            skin,
-            surface_srgb,
-        );
         for impact in &scene.impacts {
             clips.impact(
                 out,
@@ -163,6 +175,9 @@ impl SceneInstanceBuilder {
                 skin,
                 surface_srgb,
             );
+        }
+        if let Some(fl) = scene.flashlight {
+            push_flashlight(out, fl, surface_srgb);
         }
         for caption in &scene.captions {
             clips.caption(out, scene, caption, style.caption_layout, skin);
@@ -177,6 +192,26 @@ impl SceneInstanceBuilder {
             surface_srgb,
         )
     }
+}
+
+fn push_flashlight(out: &mut Vec<Instance>, fl: SceneFlashlight, surface_srgb: ColorSpace) {
+    out.push(Instance {
+        center: [PLAY_W * 0.5, PLAY_H * 0.5],
+        half: [PLAY_W * 0.5, PLAY_H * 0.5],
+        color: encode([0.02, 0.03, 0.07, 0.96], surface_srgb),
+        radius: fl.radius.clamp(16.0, 384.0),
+        uv_min: [
+            (fl.center_x / PLAY_W).clamp(0.0, 1.0),
+            (fl.center_y / PLAY_H).clamp(0.0, 1.0),
+        ],
+        uv_max: [1.0, 1.0],
+        flags: super::FLASHLIGHT_MASK,
+        rotation_sin: 0.0,
+        rotation_cos: 1.0,
+        perspective: [0.0; 2],
+        animation_id: 0,
+        animation_tick: 0,
+    });
 }
 
 /// Corner-bracket colour, stroke and arm length of a judgement zone box.
@@ -401,12 +436,17 @@ fn push_lane_guides(
 /// One segment of the simultaneous-press connecting beam: a hot pink core over a wider soft
 /// glow, both rotated rects between the two object centres. Colours are a self-drawn
 /// approximation of the arcade's pink beam (the exact glow curve is not sampled).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Beam endpoints, opacity, colour and surface are independent inputs."
+)]
 fn push_beam(
     out: &mut Vec<Instance>,
     x0: f32,
     y0: f32,
     x1: f32,
     y1: f32,
+    opacity: f32,
     rgb: [f32; 3],
     surface_srgb: ColorSpace,
 ) {
@@ -427,7 +467,7 @@ fn push_beam(
         7.0,
         len,
         3.5,
-        [rgb[0], rgb[1], rgb[2], 0.35],
+        [rgb[0], rgb[1], rgb[2], 0.35 * opacity],
         surface_srgb,
         sin,
         cos,
@@ -443,7 +483,7 @@ fn push_beam(
             (rgb[0] + 0.35).min(1.0),
             (rgb[1] + 0.30).min(1.0),
             (rgb[2] + 0.30).min(1.0),
-            0.85,
+            0.85 * opacity,
         ],
         surface_srgb,
         sin,

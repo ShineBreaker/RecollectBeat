@@ -145,6 +145,12 @@ pub struct SceneNote {
     /// ordinary and gold orbs.
     #[serde(skip_serializing)]
     pub body_angle: f32,
+    /// Visibility modifier alpha (Hidden / Invisible); 1.0 with no visual mod.
+    #[serde(skip)]
+    pub visibility_alpha: f32,
+    /// Synesthesia colour tint; None with no Synesthesia mod.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tint: Option<[f32; 4]>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -183,9 +189,12 @@ impl SceneNote {
             // The cabinet subtracts 0.15f at each update. Its rounded alpha
             // also applies to the cap throughout all seven terminal steps.
             let steps = (1 - self.body_steps - self.c0).clamp(0, 7) as usize;
-            return self.entry_alpha() * self.display_alpha * TERMINAL_HOLD_ALPHA[steps];
+            return self.entry_alpha()
+                * self.display_alpha
+                * self.visibility_alpha.clamp(0.0, 1.0)
+                * TERMINAL_HOLD_ALPHA[steps];
         }
-        self.entry_alpha() * self.display_alpha
+        self.entry_alpha() * self.display_alpha * self.visibility_alpha.clamp(0.0, 1.0)
     }
 
     /// The validated note kind used by core consumers. The serialized `kind` field stays a raw
@@ -442,6 +451,14 @@ impl From<rbsim::JudgeOutline> for SceneJudgeOutline {
     }
 }
 
+/// Circular visibility window for the Flashlight mod, in logical playfield pixels (768x1360).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct SceneFlashlight {
+    pub center_x: f32,
+    pub center_y: f32,
+    pub radius: f32,
+}
+
 /// Everything a renderer needs for one frame.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Scene {
@@ -526,6 +543,14 @@ pub struct Scene {
     /// the zones. Product extension: [`SceneJudgeOutline`] says what one is. Empty in Preview.
     #[serde(skip_serializing)]
     pub judge_outlines: Vec<SceneJudgeOutline>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_lane_guide: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_judge_overlays: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_notes: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flashlight: Option<SceneFlashlight>,
 }
 
 #[cfg(test)]
@@ -580,6 +605,8 @@ mod tests {
             hold_beat_steps: 0.0,
             body_failed: false,
             body_angle: 0.0,
+            visibility_alpha: 1.0,
+            tint: None,
         }
     }
 

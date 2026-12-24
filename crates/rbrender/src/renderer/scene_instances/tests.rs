@@ -184,6 +184,10 @@ fn scene_with(top_assists: Vec<TopAssist>) -> Scene {
         captions: Vec::new(),
         judge_zones: Vec::new(),
         judge_outlines: Vec::new(),
+        hide_lane_guide: false,
+        hide_judge_overlays: false,
+        hide_notes: false,
+        flashlight: None,
     }
 }
 
@@ -408,4 +412,254 @@ fn assist_fallback_draws_each_active_ring_and_skips_zero_opacity() {
         20,
         "two columns and six active arrows, each with a stem and two arms"
     );
+}
+
+fn visual_style(
+    lane_guide: bool,
+    judge_area_overlay: bool,
+    beam_color: Option<[f32; 3]>,
+) -> VisualStyle {
+    VisualStyle {
+        frame_style: 0,
+        object_scale: 1.0,
+        caption_layout: None,
+        multi_fx: MultiFx::Standard,
+        alternate_hits: [HitStyle::Standard; 2],
+        lane_guide,
+        judge_area_overlay,
+        beam_color,
+        half_red: (false, true),
+        show_opponent: crate::OpponentVisibility::Hidden,
+    }
+}
+
+fn build_instances(scene: &Scene, skin: Option<&Skin>, style: VisualStyle) -> Vec<Instance> {
+    let mut out = Vec::new();
+    let _ = SceneInstanceBuilder::new().push_scene_instances(
+        &mut out,
+        scene,
+        ColorSpace::Linear,
+        skin,
+        NoteClips(None),
+        style,
+    );
+    out
+}
+
+#[test]
+fn invisible_scene_emits_only_captions_and_stage_overlays() {
+    let mut play = Playback::from_json(
+        include_str!("../../../../../viewer/tests/fixtures/synthetic.json"),
+        Options {
+            mode: Mode::Preview,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    play.advance_to(1.0).unwrap();
+    let source = play.scene();
+    let mut first = source
+        .notes
+        .first()
+        .cloned()
+        .expect("the preview has visible notes");
+    first.index = 900;
+    first.kind = rbviewer_core::scene::Kind::Tap.code();
+    first.head_kind = rbviewer_core::scene::Kind::Tap;
+    first.local = true;
+    first.red = true;
+    first.top = false;
+    first.waiting = false;
+    first.age = 20;
+    first.gold = false;
+    first.body_steps = 0;
+    first.display_alpha = 1.0;
+    first.visibility_alpha = 1.0;
+    first.x = 300.0;
+    first.y = 600.0;
+    first.chain_next = 901;
+    first.simultaneous_ring = true;
+    first.switch_rings.clear();
+    let mut second = first.clone();
+    second.index = 901;
+    second.chain_next = -1;
+    second.x = 420.0;
+    assert!(first.opacity() > 0.0);
+
+    let mut hidden = source.clone();
+    hidden.notes = vec![first, second];
+    hidden.hide_notes = true;
+    hidden.hide_lane_guide = true;
+    hidden.hide_judge_overlays = true;
+    hidden.top_assists = vec![TopAssist::from_countdown(58, 1, PlayfieldHalf::Lower).unwrap()];
+    hidden.judge_zones = vec![SceneJudgeZone {
+        upper: false,
+        top: false,
+        rect: [254, 514, 893, 1303],
+    }];
+    hidden.judge_outlines = vec![SceneJudgeOutline {
+        long: true,
+        rect: [240, 528, 882, 1314],
+    }];
+    hidden.wall_reflections = vec![rbviewer_core::scene::WallReflection {
+        x: 100,
+        y: 1098,
+        red: true,
+        age: 5,
+    }];
+    hidden.reflec_flights = vec![rbviewer_core::scene::ReflecFlight {
+        x: 200,
+        y: 500,
+        angle: 0.0,
+        age: 5,
+        red: true,
+        top: false,
+    }];
+    hidden.reflec_particles = vec![rbviewer_core::scene::ReflecParticle {
+        x: 210,
+        y: 510,
+        start: 0,
+        variant: 0,
+        red: true,
+    }];
+    hidden.captions.clear();
+    hidden.impacts.clear();
+    hidden.stage_damage = [None; 2];
+    hidden.no_miss = [None; 2];
+    hidden.flashlight = None;
+
+    let mut bare = hidden.clone();
+    bare.notes.clear();
+    bare.top_assists.clear();
+    bare.judge_zones.clear();
+    bare.judge_outlines.clear();
+    bare.wall_reflections.clear();
+    bare.reflec_flights.clear();
+    bare.reflec_particles.clear();
+
+    let style = visual_style(true, true, Some([1.0, 0.2, 0.6]));
+    let hidden_out = build_instances(&hidden, None, style);
+    let bare_out = build_instances(&bare, None, style);
+    assert_eq!(
+        hidden_out, bare_out,
+        "all note, guide, overlay, chain, ring, beam and reflec layers are hidden"
+    );
+
+    let mut captioned = hidden.clone();
+    captioned.captions.push(rbviewer_core::scene::SceneCaption {
+        grade: rbviewer_core::scene::Grade::Just,
+        note: 0,
+        frame: hidden.frame - 1,
+        column: 0,
+        upper: false,
+        top: false,
+    });
+    let captioned_out = build_instances(&captioned, None, style);
+    assert!(
+        captioned_out.len() > hidden_out.len(),
+        "captions stay visible under Invisible"
+    );
+}
+
+#[test]
+fn flashlight_overlay_is_emitted_before_captions() {
+    let mut scene = scene_with(Vec::new());
+    scene.frame = 60;
+    scene.flashlight = Some(rbviewer_core::SceneFlashlight {
+        center_x: 300.0,
+        center_y: 800.0,
+        radius: 150.0,
+    });
+    let style = visual_style(false, false, None);
+    let without_caption = build_instances(&scene, None, style);
+    let mut captioned = scene.clone();
+    captioned.captions.push(rbviewer_core::scene::SceneCaption {
+        grade: rbviewer_core::scene::Grade::Just,
+        note: 0,
+        frame: 59,
+        column: 0,
+        upper: false,
+        top: false,
+    });
+    let full = build_instances(&captioned, None, style);
+    assert!(full.len() > without_caption.len());
+    let extra = full.len() - without_caption.len();
+    let flash_indices: Vec<usize> = full
+        .iter()
+        .enumerate()
+        .filter(|(_, instance)| instance.flags & super::super::FLASHLIGHT_MASK != 0)
+        .map(|(index, _)| index)
+        .collect();
+    assert_eq!(flash_indices.len(), 1);
+    let flash_index = flash_indices[0];
+    let flashlight = &full[flash_index];
+    assert_eq!(flashlight.center, [384.0, 680.0]);
+    assert_eq!(flashlight.half, [384.0, 680.0]);
+    assert_eq!(flashlight.radius, 150.0);
+    assert_eq!(flashlight.uv_min, [300.0 / 768.0, 800.0 / 1360.0]);
+    assert_eq!(flashlight.uv_max, [1.0, 1.0]);
+    assert_eq!(flashlight.color, [0.02, 0.03, 0.07, 0.96]);
+    assert_eq!(full[..=flash_index], without_caption[..=flash_index]);
+    assert_eq!(
+        full[flash_index + 1 + extra..],
+        without_caption[flash_index + 1..],
+        "caption instances follow the flashlight quad"
+    );
+}
+
+#[test]
+fn synesthesia_sets_luma_tint_and_fallback_colors() {
+    let mut play = Playback::from_json(
+        include_str!("../../../../../viewer/tests/fixtures/synthetic.json"),
+        Options {
+            mode: Mode::Preview,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    play.advance_to(1.0).unwrap();
+    let mut note = play.scene().notes.into_iter().next().unwrap();
+    let kind = rbviewer_core::scene::Kind::Tap;
+    note.kind = kind.code();
+    note.head_kind = kind;
+    note.local = true;
+    note.top = false;
+    note.red = true;
+    note.waiting = false;
+    note.age = 20;
+    note.gold = false;
+    note.slide_variant = -1;
+    note.body_steps = 0;
+    note.display_alpha = 1.0;
+    note.visibility_alpha = 1.0;
+    note.switch_rings.clear();
+    let tint = [0.98, 0.28, 0.56, 1.0];
+    note.tint = Some(tint);
+
+    let skin = Skin::builtin();
+    let mut textured = Vec::new();
+    crate::renderer::notes::push_note(
+        &mut textured,
+        &note,
+        ColorSpace::Linear,
+        Some(&skin),
+        1.0,
+        NoteClips(None),
+    );
+    assert_eq!(textured.len(), 1);
+    assert_ne!(textured[0].flags & crate::renderer::LUMA_TINT, 0);
+    assert_eq!(textured[0].color, tint);
+
+    let mut fallback = Vec::new();
+    crate::renderer::notes::push_note(
+        &mut fallback,
+        &note,
+        ColorSpace::Linear,
+        None,
+        1.0,
+        NoteClips(None),
+    );
+    assert_eq!(fallback.len(), 2);
+    assert_eq!(fallback[0].color, tint);
+    assert_eq!(fallback[0].flags & crate::renderer::LUMA_TINT, 0);
 }

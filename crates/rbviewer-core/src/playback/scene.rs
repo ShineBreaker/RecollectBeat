@@ -1,8 +1,8 @@
 //! Scene extraction from the playback engine.
 
 use crate::scene::{
-    is_red_chart_side, CaptionRows, ImpactKind, PlayfieldHalf, Scene, SceneCaption, SceneImpact,
-    StageDamage, TopAssist, WallReflection,
+    is_red_chart_side, CaptionRows, ImpactKind, PlayfieldHalf, Scene, SceneCaption,
+    SceneFlashlight, SceneImpact, StageDamage, TopAssist, WallReflection,
 };
 use rbsim::{Grade, JudgementEvent, Life};
 
@@ -55,6 +55,9 @@ impl ImpactPool {
 
 use super::scene_render::{preview_visible, scene_note, scene_note_into, SceneNoteInput};
 use super::Playback;
+
+/// Base radius of the Flashlight visibility window, before combo shrink.
+const FLASHLIGHT_BASE_RADIUS: f32 = 195.0;
 
 /// visits file records backwards, keeping the first five slots
 /// within one step of the greatest end found so far. supplies
@@ -227,6 +230,26 @@ impl Playback {
         let frame = self.frame();
         let step_fraction = self.step_fraction();
         let show_opponent = self.options.shows_opponent();
+        let mods = self.options.mods;
+        let combo = players.map_or(0, |players| players[0].combo);
+        let flashlight = mods.flashlight.then(|| {
+            let (center_x, center_y) = self.last_pointer.unwrap_or((
+                rbsim::SCREEN_W as f32 * 0.5,
+                self.runtime.geo().judge_line(1) as f32,
+            ));
+            let radius = if combo >= 200 {
+                FLASHLIGHT_BASE_RADIUS * 0.58
+            } else if combo >= 100 {
+                FLASHLIGHT_BASE_RADIUS * 0.75
+            } else {
+                FLASHLIGHT_BASE_RADIUS
+            };
+            SceneFlashlight {
+                center_x,
+                center_y,
+                radius,
+            }
+        });
         let mut notes_written = 0;
         for actor in self.engine.actors() {
             let note = self.runtime.note(actor.note_index);
@@ -258,6 +281,7 @@ impl Playback {
                 point_events,
                 step_fraction,
                 opponent_alpha: self.opponent_opacity_percent as f32 / 100.0,
+                mods,
             };
             if notes_written < notes.len() {
                 scene_note_into(&mut notes[notes_written], input);
@@ -419,6 +443,10 @@ impl Playback {
                     }
                 })
             }),
+            hide_lane_guide: mods.hidden || mods.invisible,
+            hide_judge_overlays: mods.hidden || mods.invisible,
+            hide_notes: mods.invisible,
+            flashlight,
             judge_zones: {
                 judge_zones.extend_from_slice(&self.judge_zones);
                 judge_zones

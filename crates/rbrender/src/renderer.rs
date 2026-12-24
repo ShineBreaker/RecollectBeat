@@ -67,6 +67,8 @@ use skin::{BoundSprite, Skin, Sprite};
 
 const CLAMP_SPRITE_EDGES: u32 = 4096;
 const FALLBACK_ATLAS: u32 = 8192;
+const FLASHLIGHT_MASK: u32 = 16384;
+const LUMA_TINT: u32 = 32768;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, PartialEq, Zeroable)]
@@ -105,7 +107,7 @@ impl ColorSpace {
     }
 }
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 struct Instance {
     center: [f32; 2],
     half: [f32; 2],

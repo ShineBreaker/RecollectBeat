@@ -44,7 +44,9 @@ pub use playback::{
     PointerAction, PointerEvent, PointerTracker, SfxGate, DEFAULT_SEED,
 };
 pub use rbchart::Difficulty;
-pub use scene::{CaptionRows, Scene, SceneGeo, SceneJudgeOutline, SceneJudgeZone, SceneNote};
+pub use scene::{
+    CaptionRows, Scene, SceneFlashlight, SceneGeo, SceneJudgeOutline, SceneJudgeZone, SceneNote,
+};
 
 /// The arcade game's logic rate. Every step is 1/60 s of chart time.
 pub const LOGIC_HZ: f64 = 60.0;

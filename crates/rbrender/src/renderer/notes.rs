@@ -58,6 +58,10 @@ fn push_chain_link(
         (HotRole::ChainOpponent, [0.03, 0.61, 0.83])
     };
     let alpha = note.opacity() * next.opacity();
+    if alpha <= 0.0 {
+        return;
+    }
+    let tint = note.tint.map(|t| [t[0], t[1], t[2], alpha]);
     let sin = -dx / length;
     let cos = -dy / length;
     if let Some((bound, uv)) = skin.and_then(|sk| sk.hot_uv(role)) {
@@ -71,13 +75,18 @@ fn push_chain_link(
             bound.sprite.w as f32,
             length * ratio,
             uv,
-            [1.0, 1.0, 1.0, alpha],
+            tint.unwrap_or([1.0, 1.0, 1.0, alpha]),
             surface_srgb,
             sin,
             cos,
             true,
             bound.fallback,
         );
+        if tint.is_some() {
+            if let Some(instance) = out.last_mut() {
+                instance.flags |= super::LUMA_TINT;
+            }
+        }
     } else {
         push_rotated_rect_trig(
             out,
@@ -86,7 +95,7 @@ fn push_chain_link(
             14.0,
             length,
             6.0,
-            [rgb[0], rgb[1], rgb[2], alpha],
+            tint.unwrap_or([rgb[0], rgb[1], rgb[2], alpha]),
             surface_srgb,
             sin,
             cos,
@@ -108,7 +117,10 @@ fn push_textured_note(
     // Role side and sprite colour follow the object's chart-side colour identity (`red`), not
     // the local player's side. Reflections retain their colour while crossing the field.
     let alpha = note.opacity();
-    let tint = [1.0, 1.0, 1.0, alpha];
+    let tint = match note.tint {
+        Some(t) => [t[0], t[1], t[2], alpha],
+        None => [1.0, 1.0, 1.0, alpha],
+    };
 
     // Opponent slides use the round material. Older atlases can also use it as a fallback.
     let colors = if note.gold {
@@ -139,6 +151,11 @@ fn push_textured_note(
         false,
         bound.fallback,
     );
+    if note.tint.is_some() {
+        if let Some(instance) = out.last_mut() {
+            instance.flags |= super::LUMA_TINT;
+        }
+    }
     true
 }
 
@@ -160,6 +177,9 @@ pub(super) fn push_douji_rings(
     }
     let scale = scale * (0.7 + 0.3 * note.entry_alpha());
     let opacity = note.opacity();
+    if opacity <= 0.0 {
+        return;
+    }
     let mut draw = |(x, y), diagonal: bool, alpha: f32| {
         let start = out.len();
         let role = match (style, diagonal, note.red) {
@@ -357,8 +377,8 @@ fn draw_slide(
         _ => return false,
     };
     let (x, y) = note_position(note);
-    let alpha = note.entry_alpha() * note.display_alpha;
-    if clips.sprite(out, movie, (x, y), note.age, scale, 0.0, alpha) {
+    let alpha = note.opacity();
+    if note.tint.is_none() && clips.sprite(out, movie, (x, y), note.age, scale, 0.0, alpha) {
         return true;
     }
     let Some((sk, plate, plate_uv)) = skin.and_then(|sk| {
@@ -367,7 +387,10 @@ fn draw_slide(
     }) else {
         return false;
     };
-    let tint = [1.0, 1.0, 1.0, alpha];
+    let tint = match note.tint {
+        Some(t) => [t[0], t[1], t[2], alpha],
+        None => [1.0, 1.0, 1.0, alpha],
+    };
     let first = out.len();
     push_sprite_rotated_uv_atlas(
         out,
@@ -404,7 +427,11 @@ fn draw_slide(
         );
     }
     // Both AFP images clamp independently at the outermost texel.
+    let tinted = note.tint.is_some();
     for part in &mut out[first..] {
+        if tinted {
+            part.flags |= super::LUMA_TINT;
+        }
         part.flags |= super::CLAMP_SPRITE_EDGES;
     }
     true
@@ -418,6 +445,9 @@ pub(super) fn push_note(
     scale: f32,
     clips: NoteClips,
 ) {
+    if note.visibility_alpha.clamp(0.0, 1.0) <= 0.0 || (note.opacity() <= 0.0 && !note.waiting) {
+        return;
+    }
     // grows source objects over the waiting beat. Reflections
     // enter directly in flight with full scale and opacity.
     let scale = head_scale(note, scale);

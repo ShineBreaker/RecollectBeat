@@ -291,6 +291,7 @@ fn top_and_ordinary_heads_face_their_arcade_directions() {
                     point_events: Some(&[]),
                     step_fraction: 0.0,
                     opponent_alpha: 1.0,
+                    mods: rbsim::Mods::default(),
                 });
                 let (vx, vy) = actor.velocity();
                 let expected = if note.top {
@@ -384,6 +385,7 @@ fn reflected_top_hold_grows_after_its_first_step_and_locks_its_tail() {
                 point_events: Some(&[]),
                 step_fraction: 0.0,
                 opponent_alpha: 1.0,
+                mods: rbsim::Mods::default(),
             });
             assert_eq!(
                 ((actual.x, actual.y), actual.tail_pos),
@@ -443,6 +445,7 @@ fn source_hold_flight_matches_the_run4_head_and_tail() {
                 point_events: Some(&[]),
                 step_fraction: 0.0,
                 opponent_alpha: 1.0,
+                mods: rbsim::Mods::default(),
             });
             assert_eq!(
                 (head.y, head.tail_pos),
@@ -489,6 +492,7 @@ fn pinned_reflected_hold_matches_the_arcade_actor_snapshot() {
                 point_events: Some(&[]),
                 step_fraction: 0.0,
                 opponent_alpha: 1.0,
+                mods: rbsim::Mods::default(),
             });
             assert_eq!(head.tail_pos, Some((87.0, 735.0)));
         }
@@ -504,6 +508,7 @@ fn pinned_reflected_hold_matches_the_arcade_actor_snapshot() {
         point_events: Some(&[]),
         step_fraction: 0.0,
         opponent_alpha: 1.0,
+        mods: rbsim::Mods::default(),
     });
     assert_eq!((head.c0, head.x, head.y), (-55, 192.0, 1098.0));
     assert_eq!(head.body_window_steps, 73.0);

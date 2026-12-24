@@ -18,7 +18,11 @@ pub(super) fn draw(
     srgb: super::ColorSpace,
 ) {
     let (art_sin, art_cos) = rotation_sin_cos(note.body_angle);
+    let tinted = note.tint.is_some();
+    let tint = note.tint.map_or([1.0, 1.0, 1.0], |t| [t[0], t[1], t[2]]);
     let art = SwitchArt {
+        tint,
+        tinted,
         skin,
         clips,
         scale,
@@ -44,7 +48,8 @@ pub(super) fn draw(
         // canvas (including transparent margins) against a 312-pixel body.
         let center = |height| (start.0 - sin * height * 0.5, start.1 - cos * height * 0.5);
         let role = switch_body(i);
-        if let Some(layer) = clips.layer(role) {
+        let clip = clips.layer(role).filter(|_| !tinted);
+        if let Some(layer) = clip {
             let height = layer.size[1] * (length / 312.0);
             let (x, y) = center(height);
             let index = out.len();
@@ -184,6 +189,8 @@ fn apply_fill(out: &mut Vec<Instance>, first: usize, [base, pulse]: [f32; 2]) {
 
 #[derive(Clone, Copy)]
 struct SwitchArt<'a> {
+    tint: [f32; 3],
+    tinted: bool,
     skin: Option<&'a Skin>,
     clips: NoteClips<'a>,
     scale: f32,
@@ -213,13 +220,18 @@ impl SwitchArt<'_> {
             bound.sprite.w as f32 * self.scale,
             height.unwrap_or(bound.sprite.h as f32 * self.scale),
             uv,
-            [1.0, 1.0, 1.0, alpha],
+            [self.tint[0], self.tint[1], self.tint[2], alpha],
             self.srgb,
             self.sin,
             self.cos,
             false,
             bound.fallback,
         );
+        if self.tinted {
+            if let Some(instance) = out.last_mut() {
+                instance.flags |= super::LUMA_TINT;
+            }
+        }
         true
     }
 
@@ -236,15 +248,16 @@ impl SwitchArt<'_> {
                 .frames
                 .switch_tick(note.age, note.switch_on_age, note.switch_off_age)
         });
-        let animated = self.clips.sprite(
-            out,
-            Role::SwitchTail,
-            pos,
-            tick,
-            self.scale,
-            self.angle,
-            note.opacity(),
-        );
+        let animated = !self.tinted
+            && self.clips.sprite(
+                out,
+                Role::SwitchTail,
+                pos,
+                tick,
+                self.scale,
+                self.angle,
+                note.opacity(),
+            );
         let opacity = note.opacity();
         let first = out.len();
         let background = animated || self.atlas(out, bg, pos, None, opacity);
@@ -268,15 +281,17 @@ impl SwitchArt<'_> {
         tick: i32,
         opacity: f32,
     ) {
-        if self.clips.sprite(
-            out,
-            switch_head(state),
-            pos,
-            tick,
-            self.scale,
-            self.angle,
-            opacity,
-        ) {
+        if !self.tinted
+            && self.clips.sprite(
+                out,
+                switch_head(state),
+                pos,
+                tick,
+                self.scale,
+                self.angle,
+                opacity,
+            )
+        {
             return;
         }
         let on = state.is_on();
@@ -286,7 +301,9 @@ impl SwitchArt<'_> {
             HotRole::SwitchHeadOff
         };
         if !self.atlas(out, key, pos, None, opacity) {
-            let tint = if on {
+            let tint = if self.tinted {
+                [self.tint[0], self.tint[1], self.tint[2], opacity]
+            } else if on {
                 [1.0, 0.78, 0.25, opacity]
             } else {
                 [0.66, 0.32, 0.82, opacity]

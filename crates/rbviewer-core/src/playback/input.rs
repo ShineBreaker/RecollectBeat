@@ -55,6 +55,7 @@ impl PointerEvent {
 /// same step still produce one new press, so a very fast tap is never lost.
 #[derive(Debug, Default)]
 pub struct PointerTracker {
+    latest_position: Option<(i32, i32)>,
     pending: Vec<PointerEvent>,
     contacts: BTreeMap<u32, Touch>,
     touches: Vec<Touch>,
@@ -68,7 +69,18 @@ impl PointerTracker {
     /// Queue an event. Timestamps are expected to be non-decreasing, but order is only relied
     /// upon within one step; events are partitioned by due frame, not sorted.
     pub fn push(&mut self, event: PointerEvent) {
+        match event.action {
+            PointerAction::Down | PointerAction::Move => {
+                self.latest_position = Some((event.x, event.y));
+            }
+            PointerAction::Up => {}
+        }
         self.pending.push(event);
+    }
+
+    /// Latest pointer position reported by a Down or Move event, cleared on reset.
+    pub fn latest_position(&self) -> Option<(i32, i32)> {
+        self.latest_position
     }
 
     /// Events queued but not yet applied.
@@ -78,6 +90,7 @@ impl PointerTracker {
 
     /// Forget every pending event and every contact (after a seek, restart or mode change).
     pub fn reset(&mut self) {
+        self.latest_position = None;
         self.pending.clear();
         self.contacts.clear();
         self.touches.clear();

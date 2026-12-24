@@ -79,7 +79,15 @@ pub(super) fn draw(
     let alpha = note.opacity();
     let head = (note.x, note.y);
     let tail = note.tail_pos.unwrap_or(head);
-    let tint = [1.0, 1.0, 1.0, alpha];
+    let tint = match note.tint {
+        Some(t) => [t[0], t[1], t[2], alpha],
+        None => [1.0, 1.0, 1.0, alpha],
+    };
+    let luma_tint = if note.tint.is_some() {
+        super::LUMA_TINT
+    } else {
+        0
+    };
     let color = note_color(Kind::Long, note);
     let (tail_sin, tail_cos) = rotation_sin_cos(note.tail_angle);
     let (body_sin, body_cos) = rotation_sin_cos(note.body_angle);
@@ -123,6 +131,11 @@ pub(super) fn draw(
             additive,
             s.fallback,
         );
+        if luma_tint != 0 {
+            if let Some(instance) = out.last_mut() {
+                instance.flags |= luma_tint;
+            }
+        }
         true
     };
     let length = note.body_visible_px;
@@ -159,7 +172,7 @@ pub(super) fn draw(
     // Pool 0x1e is drawn above the strip at AFP priority 39.
     if let Some(age) = note.light_age {
         if !clips.sprite(out, Role::HoldLoop, head, age, 1.0, 0.0, alpha)
-            && !skin.is_some_and(|skin| contact_light(out, skin, head, age, alpha, srgb))
+            && !skin.is_some_and(|skin| contact_light(out, skin, head, age, tint, luma_tint, srgb))
         {
             let intensity = 0.16 + 0.08 * (age as f32 * std::f32::consts::TAU / 60.0).cos();
             push_rect(
@@ -235,7 +248,8 @@ fn contact_light(
     skin: &Skin,
     (x, y): (f32, f32),
     age: i32,
-    alpha: f32,
+    color: [f32; 4],
+    luma_tint: u32,
     srgb: super::ColorSpace,
 ) -> bool {
     let tick = age.rem_euclid(60) as u32;
@@ -248,11 +262,16 @@ fn contact_light(
             bound.sprite.w as f32 * scale,
             bound.sprite.h as f32 * scale,
             bound,
-            [1.0, 1.0, 1.0, alpha],
+            color,
             srgb,
             angle,
             true,
         );
+        if luma_tint != 0 {
+            if let Some(instance) = out.last_mut() {
+                instance.flags |= luma_tint;
+            }
+        }
     };
     if let Some(cell) = skin
         .hot_bound(HotRole::HoldLoopSparks)

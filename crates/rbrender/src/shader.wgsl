@@ -95,6 +95,19 @@ fn rounded_box_sdf(p: vec2<f32>, half_size: vec2<f32>, radius: f32) -> f32 {
 }
 
 fn quad_color(in: VertexOut) -> vec4<f32> {
+    if ((in.flags & 16384u) != 0u) {
+        // Flashlight circular visibility mask in logical 768x1360 coordinates.
+        // Quad spans full playfield: center=(384,680), half=(384,680).
+        // Logical frag position = in.local + in.half_size.
+        // Flashlight center encoded normalized in sprite_bounds.xy.
+        let frag_pos = in.local + in.half_size;
+        let fl_center = in.sprite_bounds.xy * vec2<f32>(768.0, 1360.0);
+        let dist = length(frag_pos - fl_center);
+        let inner = in.radius * 0.65;
+        let outer = in.radius * 1.15;
+        let darkness = smoothstep(inner, outer, dist);
+        return vec4<f32>(in.color.rgb, in.color.a * darkness);
+    }
     if ((in.flags & 2048u) != 0u) {
         // The dust gathers in a spiral around the clef. A pose lasts two steps.
         let p = in.local / in.half_size * in.uv;
@@ -181,9 +194,23 @@ fn quad_color(in: VertexOut) -> vec4<f32> {
     }
     if (is_fallback) {
         let texel = textureSampleLevel(fallback_atlas, atlas_sampler, uv, 0.0);
+        if ((in.flags & 32768u) != 0u) {
+            let luma = dot(texel.rgb, vec3<f32>(0.299, 0.587, 0.114));
+            let base = mix(vec3<f32>(luma), vec3<f32>(1.0), 0.18);
+            let specular = smoothstep(0.76, 1.0, luma) * 0.32;
+            let rgb = clamp(base * in.color.rgb + vec3<f32>(specular), vec3<f32>(0.0), vec3<f32>(1.0));
+            return vec4<f32>(rgb, texel.a * in.color.a);
+        }
         return vec4<f32>(texel.rgb * in.color.rgb, texel.a * in.color.a);
     }
     let texel = textureSampleLevel(atlas, atlas_sampler, uv, 0.0);
+    if ((in.flags & 32768u) != 0u) {
+        let luma = dot(texel.rgb, vec3<f32>(0.299, 0.587, 0.114));
+        let base = mix(vec3<f32>(luma), vec3<f32>(1.0), 0.18);
+        let specular = smoothstep(0.76, 1.0, luma) * 0.32;
+        let rgb = clamp(base * in.color.rgb + vec3<f32>(specular), vec3<f32>(0.0), vec3<f32>(1.0));
+        return vec4<f32>(rgb, texel.a * in.color.a);
+    }
     return vec4<f32>(texel.rgb * in.color.rgb, texel.a * in.color.a);
 }
 

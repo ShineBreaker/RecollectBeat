@@ -21,7 +21,7 @@ thread_local! {
     static SRGB_CACHE: RefCell<Vec<([f32; 3], [f32; 3])>> = const { RefCell::new(Vec::new()) };
 }
 
-fn encode(color: [f32; 4], surface_srgb: ColorSpace) -> [f32; 4] {
+pub(super) fn encode(color: [f32; 4], surface_srgb: ColorSpace) -> [f32; 4] {
     if !surface_srgb.is_srgb() {
         return color;
     }
@@ -399,6 +399,9 @@ fn mix_white(c: [f32; 4], amount: f32) -> [f32; 4] {
 /// Fallback colours keyed on the object's chart-side colour identity: `red` true paints the
 /// red-half palette, false the blue-half one.
 pub(super) fn note_color(kind: Kind, note: &rbviewer_core::SceneNote) -> [f32; 4] {
+    if let Some(tint) = note.tint {
+        return [tint[0], tint[1], tint[2], 1.0];
+    }
     if !note.red {
         return match kind {
             Kind::Long | Kind::SwitchLong => [0.55, 0.48, 0.52, 0.30],
