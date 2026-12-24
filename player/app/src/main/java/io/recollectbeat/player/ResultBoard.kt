@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -145,6 +147,7 @@ internal fun ResultBoard(
         Records.skill(context, entry, song.difficulty, state)
     }
     val local = remember(state) { ResultValues.local(state) }
+    val activeMods = state.mods.mapNotNull { ModId.fromWireId(it) }
     val button = uiBitmap("main_decide_bt_base", "result")
     val backButton = uiBitmap("select_close_bt", "result") ?: button
     val bgArt = uiBitmap("bg_select")
@@ -245,11 +248,19 @@ internal fun ResultBoard(
                     true,
                 )
             }
+            if (activeMods.isNotEmpty() || state.failureReason != null) {
+                ResultBoardModRow(
+                    activeMods = activeMods,
+                    mods = settings.mods,
+                    failureReason = state.failureReason,
+                    unit = unit,
+                )
+            }
             BoardText(
                 stringResource(R.string.result_scroll_hint),
                 unit * 12,
                 GameTheme.Gold,
-                frame(unit, 384, 84, 600, 32),
+                frame(unit, 384, 94, 600, 22),
                 true,
             )
             ResultPlacement(layout, pose, "music", unit, 384, 247, 752, 270) {
@@ -786,6 +797,9 @@ private fun ResultAnalysisBody(
                     stringResource(if (report.clear) R.string.analysis_clear else R.string.analysis_failed),
                     color = GameTheme.InkLight,
                 )
+                if (report.mods.isNotEmpty() || report.failureReason != null || report.unranked) {
+                    ResultAnalysisModStrip(report)
+                }
                 Text("SCORE  "+report.score, color = GameTheme.InkLight)
                 report.gapRank?.let { target ->
                     var expanded by remember { mutableStateOf(false) }
@@ -1115,5 +1129,119 @@ private fun ResultFramingTrim(slack: Dp, modifier: Modifier, bottom: Boolean) {
             close()
         }
         drawPath(diamond, color = finialColor, style = Fill)
+    }
+}
+
+@Composable
+private fun ResultBoardModRow(
+    activeMods: List<ModId>,
+    mods: ModConfig,
+    failureReason: String?,
+    unit: Dp,
+) {
+    val density = LocalDensity.current
+    val font = with(density) { (unit * 10.5f).toSp() }
+    val failureLabel = when (failureReason) {
+        "sudden_death" -> stringResource(R.string.mod_failure_sudden_death)
+        "perfect" -> stringResource(R.string.mod_failure_perfect)
+        else -> null
+    }
+    Box(frame(unit, 384, 66, 720, 24), contentAlignment = Alignment.Center) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(unit * 4f),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            activeMods.forEach { mod ->
+                val label = if (mod.isRate) {
+                    mods.rateSummary(mod)?.let { "${mod.code} $it" } ?: mod.code
+                } else {
+                    mod.code
+                }
+                val accent = when (mod.category) {
+                    ModCategory.DifficultyReduction -> GameTheme.TopEmeraldLight
+                    ModCategory.DifficultyIncrease -> GameTheme.LocalPinkLight
+                    ModCategory.Automation -> GameTheme.SapphireLight
+                    ModCategory.Conversion -> GameTheme.DoujiGoldLight
+                    ModCategory.Fun -> GameTheme.AmethystLight
+                }
+                BoardPill(text = label, accent = accent, font = font, unit = unit)
+            }
+            if (failureLabel != null) {
+                BoardPill(text = failureLabel, accent = GameTheme.GoldBright, font = font, unit = unit, danger = true)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BoardPill(text: String, accent: Color, font: TextUnit, unit: Dp, danger: Boolean = false) {
+    val shape = RoundedCornerShape(unit * 8f)
+    Box(
+        Modifier
+            .clip(shape)
+            .background(
+                if (danger) {
+                    Brush.horizontalGradient(listOf(Color(0xFF8E1F2A), Color(0xFFB33A2E)))
+                } else {
+                    Brush.verticalGradient(listOf(Color(0xCC0B0F1E), Color(0xCC0B0F1E)))
+                },
+                shape,
+            )
+            .border(unit * 0.8f, accent.copy(alpha = if (danger) 0.95f else 0.8f), shape)
+            .padding(horizontal = unit * 6f, vertical = unit * 2f),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            color = GameTheme.Gold98,
+            fontSize = font,
+            lineHeight = font,
+            fontFamily = GameSerif,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun ResultAnalysisModStrip(report: RunReport) {
+    val activeMods = report.mods.mapNotNull { ModId.fromWireId(it) }
+    val failureLabel = when (report.failureReason) {
+        "sudden_death" -> stringResource(R.string.mod_failure_sudden_death)
+        "perfect" -> stringResource(R.string.mod_failure_perfect)
+        else -> null
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0x33E8D29B))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (activeMods.isNotEmpty()) {
+            ActiveModBadges(mods = activeMods, config = null, maxVisible = 8, compact = true)
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            report.modsRateLabel?.let { label ->
+                GameValuePill(
+                    text = stringResource(R.string.mod_rate_value, label.removeSuffix("×")),
+                    accent = GameTheme.DoujiGoldLight,
+                )
+            }
+            if (failureLabel != null) {
+                GameValuePill(text = failureLabel, accent = GameTheme.DangerRed)
+            }
+            if (report.unranked) {
+                GameValuePill(
+                    text = stringResource(R.string.play_ready_unranked_tag),
+                    accent = GameTheme.LocalPinkLight,
+                )
+            }
+        }
     }
 }

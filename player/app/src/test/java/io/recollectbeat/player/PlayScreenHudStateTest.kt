@@ -53,6 +53,44 @@ class PlayScreenHudStateTest {
     }
 
     @Test
+    fun rate_changes_do_not_invalidate_screen_state_and_are_cleared_in_snapshot() {
+        val base = playingHud()
+        val faster = base.copy(rate = 1.75)
+        val slower = base.copy(rate = 0.75)
+
+        assertTrue(base.hasSameScreenState(faster))
+        assertTrue(base.hasSameScreenState(slower))
+        assertTrue(base.hasSameScreenState(faster.screenSnapshot()))
+        assertEquals(1.0, faster.screenSnapshot().rate, 0.0)
+        assertEquals(1.0, slower.screenSnapshot().rate, 0.0)
+    }
+
+    @Test
+    fun huds_state_parse_reads_mods_failure_reason_and_rate() {
+        val json = """
+            {
+              "session": 7,
+              "phase": "playing",
+              "mods": ["double_time", "easy"],
+              "failure_reason": "sudden_death",
+              "rate": 1.45
+            }
+        """.trimIndent()
+        val hud = requireNotNull(HudState.parse(json))
+        assertEquals(listOf("double_time", "easy"), hud.mods)
+        assertEquals("sudden_death", hud.failureReason)
+        assertEquals(1.45, hud.rate, 1e-6)
+
+        val cleared = requireNotNull(HudState.parse(json.replace("\"failure_reason\": \"sudden_death\"", "\"failure_reason\": null")))
+        assertEquals(null, cleared.failureReason)
+        assertEquals(listOf("double_time", "easy"), cleared.mods)
+        val missing = requireNotNull(HudState.parse("""{"phase":"playing"}"""))
+        assertTrue(missing.mods.isEmpty())
+        assertEquals(null, missing.failureReason)
+        assertEquals(1.0, missing.rate, 0.0)
+    }
+
+    @Test
     fun screen_state_detects_every_visible_field_change() {
         val base = playingHud()
         val variants = listOf(
@@ -60,6 +98,8 @@ class PlayScreenHudStateTest {
             base.copy(phase = Phase.PAUSED),
             base.copy(autoplay = true),
             base.copy(unranked = true),
+            base.copy(mods = listOf("easy")),
+            base.copy(failureReason = "sudden_death"),
             base.copy(score = 11),
             base.copy(combo = 3),
             base.copy(maxCombo = 3),

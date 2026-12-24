@@ -79,6 +79,8 @@ data class PlayerSettings(
     /** AutoPlay: the engine judges both halves perfectly. The result screen still plays, but
      *  neither the score record nor the Just Collection progress is persisted. */
     val autoplay: Boolean = false,
+    /** The 17 play mods (includes autoplay; kept in sync with [autoplay]). */
+    val mods: ModConfig = ModConfig(),
     val dualPlay: Boolean = false,
     /** Opponent note-field opacity in single play; dual play always shows both halves. */
     val opponentOpacityPercent: Int = 100,
@@ -121,6 +123,11 @@ data class PlayerSettings(
     val noteScale: Float
         get() = 1f + noteSizeSteps * NOTE_SIZE_STEP
 
+    /** Keeps [autoplay] mirrored with [mods] so legacy readers stay in sync. */
+    fun withMods(next: ModConfig): PlayerSettings = copy(mods = next, autoplay = next.autoplay)
+
+    fun withAutoplay(enabled: Boolean): PlayerSettings = withMods(mods.withAutoplay(enabled))
+
     companion object {
         internal const val KEY_APP_LANGUAGE = "app_language"
         const val HI_SPEED_MIN = 1.0f
@@ -150,7 +157,10 @@ data class PlayerSettings(
         internal fun loadFrom(
             prefs: SharedPreferences,
             animStyles: (prefix: String, count: Int) -> List<Int>,
-        ): PlayerSettings = PlayerSettings(
+        ): PlayerSettings {
+            val legacyAutoplay = prefs.getBoolean("autoplay", false)
+            val mods = ModConfig.fromJson(prefs.getString("mods_json", null), legacyAutoplay = legacyAutoplay)
+            return PlayerSettings(
             hiSpeed = prefs.getFloat("hi_speed", 1.5f).coerceIn(HI_SPEED_MIN, HI_SPEED_MAX),
             gaugeRule = GaugeRule.fromSaved(prefs.getInt("gauge_rule", 0)),
             audioOffsetMs = prefs.getInt("audio_offset_ms", 0)
@@ -179,7 +189,8 @@ data class PlayerSettings(
             laneGuide = prefs.getBoolean("lane_guide", true),
             judgeAreaOverlay = prefs.getBoolean("judge_area_overlay", false),
             bigbangShake = prefs.getBoolean("bigbang_shake", true),
-            autoplay = prefs.getBoolean("autoplay", false),
+            autoplay = mods.autoplay,
+            mods = mods,
             dualPlay = prefs.getBoolean("dual_play", false),
             opponentOpacityPercent = migratedOpponentOpacity(
                 hasStoredPercent = prefs.contains("opponent_opacity_percent"),
@@ -209,6 +220,7 @@ data class PlayerSettings(
                 prefs.getString(KEY_APP_LANGUAGE, AppLanguage.System.savedValue),
             ),
         )
+        }
 
         private fun prefs(context: Context): SharedPreferences =
             context.getSharedPreferences("player_settings", Context.MODE_PRIVATE)
@@ -240,7 +252,8 @@ data class PlayerSettings(
             .putBoolean("lane_guide", laneGuide)
             .putBoolean("judge_area_overlay", judgeAreaOverlay)
             .putBoolean("bigbang_shake", bigbangShake)
-            .putBoolean("autoplay", autoplay)
+            .putString("mods_json", mods.toStorageJson())
+            .putBoolean("autoplay", mods.autoplay)
             .putBoolean("dual_play", dualPlay)
             .putInt("opponent_opacity_percent", opponentOpacityPercent.coerceIn(0, 100))
             .putInt("opponent_level", opponentLevel.coerceIn(1, 10))

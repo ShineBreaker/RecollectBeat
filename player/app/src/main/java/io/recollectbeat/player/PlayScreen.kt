@@ -4,6 +4,8 @@ import android.util.Log
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -37,6 +39,22 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.ClearAll
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FitnessCenter
+import androidx.compose.material.icons.rounded.FlashlightOn
+import androidx.compose.material.icons.rounded.Mood
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.SelfImprovement
+import androidx.compose.material.icons.rounded.SlowMotionVideo
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.TrendingDown
+import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
@@ -57,6 +75,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -83,6 +102,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.util.Locale
 import java.util.concurrent.CompletableFuture
 import kotlin.math.roundToLong
 
@@ -184,6 +204,12 @@ internal data class HudState(
     /** Effective judgement area scale of this load (percent); the result screen marks any
      *  run away from the arcade 100. */
     val judgeAreaPercent: Int = 100,
+    /** Wire ids reported by the native session for the active play mods. */
+    val mods: List<String> = emptyList(),
+    /** Set when Sudden Death or Perfect ended the run. */
+    val failureReason: String? = null,
+    /** Live playback rate (Wind Up / Wind Down); transient and not part of screen state. */
+    val rate: Double = 1.0,
 ) {
     companion object {
         fun parse(json: String): HudState? = runCatching {
@@ -195,6 +221,18 @@ internal data class HudState(
                 autoplay = o.optBoolean("autoplay", false),
                 unranked = o.optBoolean("unranked", o.optBoolean("autoplay", false)),
                 judgeAreaPercent = o.optInt("judge_area_percent", 100),
+                mods = runCatching {
+                    val array = o.optJSONArray("mods")
+                    if (array == null) emptyList() else (0 until array.length()).mapNotNull { index ->
+                        array.optString(index, "").takeIf { it.isNotBlank() }
+                    }
+                }.getOrDefault(emptyList()),
+                failureReason = if (o.isNull("failure_reason")) {
+                    null
+                } else {
+                    o.optString("failure_reason", "").takeIf { it.isNotBlank() && it != "null" }
+                },
+                rate = o.optDouble("rate", 1.0).takeIf { it.isFinite() } ?: 1.0,
                 frame = o.optInt("frame", 0),
                 t = o.optDouble("t", 0.0),
                 score = o.optInt("score", 0),
@@ -280,6 +318,9 @@ internal data class RunReport(
     val timingSamples: Int, val timingMeanMs: Double, val timingMedianMs: Double,
     val timingEarly: Int, val timingOnTime: Int, val timingLate: Int,
     val payload: String,
+    val mods: List<String> = emptyList(),
+    val modsRateLabel: String? = null,
+    val failureReason: String? = null,
 ) {
     companion object {
         fun parse(json: String): RunReport? = runCatching {
@@ -294,6 +335,15 @@ internal data class RunReport(
             val axes = analysis.getJSONObject("axes")
             val chartAxes = axes.keys().asSequence().associateWith { axes.getDouble(it) }
             val tags = analysis.getJSONArray("tags")
+            val modsObject = root.optJSONObject("mods")
+            val reportMods = modsObject?.optJSONArray("enabled")?.let { array ->
+                (0 until array.length()).mapNotNull { index ->
+                    array.optString(index, "").takeIf { it.isNotBlank() }
+                }
+            } ?: emptyList()
+            val reportRateLabel = modsObject?.optJSONObject("rate")?.let(::formatReportRateSummary)
+            val failureReason = root.optString("failureReason", "")
+                .takeIf { it.isNotBlank() && it != "null" }
             RunReport(
                 root.optInt("score"), root.optInt("achievementBasisPoints"), root.optString("rank"),
                 root.optInt("playerSide"), root.optBoolean("clear"), root.optString("chartHash"),
@@ -315,7 +365,10 @@ internal data class RunReport(
                 }, root.optInt("lengthMs"), gap?.optString("nextRank"), gap?.optInt("nextBasisPoints"), gap?.optInt("weightNeeded"),
                 timing?.optInt("samples") ?: 0, timing?.getDouble("mean_ms") ?: 0.0, timing?.getDouble("median_ms") ?: 0.0,
                 timing?.optInt("early") ?: 0, timing?.getInt("on_time") ?: 0, timing?.optInt("late") ?: 0,
-                json,
+                payload = json,
+                mods = reportMods,
+                modsRateLabel = reportRateLabel,
+                failureReason = failureReason,
             )
         }.getOrNull()
     }
@@ -346,12 +399,33 @@ internal fun formatHudTime(timeMillis: Long): String {
     }
 }
 
+private fun formatReportRateSummary(rate: JSONObject): String? {
+    val kind = rate.optString("kind", "")
+    fun finiteOrNull(key: String): Double? =
+        if (rate.has(key) && !rate.isNull(key)) rate.optDouble(key, Double.NaN).takeIf { it.isFinite() } else null
+    val rateValue = finiteOrNull("rate")
+    val initial = finiteOrNull("initial")
+    val finalRate = finiteOrNull("final_rate")
+    return when (kind) {
+        "half_time", "double_time", "nightcore", "custom_speed" -> {
+            val value = rateValue ?: finalRate ?: initial ?: return null
+            String.format(Locale.ROOT, "%.2f×", value)
+        }
+        "wind_up", "wind_down" -> {
+            val start = initial ?: rateValue ?: return null
+            val end = finalRate ?: rateValue ?: return null
+            String.format(Locale.ROOT, "%.2f→%.2f×", start, end)
+        }
+        else -> null
+    }
+}
+
 /** A screen-facing snapshot with polling-only clock and judgement slots cleared. */
 internal fun HudState.screenSnapshot(): HudState =
-    if (frame == 0 && t == 0.0 && judgements.isEmpty() && keeps.isEmpty()) {
+    if (frame == 0 && t == 0.0 && judgements.isEmpty() && keeps.isEmpty() && rate == 1.0) {
         this
     } else {
-        copy(frame = 0, t = 0.0, judgements = emptyList(), keeps = emptyList())
+        copy(frame = 0, t = 0.0, judgements = emptyList(), keeps = emptyList(), rate = 1.0)
     }
 
 /** Compares every field that drives PlayScreen's layout and result page, ignoring live slots. */
@@ -390,7 +464,9 @@ internal fun HudState.hasSameScreenState(other: HudState): Boolean =
         miss == other.miss &&
         objects == other.objects &&
         total == other.total &&
-        judgeAreaPercent == other.judgeAreaPercent
+        judgeAreaPercent == other.judgeAreaPercent &&
+        mods == other.mods &&
+        failureReason == other.failureReason
 
 private fun parseLoadReply(json: String): LoadState = runCatching {
     val o = JSONObject(json)
@@ -455,6 +531,7 @@ fun PlayScreen(
     var hud by remember { mutableStateOf<HudState?>(null) }
     val hudFrame = remember { mutableIntStateOf(0) }
     val hudClock = remember { mutableStateOf(HudClock(0, 0L)) }
+    val hudRate = remember { mutableStateOf(1.0) }
     val judgementFlashes = remember { mutableStateOf<List<JudgementFlash>>(emptyList()) }
     val keepCaptions = remember { mutableStateOf<List<KeepCaption>>(emptyList()) }
     val hudTiming = remember { mutableStateOf<TimingState?>(null) }
@@ -471,7 +548,7 @@ fun PlayScreen(
     var loadingSong by remember { mutableStateOf(false) }
     // Read the same settings that Compose displays. A READY button can change
     // them and request another load in the same UI event.
-    LaunchedEffect(songDir, difficulty, replayTrace, previewReleased, settings.playColor, settings.hiSpeed, settings.gaugeRule, settings.dualPlay, settings.justCollection, settings.opponentOpacityPercent, settings.autoplay, settings.judgeAreaPercent, settings.verticalFall, settings.infiniteJustReflec, settings.opponentLevel, settings.opponentJustReflec, reloadId) {
+    LaunchedEffect(songDir, difficulty, replayTrace, previewReleased, settings.playColor, settings.hiSpeed, settings.gaugeRule, settings.dualPlay, settings.justCollection, settings.opponentOpacityPercent, settings.mods, settings.judgeAreaPercent, settings.verticalFall, settings.infiniteJustReflec, settings.opponentLevel, settings.opponentJustReflec, reloadId) {
         loadingSong = true
         load = LoadState.Loading
         hud = null
@@ -501,14 +578,14 @@ fun PlayScreen(
                         settings.justCollection,
                         settings.gaugeRule.nativeName,
                         settings.opponentOpacityPercent,
-                        settings.autoplay,
+                        settings.mods.autoplay,
                         settings.judgeAreaPercent,
                         settings.audioOffsetMs,
                         settings.verticalFall,
                         settings.infiniteJustReflec,
                         settings.opponentLevel,
                         settings.opponentJustReflec,
-                        "",
+                        settings.mods.toNativeJson(),
                     )
                 }
             }.fold(
@@ -653,6 +730,7 @@ fun PlayScreen(
             if (next != null && !loadingSong && next.session == (load as? LoadState.Ready)?.session) {
                 hudFrame.intValue = next.frame
                 hudClock.value = HudClock.from(next.frame, next.t)
+                hudRate.value = next.rate
                 judgementFlashes.value = next.judgements
                 keepCaptions.value = next.keeps
                 hudTiming.value = nextTiming
@@ -723,6 +801,11 @@ fun PlayScreen(
     // vertical overflow clips — the judgement line keeps the maximum size either way because
     // width is what sizes a 768-wide field.
     val safeV = symmetricVerticalSafePadding()
+    val marqueeMods = if (hud == null) {
+        settings.mods.orderedEnabled()
+    } else {
+        hud?.mods.orEmpty().mapNotNull { ModId.fromWireId(it) }
+    }
     Box(Modifier.fillMaxSize().background(GameTheme.NocturneDeep)) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
@@ -774,7 +857,15 @@ fun PlayScreen(
                     )
                 }
             }
-            if (hud?.autoplay == true) {
+            if (marqueeMods.isNotEmpty()) {
+                ActiveModBadges(
+                    mods = marqueeMods,
+                    config = settings.mods,
+                    maxVisible = 3,
+                    compact = true,
+                )
+            }
+            if (hud?.autoplay == true && ModId.AUTOPLAY !in marqueeMods) {
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(7.dp))
@@ -930,7 +1021,7 @@ fun PlayScreen(
         // The render thread keeps presenting the previous session while a load decodes and
         // until it adopts the new one: cover the surface with an atmospheric song splash.
         if (load !is LoadState.Failed && hud == null) {
-            ChartLoadingSplash(entry = entry, difficulty = difficulty)
+            ChartLoadingSplash(entry = entry, difficulty = difficulty, mods = settings.mods)
         }
         if (hud?.phase == Phase.PAUSED) {
             PauseMenu(
@@ -945,6 +1036,7 @@ fun PlayScreen(
                 ),
                 score = hud?.displayScore ?: 0,
                 combo = hud?.combo ?: 0,
+                mods = settings.mods,
                 onResume = { RbPlayer.nativeResume() },
                 onRetry = {
                     reloadId++
@@ -962,7 +1054,7 @@ fun PlayScreen(
 /** Atmospheric song splash displayed while native decoding & session adoption run. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ChartLoadingSplash(entry: SongEntry, difficulty: String) {
+private fun ChartLoadingSplash(entry: SongEntry, difficulty: String, mods: ModConfig) {
     val bgArt = uiBitmap("bg_select")
     val cover = remember(entry.coverFile) { entry.coverFile?.let(::decodeCover) }
     val dv = difficultyVisual(difficulty)
@@ -1049,6 +1141,18 @@ private fun ChartLoadingSplash(entry: SongEntry, difficulty: String) {
                     color = GameTheme.Gold98,
                 )
             }
+            if (mods.anyEnabled) {
+                ActiveModBadges(
+                    mods = mods.orderedEnabled(),
+                    config = mods,
+                    maxVisible = 5,
+                    compact = true,
+                )
+                GameValuePill(
+                    text = stringResource(R.string.play_ready_unranked_tag),
+                    accent = GameTheme.LocalPinkLight,
+                )
+            }
             Spacer(Modifier.height(6.dp))
             LoadingIndicator(color = GameTheme.GoldBright)
             Text(
@@ -1103,6 +1207,7 @@ private fun PauseMenu(
     song: SongInfo,
     score: Int,
     combo: Int,
+    mods: ModConfig,
     onResume: () -> Unit,
     onRetry: () -> Unit,
     onExit: () -> Unit,
@@ -1171,6 +1276,10 @@ private fun PauseMenu(
                     }
                     GameValuePill(text = "${stringResource(R.string.play_hud_score)} $score", accent = GameTheme.LocalPinkLight)
                     GameValuePill(text = "${stringResource(R.string.play_hud_combo)} $combo", accent = GameTheme.GoldBright)
+                }
+                if (mods.anyEnabled) {
+                    ActiveModBadges(mods = mods.orderedEnabled(), config = mods, maxVisible = 5, compact = true)
+                    GameValuePill(text = stringResource(R.string.play_ready_unranked_tag), accent = GameTheme.LocalPinkLight)
                 }
                 OrnamentDivider(Modifier.padding(vertical = 2.dp))
                 GameGlassButton(
@@ -1453,15 +1562,70 @@ internal fun ReadyPanel(
                 }
             }
 
+            if (settings.mods.anyEnabled || settings.infiniteJustReflec) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0x66131A2B))
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                onSelectTab(ReadyTab.Mods)
+                                sfx?.play("cycle")
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (settings.mods.anyEnabled) {
+                            ActiveModBadges(
+                                mods = settings.mods.orderedEnabled(),
+                                config = settings.mods,
+                                maxVisible = 5,
+                                compact = true,
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            )
+                        }
+                    }
+                    GameValuePill(
+                        text = stringResource(R.string.play_ready_unranked_tag),
+                        accent = GameTheme.LocalPinkLight,
+                    )
+                    if (settings.mods.anyEnabled) {
+                        GameGlassButton(
+                            label = stringResource(R.string.mod_clear_all),
+                            tone = GlassTone.GoldOutline,
+                            height = 28.dp,
+                            corner = 14.dp,
+                            icon = Icons.Rounded.ClearAll,
+                            iconSize = 12.dp,
+                            onClick = {
+                                onSettings(settings.withMods(settings.mods.clearAll()))
+                                onReload()
+                                sfx?.play("cycle")
+                            },
+                        )
+                    }
+                }
+            }
             OrnamentDivider()
 
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0x66131A2B)), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 ReadyTab.entries.forEach { tab ->
                     val selected = selectedTab == tab
                     val label = when (tab) {
-                        ReadyTab.Basics -> R.string.play_ready_tab_overview
-                        ReadyTab.Mods -> R.string.play_ready_tab_mods
-                        ReadyTab.RivalTiming -> R.string.play_ready_tab_rival_timing
+                        ReadyTab.Basics -> stringResource(R.string.play_ready_tab_overview)
+                        ReadyTab.Mods -> if (settings.mods.anyEnabled) {
+                            stringResource(R.string.play_ready_tab_mods_count, settings.mods.enabled.size)
+                        } else {
+                            stringResource(R.string.play_ready_tab_mods)
+                        }
+                        ReadyTab.RivalTiming -> stringResource(R.string.play_ready_tab_rival_timing)
                     }
                     Box(
                         Modifier.weight(1f)
@@ -1475,7 +1639,7 @@ internal fun ReadyPanel(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            stringResource(label),
+                            label,
                             style = MaterialTheme.typography.labelMedium.copy(fontFamily = GameSerif, fontWeight = FontWeight.Bold),
                             color = if (selected) GameTheme.Gold98 else GameTheme.InkMuted,
                             maxLines = 1,
@@ -1785,17 +1949,31 @@ private fun ReadyModSettingRow(
 @Composable
 private fun ReadyModCard(
     title: String,
+    accent: Color? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            title,
-            style = MaterialTheme.typography.titleMedium.copy(
-                fontFamily = GameSerif,
-                fontWeight = FontWeight.Bold,
-            ),
-            color = GameTheme.GoldBright,
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            if (accent != null) {
+                Box(
+                    Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(accent),
+                )
+            }
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontFamily = GameSerif,
+                    fontWeight = FontWeight.Bold,
+                ),
+                color = GameTheme.GoldBright,
+            )
+        }
         SubtleDivider()
         Column(
             Modifier
@@ -1826,9 +2004,113 @@ private fun ReadyModsTab(
     onReload: () -> Unit,
     sfx: SfxPlayer?,
 ) {
-    var detail by remember { mutableStateOf<ReadyModSpec?>(null) }
+    var detailSpec by remember { mutableStateOf<ReadyModSpec?>(null) }
+    var detailMod by remember { mutableStateOf<ModId?>(null) }
+    var lastRemoved by remember { mutableStateOf<List<ModId>>(emptyList()) }
 
-    val playMods = listOf(
+    fun applyMods(next: ModConfig, removed: List<ModId> = emptyList()) {
+        lastRemoved = removed
+        onSettings(settings.withMods(next))
+    }
+
+    fun toggleMod(mod: ModId) {
+        val (next, removed) = settings.mods.toggle(mod)
+        applyMods(next, removed.toList())
+        onReload()
+        sfx?.play("cycle")
+    }
+
+    if (settings.mods.anyEnabled) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0x99141C34))
+                .border(0.75.dp, GameTheme.GoldDim.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    stringResource(R.string.mod_active_count, settings.mods.enabled.size),
+                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = GameSerif, fontWeight = FontWeight.Bold),
+                    color = GameTheme.GoldBright,
+                    modifier = Modifier.weight(1f),
+                )
+                GameGlassButton(
+                    label = stringResource(R.string.mod_clear_all),
+                    tone = GlassTone.GoldOutline,
+                    height = 30.dp,
+                    corner = 15.dp,
+                    icon = Icons.Rounded.ClearAll,
+                    iconSize = 13.dp,
+                    onClick = {
+                        applyMods(settings.mods.clearAll())
+                        onReload()
+                        sfx?.play("cycle")
+                    },
+                )
+            }
+            Text(
+                stringResource(R.string.mod_unranked_notice),
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif, lineHeight = 14.sp),
+                color = GameTheme.LocalPinkLight,
+            )
+            if (lastRemoved.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.mod_conflict_replaced, joinModNames(lastRemoved)),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = GameSerif,
+                        fontWeight = FontWeight.SemiBold,
+                        lineHeight = 14.sp,
+                    ),
+                    color = GameTheme.GoldBright,
+                )
+            }
+        }
+    }
+
+    if (settings.mods.activeRateMod != null) {
+        ReadyRateConsole(
+            mods = settings.mods,
+            onModsChange = { next ->
+                applyMods(next)
+                onReload()
+            },
+            sfx = sfx,
+        )
+    }
+
+    ModCategory.entries.forEach { category ->
+        val categoryMods = ModId.entries.filter { it.category == category }
+        if (categoryMods.isNotEmpty()) {
+            ReadyModCard(title = stringResource(category.labelRes), accent = categoryAccent(category)) {
+                categoryMods.chunked(3).forEach { rowMods ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        rowMods.forEach { mod ->
+                            ModIdTile(
+                                mod = mod,
+                                config = settings.mods,
+                                onToggle = { toggleMod(mod) },
+                                onLongClick = { detailMod = mod },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        repeat(3 - rowMods.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+    }
+
+    val tweaks = listOf(
         ReadyModSpec(
             icon = Icons.Rounded.KeyboardArrowDown,
             title = stringResource(R.string.settings_vertical_fall),
@@ -1840,20 +2122,6 @@ private fun ReadyModsTab(
                 sfx?.play("cycle")
             },
         ),
-        ReadyModSpec(
-            icon = Icons.Rounded.AutoMode,
-            title = stringResource(R.string.settings_autoplay),
-            hint = stringResource(R.string.settings_autoplay_hint),
-            badge = stringResource(R.string.play_ready_unranked_tag),
-            checked = settings.autoplay,
-            onToggle = {
-                onSettings(settings.copy(autoplay = !settings.autoplay))
-                onReload()
-                sfx?.play("cycle")
-            },
-        ),
-    )
-    val rivalMods = listOf(
         ReadyModSpec(
             icon = Icons.Rounded.AutoAwesome,
             title = stringResource(R.string.play_ready_opponent_jr),
@@ -1888,21 +2156,15 @@ private fun ReadyModsTab(
             },
         ),
     )
-
     ReadyModGroup(
-        title = stringResource(R.string.play_ready_mods_group_play),
-        mods = playMods,
-        onShowDetail = { detail = it },
-    )
-    ReadyModGroup(
-        title = stringResource(R.string.play_ready_mods_group_rival),
-        mods = rivalMods,
-        onShowDetail = { detail = it },
+        title = stringResource(R.string.play_ready_mods_group_tweaks),
+        mods = tweaks,
+        onShowDetail = { detailSpec = it },
     )
 
-    detail?.let { spec ->
+    detailSpec?.let { spec ->
         GameModalDialog(
-            onDismissRequest = { detail = null },
+            onDismissRequest = { detailSpec = null },
             title = spec.title,
             subtitle = stringResource(
                 if (spec.checked) R.string.play_ready_mod_enabled else R.string.play_ready_mod_disabled,
@@ -1912,7 +2174,7 @@ private fun ReadyModsTab(
                     label = stringResource(R.string.common_close),
                     tone = GlassTone.Sapphire,
                     height = 38.dp,
-                    onClick = { detail = null },
+                    onClick = { detailSpec = null },
                 )
             },
         ) {
@@ -1923,6 +2185,84 @@ private fun ReadyModsTab(
             )
             if (spec.badge != null) {
                 GameValuePill(text = spec.badge, accent = GameTheme.LocalPinkLight)
+            }
+            Text(
+                stringResource(R.string.play_ready_mod_detail_hint),
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif, lineHeight = 16.sp),
+                color = GameTheme.InkMuted,
+            )
+        }
+    }
+
+    detailMod?.let { mod ->
+        val enabled = mod in settings.mods.enabled
+        val conflicts = ModId.entries.filter { it in mod.conflictsWith() }
+        GameModalDialog(
+            onDismissRequest = { detailMod = null },
+            title = stringResource(mod.nameRes),
+            subtitle = stringResource(mod.category.labelRes) + " · " + stringResource(
+                if (enabled) R.string.play_ready_mod_enabled else R.string.play_ready_mod_disabled,
+            ),
+            actions = {
+                GameGlassButton(
+                    label = stringResource(R.string.common_close),
+                    tone = GlassTone.Sapphire,
+                    height = 38.dp,
+                    onClick = { detailMod = null },
+                )
+                GameGlassButton(
+                    label = stringResource(if (enabled) R.string.mod_toggle_disable else R.string.mod_toggle_enable),
+                    tone = if (enabled) GlassTone.GoldOutline else GlassTone.Amethyst,
+                    height = 38.dp,
+                    onClick = { toggleMod(mod) },
+                )
+            },
+        ) {
+            Text(
+                stringResource(mod.descRes),
+                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif, lineHeight = 20.sp),
+                color = GameTheme.InkLight,
+            )
+            if (conflicts.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.mod_conflict_list, joinModNames(conflicts)),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = GameSerif, lineHeight = 18.sp),
+                    color = GameTheme.LocalPinkLight,
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                GameValuePill(
+                    text = stringResource(R.string.play_ready_unranked_tag),
+                    accent = GameTheme.LocalPinkLight,
+                )
+                GameValuePill(
+                    text = stringResource(if (enabled) R.string.play_ready_mod_enabled else R.string.play_ready_mod_disabled),
+                    accent = if (enabled) GameTheme.GoldBright else GameTheme.InkMuted,
+                )
+                if (mod.isRate) {
+                    GameValuePill(
+                        text = stringResource(
+                            if (settings.mods.isPitchPreserved(mod)) R.string.mod_pitch_preserve else R.string.mod_pitch_follow,
+                        ),
+                        accent = GameTheme.SapphireLight,
+                    )
+                }
+            }
+            if (mod.isRate) {
+                val summary = settings.mods.rateSummary(mod)
+                if (summary != null) {
+                    Text(
+                        stringResource(R.string.mod_rate_value, summary.removeSuffix("×")),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = GameSerif,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = GameTheme.GoldBright,
+                    )
+                }
             }
             Text(
                 stringResource(R.string.play_ready_mod_detail_hint),
@@ -2065,6 +2405,505 @@ private fun ReadyModTile(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+}
+
+@Composable
+internal fun ActiveModBadges(
+    mods: List<ModId>,
+    config: ModConfig? = null,
+    rateLabel: String? = null,
+    maxVisible: Int = 4,
+    compact: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
+    if (mods.isEmpty()) return
+    val visible = mods.take(maxVisible.coerceAtLeast(0))
+    val overflow = mods.size - visible.size
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        visible.forEach { mod ->
+            val label = when {
+                mod.isRate && rateLabel != null -> "${mod.code} $rateLabel"
+                mod.isRate && config != null -> config.rateSummary(mod)?.let { "${mod.code} $it" } ?: mod.code
+                config != null -> config.badgeLabel(mod)
+                else -> mod.code
+            }
+            ModBadgePill(text = label, accent = modAccent(mod), compact = compact)
+        }
+        if (overflow > 0) {
+            ModBadgePill(text = "+$overflow", accent = GameTheme.Gold, compact = compact)
+        }
+    }
+}
+
+@Composable
+private fun ModBadgePill(text: String, accent: Color, compact: Boolean) {
+    val shape = RoundedCornerShape(if (compact) 6.dp else 8.dp)
+    Box(
+        Modifier
+            .clip(shape)
+            .background(Color(0xCC0B0F1E), shape)
+            .border(if (compact) 0.7.dp else 0.9.dp, accent.copy(alpha = 0.85f), shape)
+            .padding(
+                horizontal = if (compact) 5.dp else 7.dp,
+                vertical = if (compact) 1.5.dp else 2.5.dp,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = GameSerif,
+                fontWeight = FontWeight.Bold,
+                fontSize = if (compact) 9.sp else 10.sp,
+                fontFeatureSettings = "tnum",
+            ),
+            color = GameTheme.Gold98,
+            maxLines = 1,
+        )
+    }
+}
+
+private fun modAccent(mod: ModId): Color = categoryAccent(mod.category)
+
+private fun categoryAccent(category: ModCategory): Color = when (category) {
+    ModCategory.DifficultyReduction -> GameTheme.TopEmeraldLight
+    ModCategory.DifficultyIncrease -> GameTheme.LocalPinkLight
+    ModCategory.Automation -> GameTheme.SapphireLight
+    ModCategory.Conversion -> GameTheme.DoujiGoldLight
+    ModCategory.Fun -> GameTheme.AmethystLight
+}
+
+private fun modIcon(mod: ModId): ImageVector = when (mod) {
+    ModId.EASY -> Icons.Rounded.Mood
+    ModId.HALF_TIME -> Icons.Rounded.SlowMotionVideo
+    ModId.DOUBLE_TIME -> Icons.Rounded.FastForward
+    ModId.NIGHTCORE -> Icons.Rounded.AutoAwesome
+    ModId.HARD_ROCK -> Icons.Rounded.FitnessCenter
+    ModId.SUDDEN_DEATH -> Icons.Rounded.Warning
+    ModId.PERFECT -> Icons.Rounded.Verified
+    ModId.HIDDEN -> Icons.Rounded.VisibilityOff
+    ModId.INVISIBLE -> Icons.Rounded.BlurOn
+    ModId.FLASHLIGHT -> Icons.Rounded.FlashlightOn
+    ModId.AUTOPLAY -> Icons.Rounded.AutoMode
+    ModId.RELAX -> Icons.Rounded.SelfImprovement
+    ModId.CUSTOM_SPEED -> Icons.Rounded.Speed
+    ModId.MUTED -> Icons.Rounded.VolumeOff
+    ModId.SYNESTHESIA -> Icons.Rounded.Palette
+    ModId.WIND_UP -> Icons.Rounded.TrendingUp
+    ModId.WIND_DOWN -> Icons.Rounded.TrendingDown
+}
+
+@Composable
+private fun joinModNames(mods: List<ModId>): String {
+    var result = ""
+    for (mod in mods) {
+        if (result.isNotEmpty()) result += ", "
+        result += stringResource(mod.nameRes)
+    }
+    return result
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun ModIdTile(
+    mod: ModId,
+    config: ModConfig,
+    onToggle: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val active = mod in config.enabled
+    val conflict = !active && config.conflictsFor(mod).isNotEmpty()
+    val accent = modAccent(mod)
+    val shape = RoundedCornerShape(16.dp)
+    val rateLabel = if (active && mod.isRate) config.compactRateSummary(mod) else null
+    Column(
+        modifier = modifier
+            .alpha(if (conflict) 0.60f else 1f)
+            .clip(RoundedCornerShape(14.dp))
+            .combinedClickable(onClick = onToggle, onLongClick = onLongClick)
+            .padding(vertical = 4.dp, horizontal = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            Modifier
+                .size(68.dp)
+                .shadow(
+                    elevation = if (active) 8.dp else 2.dp,
+                    shape = shape,
+                    ambientColor = accent.copy(alpha = 0.45f),
+                    spotColor = GameTheme.AmethystCore,
+                )
+                .clip(shape)
+                .background(
+                    brush = if (active) {
+                        Brush.verticalGradient(
+                            listOf(
+                                accent.copy(alpha = 0.55f),
+                                accent.copy(alpha = 0.22f),
+                                GameTheme.NocturneLight.copy(alpha = 0.94f),
+                            ),
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            listOf(
+                                GameTheme.NocturneLight.copy(alpha = 0.94f),
+                                GameTheme.NocturneDark.copy(alpha = 0.96f),
+                            ),
+                        )
+                    },
+                    shape = shape,
+                )
+                .border(
+                    width = if (active) 1.4.dp else 0.75.dp,
+                    brush = if (active) {
+                        Brush.verticalGradient(
+                            listOf(
+                                GameTheme.GoldBright.copy(alpha = 0.95f),
+                                accent.copy(alpha = 0.75f),
+                            ),
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.22f),
+                                GameTheme.GoldDim.copy(alpha = 0.2f),
+                            ),
+                        )
+                    },
+                    shape = shape,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(accent.copy(alpha = if (active) 0.85f else 0.45f))
+                    .padding(horizontal = 4.dp, vertical = 1.dp),
+            ) {
+                Text(
+                    mod.code,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = GameSerif,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 8.sp,
+                    ),
+                    color = if (active) GameTheme.Gold98 else GameTheme.InkMuted,
+                )
+            }
+            if (conflict) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .padding(4.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(Color(0xAA3A1520))
+                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                ) {
+                    Text(
+                        stringResource(R.string.mod_conflict_label),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = GameSerif,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 7.sp,
+                        ),
+                        color = GameTheme.LocalPinkLight,
+                    )
+                }
+            }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Icon(
+                    imageVector = modIcon(mod),
+                    contentDescription = null,
+                    tint = if (active) GameTheme.Gold98 else GameTheme.InkMuted,
+                    modifier = Modifier.size(24.dp),
+                )
+                if (rateLabel != null) {
+                    Text(
+                        rateLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = GameSerif,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 8.sp,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = GameTheme.GoldBright,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
+        Text(
+            stringResource(mod.nameRes),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = GameSerif,
+                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                lineHeight = 14.sp,
+            ),
+            color = if (active) GameTheme.GoldBright else GameTheme.InkMuted,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun ReadyRateConsole(
+    mods: ModConfig,
+    onModsChange: (ModConfig) -> Unit,
+    sfx: SfxPlayer?,
+) {
+    val mod = mods.activeRateMod ?: return
+    val accent = modAccent(mod)
+    ReadyModCard(title = stringResource(R.string.mod_rate_console_title), accent = accent) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(accent.copy(alpha = 0.35f))
+                    .border(0.75.dp, accent.copy(alpha = 0.8f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    mod.code,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif, fontWeight = FontWeight.Bold),
+                    color = GameTheme.Gold98,
+                )
+            }
+            Text(
+                stringResource(mod.nameRes),
+                style = MaterialTheme.typography.titleSmall.copy(fontFamily = GameSerif, fontWeight = FontWeight.Bold),
+                color = GameTheme.GoldBright,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            GameValuePill(
+                text = stringResource(if (mods.isPitchPreserved(mod)) R.string.mod_pitch_preserve else R.string.mod_pitch_follow),
+                accent = if (mods.isPitchPreserved(mod)) GameTheme.SapphireLight else GameTheme.AmethystLight,
+            )
+            GameGlassButton(
+                label = stringResource(R.string.mod_rate_reset),
+                tone = GlassTone.GoldOutline,
+                height = 28.dp,
+                corner = 14.dp,
+                onClick = {
+                    onModsChange(mods.resetRateDefaults(mod))
+                    sfx?.play("cycle")
+                },
+            )
+        }
+        when (mod) {
+            ModId.HALF_TIME -> ConstantRateControls(
+                rate = mods.halfTimeRate,
+                min = ModConfig.HALF_TIME_MIN,
+                max = ModConfig.HALF_TIME_MAX,
+                onRate = { onModsChange(mods.withHalfTimeRate(it)) },
+                sfx = sfx,
+            )
+            ModId.DOUBLE_TIME -> ConstantRateControls(
+                rate = mods.doubleTimeRate,
+                min = ModConfig.SPEED_MIN,
+                max = ModConfig.SPEED_MAX,
+                onRate = { onModsChange(mods.withDoubleTimeRate(it)) },
+                sfx = sfx,
+            )
+            ModId.NIGHTCORE -> ConstantRateControls(
+                rate = mods.nightcoreRate,
+                min = ModConfig.SPEED_MIN,
+                max = ModConfig.SPEED_MAX,
+                onRate = { onModsChange(mods.withNightcoreRate(it)) },
+                sfx = sfx,
+            )
+            ModId.CUSTOM_SPEED -> ConstantRateControls(
+                rate = mods.customSpeedRate,
+                min = ModConfig.RATE_MIN,
+                max = ModConfig.RATE_MAX,
+                onRate = { onModsChange(mods.withCustomSpeedRate(it)) },
+                sfx = sfx,
+            )
+            ModId.WIND_UP -> {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                    GameValuePill(
+                        text = String.format(Locale.ROOT, "%.2f× → %.2f×", mods.windUpInitial, mods.windUpFinal),
+                        accent = accent,
+                    )
+                }
+                RateRampRow(
+                    label = stringResource(R.string.mod_rate_initial),
+                    value = mods.windUpInitial,
+                    range = 0.50f..((mods.windUpFinal - 0.01f).coerceAtLeast(0.50f)),
+                    onValue = { onModsChange(mods.withWindUp(it, mods.windUpFinal)) },
+                    onStep = { delta -> onModsChange(mods.withWindUp(mods.windUpInitial + delta, mods.windUpFinal)) },
+                    sfx = sfx,
+                )
+                RateRampRow(
+                    label = stringResource(R.string.mod_rate_final),
+                    value = mods.windUpFinal,
+                    range = ((mods.windUpInitial + 0.01f).coerceAtMost(2.00f))..2.00f,
+                    onValue = { onModsChange(mods.withWindUp(mods.windUpInitial, it)) },
+                    onStep = { delta -> onModsChange(mods.withWindUp(mods.windUpInitial, mods.windUpFinal + delta)) },
+                    sfx = sfx,
+                )
+            }
+            ModId.WIND_DOWN -> {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                    GameValuePill(
+                        text = String.format(Locale.ROOT, "%.2f× → %.2f×", mods.windDownInitial, mods.windDownFinal),
+                        accent = accent,
+                    )
+                }
+                RateRampRow(
+                    label = stringResource(R.string.mod_rate_initial),
+                    value = mods.windDownInitial,
+                    range = ((mods.windDownFinal + 0.01f).coerceAtMost(2.00f))..2.00f,
+                    onValue = { onModsChange(mods.withWindDown(it, mods.windDownFinal)) },
+                    onStep = { delta -> onModsChange(mods.withWindDown(mods.windDownInitial + delta, mods.windDownFinal)) },
+                    sfx = sfx,
+                )
+                RateRampRow(
+                    label = stringResource(R.string.mod_rate_final),
+                    value = mods.windDownFinal,
+                    range = 0.50f..((mods.windDownInitial - 0.01f).coerceAtLeast(0.50f)),
+                    onValue = { onModsChange(mods.withWindDown(mods.windDownInitial, it)) },
+                    onStep = { delta -> onModsChange(mods.withWindDown(mods.windDownInitial, mods.windDownFinal + delta)) },
+                    sfx = sfx,
+                )
+            }
+            else -> Unit
+        }
+    }
+}
+
+@Composable
+private fun ConstantRateControls(
+    rate: Float,
+    min: Float,
+    max: Float,
+    onRate: (Float) -> Unit,
+    sfx: SfxPlayer?,
+) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            GameGlassButton(
+                label = "−",
+                tone = GlassTone.GoldOutline,
+                height = 32.dp,
+                corner = 16.dp,
+                onClick = {
+                    onRate(rate - 0.05f)
+                    sfx?.play("cycle")
+                },
+                modifier = Modifier.width(42.dp),
+            )
+            Text(
+                stringResource(R.string.mod_rate_value, String.format(Locale.ROOT, "%.2f", rate)),
+                modifier = Modifier.weight(1f),
+                textAlign = TextAlign.Center,
+                color = GameTheme.GoldBright,
+                fontFamily = GameSerif,
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+            )
+            GameGlassButton(
+                label = "+",
+                tone = GlassTone.GoldOutline,
+                height = 32.dp,
+                corner = 16.dp,
+                onClick = {
+                    onRate(rate + 0.05f)
+                    sfx?.play("cycle")
+                },
+                modifier = Modifier.width(42.dp),
+            )
+        }
+        GameSlider(
+            value = rate.coerceIn(min, max),
+            onValueChange = onRate,
+            valueRange = min..max,
+        )
+    }
+}
+
+@Composable
+private fun RateRampRow(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onValue: (Float) -> Unit,
+    onStep: (Float) -> Unit,
+    sfx: SfxPlayer?,
+) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                label,
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = GameSerif, fontWeight = FontWeight.SemiBold),
+                color = GameTheme.InkLight,
+                modifier = Modifier.weight(1f),
+            )
+            GameGlassButton(
+                label = "−",
+                tone = GlassTone.GoldOutline,
+                height = 28.dp,
+                corner = 14.dp,
+                onClick = {
+                    onStep(-0.05f)
+                    sfx?.play("cycle")
+                },
+                modifier = Modifier.width(36.dp),
+            )
+            Text(
+                String.format(Locale.ROOT, "%.2f×", value),
+                modifier = Modifier.width(58.dp),
+                textAlign = TextAlign.Center,
+                color = GameTheme.GoldBright,
+                fontFamily = GameSerif,
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            )
+            GameGlassButton(
+                label = "+",
+                tone = GlassTone.GoldOutline,
+                height = 28.dp,
+                corner = 14.dp,
+                onClick = {
+                    onStep(0.05f)
+                    sfx?.play("cycle")
+                },
+                modifier = Modifier.width(36.dp),
+            )
+        }
+        GameSlider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = onValue,
+            valueRange = range,
+        )
     }
 }
 

@@ -1152,6 +1152,7 @@ fun SelectScreen(
                     song = browseSong,
                     diff = browseSong?.takeIf { activeDiff in it.charts }?.let { activeDiff },
                     bpmText = bpmText,
+                    settings = settings,
                     skillRateMode = skillRateMode,
                     onToggleSkillRate = { sfx?.play("cycle"); skillRateMode = !skillRateMode },
                     modifier = Modifier
@@ -1663,6 +1664,7 @@ private fun DetailPanel(
     song: SongEntry?,
     diff: String?,
     bpmText: String,
+    settings: PlayerSettings,
     skillRateMode: Boolean = false,
     onToggleSkillRate: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -1808,18 +1810,44 @@ private fun DetailPanel(
             horizontalArrangement = Arrangement.spacedBy(actionGap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            GameGlassButton(
-                label = stringResource(R.string.play_ready_title_short),
-                onClick = onPlaySettings,
-                tone = GlassTone.Parchment,
-                icon = Icons.Rounded.Tune,
-                iconOnly = true,
-                iconSize = 17.dp,
-                enabled = song != null && diff != null,
-                height = actionHeight,
-                corner = actionHeight / 2,
-                modifier = Modifier.weight(1f),
-            )
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                GameGlassButton(
+                    label = stringResource(R.string.play_ready_title_short),
+                    onClick = onPlaySettings,
+                    tone = GlassTone.Parchment,
+                    icon = Icons.Rounded.Tune,
+                    iconOnly = true,
+                    iconSize = 17.dp,
+                    enabled = song != null && diff != null,
+                    height = actionHeight,
+                    corner = actionHeight / 2,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (settings.mods.anyEnabled || settings.infiniteJustReflec) {
+                    val badgeCount = settings.mods.enabled.size + if (settings.infiniteJustReflec) 1 else 0
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = 4.dp, y = (-4).dp)
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(GameTheme.LocalPink)
+                            .border(1.dp, GameTheme.GoldBright, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            badgeCount.toString(),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = GameSerif,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 9.sp,
+                            ),
+                            color = GameTheme.Gold98,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
             GameGlassButton(
                 label = stringResource(R.string.select_details_short),
                 onClick = onDetails,
