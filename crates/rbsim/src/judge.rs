@@ -148,6 +148,21 @@ pub fn half_height(kind: Kind) -> i32 {
     }
 }
 
+/// Half extent of the compact footprint that detects a finger still on a switch release point.
+///
+/// Product extension: release checks use the largest selectable rendered note (72 px sprite at
+/// the 1.10 maximum object scale, rounded up to 80 px) instead of the lenient switch touch
+/// rectangle. Press points keep the full rectangle so acquiring a switch stays forgiving, while
+/// an adjacent note press no longer counts as a finger still holding the switch. A finger held
+/// on the switch's own action point remains inside this footprint and still misses the release.
+pub const SWITCH_RELEASE_HALF_EXTENT: i32 = 40;
+
+/// Whether a touch lies on the compact switch release point at `(x, y)`.
+pub fn point_in_switch_release(x: i32, y: i32, tap_x: i32, tap_y: i32) -> bool {
+    (x - tap_x).abs() <= SWITCH_RELEASE_HALF_EXTENT
+        && (y - tap_y).abs() <= SWITCH_RELEASE_HALF_EXTENT
+}
+
 /// Lowest object y at which a bottom object can be hit (`0x3d0`).
 pub const MIN_BOTTOM_HIT_Y: i32 = 976;
 

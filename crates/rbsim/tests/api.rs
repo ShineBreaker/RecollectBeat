@@ -1338,6 +1338,34 @@ fn switch_continuous_contact_misses_the_first_release_point() {
 }
 
 #[test]
+fn switch_release_ignores_a_press_on_an_adjacent_note() {
+    let (mut sim, arrival, points) = switch_sim();
+    hit_switch_head(&mut sim, arrival);
+
+    let first_point = arrival + points[0];
+    while sim.frame() < first_point - 1 {
+        step_switch(&mut sim, Some(false));
+    }
+    let actor = sim
+        .actors()
+        .iter()
+        .find(|actor| actor.note_index == 0)
+        .expect("switch actor");
+    let adjacent = Touch::new_press(actor.x + 96, actor.y);
+    sim.step(&[adjacent]).expect("adjacent note press");
+
+    let release = sim
+        .log()
+        .events()
+        .iter()
+        .rev()
+        .find(|event| event.note_index == 0 && event.kind == EventKind::PointKeep)
+        .expect("release point kept");
+    assert_eq!(release.grade, Grade::Just);
+    assert_eq!(release.c0, 0);
+}
+
+#[test]
 fn switch_release_then_press_performs_both_points_and_ends_the_note() {
     // Chart fixture: note arrives at `arrival`, points 30/60 frames later. The head press is
     // transition 0, so point 0 is a release and point 1 a new press. Both performed on time are

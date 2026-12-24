@@ -29,6 +29,16 @@ fn switch_point_window_uses_the_b_great_boundary_and_good_range() {
 }
 
 #[test]
+fn switch_release_footprint_covers_the_largest_selectable_note() {
+    // 72 px note sprite * the 1.10 maximum renderer scale = 79.2 px, rounded up to 80 px.
+    assert_eq!(SWITCH_RELEASE_HALF_EXTENT, 40);
+    assert!(point_in_switch_release(100, 200, 140, 240));
+    assert!(point_in_switch_release(100, 200, 60, 160));
+    assert!(!point_in_switch_release(100, 200, 141, 200));
+    assert!(!point_in_switch_release(100, 200, 100, 159));
+}
+
+#[test]
 fn buckets() {
     assert_eq!(bucket_for(Grade::Miss, 0), 0);
     assert_eq!(bucket_for(Grade::Just, 0), 4);

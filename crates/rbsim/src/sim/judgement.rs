@@ -5,9 +5,9 @@ use rbchart::Kind;
 use super::{EventKind, JudgementEvent, Sim, Touch};
 use crate::actor::Actor;
 use crate::judge::{
-    bucket_for, grade_for_hit, judge_outlines, judge_zones, point_in_rect_with_area, Grade,
-    JudgeArea, JudgeOutline, JudgeZone, LONG_HEAD_MISS_C0, SWITCH_POINT_WINDOW, WINDOWS_A,
-    WINDOWS_B,
+    bucket_for, grade_for_hit, judge_outlines, judge_zones, point_in_rect_with_area,
+    point_in_switch_release, Grade, JudgeArea, JudgeOutline, JudgeZone, LONG_HEAD_MISS_C0,
+    SWITCH_POINT_WINDOW, WINDOWS_A, WINDOWS_B,
 };
 use crate::runtime::{hold_tick_c0, hold_tick_count, tail_keep_c0, tail_miss_c0, RuntimeNote};
 
@@ -289,20 +289,28 @@ impl Sim {
                 used,
             } => {
                 let actor = &self.actors[actor_index];
-                let contact = touches.iter().any(|t| {
-                    point_in_rect_with_area(
-                        note.kind,
-                        note.object_position(),
-                        note.t190,
-                        note.isset,
-                        actor.x,
-                        actor.y,
-                        t.x,
-                        t.y,
-                        *line_y,
-                        area,
-                    )
-                });
+                let switch_release =
+                    note.is_switch_long() && self.actors[actor_index].long.body_ticks_done % 2 == 0;
+                let contact = if switch_release {
+                    touches
+                        .iter()
+                        .any(|t| point_in_switch_release(actor.x, actor.y, t.x, t.y))
+                } else {
+                    touches.iter().any(|t| {
+                        point_in_rect_with_area(
+                            note.kind,
+                            note.object_position(),
+                            note.t190,
+                            note.isset,
+                            actor.x,
+                            actor.y,
+                            t.x,
+                            t.y,
+                            *line_y,
+                            area,
+                        )
+                    })
+                };
                 // : switch actions share the per-step press claims with note heads.
                 // An ordinary hold also starts its contact effect on its own head press.
                 let claims = if note.is_switch_long() {
