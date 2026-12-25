@@ -17,6 +17,70 @@ pub enum PlayfieldHalf {
     Lower,
 }
 
+/// Spatial Hidden fade-out window in logical pixels measured along the note's approach direction
+/// from its target judgement line (or TOP ring line): starts fading at roughly one third of the
+/// playfield height (`PLAY_H / 3`) before the line and reaches zero shortly before arrival.
+/// Lower-line (`route_side == 1`) and upper-line (`route_side == 0`) distances are computed
+/// independently against each note's own target line.
+pub const HIDDEN_FADE_START_PX: f32 = crate::layout::PLAY_H / 3.0;
+pub const HIDDEN_FADE_END_PX: f32 = crate::layout::PLAY_H * 0.08;
+/// Minimum visibility floor an ordinary hold (`Kind::Long`) dims to while approaching its
+/// judgement line under Hidden; once pinned (`c0 <= 0`) it fades smoothly from this level to
+/// zero across the hold duration.
+pub const HIDDEN_LONG_APPROACH_FLOOR: f32 = 0.72;
+/// Fraction of an ordinary hold's `body_steps` over which Hidden fades the held body to zero.
+pub const HIDDEN_LONG_HOLD_FADE_END: f32 = 0.85;
+
+/// Spatial Hidden visibility alpha at logical height `y` approaching `target_y` on `route_side`.
+pub fn hidden_alpha(y: f32, target_y: f32, route_side: u8, waiting: bool) -> f32 {
+    if waiting {
+        return 1.0;
+    }
+    let distance = if route_side == 1 {
+        target_y - y
+    } else {
+        y - target_y
+    };
+    if distance >= HIDDEN_FADE_START_PX {
+        1.0
+    } else if distance <= HIDDEN_FADE_END_PX {
+        0.0
+    } else {
+        (distance - HIDDEN_FADE_END_PX) / (HIDDEN_FADE_START_PX - HIDDEN_FADE_END_PX)
+    }
+}
+
+/// Hidden visibility alpha for an ordinary hold (`Kind::Long`).
+///
+/// While approaching (`c0 > 0`), the hold dims gently inside the final 1/3 screen down to
+/// [`HIDDEN_LONG_APPROACH_FLOOR`] so head contact and body retraction remain readable. Once
+/// pinned at the judgement line (`c0 <= 0`), it gradually fades out across the hold duration.
+pub fn hidden_long_alpha(
+    y: f32,
+    target_y: f32,
+    route_side: u8,
+    waiting: bool,
+    c0: i32,
+    step_fraction: f32,
+    body_steps: i32,
+) -> f32 {
+    if waiting {
+        return 1.0;
+    }
+    if body_steps <= 0 {
+        return hidden_alpha(y, target_y, route_side, false);
+    }
+    if c0 > 0 {
+        let approach = hidden_alpha(y, target_y, route_side, false);
+        HIDDEN_LONG_APPROACH_FLOOR + (1.0 - HIDDEN_LONG_APPROACH_FLOOR) * approach
+    } else {
+        let held_steps = (-c0 as f32 + step_fraction.clamp(0.0, 1.0)).max(0.0);
+        let progress = (held_steps / body_steps as f32).clamp(0.0, 1.0);
+        let remain = (1.0 - progress / HIDDEN_LONG_HOLD_FADE_END).clamp(0.0, 1.0);
+        HIDDEN_LONG_APPROACH_FLOOR * remain
+    }
+}
+
 /// : record +0x118 indexes the red/blue head sprite table in.
 pub const fn is_red_chart_side(side: u8) -> bool {
     side == 0
@@ -148,6 +212,11 @@ pub struct SceneNote {
     /// Visibility modifier alpha (Hidden / Invisible); 1.0 with no visual mod.
     #[serde(skip)]
     pub visibility_alpha: f32,
+    /// When `Some(target_y)`, partial spatial Hidden is active for this note (`SwitchLong`):
+    /// individual segments, markers and the head fade independently by distance to `target_y`
+    /// rather than hiding the entire switch object at once.
+    #[serde(skip)]
+    pub hidden_target_y: Option<f32>,
     /// Synesthesia colour tint; None with no Synesthesia mod.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tint: Option<[f32; 4]>,
@@ -195,6 +264,15 @@ impl SceneNote {
                 * TERMINAL_HOLD_ALPHA[steps];
         }
         self.entry_alpha() * self.display_alpha * self.visibility_alpha.clamp(0.0, 1.0)
+    }
+
+    /// Spatial visibility multiplier at logical height `y` for notes that apply partial Hidden
+    /// (`SwitchLong`). Returns `1.0` when partial Hidden is inactive.
+    pub fn spatial_visibility_at(&self, y: f32) -> f32 {
+        match self.hidden_target_y {
+            Some(target_y) => hidden_alpha(y, target_y, self.route_side, self.waiting),
+            None => 1.0,
+        }
     }
 
     /// The validated note kind used by core consumers. The serialized `kind` field stays a raw
@@ -613,6 +691,7 @@ mod tests {
             body_failed: false,
             body_angle: 0.0,
             visibility_alpha: 1.0,
+            hidden_target_y: None,
             tint: None,
         }
     }

@@ -60,30 +60,115 @@ impl NoteVisual {
     }
 }
 
-/// Spatial Hidden fade-out window in logical pixels measured along the note's approach direction
-/// from its target judgement line (or TOP ring line): starts fading at roughly one third of the
-/// playfield height (`PLAY_H / 3`) before the line and reaches zero shortly before arrival.
-/// Lower-line (`route_side == 1`) and upper-line (`route_side == 0`) distances are computed
-/// independently against each note's own target line.
-pub(super) const HIDDEN_FADE_START_PX: f32 = PLAY_H / 3.0;
-pub(super) const HIDDEN_FADE_END_PX: f32 = PLAY_H * 0.08;
+/// Full-width Flashlight curtain transition width in logical pixels.
+pub(super) const FLASHLIGHT_FEATHER_PX: f32 = 80.0;
+/// 60 Hz logic steps for one Flashlight combo-tier glide animation (0.50 s).
+const FLASHLIGHT_TRANSITION_STEPS: u32 = 30;
+/// Single-play Flashlight reveal line (logical Y, 0..1360): starts high above mid-screen at base
+/// combo and glides down to half-screen (`680.0`) as the final state at 200+ combo.
+pub(super) const FLASHLIGHT_SINGLE_INITIAL_Y: f32 = 440.0;
+pub(super) const FLASHLIGHT_SINGLE_100_Y: f32 = 560.0;
+pub(super) const FLASHLIGHT_SINGLE_200_Y: f32 = 680.0;
+/// Dual-play Flashlight band boundaries (middle obscured, upper & lower judgement lines visible):
+/// starts as a narrower central band and widens to `(480, 880)` as the final state at 200+ combo.
+pub(super) const FLASHLIGHT_DUAL_INITIAL_BAND: (f32, f32) = (580.0, 780.0);
+pub(super) const FLASHLIGHT_DUAL_100_BAND: (f32, f32) = (530.0, 830.0);
+pub(super) const FLASHLIGHT_DUAL_200_BAND: (f32, f32) = (480.0, 880.0);
 
-/// Visibility alpha for Hidden at logical height `y` approaching `target_y` on `route_side`.
-pub(super) fn hidden_alpha(y: f32, target_y: f32, route_side: usize, waiting: bool) -> f32 {
-    if waiting {
-        return 1.0;
+pub(super) fn flashlight_targets(combo: u32, dual: bool) -> (Option<f32>, f32) {
+    if dual {
+        let (upper_y, lower_y) = if combo >= 200 {
+            FLASHLIGHT_DUAL_200_BAND
+        } else if combo >= 100 {
+            FLASHLIGHT_DUAL_100_BAND
+        } else {
+            FLASHLIGHT_DUAL_INITIAL_BAND
+        };
+        (Some(upper_y), lower_y)
+    } else {
+        let lower_y = if combo >= 200 {
+            FLASHLIGHT_SINGLE_200_Y
+        } else if combo >= 100 {
+            FLASHLIGHT_SINGLE_100_Y
+        } else {
+            FLASHLIGHT_SINGLE_INITIAL_Y
+        };
+        (None, lower_y)
     }
-    let distance = if route_side == 1 {
-        target_y - y
-    } else {
-        y - target_y
-    };
-    if distance >= HIDDEN_FADE_START_PX {
-        1.0
-    } else if distance <= HIDDEN_FADE_END_PX {
-        0.0
-    } else {
-        (distance - HIDDEN_FADE_END_PX) / (HIDDEN_FADE_START_PX - HIDDEN_FADE_END_PX)
+}
+
+fn cubic_ease_out(t: f32) -> f32 {
+    let inv = 1.0 - t.clamp(0.0, 1.0);
+    1.0 - inv * inv * inv
+}
+
+/// Deterministic 60 Hz easing state for the Flashlight curtain across combo-tier transitions
+/// (0 / 100 / 200 and combo breaks).
+#[derive(Default)]
+pub(super) struct FlashlightMotion {
+    initialized: bool,
+    dual: bool,
+    start_lower: f32,
+    target_lower: f32,
+    curr_lower: f32,
+    start_upper: Option<f32>,
+    target_upper: Option<f32>,
+    curr_upper: Option<f32>,
+    elapsed: u32,
+}
+
+impl FlashlightMotion {
+    pub(super) fn step(&mut self, combo: u32, dual: bool) {
+        let (target_upper, target_lower) = flashlight_targets(combo, dual);
+        if !self.initialized || self.dual != dual {
+            self.initialized = true;
+            self.dual = dual;
+            self.start_lower = target_lower;
+            self.target_lower = target_lower;
+            self.curr_lower = target_lower;
+            self.start_upper = target_upper;
+            self.target_upper = target_upper;
+            self.curr_upper = target_upper;
+            self.elapsed = FLASHLIGHT_TRANSITION_STEPS;
+            return;
+        }
+        if target_lower != self.target_lower || target_upper != self.target_upper {
+            self.start_lower = self.curr_lower;
+            self.target_lower = target_lower;
+            self.start_upper = self.curr_upper;
+            self.target_upper = target_upper;
+            self.elapsed = 0;
+        }
+        if self.elapsed < FLASHLIGHT_TRANSITION_STEPS {
+            self.elapsed += 1;
+            let eased = cubic_ease_out(self.elapsed as f32 / FLASHLIGHT_TRANSITION_STEPS as f32);
+            self.curr_lower = self.start_lower + (self.target_lower - self.start_lower) * eased;
+            self.curr_upper = match (self.start_upper, self.target_upper) {
+                (Some(start), Some(target)) => Some(start + (target - start) * eased),
+                _ => None,
+            };
+        } else {
+            self.curr_lower = self.target_lower;
+            self.curr_upper = self.target_upper;
+        }
+    }
+
+    pub(super) fn sample(&self, combo: u32, dual: bool, step_fraction: f32) -> (Option<f32>, f32) {
+        if !self.initialized || self.dual != dual {
+            return flashlight_targets(combo, dual);
+        }
+        if self.elapsed >= FLASHLIGHT_TRANSITION_STEPS {
+            return (self.target_upper, self.target_lower);
+        }
+        let steps = (self.elapsed as f32 + step_fraction.clamp(0.0, 1.0))
+            .min(FLASHLIGHT_TRANSITION_STEPS as f32);
+        let eased = cubic_ease_out(steps / FLASHLIGHT_TRANSITION_STEPS as f32);
+        let lower = self.start_lower + (self.target_lower - self.start_lower) * eased;
+        let upper = match (self.start_upper, self.target_upper) {
+            (Some(start), Some(target)) => Some(start + (target - start) * eased),
+            _ => None,
+        };
+        (upper, lower)
     }
 }
 
@@ -310,6 +395,7 @@ fn switch_geometry_stepped<'a>(
 #[derive(Default)]
 pub(super) struct MotionHistory {
     pub(super) reflec: super::reflec::ReflecPool,
+    pub(super) flashlight: FlashlightMotion,
     holds: Vec<Option<OrdinaryHold>>,
     switches: Vec<Option<SwitchBody>>,
     /// Each half and route slot owns a restartable reflection actor.
@@ -385,8 +471,13 @@ impl MotionHistory {
         Ok(())
     }
 
+    pub(super) fn record_flashlight(&mut self, combo: u32, dual: bool) {
+        self.flashlight.step(combo, dual);
+    }
+
     pub(super) fn clear(&mut self) {
         self.reflec = Default::default();
+        self.flashlight = FlashlightMotion::default();
         for switch in &mut self.switches {
             *switch = None;
         }
@@ -445,6 +536,7 @@ fn empty_scene_note() -> SceneNote {
         body_failed: false,
         body_angle: 0.0,
         visibility_alpha: 1.0,
+        hidden_target_y: None,
         tint: None,
     }
 }
@@ -541,12 +633,35 @@ pub(super) fn scene_note_into(target: &mut SceneNote, input: SceneNoteInput<'_>)
     } else {
         (actor.x as f32, actor.y as f32)
     };
-    let visibility_alpha = if mods.invisible {
-        0.0
+    let (visibility_alpha, hidden_target_y) = if mods.invisible {
+        (0.0, None)
     } else if mods.hidden {
-        hidden_alpha(hy, target_y as f32, note.route_side, actor.waiting)
+        match visual.kind {
+            Kind::Long => (
+                crate::scene::hidden_long_alpha(
+                    hy,
+                    target_y as f32,
+                    note.route_side as u8,
+                    actor.waiting,
+                    actor.c0,
+                    step_fraction,
+                    visual.body_steps,
+                ),
+                None,
+            ),
+            Kind::SwitchLong => (1.0, Some(target_y as f32)),
+            _ => (
+                crate::scene::hidden_alpha(
+                    hy,
+                    target_y as f32,
+                    note.route_side as u8,
+                    actor.waiting,
+                ),
+                None,
+            ),
+        }
     } else {
-        1.0
+        (1.0, None)
     };
     let mut tail_pos = None;
     let mut tail_angle = 0.0;
@@ -819,6 +934,7 @@ pub(super) fn scene_note_into(target: &mut SceneNote, input: SceneNoteInput<'_>)
     target.hold_beat_steps = visual.beat_steps;
     target.body_failed = actor.long.head_missed || actor.long.body_missed;
     target.visibility_alpha = visibility_alpha;
+    target.hidden_target_y = hidden_target_y;
     target.tint = visual.synesthesia_tint;
     // fixes normal/gold/slide sprites to their participant's
     // orientation. TOP and long heads use the live velocity.

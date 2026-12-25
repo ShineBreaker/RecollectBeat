@@ -419,11 +419,11 @@
     <string name="mod_perfect">Perfect</string>
     <string name="mod_perfect_desc">Fails the run on any non-maximum judgement.</string>
     <string name="mod_hidden">Hidden</string>
-    <string name="mod_hidden_desc">Notes fade out starting about 1/3 screen before their judgement line (computed per half); hides guides and overlays.</string>
+    <string name="mod_hidden_desc">Notes fade out ~1/3 screen before their line (holds fade slowly while held, switches hide only near the line); hides guides.</string>
     <string name="mod_invisible">Invisible</string>
     <string name="mod_invisible_desc">Completely hides all notes, holds, guides, and overlays, leaving only HUD and captions.</string>
     <string name="mod_flashlight">Flashlight</string>
-    <string name="mod_flashlight_desc">Blacks out the upper half above the judgement line, showing only the lower playfield (tightens at 100/200 combo).</string>
+    <string name="mod_flashlight_desc">Full-width blackout curtain above the playfield that eases down to half-screen at 100/200 combo and lifts on miss.</string>
     <string name="mod_autoplay">Autoplay</string>
     <string name="mod_autoplay_desc">The engine plays every note automatically; the run is unranked.</string>
     <string name="mod_relax">Relax</string>

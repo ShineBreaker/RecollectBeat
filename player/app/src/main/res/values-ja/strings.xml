@@ -416,11 +416,11 @@
     <string name="mod_perfect">パーフェクト</string>
     <string name="mod_perfect_desc">最高判定以外が出た時点で失敗します。</string>
     <string name="mod_hidden">ヒドゥン</string>
-    <string name="mod_hidden_desc">ノーツが判定線の手前約1/3画面からフェードアウトし（上下ライン別計算）、ガイドと判定枠も非表示になります。</string>
+    <string name="mod_hidden_desc">判定線の手前約1/3画面からフェードアウト（ロングはホールド中にゆっくり消失、スイッチは判定線付近のみ非表示）し、ガイドと判定枠も非表示にします。</string>
     <string name="mod_invisible">インビジブル</string>
     <string name="mod_invisible_desc">ノーツ・ロング・ガイドを完全に非表示にし、HUDと判定文字のみ残します。</string>
     <string name="mod_flashlight">フラッシュライト</string>
-    <string name="mod_flashlight_desc">判定線より上のおよそ半画面を黒く覆い、判定線付近のみ表示します（100/200コンボで狭まり、ミスで復元）。</string>
+    <string name="mod_flashlight_desc">上部を黒い幕で覆い、100/200コンボで滑らかに半画面まで下がり、ミスで元に戻ります。</string>
     <string name="mod_autoplay">オートプレイ</string>
     <string name="mod_autoplay_desc">エンジンが全ノーツを自動で処理します。記録は残りません。</string>
     <string name="mod_relax">リラックス</string>

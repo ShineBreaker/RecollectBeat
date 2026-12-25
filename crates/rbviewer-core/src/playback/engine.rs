@@ -133,6 +133,7 @@ impl Engine {
         &mut self,
         target: i32,
         runtime: &Runtime,
+        dual: bool,
         trails: &mut MotionHistory,
         mut input: Option<&mut PointerTracker>,
     ) -> Result<(), String> {
@@ -145,6 +146,7 @@ impl Engine {
                     };
                     sim.step(touches)?;
                     trails.record(sim.frame(), sim.actors(), runtime)?;
+                    trails.record_flashlight(sim.players()[0].combo, dual);
                     sim.compact_dead_actors();
                 }
             }
@@ -152,6 +154,7 @@ impl Engine {
                 while preview.frame < target {
                     preview.step(runtime)?;
                     trails.record(preview.frame, &preview.actors, runtime)?;
+                    trails.record_flashlight(0, dual);
                     preview.actors.retain(|actor| actor.alive);
                 }
             }

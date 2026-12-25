@@ -201,7 +201,8 @@ fn quad_color(in: VertexOut) -> vec4<f32> {
         if ((in.flags & 32768u) != 0u) {
             let luma = dot(texel.rgb, vec3<f32>(0.299, 0.587, 0.114));
             let base = mix(vec3<f32>(luma), vec3<f32>(1.0), 0.18);
-            let specular = smoothstep(0.76, 1.0, luma) * 0.32;
+            let tint_peak = max(in.color.r, max(in.color.g, in.color.b));
+            let specular = smoothstep(0.76, 1.0, luma) * 0.32 * tint_peak;
             let rgb = clamp(base * in.color.rgb + vec3<f32>(specular), vec3<f32>(0.0), vec3<f32>(1.0));
             return vec4<f32>(rgb, texel.a * in.color.a);
         }
@@ -211,7 +212,8 @@ fn quad_color(in: VertexOut) -> vec4<f32> {
     if ((in.flags & 32768u) != 0u) {
         let luma = dot(texel.rgb, vec3<f32>(0.299, 0.587, 0.114));
         let base = mix(vec3<f32>(luma), vec3<f32>(1.0), 0.18);
-        let specular = smoothstep(0.76, 1.0, luma) * 0.32;
+        let tint_peak = max(in.color.r, max(in.color.g, in.color.b));
+        let specular = smoothstep(0.76, 1.0, luma) * 0.32 * tint_peak;
         let rgb = clamp(base * in.color.rgb + vec3<f32>(specular), vec3<f32>(0.0), vec3<f32>(1.0));
         return vec4<f32>(rgb, texel.a * in.color.a);
     }

@@ -53,20 +53,14 @@ impl ImpactPool {
     }
 }
 
-use super::scene_render::{preview_visible, scene_note, scene_note_into, SceneNoteInput};
+use super::scene_render::{
+    preview_visible, scene_note, scene_note_into, SceneNoteInput, FLASHLIGHT_FEATHER_PX,
+};
 use super::Playback;
 
-/// Full-width Flashlight curtain transition width in logical pixels.
-const FLASHLIGHT_FEATHER_PX: f32 = 80.0;
-/// Single-play Flashlight reveal line (logical Y, 0..1360): half-screen at base combo, lowering
-/// toward the judgement line at 100 and 200 combo.
-const FLASHLIGHT_SINGLE_BASE_Y: f32 = 680.0;
-const FLASHLIGHT_SINGLE_100_Y: f32 = 760.0;
-const FLASHLIGHT_SINGLE_200_Y: f32 = 830.0;
-/// Dual-play Flashlight band boundaries (middle obscured, upper & lower judgement lines visible).
-const FLASHLIGHT_DUAL_BASE_BAND: (f32, f32) = (480.0, 880.0);
-const FLASHLIGHT_DUAL_100_BAND: (f32, f32) = (430.0, 930.0);
-const FLASHLIGHT_DUAL_200_BAND: (f32, f32) = (390.0, 970.0);
+/// Stage-entry sweep duration for the Flashlight curtain when READY presentation is active,
+/// matching the 50-step judgement-line fade-in.
+const FLASHLIGHT_ENTRY_STEPS: f32 = 50.0;
 
 /// visits file records backwards, keeping the first five slots
 /// within one step of the greatest end found so far. supplies
@@ -241,33 +235,35 @@ impl Playback {
         let show_opponent = self.options.shows_opponent();
         let mods = self.options.mods;
         let combo = players.map_or(0, |players| players[0].combo);
-        let flashlight = mods.flashlight.then(|| {
-            if self.options.player_side == 2 {
-                let (upper_y, lower_y) = if combo >= 200 {
-                    FLASHLIGHT_DUAL_200_BAND
-                } else if combo >= 100 {
-                    FLASHLIGHT_DUAL_100_BAND
-                } else {
-                    FLASHLIGHT_DUAL_BASE_BAND
-                };
-                SceneFlashlight {
-                    lower_reveal_y: lower_y,
-                    upper_reveal_y: Some(upper_y),
-                    feather: FLASHLIGHT_FEATHER_PX,
-                }
+        let stage_tick = self.stage_tick();
+        let flashlight = mods.flashlight.then_some(()).and_then(|()| {
+            let dual = self.options.player_side == 2;
+            let (upper_y, lower_y) = self.motion.flashlight.sample(combo, dual, step_fraction);
+            let entry = if self.presentation_frames().is_some() {
+                let t =
+                    ((stage_tick as f32 + step_fraction) / FLASHLIGHT_ENTRY_STEPS).clamp(0.0, 1.0);
+                let inv = 1.0 - t;
+                1.0 - inv * inv * inv
             } else {
-                let lower_y = if combo >= 200 {
-                    FLASHLIGHT_SINGLE_200_Y
-                } else if combo >= 100 {
-                    FLASHLIGHT_SINGLE_100_Y
-                } else {
-                    FLASHLIGHT_SINGLE_BASE_Y
-                };
-                SceneFlashlight {
-                    lower_reveal_y: lower_y,
+                1.0
+            };
+            if entry <= 0.001 {
+                return None;
+            }
+            let feather = FLASHLIGHT_FEATHER_PX * entry;
+            if let Some(upper_y) = upper_y {
+                let center = crate::layout::PLAY_H * 0.5;
+                Some(SceneFlashlight {
+                    lower_reveal_y: center + (lower_y - center) * entry,
+                    upper_reveal_y: Some(center - (center - upper_y) * entry),
+                    feather,
+                })
+            } else {
+                Some(SceneFlashlight {
+                    lower_reveal_y: lower_y * entry,
                     upper_reveal_y: None,
-                    feather: FLASHLIGHT_FEATHER_PX,
-                }
+                    feather,
+                })
             }
         });
         let mut notes_written = 0;
@@ -319,7 +315,6 @@ impl Playback {
             }
         }
         let line_entry = self.judge_line_entry_percent();
-        let stage_tick = self.stage_tick();
         Scene {
             frame,
             difficulty: self.difficulty,

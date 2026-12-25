@@ -217,6 +217,97 @@ fn invisible_hides_notes_guides_and_overlays_with_zero_opacity() {
 }
 
 #[test]
+fn hidden_long_fades_gradually_during_hold_and_switch_only_hides_partial() {
+    let mut long_note = tap_note(0, 1000, 1000);
+    long_note.kind = 1;
+    long_note.lolength = 1000;
+    let mut switch_note = tap_note(1, 1000, 1000);
+    switch_note.kind = 4;
+    switch_note.position = 5;
+    let mut chart = chart_with(vec![long_note, switch_note], 120.0, 5000);
+    chart.numsopoints = 3;
+    chart.sopoints = vec![
+        rbchart::SoPoint {
+            noteid: 1,
+            id: 0,
+            flags: 0,
+            starttime: 1400,
+            flytime: 1000,
+        },
+        rbchart::SoPoint {
+            noteid: 1,
+            id: 1,
+            flags: 0,
+            starttime: 1800,
+            flytime: 1000,
+        },
+        rbchart::SoPoint {
+            noteid: 1,
+            id: 2,
+            flags: 0,
+            starttime: 2200,
+            flytime: 1000,
+        },
+    ];
+    let mut playback = Playback::new(
+        chart,
+        Options {
+            mode: Mode::Preview,
+            mods: Mods {
+                hidden: true,
+                ..Mods::default()
+            },
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    let arrival = playback.runtime().note(0).arrival();
+    let body_steps = playback.runtime().note(0).body_frames();
+    assert!(body_steps >= 40);
+
+    // Ordinary Long: still clearly visible at head arrival, then gradually fades during the hold.
+    playback.advance_to(time_at_frame(arrival)).unwrap();
+    let at_arrival = find_note(&playback.scene(), 0).unwrap().visibility_alpha;
+    assert!(
+        at_arrival > 0.65 && at_arrival < 0.85,
+        "long note stays readable at arrival before slowly fading during hold: {at_arrival}"
+    );
+    playback
+        .advance_to(time_at_frame(arrival + body_steps / 3))
+        .unwrap();
+    let early_hold = find_note(&playback.scene(), 0).unwrap().visibility_alpha;
+    playback
+        .advance_to(time_at_frame(arrival + (body_steps * 2) / 3))
+        .unwrap();
+    let late_hold = find_note(&playback.scene(), 0).unwrap().visibility_alpha;
+    playback
+        .advance_to(time_at_frame(arrival + body_steps - 2))
+        .unwrap();
+    let near_end = find_note(&playback.scene(), 0).unwrap().visibility_alpha;
+    assert!(
+        at_arrival > early_hold && early_hold > late_hold && late_hold > 0.0,
+        "long note fades smoothly during hold: arrival={at_arrival} early={early_hold} late={late_hold}"
+    );
+    assert_eq!(
+        near_end, 0.0,
+        "long note finishes fading out before release"
+    );
+
+    // SwitchLong: never hidden as a whole; keeps visibility_alpha == 1.0 and fades only parts
+    // entering the 1/3 Hidden zone via hidden_target_y.
+    playback.advance_to(time_at_frame(arrival + 10)).unwrap();
+    let scene = playback.scene();
+    let switch = find_note(&scene, 1).expect("pinned switch-long stays present under Hidden");
+    assert_eq!(switch.visibility_alpha, 1.0);
+    let target_y = scene.geo.line_local as f32;
+    assert_eq!(switch.hidden_target_y, Some(target_y));
+    assert_eq!(switch.spatial_visibility_at(switch.y), 0.0);
+    assert_eq!(switch.spatial_visibility_at(target_y - 500.0), 1.0);
+    let mid_vis = switch.spatial_visibility_at(target_y - 250.0);
+    assert!(mid_vis > 0.0 && mid_vis < 1.0);
+}
+
+#[test]
 fn flashlight_masks_upper_half_in_single_play_and_middle_band_in_dual_play() {
     let chart = Chart::from_json(SYNTHETIC).unwrap();
     let single = Playback::new(
@@ -236,12 +327,12 @@ fn flashlight_masks_upper_half_in_single_play_and_middle_band_in_dual_play() {
         .scene()
         .flashlight
         .expect("single-play flashlight active");
-    assert_eq!(fl.lower_reveal_y, 680.0);
+    assert_eq!(fl.lower_reveal_y, 440.0);
     assert_eq!(fl.upper_reveal_y, None);
     assert_eq!(fl.feather, 80.0);
 
     let dual = Playback::new(
-        chart,
+        chart.clone(),
         Options {
             mode: Mode::Preview,
             player_side: 2,
@@ -257,9 +348,40 @@ fn flashlight_masks_upper_half_in_single_play_and_middle_band_in_dual_play() {
         .scene()
         .flashlight
         .expect("dual-play flashlight active");
-    assert_eq!(dual_fl.upper_reveal_y, Some(480.0));
-    assert_eq!(dual_fl.lower_reveal_y, 880.0);
+    assert_eq!(dual_fl.upper_reveal_y, Some(580.0));
+    assert_eq!(dual_fl.lower_reveal_y, 780.0);
     assert_eq!(dual_fl.feather, 80.0);
+
+    // With READY presentation active, the curtain sweeps smoothly in from the top over stage entry.
+    let mut staged = Playback::new(
+        chart,
+        Options {
+            mode: Mode::Game,
+            player_side: 0,
+            mods: Mods {
+                flashlight: true,
+                ..Mods::default()
+            },
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    staged.set_ready_frames(131).unwrap();
+    assert!(staged.scene().flashlight.is_none());
+    staged
+        .advance_to(staged.first_time() + 25.0 / 60.0)
+        .unwrap();
+    let mid_entry = staged.scene().flashlight.unwrap();
+    assert!(
+        mid_entry.lower_reveal_y > 0.0 && mid_entry.lower_reveal_y < 440.0,
+        "stage-entry curtain sweeps smoothly in: {mid_entry:?}"
+    );
+    staged
+        .advance_to(staged.first_time() + 55.0 / 60.0)
+        .unwrap();
+    let settled = staged.scene().flashlight.unwrap();
+    assert_eq!(settled.lower_reveal_y, 440.0);
+    assert_eq!(settled.feather, 80.0);
 }
 
 #[test]
@@ -311,23 +433,39 @@ fn flashlight_curtain_lowers_with_combo_and_restores_on_miss() {
         .advance_to_with_input(time_at_frame(arrivals[0].0 - 1), Some(&mut tracker))
         .unwrap();
     let flashlight = playback.scene().flashlight.unwrap();
-    assert_eq!(flashlight.lower_reveal_y, 680.0);
+    assert_eq!(flashlight.lower_reveal_y, 440.0);
     assert_eq!(playback.scene().score_readouts[0].unwrap().combo, 0);
 
+    // Crossing 100 combo starts a smooth glide from 440 toward 560 instead of jumping in 1 frame.
     playback
         .advance_to_with_input(time_at_frame(arrivals[99].0 + 1), Some(&mut tracker))
         .unwrap();
-    let scene = playback.scene();
-    assert_eq!(scene.score_readouts[0].unwrap().combo, 100);
-    assert_eq!(scene.flashlight.unwrap().lower_reveal_y, 760.0);
+    let mid_100 = playback.scene();
+    assert_eq!(mid_100.score_readouts[0].unwrap().combo, 100);
+    let y_100_mid = mid_100.flashlight.unwrap().lower_reveal_y;
+    assert!(
+        y_100_mid > 440.0 && y_100_mid < 560.0,
+        "combo 100 curtain eases smoothly instead of snapping: {y_100_mid}"
+    );
+    playback
+        .advance_to_with_input(time_at_frame(arrivals[99].0 + 35), Some(&mut tracker))
+        .unwrap();
+    assert_eq!(playback.scene().flashlight.unwrap().lower_reveal_y, 560.0);
 
+    // Crossing 200 combo glides smoothly from 560 to the final half-screen position (680).
     playback
         .advance_to_with_input(time_at_frame(arrivals[199].0 + 1), Some(&mut tracker))
         .unwrap();
-    let scene = playback.scene();
-    assert_eq!(scene.score_readouts[0].unwrap().combo, 200);
-    assert_eq!(scene.flashlight.unwrap().lower_reveal_y, 830.0);
+    let mid_200 = playback.scene();
+    assert_eq!(mid_200.score_readouts[0].unwrap().combo, 200);
+    let y_200_mid = mid_200.flashlight.unwrap().lower_reveal_y;
+    assert!(
+        y_200_mid > 560.0 && y_200_mid < 680.0,
+        "combo 200 curtain eases smoothly toward half-screen final state: {y_200_mid}"
+    );
 
+    // Let combo 200 settle to 680 before the missed note breaks combo (note 200 is only 7 frames
+    // later; verify miss starts smoothly lifting back toward 440 and settles at 440).
     let missed_arrival = arrivals[200].0;
     let mut frame = missed_arrival;
     while frame < missed_arrival + 90 {
@@ -340,13 +478,21 @@ fn flashlight_curtain_lowers_with_combo_and_restores_on_miss() {
         }
         frame += 1;
     }
-    let scene = playback.scene();
+    let broken = playback.scene();
     assert_eq!(
-        scene.score_readouts[0].unwrap().combo,
+        broken.score_readouts[0].unwrap().combo,
         0,
         "the unhit note breaks the combo"
     );
-    assert_eq!(scene.flashlight.unwrap().lower_reveal_y, 680.0);
+    let y_break_mid = broken.flashlight.unwrap().lower_reveal_y;
+    assert!(
+        y_break_mid > 440.0 && y_break_mid < 680.0,
+        "combo break curtain glides back upward smoothly: {y_break_mid}"
+    );
+    playback
+        .advance_to_with_input(time_at_frame(frame + 35), Some(&mut tracker))
+        .unwrap();
+    assert_eq!(playback.scene().flashlight.unwrap().lower_reveal_y, 440.0);
 }
 
 #[test]

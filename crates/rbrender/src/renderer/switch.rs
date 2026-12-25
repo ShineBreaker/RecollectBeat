@@ -9,6 +9,17 @@ use super::{Instance, Skin};
 use crate::animation::Role;
 use rbviewer_core::scene::{Kind, SceneNote};
 
+/// Under Synesthesia, darken OFF switch segments and OFF heads/markers so ON and OFF remain
+/// unmistakably distinguishable even though both share the note's beat-snapped hue.
+const SYNESTHESIA_OFF_BODY_SHADE: f32 = 0.30;
+const SYNESTHESIA_OFF_BODY_ALPHA: f32 = 0.65;
+const SYNESTHESIA_OFF_HEAD_SHADE: f32 = 0.34;
+/// Target logical pixel height per sub-segment when a SwitchLong body straddles the Hidden
+/// fade band, giving a smooth gradient without visible stepping while upper segments stay crisp.
+const HIDDEN_SWITCH_SLICE_PX: f32 = 16.0;
+const HIDDEN_SWITCH_MIN_SLICES: usize = 8;
+const HIDDEN_SWITCH_MAX_SLICES: usize = 48;
+
 pub(super) fn draw(
     out: &mut Vec<Instance>,
     note: &SceneNote,
@@ -44,11 +55,17 @@ pub(super) fn draw(
         if length == 0.0 {
             continue;
         }
+        let a_start = note.spatial_visibility_at(start.1);
+        let a_end = note.spatial_visibility_at(end.1);
+        if a_start <= 0.0 && a_end <= 0.0 {
+            continue;
+        }
+        let uniform_vis = (a_start - a_end).abs() < 1e-4;
         // anchors at bottom centre. scales the entire
         // canvas (including transparent margins) against a 312-pixel body.
         let center = |height| (start.0 - sin * height * 0.5, start.1 - cos * height * 0.5);
         let role = switch_body(i);
-        let clip = clips.layer(role).filter(|_| !tinted);
+        let clip = clips.layer(role).filter(|_| !tinted && uniform_vis);
         if let Some(layer) = clip {
             let height = layer.size[1] * (length / 312.0);
             let (x, y) = center(height);
@@ -60,7 +77,7 @@ pub(super) fn draw(
                 layer.size[0] * scale,
                 height,
                 0.0,
-                [1.0, 1.0, 1.0, opacity],
+                [1.0, 1.0, 1.0, opacity * a_start],
                 srgb,
                 art.angle,
             );
@@ -80,29 +97,86 @@ pub(super) fn draw(
         } else {
             HotRole::SwitchBodyOff
         };
-        // A static skin supplies one whole segment regardless of its image resolution.
-        let pos = center(length);
-        let first = out.len();
-        if !art.atlas(out, role, pos, Some(length), opacity) {
-            let shade = if on { 0.62 } else { 0.62 * 0.58 };
-            push_rotated_rect(
-                out,
-                pos.0,
-                pos.1,
-                92.0 * scale,
-                length,
-                10.0,
-                [
-                    color[0] * shade,
-                    color[1] * shade,
-                    color[2] * shade,
-                    opacity,
-                ],
-                srgb,
-                art.angle,
-            );
+        let seg_art = if !on && tinted {
+            art.with_tint_scale(SYNESTHESIA_OFF_BODY_SHADE)
+        } else {
+            art
+        };
+        let seg_alpha_scale = if !on && tinted {
+            SYNESTHESIA_OFF_BODY_ALPHA
+        } else {
+            1.0
+        };
+        let fallback_shade = if on {
+            0.62
+        } else if tinted {
+            0.20
+        } else {
+            0.62 * 0.58
+        };
+        if uniform_vis {
+            // A static skin supplies one whole segment regardless of its image resolution.
+            let pos = center(length);
+            let seg_opacity = opacity * a_start * seg_alpha_scale;
+            let first = out.len();
+            if !seg_art.atlas(out, role, pos, Some(length), seg_opacity) {
+                push_rotated_rect(
+                    out,
+                    pos.0,
+                    pos.1,
+                    92.0 * scale,
+                    length,
+                    10.0,
+                    [
+                        color[0] * fallback_shade,
+                        color[1] * fallback_shade,
+                        color[2] * fallback_shade,
+                        seg_opacity,
+                    ],
+                    srgb,
+                    art.angle,
+                );
+            }
+            apply_fill(out, first, fill);
+        } else {
+            let slices = ((length / HIDDEN_SWITCH_SLICE_PX).ceil() as usize)
+                .clamp(HIDDEN_SWITCH_MIN_SLICES, HIDDEN_SWITCH_MAX_SLICES);
+            let slice_len = length / slices as f32;
+            for slice in 0..slices {
+                let t0 = slice as f32 / slices as f32;
+                let t1 = (slice + 1) as f32 / slices as f32;
+                let t_mid = 0.5 * (t0 + t1);
+                let pos = (
+                    end.0 + (start.0 - end.0) * t_mid,
+                    end.1 + (start.1 - end.1) * t_mid,
+                );
+                let slice_vis = note.spatial_visibility_at(pos.1);
+                if slice_vis <= 0.0 {
+                    continue;
+                }
+                let slice_opacity = opacity * slice_vis * seg_alpha_scale;
+                let first = out.len();
+                if !seg_art.atlas_subslice(out, role, pos, slice_len, t0, t1, slice_opacity) {
+                    push_rotated_rect(
+                        out,
+                        pos.0,
+                        pos.1,
+                        92.0 * scale,
+                        slice_len,
+                        0.0,
+                        [
+                            color[0] * fallback_shade,
+                            color[1] * fallback_shade,
+                            color[2] * fallback_shade,
+                            slice_opacity,
+                        ],
+                        srgb,
+                        art.angle,
+                    );
+                }
+                apply_fill(out, first, fill);
+            }
         }
-        apply_fill(out, first, fill);
     }
 
     // shows the semicircle only for the final ON segment.
@@ -112,7 +186,10 @@ pub(super) fn draw(
             return;
         };
         if let Some(pos) = *cap {
-            art.tail(out, note, pos, fill);
+            let tail_opacity = opacity * note.spatial_visibility_at(pos.1);
+            if tail_opacity > 0.0 {
+                art.tail(out, note, pos, fill, tail_opacity);
+            }
         }
         others
     } else {
@@ -122,6 +199,10 @@ pub(super) fn draw(
     // light label after contact.
     for (i, mark) in marks.iter().enumerate() {
         if let Some(pos) = *mark {
+            let mark_opacity = opacity * note.spatial_visibility_at(pos.1);
+            if mark_opacity <= 0.0 {
+                continue;
+            }
             art.marker(
                 out,
                 pos,
@@ -131,12 +212,16 @@ pub(super) fn draw(
                     crate::SwitchState::On
                 },
                 !note.age,
-                opacity,
+                mark_opacity,
             );
         }
     }
     // requests OFF on each unlit head draw. With no such label
     // in a custom clip the lookup is a no-op (libafp ).
+    let head_opacity = opacity * note.spatial_visibility_at(head.1);
+    if head_opacity <= 0.0 {
+        return;
+    }
     let state = if note.switch_on {
         crate::SwitchState::On
     } else {
@@ -152,7 +237,7 @@ pub(super) fn draw(
                 note.light_age.map_or(0, |age| age + 1),
             )
         });
-    art.marker(out, head, state, head_tick, opacity);
+    art.marker(out, head, state, head_tick, head_opacity);
 }
 
 // : a label change reaches every segment and the tail background together.
@@ -201,6 +286,20 @@ struct SwitchArt<'a> {
 }
 
 impl SwitchArt<'_> {
+    fn with_tint_scale(&self, factor: f32) -> Self {
+        if !self.tinted {
+            return *self;
+        }
+        Self {
+            tint: [
+                self.tint[0] * factor,
+                self.tint[1] * factor,
+                self.tint[2] * factor,
+            ],
+            ..*self
+        }
+    }
+
     fn atlas(
         &self,
         out: &mut Vec<Instance>,
@@ -235,7 +334,85 @@ impl SwitchArt<'_> {
         true
     }
 
-    fn tail(&self, out: &mut Vec<Instance>, note: &SceneNote, pos: (f32, f32), fill: [f32; 2]) {
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "Sub-sliced switch body takes explicit role, position, span, UV range, and alpha."
+    )]
+    fn atlas_subslice(
+        &self,
+        out: &mut Vec<Instance>,
+        role: HotRole,
+        (x, y): (f32, f32),
+        height: f32,
+        t0: f32,
+        t1: f32,
+        alpha: f32,
+    ) -> bool {
+        let Some(skin) = self.skin else { return false };
+        let Some((bound, uv)) = skin.hot_uv(role) else {
+            return false;
+        };
+        let v0 = uv[1] + (uv[3] - uv[1]) * t0;
+        let v1 = uv[1] + (uv[3] - uv[1]) * t1;
+        push_sprite_rotated_uv_trig_atlas(
+            out,
+            x,
+            y,
+            bound.sprite.w as f32 * self.scale,
+            height,
+            [uv[0], v0, uv[2], v1],
+            [self.tint[0], self.tint[1], self.tint[2], alpha],
+            self.srgb,
+            self.sin,
+            self.cos,
+            false,
+            bound.fallback,
+        );
+        if self.tinted {
+            if let Some(instance) = out.last_mut() {
+                instance.flags |= super::LUMA_TINT;
+            }
+        }
+        true
+    }
+
+    fn atlas_untinted(
+        &self,
+        out: &mut Vec<Instance>,
+        role: HotRole,
+        (x, y): (f32, f32),
+        height: Option<f32>,
+        alpha: f32,
+    ) -> bool {
+        let Some(skin) = self.skin else { return false };
+        let Some((bound, uv)) = skin.hot_uv(role) else {
+            return false;
+        };
+        push_sprite_rotated_uv_trig_atlas(
+            out,
+            x,
+            y,
+            bound.sprite.w as f32 * self.scale,
+            height.unwrap_or(bound.sprite.h as f32 * self.scale),
+            uv,
+            [1.0, 1.0, 1.0, alpha],
+            self.srgb,
+            self.sin,
+            self.cos,
+            false,
+            bound.fallback,
+        );
+        true
+    }
+
+    fn tail(
+        &self,
+        out: &mut Vec<Instance>,
+        note: &SceneNote,
+        pos: (f32, f32),
+        fill: [f32; 2],
+        opacity: f32,
+    ) {
         let (bg, rim) = if note.top {
             (HotRole::SwitchTailBgTop, HotRole::SwitchTailTop)
         } else if note.red {
@@ -256,9 +433,8 @@ impl SwitchArt<'_> {
                 tick,
                 self.scale,
                 self.angle,
-                note.opacity(),
+                opacity,
             );
-        let opacity = note.opacity();
         let first = out.len();
         let background = animated || self.atlas(out, bg, pos, None, opacity);
         if background && !animated {
@@ -300,9 +476,19 @@ impl SwitchArt<'_> {
         } else {
             HotRole::SwitchHeadOff
         };
-        if !self.atlas(out, key, pos, None, opacity) {
+        let disc_art = if !on && self.tinted {
+            self.with_tint_scale(SYNESTHESIA_OFF_HEAD_SHADE)
+        } else {
+            *self
+        };
+        if !disc_art.atlas(out, key, pos, None, opacity) {
             let tint = if self.tinted {
-                [self.tint[0], self.tint[1], self.tint[2], opacity]
+                [
+                    disc_art.tint[0],
+                    disc_art.tint[1],
+                    disc_art.tint[2],
+                    opacity,
+                ]
             } else if on {
                 [1.0, 0.78, 0.25, opacity]
             } else {
@@ -319,18 +505,24 @@ impl SwitchArt<'_> {
             } else {
                 key
             };
-            if self.atlas(out, highlight, pos, None, opacity * alpha) {
+            let pulse_scale = if !on && self.tinted { 0.5 } else { 1.0 };
+            if disc_art.atlas(out, highlight, pos, None, opacity * alpha * pulse_scale) {
                 if let Some(instance) = out.last_mut() {
                     instance.flags |= 8;
                 }
             }
             let angle = self.angle - rotation;
             let (sin, cos) = rotation_sin_cos(angle);
+            let glint_art = if !on && self.tinted {
+                self.with_tint_scale(0.45)
+            } else {
+                *self
+            };
             let rotating = Self {
                 angle,
                 sin,
                 cos,
-                ..*self
+                ..glint_art
             };
             if rotating.atlas(out, HotRole::SwitchHeadGlint, pos, None, opacity) {
                 if let Some(instance) = out.last_mut() {
@@ -339,7 +531,7 @@ impl SwitchArt<'_> {
             }
         }
         if !on {
-            self.atlas(out, HotRole::SwitchHeadOffOverlay, pos, None, opacity);
+            self.atlas_untinted(out, HotRole::SwitchHeadOffOverlay, pos, None, opacity);
         }
     }
 
@@ -583,6 +775,159 @@ mod tests {
         assert_eq!(
             out.iter().filter(|i| i.uv_min[0] == 500.0 / 1024.0).count(),
             1
+        );
+    }
+
+    #[test]
+    fn synesthesia_darkens_off_segments_and_off_markers_relative_to_on() {
+        let mut skin = switch_skin(312);
+        skin.sprites.insert(
+            "swich_off_01".into(),
+            Sprite {
+                x: 600,
+                y: 0,
+                w: 72,
+                h: 72,
+            },
+        );
+        let mut note = switch_note();
+        note.tint = Some([1.0, 0.82, 0.24, 1.0]);
+        note.switch_on = false;
+
+        let mut out = Vec::new();
+        draw(
+            &mut out,
+            &note,
+            Some(&skin),
+            NoteClips(None),
+            1.0,
+            ColorSpace::Linear,
+        );
+        let on_body = out
+            .iter()
+            .find(|i| i.half == [46.0, 75.0] && i.uv_min[0] == 0.0)
+            .expect("ON body present");
+        let off_body = out
+            .iter()
+            .find(|i| i.half == [46.0, 75.0] && i.uv_min[0] == 100.0 / 1024.0)
+            .expect("OFF body present");
+        assert!(
+            off_body.color[0] < on_body.color[0] * 0.4,
+            "OFF segment RGB must be visibly darker than ON under Synesthesia: off={:?} on={:?}",
+            off_body.color,
+            on_body.color
+        );
+        assert!(
+            off_body.color[3] < on_body.color[3] * 0.8,
+            "OFF segment alpha dimmed under Synesthesia: off={} on={}",
+            off_body.color[3],
+            on_body.color[3]
+        );
+
+        let on_head = out
+            .iter()
+            .find(|i| i.uv_min[0] == 200.0 / 1024.0)
+            .expect("ON marker present");
+        let off_head = out
+            .iter()
+            .find(|i| i.uv_min[0] == 300.0 / 1024.0)
+            .expect("OFF marker present");
+        assert!(
+            off_head.color[0] < on_head.color[0] * 0.45,
+            "OFF marker base must be darker than ON under Synesthesia: off={:?} on={:?}",
+            off_head.color,
+            on_head.color
+        );
+        let off_overlay = out
+            .iter()
+            .find(|i| i.uv_min[0] == 600.0 / 1024.0)
+            .expect("OFF X overlay present");
+        assert_eq!(off_overlay.color, [1.0, 1.0, 1.0, 1.0]);
+        assert_eq!(off_overlay.flags & crate::renderer::LUMA_TINT, 0);
+
+        // Fallback geometry (no skin) also darkens OFF markers and segments.
+        let mut fallback = Vec::new();
+        draw(
+            &mut fallback,
+            &note,
+            None,
+            NoteClips(None),
+            1.0,
+            ColorSpace::Linear,
+        );
+        let fb_on_body = fallback
+            .iter()
+            .find(|i| i.center == [384.0, 575.0])
+            .unwrap();
+        let fb_off_body = fallback
+            .iter()
+            .find(|i| i.center == [384.0, 425.0])
+            .unwrap();
+        assert!(fb_off_body.color[0] < fb_on_body.color[0] * 0.45);
+        let fb_on_mark = fallback
+            .iter()
+            .find(|i| i.center == [384.0, 350.0])
+            .unwrap();
+        let fb_off_mark = fallback
+            .iter()
+            .find(|i| i.center == [384.0, 500.0])
+            .unwrap();
+        assert!(fb_off_mark.color[0] < fb_on_mark.color[0] * 0.45);
+    }
+
+    #[test]
+    fn partial_hidden_switch_keeps_upper_segments_and_markers_visible() {
+        let skin = switch_skin(312);
+        let mut note = switch_note();
+        // Pinned at lower judgement line (1098): head & bottom of segment 0 are inside the
+        // Hidden fade zone, while upper segments & markers remain fully visible.
+        note.y = 1098.0;
+        note.route_side = 1;
+        note.hidden_target_y = Some(1098.0);
+        note.switch_chain = vec![(384.0, 600.0), (384.0, 420.0), (384.0, 260.0)];
+        note.switch_marks = vec![
+            Some((384.0, 600.0)),
+            Some((384.0, 420.0)),
+            Some((384.0, 260.0)),
+        ];
+
+        let mut out = Vec::new();
+        draw(
+            &mut out,
+            &note,
+            Some(&skin),
+            NoteClips(None),
+            1.0,
+            ColorSpace::Linear,
+        );
+        // Pinned head at y = 1098 is hidden.
+        assert!(
+            out.iter().all(|i| (i.center[1] - 1098.0).abs() > 1.0),
+            "pinned head at judgement line should be hidden"
+        );
+        // Upper markers at y = 600 (OFF), y = 420 (ON), and tail at y = 260 remain visible.
+        assert!(out
+            .iter()
+            .any(|i| (i.center[1] - 600.0).abs() < 1.0 && i.color[3] == 1.0));
+        assert!(out
+            .iter()
+            .any(|i| (i.center[1] - 420.0).abs() < 1.0 && i.color[3] == 1.0));
+        assert!(out.iter().any(|i| (i.center[1] - 260.0).abs() < 1.0));
+        // Segment 0 (1098 -> 600) straddles the Hidden zone and is sliced with upper slices
+        // brighter than lower slices.
+        let mut seg0_slices: Vec<(f32, f32)> = out
+            .iter()
+            .filter(|i| i.uv_min[0] == 0.0 && i.center[1] > 600.0 && i.center[1] < 1098.0)
+            .map(|i| (i.center[1], i.color[3]))
+            .collect();
+        seg0_slices.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert!(
+            seg0_slices.len() >= 2,
+            "straddling segment is sliced across the fade zone: {seg0_slices:?}"
+        );
+        assert!(
+            seg0_slices.first().unwrap().1 > seg0_slices.last().unwrap().1,
+            "upper slices are brighter than lower slices: {seg0_slices:?}"
         );
     }
 }

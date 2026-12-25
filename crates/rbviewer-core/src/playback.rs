@@ -343,8 +343,13 @@ impl Playback {
                 tracker.reset();
             }
         }
-        self.engine
-            .step_to(target, &self.runtime, &mut self.motion, input)?;
+        self.engine.step_to(
+            target,
+            &self.runtime,
+            self.options.player_side == 2,
+            &mut self.motion,
+            input,
+        )?;
         self.time_s = time_s;
         self.refresh_visual_events();
         Ok(())

@@ -236,16 +236,23 @@ pub(super) fn push_douji_rings(
     };
     // passes +0xc0 into. computes cosine.
     if note.simultaneous_ring {
-        let pulse = if style == MultiFx::Classic {
-            0.85 + 0.15 * (note.c0 as f32 / 5.0).cos()
-        } else {
-            1.0
-        };
-        draw(note_position(note), note.diagonal_ring, pulse * opacity);
+        let head_pos = note_position(note);
+        let head_alpha = opacity * note.spatial_visibility_at(head_pos.1);
+        if head_alpha > 0.0 {
+            let pulse = if style == MultiFx::Classic {
+                0.85 + 0.15 * (note.c0 as f32 / 5.0).cos()
+            } else {
+                1.0
+            };
+            draw(head_pos, note.diagonal_ring, pulse * head_alpha);
+        }
     }
     // passes the switch renderer's alpha directly for each marker.
     for ring in &note.switch_rings {
-        draw(ring.position, ring.diagonal, opacity);
+        let ring_alpha = opacity * note.spatial_visibility_at(ring.position.1);
+        if ring_alpha > 0.0 {
+            draw(ring.position, ring.diagonal, ring_alpha);
+        }
     }
 }
 
@@ -324,22 +331,23 @@ pub(super) fn push_collection_marks(
         );
     };
     if let Some(age) = note.collection_head {
-        let role = match note.slide_variant {
-            0 => Role::CollectionBig,
-            1 => Role::CollectionSmall,
-            _ if note.top => Role::CollectionTop,
-            _ => Role::Collection,
-        };
-        draw(
-            role,
-            note_position(note),
-            age,
-            head_scale(note, object_scale),
-            note.opacity(),
-        );
+        let head_pos = note_position(note);
+        let alpha = note.opacity() * note.spatial_visibility_at(head_pos.1);
+        if alpha > 0.0 {
+            let role = match note.slide_variant {
+                0 => Role::CollectionBig,
+                1 => Role::CollectionSmall,
+                _ if note.top => Role::CollectionTop,
+                _ => Role::Collection,
+            };
+            draw(role, head_pos, age, head_scale(note, object_scale), alpha);
+        }
     }
     for &(pos, age) in &note.collection_points {
-        draw(Role::Collection, pos, age, object_scale, 1.0);
+        let alpha = note.spatial_visibility_at(pos.1);
+        if alpha > 0.0 {
+            draw(Role::Collection, pos, age, object_scale, alpha);
+        }
     }
 }
 

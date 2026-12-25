@@ -85,7 +85,8 @@ impl SceneInstanceBuilder {
             if note.collection_head.is_some() || !note.collection_points.is_empty() {
                 self.collection_note_indices.push(index);
             }
-            if group_beams && note.opacity() > 0.02 {
+            let beam_alpha = note.opacity() * note.spatial_visibility_at(note.y);
+            if group_beams && beam_alpha > 0.02 {
                 // In dual play both halves are local. Group by screen half, TOP and
                 // remaining steps; adding the common scene frame does not change equality.
                 let key = (note.route_side, note.top, note.c0);
@@ -94,7 +95,7 @@ impl SceneInstanceBuilder {
                 if group == self.beam_groups.len() {
                     self.beam_groups.push(Vec::new());
                 }
-                self.beam_groups[group].push((note.x, note.y, note.opacity()));
+                self.beam_groups[group].push((note.x, note.y, beam_alpha));
             }
         }
         if !scene.hide_notes {
