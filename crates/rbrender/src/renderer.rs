@@ -70,6 +70,9 @@ const FALLBACK_ATLAS: u32 = 8192;
 const FLASHLIGHT_MASK: u32 = 16384;
 const LUMA_TINT: u32 = 32768;
 
+/// Object-size factor at slider step 0: a 72 px note canvas spans the 96 px lane pitch.
+pub(crate) const OBJECT_SCALE_BASE: f32 = 4.0 / 3.0;
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, PartialEq, Zeroable)]
 struct Globals {

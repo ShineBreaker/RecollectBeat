@@ -119,9 +119,9 @@ data class PlayerSettings(
     /** UI language preference; [AppLanguage.System] follows the system locale. */
     val language: AppLanguage = AppLanguage.System,
 ) {
-    /** Renderer scale for [noteSizeSteps]; viewer rule: scale = 1 + steps * 0.1. */
+    /** Renderer scale for [noteSizeSteps]; step 0 spans one 96 px lane pitch (4/3 of the 72 px canvas). */
     val noteScale: Float
-        get() = 1f + noteSizeSteps * NOTE_SIZE_STEP
+        get() = NOTE_SIZE_BASE + noteSizeSteps * NOTE_SIZE_STEP
 
     /** Keeps [autoplay] mirrored with [mods] so legacy readers stay in sync. */
     fun withMods(next: ModConfig): PlayerSettings = copy(mods = next, autoplay = next.autoplay)
@@ -143,8 +143,9 @@ data class PlayerSettings(
         const val JUDGE_AREA_MAX = 150
         val DIFFICULTY_KEYS = setOf("b", "m", "h", "s", "w")
         const val NOTE_SIZE_MIN = -3
-        const val NOTE_SIZE_MAX = 1
+        const val NOTE_SIZE_MAX = 2
         const val NOTE_SIZE_STEP = 0.1f
+        const val NOTE_SIZE_BASE = 4f / 3f
         const val SFX_VOLUME_MIN = 0
         const val SFX_VOLUME_MAX = 100
         const val AUDIO_OFFSET_MIN = -300

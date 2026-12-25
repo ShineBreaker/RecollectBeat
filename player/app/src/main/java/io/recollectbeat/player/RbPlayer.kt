@@ -75,7 +75,7 @@ object RbPlayer {
     external fun nativeSetHitSfxConfig(hitVolume: Int, correctVolume: Int)
     external fun nativeSetRivalSfx(enabled: Boolean)
 
-    /** Renderer note scale (`1 + steps * 0.1`, MINI -3 .. MAX +1); never affects judgement. */
+    /** Renderer note scale (`4/3 + steps * 0.1`, steps -3 .. +2); never affects judgement. */
     external fun nativeSetObjectScale(scale: Float)
     external fun nativeSetCaptionLayout(scale: Float, position: Float)
 

@@ -350,7 +350,7 @@ impl Renderer {
             surface_srgb,
             surface_format,
             backend,
-            object_scale: 1.0,
+            object_scale: OBJECT_SCALE_BASE,
             caption_layout: None,
             multi_fx: MultiFx::Standard,
             alternate_hits: [HitStyle::Standard; 2],

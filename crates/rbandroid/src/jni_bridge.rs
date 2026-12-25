@@ -576,7 +576,7 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetRivalSfx<'loca
     shell::send(Command::SetRivalSfx(enabled == JNI_TRUE));
 }
 
-/// Note size in renderer scale units (`1 + steps * 0.1`, MINI -3.. MAX +1 like the viewer).
+/// Note size in renderer scale units (`4 / 3 + steps * 0.1`, steps -3..+2 like the viewer).
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetObjectScale<'local>(
     _env: EnvUnowned<'local>,

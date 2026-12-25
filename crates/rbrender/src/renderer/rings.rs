@@ -359,4 +359,48 @@ mod tests {
             assert_eq!(out.last().unwrap().flags, 16 | 8);
         }
     }
+
+    #[test]
+    fn ring_geometry_scales_with_the_object_size_factor() {
+        let draw = |scale: f32| {
+            let mut out = Vec::new();
+            RingRow {
+                upper: false,
+                y: 871.0,
+                red: true,
+                scale,
+                entry_alpha: 1.0,
+            }
+            .draw(
+                &mut out,
+                &[128.0, 384.0, 640.0],
+                None,
+                NoteClips(None),
+                0,
+                1.0,
+                ColorSpace::Linear,
+            );
+            out
+        };
+        let base = draw(crate::renderer::OBJECT_SCALE_BASE);
+        let unit = draw(1.0);
+        assert_eq!(base.len(), 3 * 6);
+        let (base, _) = base.as_chunks::<6>();
+        let (unit, _) = unit.as_chunks::<6>();
+        for (base, unit) in base.iter().zip(unit.iter()) {
+            let base_outline = base.last().unwrap();
+            let unit_outline = unit.last().unwrap();
+            assert_eq!(base_outline.flags, 16 | 8);
+            assert!(
+                (base_outline.half[0] - unit_outline.half[0] * crate::renderer::OBJECT_SCALE_BASE)
+                    .abs()
+                    < 1e-4
+            );
+            assert!(
+                (base_outline.half[1] - unit_outline.half[1] * crate::renderer::OBJECT_SCALE_BASE)
+                    .abs()
+                    < 1e-4
+            );
+        }
+    }
 }

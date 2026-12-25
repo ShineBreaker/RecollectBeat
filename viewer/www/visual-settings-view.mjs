@@ -42,8 +42,8 @@ function fillStyleSelect(select, hint, present, plainLabel, hintText) {
 }
 
 export function objectScaleFromSteps(value) {
-  const steps = clamp(Number(value) || 0, -3, 1);
-  return { steps, scale: 1 + steps * 0.1 };
+  const steps = clamp(Number(value) || 0, -3, 2);
+  return { steps, scale: 4 / 3 + steps * 0.1 };
 }
 
 export class VisualSettingsView {
@@ -55,6 +55,7 @@ export class VisualSettingsView {
 
   bind() {
     this.controls.objectSize.addEventListener('input', () => this.applyObjectSize());
+    this.applyObjectSize();
     const { backgroundStyle } = this.controls;
     const applyBackground = () => this.getViewer()?.setBackgroundStyle(Number(backgroundStyle.value));
     backgroundStyle.addEventListener('change', applyBackground);

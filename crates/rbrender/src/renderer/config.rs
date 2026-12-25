@@ -1,8 +1,9 @@
 use super::*;
 
 impl Renderer {
-    /// Object size factor from the customize slider. The arcade slider runs -3 (MINI) to +1
-    /// (MAX); the exact curve is not documented, the viewer uses a linear 10% per step.
+    /// Object-size factor from the customize slider (音符大小, steps -3..+2, 10% per step
+    /// around a 4/3 step-0 baseline). The arcade curve is undocumented; rendering-only, so
+    /// judgement geometry never sees this factor.
     pub fn set_object_scale(&mut self, scale: f32) {
         if scale.is_finite() && scale > 0.1 {
             self.object_scale = scale;

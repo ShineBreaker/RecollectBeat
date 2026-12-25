@@ -434,7 +434,7 @@ private fun DisplayTabContent(
         title = stringResource(R.string.settings_section_notes),
         icon = Icons.Rounded.AutoAwesome,
     ) {
-        // Note size 5-step tactile buttons (-3..+1) using real skin note sprites
+        // Note size 6-step tactile buttons (-3..+2) using real skin note sprites
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 stringResource(R.string.settings_note_size_value, settings.noteSizeSteps),

@@ -367,6 +367,37 @@ fn judge_zones_are_drawn_only_while_the_overlay_is_on() {
 }
 
 #[test]
+fn judge_area_geometry_is_independent_of_object_scale() {
+    let build = |object_scale: f32| {
+        let mut scene = scene_with(Vec::new());
+        scene.judge_zones = vec![SceneJudgeZone {
+            upper: false,
+            top: false,
+            rect: [254, 514, 893, 1303],
+        }];
+        scene.judge_outlines = vec![SceneJudgeOutline {
+            long: false,
+            rect: [520, 760, 893, 1303],
+        }];
+        let mut style = visual_style(false, true, None);
+        style.object_scale = object_scale;
+        build_instances(&scene, None, style)
+            .into_iter()
+            .filter(|instance| instance.color == ZONE_EDGE || instance.color == OUTLINE_SLIDE)
+            .map(|instance| {
+                (
+                    instance.center,
+                    instance.half,
+                    instance.color,
+                    instance.flags,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(build(1.0), build(4.0 / 3.0));
+}
+
+#[test]
 fn judge_outlines_are_corner_brackets() {
     // Product extension: a long note's rectangle, 288 x 432 px at the arcade scale,
     // marked by eight corner ticks (16 px arms, 1.5 px stroke).

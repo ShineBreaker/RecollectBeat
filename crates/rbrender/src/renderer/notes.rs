@@ -352,11 +352,11 @@ pub(super) fn push_collection_marks(
 }
 
 fn head_scale(note: &SceneNote, object_scale: f32) -> f32 {
-    // Caps the requested size of local slide
-    // artwork variants 5/6 before multiplying by the actor's entry scale.
+    // Caps the requested size of local wide-slide artwork variants 5/6 at the step-0
+    // baseline before multiplying by the actor's entry scale.
     let object_scale =
         if note.is_slide() && note.local && !note.top && matches!(note.slide_variant, 0 | 1) {
-            object_scale.min(1.0)
+            object_scale.min(super::OBJECT_SCALE_BASE)
         } else {
             object_scale
         };
@@ -649,7 +649,7 @@ mod tests {
         note.top = false;
         note.slide_variant = 1;
         note.age = 20;
-        assert_eq!(head_scale(&note, 1.5), 1.0);
+        assert_eq!(head_scale(&note, 1.5), 4.0 / 3.0);
         note.slide_variant = 2;
         assert_eq!(head_scale(&note, 1.5), 1.5);
     }

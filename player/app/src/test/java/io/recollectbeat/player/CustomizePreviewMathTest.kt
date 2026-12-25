@@ -21,6 +21,15 @@ class CustomizePreviewMathTest {
     }
 
     @Test
+    fun note_scale_steps_are_anchored_at_one_lane_pitch() {
+        assertEquals(PlayerSettings.NOTE_SIZE_BASE, PlayerSettings(noteSizeSteps = 0).noteScale, 1e-6f)
+        assertEquals(PlayerSettings.NOTE_SIZE_BASE - 0.3f, PlayerSettings(noteSizeSteps = -3).noteScale, 1e-6f)
+        assertEquals(PlayerSettings.NOTE_SIZE_BASE + 0.2f, PlayerSettings(noteSizeSteps = 2).noteScale, 1e-6f)
+        assertEquals(96f, 72f * PlayerSettings(noteSizeSteps = 0).noteScale, 1e-4f)
+        assertEquals(2, PlayerSettings.NOTE_SIZE_MAX)
+    }
+
+    @Test
     fun offset_bar_fraction_maps_bounds_and_clamps() {
         assertEquals(0.0f, offsetBarFraction(-300), 1e-5f)
         assertEquals(0.5f, offsetBarFraction(0), 1e-5f)
