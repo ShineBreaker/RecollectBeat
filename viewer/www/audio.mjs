@@ -45,6 +45,12 @@ export class AudioEngine {
     this.stretchedBuffer = null;
     this.stretchedKey = null;
     this.stretchedSource = false;
+    this.nightcoreGain = null;
+    this.nightcoreBuffers = null;
+    this.nightcoreTimes = null;
+    this.nightcoreKinds = null;
+    this.nightcoreCursor = 0;
+    this.scheduledNightcore = new Set();
   }
 
   ensureContext() {
@@ -64,6 +70,9 @@ export class AudioEngine {
       this.songGain = this.context.createGain();
       this.songGain.gain.value = this.songMuted ? 0 : 1;
       this.songGain.connect(this.masterGain);
+      this.nightcoreGain = this.context.createGain();
+      this.nightcoreGain.gain.value = 0.28;
+      this.nightcoreGain.connect(this.songGain);
       this.context.onstatechange = () => {
         this.emit({
           type: 'context',
@@ -439,6 +448,7 @@ export class AudioEngine {
   }
 
   stopSource(reason = 'stopped') {
+    this.stopScheduledNightcore();
     const hadSource = this.source !== null;
     this.detachSource();
     if (!hadSource) return;
@@ -453,6 +463,10 @@ export class AudioEngine {
   clear() {
     this.token += 1;
     this.stopScheduledSfx();
+    this.stopScheduledNightcore();
+    this.nightcoreTimes = null;
+    this.nightcoreKinds = null;
+    this.nightcoreCursor = 0;
     this.stopSource();
     this.buffer = null;
     this.src = null;
@@ -601,6 +615,7 @@ export class AudioEngine {
   /// transport position. Call after play, pause, seek, loop, speed or audio-offset changes.
   resetSfxSchedule(chartTime, playing = false, speed = 1) {
     this.stopScheduledSfx();
+    this.resetNightcoreSchedule(chartTime, playing, speed);
     if (!this.scheduleTimes) return;
     const time = Number.isFinite(chartTime) ? chartTime : 0;
     let lo = 0;
@@ -614,10 +629,121 @@ export class AudioEngine {
     if (playing) this.pumpSfxSchedule(time, speed, true);
   }
 
+  /// Install or clear the synthesized Nightcore drum schedule `[count, (chart_s, voice) * count]`.
+  setNightcoreSchedule(packed) {
+    this.stopScheduledNightcore();
+    this.nightcoreTimes = null;
+    this.nightcoreKinds = null;
+    this.nightcoreCursor = 0;
+    if (!packed || packed.length < 1) return;
+    const count = packed[0];
+    if (!Number.isInteger(count) || count <= 0 || packed.length !== 1 + count * 2) return;
+    const times = new Float64Array(count);
+    const kinds = new Uint8Array(count);
+    for (let index = 0; index < count; index += 1) {
+      times[index] = packed[1 + index * 2];
+      kinds[index] = packed[2 + index * 2];
+    }
+    this.nightcoreTimes = times;
+    this.nightcoreKinds = kinds;
+  }
+
+  ensureNightcoreBuffers() {
+    if (this.nightcoreBuffers) return this.nightcoreBuffers;
+    if (!this.context || typeof this.context.createBuffer !== 'function') return null;
+    const rate = this.context.sampleRate || 48000;
+    const makeBuffer = (samples) => {
+      const buffer = this.context.createBuffer(1, samples.length, rate);
+      if (typeof buffer.copyToChannel === 'function') buffer.copyToChannel(samples, 0);
+      else if (typeof buffer.getChannelData === 'function') buffer.getChannelData(0).set(samples);
+      return buffer;
+    };
+    this.nightcoreBuffers = [
+      makeBuffer(synthNightcoreKick(rate)),
+      makeBuffer(synthNightcoreHat(rate)),
+      makeBuffer(synthNightcoreClap(rate)),
+      makeBuffer(synthNightcoreFinish(rate)),
+    ];
+    return this.nightcoreBuffers;
+  }
+
+  resetNightcoreSchedule(chartTime, playing = false, speed = 1) {
+    this.stopScheduledNightcore();
+    if (!this.nightcoreTimes) return;
+    const songPos = (Number.isFinite(chartTime) ? chartTime : 0) + this.userOffset;
+    let lo = 0;
+    let hi = this.nightcoreTimes.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (this.nightcoreTimes[mid] < songPos - 1e-9) lo = mid + 1;
+      else hi = mid;
+    }
+    this.nightcoreCursor = lo;
+    if (playing) this.pumpNightcoreSchedule(chartTime, speed, true);
+  }
+
+  pumpNightcoreSchedule(chartNow, speed, playing) {
+    if (
+      !playing ||
+      !this.nightcoreTimes ||
+      !this.context ||
+      !Number.isFinite(chartNow) ||
+      !Number.isFinite(speed) ||
+      speed <= 0 ||
+      this.context.state !== 'running'
+    ) {
+      return;
+    }
+    const buffers = this.ensureNightcoreBuffers();
+    if (!buffers) return;
+    const songNow = chartNow + this.userOffset;
+    const until = this.tempo.isIdentity()
+      ? songNow + this.scheduleLookahead * speed
+      : this.tempo.chartAtRealFrom(songNow, this.scheduleLookahead * speed);
+    let index = this.nightcoreCursor;
+    const target = this.nightcoreGain || this.songGain || this.masterGain || this.context.destination;
+    while (index < this.nightcoreTimes.length && this.nightcoreTimes[index] <= until) {
+      const beatTime = this.nightcoreTimes[index];
+      const buffer = buffers[this.nightcoreKinds[index]];
+      if (buffer) {
+        const delay = this.tempo.isIdentity()
+          ? (beatTime - songNow) / speed
+          : this.tempo.realTimeFrom(songNow, beatTime) / speed;
+        const when = delay <= 0.003 ? undefined : this.context.currentTime + delay;
+        const source = this.context.createBufferSource();
+        source.buffer = buffer;
+        source.connect(target);
+        if (when == null) {
+          source.start();
+        } else {
+          this.scheduledNightcore.add(source);
+          source.onended = () => this.scheduledNightcore.delete(source);
+          source.start(when);
+        }
+      }
+      index += 1;
+    }
+    this.nightcoreCursor = index;
+  }
+
+  stopScheduledNightcore() {
+    for (const source of this.scheduledNightcore) {
+      try {
+        source.onended = null;
+        source.stop();
+      } catch {
+        // The queued drum source may have already ended or been stopped.
+      }
+      source.disconnect();
+    }
+    this.scheduledNightcore.clear();
+  }
+
   /// Submit every automatic one-shot in the lookahead window to the audio clock. This runs after
   /// the render clock samples `chartNow`, so a dropped animation frame cannot delay a voice that
   /// was already queued with `start(when)`.
   pumpSfxSchedule(chartNow, speed, playing) {
+    this.pumpNightcoreSchedule(chartNow, speed, playing);
     if (
       !playing ||
       !this.sfxEnabled ||
@@ -741,4 +867,95 @@ function legacyKindCode(kind) {
   if (kind === 'tail-keep') return EVENT_KIND.tailKeep;
   if (kind === 'point-keep') return EVENT_KIND.pointKeep;
   return -1;
+}
+
+function nextNoise(rng) {
+  let x = rng.state >>> 0;
+  x ^= (x << 13) >>> 0;
+  x ^= x >>> 17;
+  x ^= (x << 5) >>> 0;
+  rng.state = x >>> 0;
+  return (rng.state / 0xffffffff) * 2 - 1;
+}
+
+function synthNightcoreKick(rate) {
+  const len = Math.max(1, Math.floor((rate * 155) / 1000));
+  const out = new Float32Array(len);
+  let phase = 0;
+  for (let i = 0; i < len; i += 1) {
+    const t = i / rate;
+    const freq = 46 + 119 * Math.exp(-t / 0.032);
+    phase += (Math.PI * 2 * freq) / rate;
+    const body = Math.sin(phase) * Math.exp(-t / 0.068);
+    const click = Math.sin(Math.PI * 2 * 1350 * t) * Math.exp(-t / 0.0045) * 0.42;
+    const attack = Math.min(1, t / 0.0015);
+    out[i] = Math.tanh((body * 1.35 + click) * attack) * 0.92;
+  }
+  return out;
+}
+
+function synthNightcoreHat(rate) {
+  const len = Math.max(1, Math.floor((rate * 52) / 1000));
+  const out = new Float32Array(len);
+  const rng = { state: 0x51a79e31 };
+  let prev = 0;
+  for (let i = 0; i < len; i += 1) {
+    const t = i / rate;
+    const n = nextNoise(rng);
+    const hp = n - prev * 0.85;
+    prev = n;
+    const metal =
+      (Math.sin(Math.PI * 2 * 7120 * t) + Math.sin(Math.PI * 2 * 10480 * t)) * 0.22;
+    const env = Math.min(1, t / 0.001) * Math.exp(-t / 0.017);
+    out[i] = Math.max(-1, Math.min(1, (hp * 0.72 + metal) * env * 0.65));
+  }
+  return out;
+}
+
+function synthNightcoreClap(rate) {
+  const len = Math.max(1, Math.floor((rate * 150) / 1000));
+  const out = new Float32Array(len);
+  const rng = { state: 0x73c92b4d };
+  let prev = 0;
+  let lp = 0;
+  let kickPhase = 0;
+  const taps = [
+    [0.0, 0.95, 0.011],
+    [0.01, 0.85, 0.013],
+    [0.021, 1.0, 0.036],
+  ];
+  for (let i = 0; i < len; i += 1) {
+    const t = i / rate;
+    const n = nextNoise(rng);
+    const hp = n - prev * 0.72;
+    prev = n;
+    lp += 0.42 * (hp - lp);
+    let clapEnv = 0;
+    for (const [offset, weight, decay] of taps) {
+      if (t >= offset) clapEnv += weight * Math.exp(-(t - offset) / decay);
+    }
+    const snareBody = Math.sin(Math.PI * 2 * 195 * t) * Math.exp(-t / 0.022) * 0.28;
+    const kickFreq = 48 + 105 * Math.exp(-t / 0.028);
+    kickPhase += (Math.PI * 2 * kickFreq) / rate;
+    const kick = Math.sin(kickPhase) * Math.exp(-t / 0.055) * 0.52;
+    out[i] = Math.tanh(lp * clapEnv * 0.82 + snareBody + kick) * 0.9;
+  }
+  return out;
+}
+
+function synthNightcoreFinish(rate) {
+  const kick = synthNightcoreKick(rate);
+  const len = Math.max(kick.length, Math.floor((rate * 320) / 1000));
+  const out = new Float32Array(len);
+  const rng = { state: 0x9e3779b9 };
+  let prev = 0;
+  for (let i = 0; i < len; i += 1) {
+    const t = i / rate;
+    const n = nextNoise(rng);
+    const hp = n - prev * 0.88;
+    prev = n;
+    const shimmer = hp * Math.min(1, t / 0.003) * Math.exp(-t / 0.11) * 0.34;
+    out[i] = Math.max(-1, Math.min(1, (kick[i] ?? 0) + shimmer));
+  }
+  return out;
 }

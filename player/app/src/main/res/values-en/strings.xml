@@ -411,7 +411,7 @@
     <string name="mod_double_time">Double Time</string>
     <string name="mod_double_time_desc">Plays the chart at 1.50× speed with pitch preserved.</string>
     <string name="mod_nightcore">Nightcore</string>
-    <string name="mod_nightcore_desc">Speeds the song up to 1.50× with pitch rising with speed.</string>
+    <string name="mod_nightcore_desc">Speeds the song up to 1.50× with pitch rising with speed and adds a BPM-synced electronic drum beat.</string>
     <string name="mod_hard_rock">Hard Rock</string>
     <string name="mod_hard_rock_desc">Tightens the judgement windows for stricter timing.</string>
     <string name="mod_sudden_death">Sudden Death</string>
@@ -419,11 +419,11 @@
     <string name="mod_perfect">Perfect</string>
     <string name="mod_perfect_desc">Fails the run on any non-maximum judgement.</string>
     <string name="mod_hidden">Hidden</string>
-    <string name="mod_hidden_desc">Notes fade out as they approach the judgement line (first note exempt); hides guides and overlays.</string>
+    <string name="mod_hidden_desc">Notes fade out starting about 1/3 screen before their judgement line (computed per half); hides guides and overlays.</string>
     <string name="mod_invisible">Invisible</string>
     <string name="mod_invisible_desc">Completely hides all notes, holds, guides, and overlays, leaving only HUD and captions.</string>
     <string name="mod_flashlight">Flashlight</string>
-    <string name="mod_flashlight_desc">Lights a small circle around your latest touch; shrinks at 100/200 combo and resets on miss.</string>
+    <string name="mod_flashlight_desc">Blacks out the upper half above the judgement line, showing only the lower playfield (tightens at 100/200 combo).</string>
     <string name="mod_autoplay">Autoplay</string>
     <string name="mod_autoplay_desc">The engine plays every note automatically; the run is unranked.</string>
     <string name="mod_relax">Relax</string>

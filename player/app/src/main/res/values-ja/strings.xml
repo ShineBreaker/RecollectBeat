@@ -408,7 +408,7 @@
     <string name="mod_double_time">ダブルタイム</string>
     <string name="mod_double_time_desc">1.50倍速で再生し、音高を維持します。</string>
     <string name="mod_nightcore">ナイトコア</string>
-    <string name="mod_nightcore_desc">1.50倍速で再生し、音高も速度に合わせて上がります。</string>
+    <string name="mod_nightcore_desc">1.50倍速で再生し、速度に合わせて音高が上がり、BPM連動のアップビートなドラムを重ねます。</string>
     <string name="mod_hard_rock">ハードロック</string>
     <string name="mod_hard_rock_desc">判定幅を狭め、より正確な操作を要求します。</string>
     <string name="mod_sudden_death">サドンデス</string>
@@ -416,11 +416,11 @@
     <string name="mod_perfect">パーフェクト</string>
     <string name="mod_perfect_desc">最高判定以外が出た時点で失敗します。</string>
     <string name="mod_hidden">ヒドゥン</string>
-    <string name="mod_hidden_desc">判定線に近づくにつれノーツがフェードアウトし（最初のみ例外）、ガイドと判定枠も非表示になります。</string>
+    <string name="mod_hidden_desc">ノーツが判定線の手前約1/3画面からフェードアウトし（上下ライン別計算）、ガイドと判定枠も非表示になります。</string>
     <string name="mod_invisible">インビジブル</string>
     <string name="mod_invisible_desc">ノーツ・ロング・ガイドを完全に非表示にし、HUDと判定文字のみ残します。</string>
     <string name="mod_flashlight">フラッシュライト</string>
-    <string name="mod_flashlight_desc">直近のタッチ位置周辺だけを円形に照らし、100/200コンボで縮小（ミスで復元）します。</string>
+    <string name="mod_flashlight_desc">判定線より上のおよそ半画面を黒く覆い、判定線付近のみ表示します（100/200コンボで狭まり、ミスで復元）。</string>
     <string name="mod_autoplay">オートプレイ</string>
     <string name="mod_autoplay_desc">エンジンが全ノーツを自動で処理します。記録は残りません。</string>
     <string name="mod_relax">リラックス</string>

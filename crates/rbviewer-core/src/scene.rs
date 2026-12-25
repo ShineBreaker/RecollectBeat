@@ -451,12 +451,19 @@ impl From<rbsim::JudgeOutline> for SceneJudgeOutline {
     }
 }
 
-/// Circular visibility window for the Flashlight mod, in logical playfield pixels (768x1360).
+/// Full-width vertical curtain visibility mask for the Flashlight mod, in logical playfield
+/// coordinates (768x1360).
+///
+/// In single play (`upper_reveal_y == None`), everything above `lower_reveal_y` is covered in
+/// pure black (fading over `feather` pixels into the visible lower half around the judgement
+/// line). In dual play (`upper_reveal_y == Some(_)`), the middle band between `upper_reveal_y`
+/// and `lower_reveal_y` is obscured so both the upper and lower judgement lines remain visible.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct SceneFlashlight {
-    pub center_x: f32,
-    pub center_y: f32,
-    pub radius: f32,
+    pub lower_reveal_y: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upper_reveal_y: Option<f32>,
+    pub feather: f32,
 }
 
 /// Everything a renderer needs for one frame.

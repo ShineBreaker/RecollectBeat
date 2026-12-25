@@ -205,6 +205,10 @@ impl AudioSink for Sink {
         self.mixer.set_song_muted(muted);
     }
 
+    fn set_nightcore_beats(&self, beats: &[(f64, u8)], lead_s: f64, tempo: TempoMap) {
+        self.mixer.set_nightcore_beats(beats, lead_s, tempo);
+    }
+
     fn sample_rate(&self) -> u32 {
         self.mixer.rate()
     }

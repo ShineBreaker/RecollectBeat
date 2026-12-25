@@ -56,8 +56,17 @@ impl ImpactPool {
 use super::scene_render::{preview_visible, scene_note, scene_note_into, SceneNoteInput};
 use super::Playback;
 
-/// Base radius of the Flashlight visibility window, before combo shrink.
-const FLASHLIGHT_BASE_RADIUS: f32 = 195.0;
+/// Full-width Flashlight curtain transition width in logical pixels.
+const FLASHLIGHT_FEATHER_PX: f32 = 80.0;
+/// Single-play Flashlight reveal line (logical Y, 0..1360): half-screen at base combo, lowering
+/// toward the judgement line at 100 and 200 combo.
+const FLASHLIGHT_SINGLE_BASE_Y: f32 = 680.0;
+const FLASHLIGHT_SINGLE_100_Y: f32 = 760.0;
+const FLASHLIGHT_SINGLE_200_Y: f32 = 830.0;
+/// Dual-play Flashlight band boundaries (middle obscured, upper & lower judgement lines visible).
+const FLASHLIGHT_DUAL_BASE_BAND: (f32, f32) = (480.0, 880.0);
+const FLASHLIGHT_DUAL_100_BAND: (f32, f32) = (430.0, 930.0);
+const FLASHLIGHT_DUAL_200_BAND: (f32, f32) = (390.0, 970.0);
 
 /// visits file records backwards, keeping the first five slots
 /// within one step of the greatest end found so far. supplies
@@ -233,21 +242,32 @@ impl Playback {
         let mods = self.options.mods;
         let combo = players.map_or(0, |players| players[0].combo);
         let flashlight = mods.flashlight.then(|| {
-            let (center_x, center_y) = self.last_pointer.unwrap_or((
-                rbsim::SCREEN_W as f32 * 0.5,
-                self.runtime.geo().judge_line(1) as f32,
-            ));
-            let radius = if combo >= 200 {
-                FLASHLIGHT_BASE_RADIUS * 0.58
-            } else if combo >= 100 {
-                FLASHLIGHT_BASE_RADIUS * 0.75
+            if self.options.player_side == 2 {
+                let (upper_y, lower_y) = if combo >= 200 {
+                    FLASHLIGHT_DUAL_200_BAND
+                } else if combo >= 100 {
+                    FLASHLIGHT_DUAL_100_BAND
+                } else {
+                    FLASHLIGHT_DUAL_BASE_BAND
+                };
+                SceneFlashlight {
+                    lower_reveal_y: lower_y,
+                    upper_reveal_y: Some(upper_y),
+                    feather: FLASHLIGHT_FEATHER_PX,
+                }
             } else {
-                FLASHLIGHT_BASE_RADIUS
-            };
-            SceneFlashlight {
-                center_x,
-                center_y,
-                radius,
+                let lower_y = if combo >= 200 {
+                    FLASHLIGHT_SINGLE_200_Y
+                } else if combo >= 100 {
+                    FLASHLIGHT_SINGLE_100_Y
+                } else {
+                    FLASHLIGHT_SINGLE_BASE_Y
+                };
+                SceneFlashlight {
+                    lower_reveal_y: lower_y,
+                    upper_reveal_y: None,
+                    feather: FLASHLIGHT_FEATHER_PX,
+                }
             }
         });
         let mut notes_written = 0;

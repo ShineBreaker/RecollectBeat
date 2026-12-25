@@ -25,21 +25,19 @@ pub(super) struct NoteVisual {
     /// Target pixel x on the judgement line, fixed for the whole flight.
     pub(super) target_x: i32,
     pub(super) fall_mode: FallMode,
-    pub(super) is_first_local: bool,
     pub(super) synesthesia_tint: Option<[f32; 4]>,
 }
 
 impl NoteVisual {
     #[cfg(test)]
     pub(super) fn new(note: &rbsim::RuntimeNote, bpm: f64) -> Result<NoteVisual, String> {
-        Self::new_with_mode(note, bpm, FallMode::Arcade, false, None)
+        Self::new_with_mode(note, bpm, FallMode::Arcade, None)
     }
 
     pub(super) fn new_with_mode(
         note: &rbsim::RuntimeNote,
         bpm: f64,
         fall_mode: FallMode,
-        is_first_local: bool,
         synesthesia_tint: Option<[f32; 4]>,
     ) -> Result<NoteVisual, String> {
         let body_steps = note.body_frames();
@@ -57,15 +55,37 @@ impl NoteVisual {
             beat_steps,
             target_x: note.target_point()?.0,
             fall_mode,
-            is_first_local,
             synesthesia_tint,
         })
     }
 }
 
-/// Hidden fade-out window over the flight progress.
-pub(super) const HIDDEN_FADE_START: f32 = 0.55;
-pub(super) const HIDDEN_FADE_END: f32 = 0.92;
+/// Spatial Hidden fade-out window in logical pixels measured along the note's approach direction
+/// from its target judgement line (or TOP ring line): starts fading at roughly one third of the
+/// playfield height (`PLAY_H / 3`) before the line and reaches zero shortly before arrival.
+/// Lower-line (`route_side == 1`) and upper-line (`route_side == 0`) distances are computed
+/// independently against each note's own target line.
+pub(super) const HIDDEN_FADE_START_PX: f32 = PLAY_H / 3.0;
+pub(super) const HIDDEN_FADE_END_PX: f32 = PLAY_H * 0.08;
+
+/// Visibility alpha for Hidden at logical height `y` approaching `target_y` on `route_side`.
+pub(super) fn hidden_alpha(y: f32, target_y: f32, route_side: usize, waiting: bool) -> f32 {
+    if waiting {
+        return 1.0;
+    }
+    let distance = if route_side == 1 {
+        target_y - y
+    } else {
+        y - target_y
+    };
+    if distance >= HIDDEN_FADE_START_PX {
+        1.0
+    } else if distance <= HIDDEN_FADE_END_PX {
+        0.0
+    } else {
+        (distance - HIDDEN_FADE_END_PX) / (HIDDEN_FADE_START_PX - HIDDEN_FADE_END_PX)
+    }
+}
 
 /// Beat-snapped Synesthesia tint for a continuous beat position.
 pub(super) fn synesthesia_tint(beat: f32) -> [f32; 4] {
@@ -496,19 +516,6 @@ pub(super) fn scene_note_into(target: &mut SceneNote, input: SceneNoteInput<'_>)
     } else {
         ((frame as f32 + step_fraction - flight_start) / flight_duration).clamp(0.0, 1.0)
     };
-    let visibility_alpha = if mods.invisible {
-        0.0
-    } else if mods.hidden {
-        if visual.is_first_local || vertical_progress <= HIDDEN_FADE_START {
-            1.0
-        } else if vertical_progress >= HIDDEN_FADE_END {
-            0.0
-        } else {
-            1.0 - (vertical_progress - HIDDEN_FADE_START) / (HIDDEN_FADE_END - HIDDEN_FADE_START)
-        }
-    } else {
-        1.0
-    };
     let vertical_y = note.entry.1 as f32 + (target_y - note.entry.1) as f32 * vertical_progress;
     let (vx, vy) = if visual.fall_mode == FallMode::Vertical {
         (0.0, (target_y - note.entry.1) as f32 / flight_duration)
@@ -533,6 +540,13 @@ pub(super) fn scene_note_into(target: &mut SceneNote, input: SceneNoteInput<'_>)
         )
     } else {
         (actor.x as f32, actor.y as f32)
+    };
+    let visibility_alpha = if mods.invisible {
+        0.0
+    } else if mods.hidden {
+        hidden_alpha(hy, target_y as f32, note.route_side, actor.waiting)
+    } else {
+        1.0
     };
     let mut tail_pos = None;
     let mut tail_angle = 0.0;

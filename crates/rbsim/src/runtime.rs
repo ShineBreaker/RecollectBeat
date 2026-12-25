@@ -90,6 +90,12 @@ pub struct Runtime {
     geo: Geo,
 }
 
+/// Nightcore drum voice codes emitted by [`Runtime::nightcore_beats`].
+pub const NIGHTCORE_KICK: u8 = 0;
+pub const NIGHTCORE_HAT: u8 = 1;
+pub const NIGHTCORE_CLAP: u8 = 2;
+pub const NIGHTCORE_FINISH: u8 = 3;
+
 impl Runtime {
     pub fn notes(&self) -> &[RuntimeNote] {
         &self.notes
@@ -171,6 +177,62 @@ impl Runtime {
         self.tempo_at(frame).beat_at(frame)
     }
 
+    /// Half-beat electronic drum schedule (`(chart_s, voice_code)`) for Nightcore accompaniment.
+    ///
+    /// Follows the chart's BPM segments up to `end_frame`, emitting the classic
+    /// kick / off-beat hat / clap / off-beat hat pattern (`NIGHTCORE_*`) with a downbeat finish
+    /// accent every 2 bars (8 beats).
+    pub fn nightcore_beats(&self, end_frame: i32) -> Vec<(f64, u8)> {
+        const MAX_BEATS: usize = 20_000;
+        let end_s = f64::from(end_frame) / 60.0;
+        if !end_s.is_finite() || end_s <= 0.0 || self.field_tempos.is_empty() {
+            return Vec::new();
+        }
+        let mut beats = Vec::new();
+        for (idx, seg) in self.field_tempos.iter().enumerate() {
+            let bpm = seg.point.bpm;
+            if !bpm.is_finite() || bpm <= 0.0 {
+                continue;
+            }
+            let seg_start_s = f64::from(seg.point.frame) / 60.0;
+            let seg_end_s = self.field_tempos.get(idx + 1).map_or(end_s, |next| {
+                (f64::from(next.point.frame) / 60.0).min(end_s)
+            });
+            if seg_end_s <= 0.0 || seg_end_s <= seg_start_s {
+                continue;
+            }
+            let half_beat_s = 30.0 / bpm;
+            let base_step = (f64::from(seg.beat) * 2.0).round() as i64;
+            let first_local = if seg_start_s < 0.0 {
+                ((-seg_start_s) / half_beat_s).ceil() as i64
+            } else {
+                0
+            };
+            let mut local = first_local;
+            loop {
+                let t_s = seg_start_s + local as f64 * half_beat_s;
+                if t_s >= seg_end_s - 1e-6 || beats.len() >= MAX_BEATS {
+                    break;
+                }
+                if t_s >= -1e-6 {
+                    let step = (base_step + local).rem_euclid(16);
+                    let kind = match step % 4 {
+                        0 if step == 0 => NIGHTCORE_FINISH,
+                        0 => NIGHTCORE_KICK,
+                        2 => NIGHTCORE_CLAP,
+                        _ => NIGHTCORE_HAT,
+                    };
+                    beats.push((t_s.max(0.0), kind));
+                }
+                local += 1;
+            }
+            if beats.len() >= MAX_BEATS {
+                break;
+            }
+        }
+        beats
+    }
+
     /// Base object count of one chart side, which selects the gauge increment tier
     /// (ledger : the tier is chosen by the base object count of the side).
     pub fn base_object_count(&self, player_side: u8) -> usize {
@@ -227,5 +289,50 @@ mod tests {
         // The full-beat and half-beat endpoints remain unchanged.
         assert_eq!(judge_line_glow_from_predicted(0.0), 100);
         assert_eq!(judge_line_glow_from_predicted(0.5), 65);
+    }
+
+    #[test]
+    fn nightcore_beats_emit_kick_hat_clap_hat_pattern_across_bpm_changes() {
+        let chart = rbchart::Chart {
+            header: 1179009618,
+            format_type: 20,
+            startbpm: 120.0,
+            length: 4000,
+            numnotes: 0,
+            numbpmchanges: 1,
+            numgeneratednotes: 0,
+            numsopoints: 0,
+            notes: Vec::new(),
+            bpmchanges: vec![rbchart::BpmChange {
+                kind: 3,
+                id: 0,
+                time: 2000,
+                event: 240.0,
+            }],
+            sopoints: Vec::new(),
+        };
+        let runtime = super::Runtime::build(&chart, 1, 0).expect("runtime builds");
+        let beats = runtime.nightcore_beats(240);
+        // At 120 BPM for 2.0s: 8 half-beats (0.00, 0.25, ..., 1.75).
+        // At 240 BPM from 2.0s to 4.0s: 16 half-beats (2.00, 2.125, ..., 3.875).
+        assert_eq!(beats.len(), 24);
+        assert_eq!(
+            beats[..8].iter().map(|&(_, k)| k).collect::<Vec<_>>(),
+            vec![
+                super::NIGHTCORE_FINISH,
+                super::NIGHTCORE_HAT,
+                super::NIGHTCORE_CLAP,
+                super::NIGHTCORE_HAT,
+                super::NIGHTCORE_KICK,
+                super::NIGHTCORE_HAT,
+                super::NIGHTCORE_CLAP,
+                super::NIGHTCORE_HAT,
+            ]
+        );
+        assert!((beats[1].0 - 0.25).abs() < 1e-9);
+        assert!((beats[8].0 - 2.0).abs() < 1e-9);
+        assert!((beats[9].0 - 2.125).abs() < 1e-9);
+        // Step 16 (2 bars = 8 beats) restarts on NIGHTCORE_FINISH.
+        assert_eq!(beats[16].1, super::NIGHTCORE_FINISH);
     }
 }

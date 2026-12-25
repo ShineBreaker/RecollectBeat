@@ -2,6 +2,7 @@ use std::collections::{BinaryHeap, HashMap, VecDeque};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use crate::nightcore::NightcoreTrack;
 use crate::tempo::stretch_interleaved;
 use crate::{Pcm, PitchMode, TempoMap};
 
@@ -92,6 +93,7 @@ pub struct Mixer {
     /// snapshots and commits a block without taking a mutex.
     transport: AtomicU64,
     song: Mutex<Option<Arc<Song>>>,
+    nightcore: Mutex<Option<Arc<NightcoreTrack>>>,
     sfx: Mutex<SfxQueue>,
     converted_sfx: Mutex<ConvertedSfxCache>,
 }
@@ -319,6 +321,7 @@ impl Mixer {
             song_gain: AtomicU32::new(1.0_f32.to_bits()),
             transport: AtomicU64::new(0),
             song: Mutex::new(None),
+            nightcore: Mutex::new(None),
             sfx: Mutex::new(SfxQueue::new()),
             converted_sfx: Mutex::new(ConvertedSfxCache::default()),
         }
@@ -373,10 +376,24 @@ impl Mixer {
         self.clear_sfx();
     }
 
+    /// Install or clear the synthesized Nightcore drum accompaniment track.
+    ///
+    /// Beats are `(chart_s, voice_code)` pairs aligned with the song's `lead_s` and `tempo`.
+    /// Mixed through `song_gain` so Muted silences both song and drum accompaniment together.
+    pub fn set_nightcore_beats(&self, beats: &[(f64, u8)], lead_s: f64, tempo: TempoMap) {
+        let track = NightcoreTrack::new(beats, self.rate, lead_s, tempo).map(Arc::new);
+        if let Ok(mut slot) = self.nightcore.lock() {
+            *slot = track;
+        }
+    }
+
     /// Drop the current song, reset the position and clear pending effects.
     pub fn clear_song(&self) {
         self.reset_transport();
         if let Ok(mut slot) = self.song.lock() {
+            *slot = None;
+        }
+        if let Ok(mut slot) = self.nightcore.lock() {
             *slot = None;
         }
         self.clear_sfx();
@@ -642,6 +659,11 @@ impl Mixer {
             .lock()
             .ok()
             .and_then(|slot| slot.as_ref().cloned());
+        let nightcore = self
+            .nightcore
+            .lock()
+            .ok()
+            .and_then(|slot| slot.as_ref().cloned());
         let song_gain = f32::from_bits(self.song_gain.load(Ordering::Relaxed));
         let end_frame = start_frame.saturating_add(frames as u64);
         for frame in 0..frames {
@@ -678,6 +700,9 @@ impl Mixer {
                     }
                 },
             }
+        }
+        if let Some(track) = nightcore.as_deref() {
+            track.mix_block(start_frame, frames, channels, song_gain, out);
         }
 
         // Keep the queue critical section limited to effect mixing. Song rendering and the

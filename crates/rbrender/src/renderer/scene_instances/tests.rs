@@ -566,9 +566,9 @@ fn flashlight_overlay_is_emitted_before_captions() {
     let mut scene = scene_with(Vec::new());
     scene.frame = 60;
     scene.flashlight = Some(rbviewer_core::SceneFlashlight {
-        center_x: 300.0,
-        center_y: 800.0,
-        radius: 150.0,
+        lower_reveal_y: 680.0,
+        upper_reveal_y: None,
+        feather: 80.0,
     });
     let style = visual_style(false, false, None);
     let without_caption = build_instances(&scene, None, style);
@@ -593,12 +593,12 @@ fn flashlight_overlay_is_emitted_before_captions() {
     assert_eq!(flash_indices.len(), 1);
     let flash_index = flash_indices[0];
     let flashlight = &full[flash_index];
-    assert_eq!(flashlight.center, [384.0, 680.0]);
-    assert_eq!(flashlight.half, [384.0, 680.0]);
-    assert_eq!(flashlight.radius, 150.0);
-    assert_eq!(flashlight.uv_min, [300.0 / 768.0, 800.0 / 1360.0]);
-    assert_eq!(flashlight.uv_max, [1.0, 1.0]);
-    assert_eq!(flashlight.color, [0.02, 0.03, 0.07, 0.96]);
+    assert_eq!(flashlight.center, [384.0, 340.0]);
+    assert_eq!(flashlight.half, [384.0, 1020.0]);
+    assert_eq!(flashlight.radius, 0.0);
+    assert_eq!(flashlight.uv_min, [680.0 / 1360.0, 0.0]);
+    assert_eq!(flashlight.uv_max, [40.0 / 1360.0, 0.0]);
+    assert_eq!(flashlight.color, [0.0, 0.0, 0.0, 1.0]);
     assert_eq!(full[..=flash_index], without_caption[..=flash_index]);
     assert_eq!(
         full[flash_index + 1 + extra..],

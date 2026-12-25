@@ -1432,6 +1432,15 @@ function syncAudioMods({ restart = false } = {}) {
   state.tempo = tempo;
   const snapshot = toModsSnapshot(modState);
   audio.setTempo(tempo, snapshot.rate?.pitch !== 'follow_rate');
+  if (state.loaded && state.viewer && modState.enabled.has('nightcore')) {
+    try {
+      audio.setNightcoreSchedule(state.viewer.nightcoreSchedule());
+    } catch {
+      audio.setNightcoreSchedule(null);
+    }
+  } else {
+    audio.setNightcoreSchedule(null);
+  }
   if (restart) {
     if (state.playing && audio.hasBuffer()) audio.startAt(state.time, state.speed);
     audio.resetSfxSchedule(state.time, state.playing, state.speed);

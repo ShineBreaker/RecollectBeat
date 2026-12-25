@@ -246,6 +246,20 @@ export class ViewerBridge {
     return packed;
   }
 
+  // Header: [row_count]; each row: [chart_s, voice_code].
+  nightcoreSchedule() {
+    if (typeof this.raw.nightcore_schedule_packed !== 'function') return null;
+    const value = this.raw.nightcore_schedule_packed();
+    if (value == null) return null;
+    const packed = value instanceof Float64Array ? value : Float64Array.from(value);
+    if (packed.length < 1) return null;
+    const count = packed[0];
+    if (!Number.isInteger(count) || count < 0 || packed.length !== 1 + count * 2) {
+      throw new Error('invalid Nightcore schedule rows');
+    }
+    return packed;
+  }
+
   validateCapture(observationsJson, frameOffset) {
     return parseJson(this.raw.validate_capture(observationsJson, frameOffset));
   }

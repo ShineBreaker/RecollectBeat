@@ -195,16 +195,29 @@ impl SceneInstanceBuilder {
 }
 
 fn push_flashlight(out: &mut Vec<Instance>, fl: SceneFlashlight, surface_srgb: ColorSpace) {
+    // Extend half a playfield above y = 0 while anchoring the bottom edge at PLAY_H so tall
+    // width-first screens stay purely black above the top border as well.
+    let top_extend = PLAY_H * 0.5;
+    let total_h = PLAY_H + top_extend;
+    let half_h = total_h * 0.5;
+    let center_y = PLAY_H - half_h;
     out.push(Instance {
-        center: [PLAY_W * 0.5, PLAY_H * 0.5],
-        half: [PLAY_W * 0.5, PLAY_H * 0.5],
-        color: encode([0.02, 0.03, 0.07, 0.96], surface_srgb),
-        radius: fl.radius.clamp(16.0, 384.0),
+        center: [PLAY_W * 0.5, center_y],
+        half: [PLAY_W * 0.5, half_h],
+        color: encode([0.0, 0.0, 0.0, 1.0], surface_srgb),
+        radius: 0.0,
         uv_min: [
-            (fl.center_x / PLAY_W).clamp(0.0, 1.0),
-            (fl.center_y / PLAY_H).clamp(0.0, 1.0),
+            (fl.lower_reveal_y / PLAY_H).clamp(0.0, 1.0),
+            (fl.upper_reveal_y.unwrap_or(0.0) / PLAY_H).clamp(0.0, 1.0),
         ],
-        uv_max: [1.0, 1.0],
+        uv_max: [
+            ((fl.feather * 0.5) / PLAY_H).clamp(0.0, 1.0),
+            if fl.upper_reveal_y.is_some() {
+                1.0
+            } else {
+                0.0
+            },
+        ],
         flags: super::FLASHLIGHT_MASK,
         rotation_sin: 0.0,
         rotation_cos: 1.0,

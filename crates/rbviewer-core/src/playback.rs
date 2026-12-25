@@ -62,7 +62,6 @@ pub struct Playback {
     ready_frames: Option<i32>,
     end_frame: i32,
     time_s: f64,
-    last_pointer: Option<(f32, f32)>,
     visual_speed: f32,
     point_events: Vec<Option<Vec<(bool, i32)>>>,
     point_event_cursor: usize,
@@ -93,12 +92,6 @@ impl Playback {
             .min(0);
         let end_frame = compute_end_frame(&chart, &runtime, first_frame);
         let info = ChartInfo::from_chart(&chart)?;
-        let first_local_index = runtime
-            .notes()
-            .iter()
-            .filter(|note| note.is_local())
-            .min_by_key(|note| (note.arrival(), note.index))
-            .map(|note| note.index);
         let synesthesia = options.mods.synesthesia;
         let visuals = runtime
             .notes()
@@ -111,7 +104,6 @@ impl Playback {
                     note,
                     runtime.bpm_at(note.arrival()),
                     options.fall_mode,
-                    note.is_local() && Some(note.index) == first_local_index,
                     tint,
                 )
             })
@@ -154,7 +146,6 @@ impl Playback {
             ready_frames: None,
             end_frame,
             time_s: time_at_frame(first_frame),
-            last_pointer: None,
             visual_speed: 1.0,
             point_events,
             point_event_cursor: 0,
@@ -352,15 +343,8 @@ impl Playback {
                 tracker.reset();
             }
         }
-        self.engine.step_to(
-            target,
-            &self.runtime,
-            &mut self.motion,
-            input.as_deref_mut(),
-        )?;
-        if let Some((x, y)) = input.as_deref().and_then(PointerTracker::latest_position) {
-            self.last_pointer = Some((x as f32, y as f32));
-        }
+        self.engine
+            .step_to(target, &self.runtime, &mut self.motion, input)?;
         self.time_s = time_s;
         self.refresh_visual_events();
         Ok(())
@@ -392,12 +376,6 @@ impl Playback {
         self.point_event_cursor = 0;
         self.timing.reset();
         self.impact_pool = Default::default();
-        self.last_pointer = None;
-    }
-
-    /// Set the pointer position used by the Flashlight overlay; `None` falls back to the default.
-    pub fn set_pointer_hint(&mut self, pos: Option<(f32, f32)>) {
-        self.last_pointer = pos;
     }
 
     /// Set the viewer transport multiplier used by the scene and opponent guide line.

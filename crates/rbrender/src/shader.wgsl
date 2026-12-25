@@ -96,16 +96,20 @@ fn rounded_box_sdf(p: vec2<f32>, half_size: vec2<f32>, radius: f32) -> f32 {
 
 fn quad_color(in: VertexOut) -> vec4<f32> {
     if ((in.flags & 16384u) != 0u) {
-        // Flashlight circular visibility mask in logical 768x1360 coordinates.
-        // Quad spans full playfield: center=(384,680), half=(384,680).
-        // Logical frag position = in.local + in.half_size.
-        // Flashlight center encoded normalized in sprite_bounds.xy.
-        let frag_pos = in.local + in.half_size;
-        let fl_center = in.sprite_bounds.xy * vec2<f32>(768.0, 1360.0);
-        let dist = length(frag_pos - fl_center);
-        let inner = in.radius * 0.65;
-        let outer = in.radius * 1.15;
-        let darkness = smoothstep(inner, outer, dist);
+        // Flashlight full-width vertical curtain mask in logical 768x1360 coordinates.
+        // Quad bottom edge sits at y = 1360.0 (PLAY_H), top extends above y = 0 so tall
+        // width-first viewports stay obscured too: frag_y = 1360.0 - (half_size.y - local.y).
+        // sprite_bounds.x = lower_reveal_y / 1360, sprite_bounds.y = upper_reveal_y / 1360,
+        // sprite_bounds.z = half_feather / 1360, sprite_bounds.w = dual flag (0 or 1).
+        let frag_y = 1360.0 - (in.half_size.y - in.local.y);
+        let lower_y = in.sprite_bounds.x * 1360.0;
+        let half_feather = max(in.sprite_bounds.z * 1360.0, 1.0);
+        var darkness = 1.0 - smoothstep(lower_y - half_feather, lower_y + half_feather, frag_y);
+        if (in.sprite_bounds.w > 0.5) {
+            let upper_y = in.sprite_bounds.y * 1360.0;
+            let upper_dark = smoothstep(upper_y - half_feather, upper_y + half_feather, frag_y);
+            darkness = min(darkness, upper_dark);
+        }
         return vec4<f32>(in.color.rgb, in.color.a * darkness);
     }
     if ((in.flags & 2048u) != 0u) {

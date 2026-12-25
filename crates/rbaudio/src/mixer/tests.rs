@@ -769,3 +769,33 @@ fn set_song_with_tempo_scales_lead_for_both_pitch_modes() {
         }
     }
 }
+
+#[test]
+fn nightcore_beats_mix_into_song_path_and_mute_with_song_gain() {
+    let rate = 48_000u32;
+    let mixer = Mixer::new(rate, 2);
+    let tempo = TempoMap::constant(1.5);
+    mixer.set_song_with_tempo(
+        pcm(rate, 2, vec![0.0; rate as usize * 2]),
+        0.0,
+        tempo,
+        PitchMode::FollowRate,
+    );
+    mixer.set_nightcore_beats(&[(0.0, crate::nightcore::NIGHTCORE_KICK)], 0.0, tempo);
+    mixer.play();
+
+    let mut out = vec![0.0f32; 2048 * 2];
+    mixer.render(&mut out);
+    let peak = out.iter().fold(0.0f32, |acc, &s| acc.max(s.abs()));
+    assert!(peak > 0.05, "nightcore kick must sound in mixer: {peak}");
+
+    mixer.stop();
+    mixer.set_song_muted(true);
+    mixer.play();
+    let mut muted = vec![0.0f32; 2048 * 2];
+    mixer.render(&mut muted);
+    assert!(
+        muted.iter().all(|&s| s == 0.0),
+        "muted mod must silence nightcore beat along with song"
+    );
+}

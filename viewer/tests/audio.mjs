@@ -790,6 +790,22 @@ async function muteAndTempo() {
   const scheduled = tempoEngine.context.sources.at(-1);
   assert.ok(Math.abs(scheduled.startCalls[0][0] - (10 + 0.1 / 1.5)) < 1e-9);
 
+  // Nightcore beat accompaniment schedules on the tempo-mapped timeline and routes through songGain.
+  const ncBefore = tempoEngine.context.sources.length;
+  tempoEngine.setNightcoreSchedule(Float64Array.from([2, 0.5, 0, 0.75, 1]));
+  tempoEngine.resetNightcoreSchedule(0.4, true, 1);
+  assert.equal(tempoEngine.context.sources.length, ncBefore + 2);
+  const firstBeat = tempoEngine.context.sources[ncBefore];
+  const secondBeat = tempoEngine.context.sources[ncBefore + 1];
+  assert.equal(firstBeat.connections[0], tempoEngine.nightcoreGain);
+  assert.equal(tempoEngine.nightcoreGain.connections[0], tempoEngine.songGain);
+  assert.ok(Math.abs(firstBeat.startCalls[0][0] - (10 + 0.1 / 1.5)) < 1e-9);
+  assert.ok(Math.abs(secondBeat.startCalls[0][0] - (10 + 0.35 / 1.5)) < 1e-9);
+  tempoEngine.stopScheduledNightcore();
+  assert.equal(firstBeat.stopCalls, 1);
+  assert.equal(secondBeat.stopCalls, 1);
+  tempoEngine.setNightcoreSchedule(null);
+
   const fallback = new AudioEngine(resources(), () => FakeContext);
   await fallback.loadFile(file('fallback.ogg', 2), {
     time: 0,

@@ -21,6 +21,7 @@
 //! downmix behaviour is **unknown**, so this is not claimed to match the original engine.
 //! Output samples are soft-clipped with `tanh`, keeping the callback output in `[-1, 1]`.
 
+pub mod nightcore;
 pub mod tempo;
 
 mod decode;

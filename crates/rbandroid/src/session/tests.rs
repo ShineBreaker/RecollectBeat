@@ -726,3 +726,56 @@ fn autoplay_and_relax_mod_conflict_is_rejected_at_setup() {
         };
     assert!(error.contains("autoplay and relax"), "{error}");
 }
+
+#[test]
+fn nightcore_installs_bpm_beat_schedule_on_audio_sink() {
+    struct NightcoreRecorder {
+        beats: std::sync::Arc<std::sync::Mutex<Vec<(f64, u8)>>>,
+    }
+    impl AudioSink for NightcoreRecorder {
+        fn set_nightcore_beats(&self, beats: &[(f64, u8)], _lead_s: f64, _tempo: rbtime::TempoMap) {
+            *self.beats.lock().unwrap() = beats.to_vec();
+        }
+        fn sample_rate(&self) -> u32 {
+            48_000
+        }
+        fn prepare(&mut self) {}
+        fn start(&mut self, now_ns: rbtime::MonotonicNs) -> rbtime::Anchor {
+            rbtime::Anchor {
+                monotonic_ns: now_ns,
+                audio_frames: 0,
+            }
+        }
+        fn latest_anchor(&self) -> Option<rbtime::Anchor> {
+            None
+        }
+        fn pause(&mut self) {}
+        fn resume(&mut self, now_ns: rbtime::MonotonicNs, chart_frames: u64) -> rbtime::Anchor {
+            rbtime::Anchor {
+                monotonic_ns: now_ns,
+                audio_frames: chart_frames,
+            }
+        }
+        fn stop(&mut self) {}
+    }
+
+    let recorded = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let mut options = setup(0, AutoPlay::On);
+    options.mods = rbsim::Mods {
+        rate: Some(rbsim::RateConfig::nightcore(1.5)),
+        ..Default::default()
+    };
+    let handle = std::sync::Arc::clone(&recorded);
+    let mut session =
+        Session::with_setup(loaded(chart_with(120.0, note_json(0, 3))), options, |_| {
+            Box::new(NightcoreRecorder { beats: handle })
+        })
+        .unwrap();
+    session.play(0).unwrap();
+    let beats = recorded.lock().unwrap();
+    assert!(!beats.is_empty(), "Nightcore must schedule beat percussion");
+    assert_eq!(beats[0].1, rbsim::runtime::NIGHTCORE_FINISH);
+    assert_eq!(beats[1].1, rbsim::runtime::NIGHTCORE_HAT);
+    assert_eq!(beats[2].1, rbsim::runtime::NIGHTCORE_CLAP);
+    assert_eq!(beats[3].1, rbsim::runtime::NIGHTCORE_HAT);
+}

@@ -62,6 +62,21 @@ impl Viewer {
         Ok(packed)
     }
 
+    /// Packed Nightcore drum schedule `[count, (chart_s, voice_code) * count]`.
+    pub fn nightcore_schedule_packed(&self) -> Vec<f64> {
+        let Some(playback) = &self.playback else {
+            return vec![0.0];
+        };
+        let beats = playback.runtime().nightcore_beats(playback.end_frame());
+        let mut packed = Vec::with_capacity(1 + beats.len() * 2);
+        packed.push(beats.len() as f64);
+        for (chart_s, kind) in beats {
+            packed.push(chart_s);
+            packed.push(f64::from(kind));
+        }
+        packed
+    }
+
     /// Compare the current chart with pixel-coordinate arcade capture rows.
     pub fn validate_capture(
         &mut self,

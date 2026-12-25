@@ -104,6 +104,10 @@ pub trait AudioSink {
     fn set_song_muted(&self, muted: bool) {
         let _ = muted;
     }
+    /// Install or clear synthesized Nightcore drum beats aligned to `lead_s` and `tempo`.
+    fn set_nightcore_beats(&self, beats: &[(f64, u8)], lead_s: f64, tempo: rbtime::TempoMap) {
+        let _ = (beats, lead_s, tempo);
+    }
     /// Drop every keyed loop at once (session end/restart).
     fn release_all_sfx_loops(&self) {}
     fn sample_rate(&self) -> u32;
@@ -670,6 +674,7 @@ impl Session {
                 self.input_trace.clear();
                 self.input_trace_complete = true;
                 self.audio.prepare();
+                self.install_nightcore_beats();
                 self.schedule_autoplay_sfx();
                 let anchor = self.audio.start(now_ns);
                 self.clock.anchor(anchor);
@@ -693,6 +698,7 @@ impl Session {
                 self.active_holds.clear();
                 self.audio.release_all_sfx_loops();
                 self.audio.prepare();
+                self.install_nightcore_beats();
                 self.schedule_autoplay_sfx();
                 let anchor = self.audio.start(now_ns);
                 self.clock.anchor(anchor);
@@ -704,6 +710,26 @@ impl Session {
             Phase::Playing => {}
         }
         Ok(())
+    }
+
+    fn install_nightcore_beats(&self) {
+        let is_nightcore = self
+            .playback
+            .options()
+            .mods
+            .rate
+            .is_some_and(|rate| rate.kind == rbsim::RateKind::Nightcore);
+        if is_nightcore {
+            let beats = self
+                .playback
+                .runtime()
+                .nightcore_beats(self.playback.end_frame());
+            self.audio
+                .set_nightcore_beats(&beats, self.lead_s, self.clock.tempo());
+        } else {
+            self.audio
+                .set_nightcore_beats(&[], self.lead_s, self.clock.tempo());
+        }
     }
 
     pub fn pause(&mut self) {

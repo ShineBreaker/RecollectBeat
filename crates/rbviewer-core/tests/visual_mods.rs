@@ -57,12 +57,17 @@ fn find_note(scene: &rbviewer_core::Scene, index: u32) -> Option<&SceneNote> {
 }
 
 #[test]
-fn hidden_keeps_the_first_local_note_and_fades_later_ones_monotonically() {
-    let chart = Chart::from_json(SYNTHETIC).unwrap();
+fn hidden_fades_per_half_from_one_third_screen_above_each_judgement_line() {
+    let lower_note = tap_note(0, 1000, 1000);
+    let mut upper_note = tap_note(1, 1000, 1000);
+    upper_note.side = 1;
+    let chart = chart_with(vec![lower_note, upper_note], 120.0, 3000);
     let mut playback = Playback::new(
         chart,
         Options {
             mode: Mode::Preview,
+            player_side: 0,
+            show_opponent: true,
             mods: Mods {
                 hidden: true,
                 ..Mods::default()
@@ -71,72 +76,120 @@ fn hidden_keeps_the_first_local_note_and_fades_later_ones_monotonically() {
         },
     )
     .unwrap();
-    let scene = playback.scene();
-    assert!(scene.hide_lane_guide);
-    assert!(scene.hide_judge_overlays);
-    assert!(!scene.hide_notes);
-    assert!(scene.flashlight.is_none());
+    let initial = playback.scene();
+    assert!(initial.hide_lane_guide);
+    assert!(initial.hide_judge_overlays);
+    assert!(!initial.hide_notes);
+    assert!(initial.flashlight.is_none());
 
-    let first_local = playback
-        .runtime()
-        .notes()
-        .iter()
-        .filter(|note| note.is_local())
-        .min_by_key(|note| (note.arrival(), note.index))
-        .map(|note| (note.index, note.arrival()))
-        .expect("chart has a local note");
-    let later_local = playback
-        .runtime()
-        .notes()
-        .iter()
-        .filter(|note| note.is_local() && !note.kind.is_long() && note.index != first_local.0)
-        .min_by_key(|note| (note.arrival(), note.index))
-        .map(|note| (note.index, note.start_frames, note.arrival()))
-        .expect("chart has a later local note");
+    let lower_target_y = initial.geo.line_local as f32;
+    let upper_target_y = initial.geo.line_opponent as f32;
+    let one_third = rbviewer_core::layout::PLAY_H / 3.0;
+    let start_frame = playback.runtime().note(0).start_frames;
+    let arrival = playback.runtime().note(0).arrival();
 
-    playback.advance_to(time_at_frame(first_local.1)).unwrap();
-    let scene = playback.scene();
-    let note =
-        find_note(&scene, first_local.0 as u32).expect("first local note is visible near arrival");
-    assert_eq!(
-        note.opacity(),
-        1.0,
-        "first local note is exempt from Hidden"
-    );
-
-    let arrival = later_local.2;
-    let mut samples = Vec::new();
-    for frame in later_local.1 + 1..=arrival {
+    let mut lower_samples = Vec::new();
+    let mut upper_samples = Vec::new();
+    for frame in start_frame..=arrival {
         playback.advance_to(time_at_frame(frame)).unwrap();
         let scene = playback.scene();
-        if let Some(note) = find_note(&scene, later_local.0 as u32) {
-            assert_eq!(note.visibility_alpha, note.visibility_alpha.clamp(0.0, 1.0));
+        if let Some(note) = find_note(&scene, 0) {
             if !note.waiting {
-                samples.push((frame, note.opacity()));
+                let dist = lower_target_y - note.y;
+                if dist >= one_third + 1.0 {
+                    assert_eq!(
+                        note.visibility_alpha, 1.0,
+                        "lower note stays fully visible until 1/3 screen above the line (y={}, dist={})",
+                        note.y, dist
+                    );
+                }
+                lower_samples.push((frame, dist, note.visibility_alpha));
+            }
+        }
+        if let Some(note) = find_note(&scene, 1) {
+            if !note.waiting {
+                let dist = note.y - upper_target_y;
+                if dist >= one_third + 1.0 {
+                    assert_eq!(
+                        note.visibility_alpha, 1.0,
+                        "upper note stays fully visible until 1/3 screen below the upper line (y={}, dist={})",
+                        note.y, dist
+                    );
+                }
+                upper_samples.push((frame, dist, note.visibility_alpha));
+            }
+        }
+    }
+
+    for (label, samples) in [("lower", &lower_samples), ("upper", &upper_samples)] {
+        assert!(
+            samples.iter().any(|&(_, _, alpha)| alpha == 1.0),
+            "{label} note starts fully visible"
+        );
+        assert!(
+            samples
+                .iter()
+                .any(|&(_, dist, alpha)| dist < one_third && alpha > 0.0 && alpha < 1.0),
+            "{label} note fades gradually inside the final 1/3 screen: {samples:?}"
+        );
+        assert_eq!(
+            samples.last().map(|&(_, _, alpha)| alpha),
+            Some(0.0),
+            "{label} note reaches zero alpha before hitting the judgement line"
+        );
+        for window in samples.windows(2) {
+            assert!(
+                window[1].2 <= window[0].2 + 1e-6,
+                "{label} note alpha must be non-increasing toward the line: {samples:?}"
+            );
+        }
+    }
+
+    // High HI-SPEED pushes the entry line above y = 0; Hidden must still stay opaque until 1/3
+    // screen above the judgement line rather than fading out near the top of the screen.
+    let fast_chart = chart_with(vec![tap_note(0, 1000, 1000)], 120.0, 3000);
+    let mut fast = Playback::new(
+        fast_chart,
+        Options {
+            mode: Mode::Preview,
+            hi_speed: 2.5,
+            mods: Mods {
+                hidden: true,
+                ..Mods::default()
+            },
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    let fast_target = fast.scene().geo.line_local as f32;
+    let fast_start = fast.runtime().note(0).start_frames;
+    let fast_arrival = fast.runtime().note(0).arrival();
+    let mut saw_onscreen_opaque = false;
+    let mut saw_partial_fade = false;
+    for frame in fast_start..=fast_arrival {
+        fast.advance_to(time_at_frame(frame)).unwrap();
+        let scene = fast.scene();
+        if let Some(note) = find_note(&scene, 0) {
+            if !note.waiting {
+                let dist = fast_target - note.y;
+                if note.y >= 100.0 && dist >= one_third + 1.0 {
+                    assert_eq!(note.visibility_alpha, 1.0);
+                    saw_onscreen_opaque = true;
+                }
+                if dist < one_third && note.visibility_alpha > 0.0 && note.visibility_alpha < 1.0 {
+                    saw_partial_fade = true;
+                }
             }
         }
     }
     assert!(
-        samples.iter().any(|(_, opacity)| *opacity == 1.0),
-        "later local note starts fully visible"
+        saw_onscreen_opaque,
+        "high HI-SPEED note stays opaque onscreen until 1/3 screen above the line"
     );
     assert!(
-        samples
-            .iter()
-            .any(|(frame, opacity)| *frame < arrival && *opacity > 0.0 && *opacity < 1.0),
-        "later local note passes through a partial fade before arrival: {samples:?}"
+        saw_partial_fade,
+        "high HI-SPEED note still fades smoothly inside the final 1/3 screen"
     );
-    assert_eq!(
-        samples.last().map(|(_, opacity)| *opacity),
-        Some(0.0),
-        "later local note vanishes before reaching the line"
-    );
-    for window in samples.windows(2) {
-        assert!(
-            window[1].1 <= window[0].1 + 1e-6,
-            "opacity must not rise during flight: {samples:?}"
-        );
-    }
 }
 
 #[test]
@@ -164,12 +217,13 @@ fn invisible_hides_notes_guides_and_overlays_with_zero_opacity() {
 }
 
 #[test]
-fn flashlight_defaults_to_the_local_line_and_tracks_pointer_updates() {
+fn flashlight_masks_upper_half_in_single_play_and_middle_band_in_dual_play() {
     let chart = Chart::from_json(SYNTHETIC).unwrap();
-    let mut playback = Playback::new(
-        chart,
+    let single = Playback::new(
+        chart.clone(),
         Options {
             mode: Mode::Preview,
+            player_side: 0,
             mods: Mods {
                 flashlight: true,
                 ..Mods::default()
@@ -178,77 +232,38 @@ fn flashlight_defaults_to_the_local_line_and_tracks_pointer_updates() {
         },
     )
     .unwrap();
-    let scene = playback.scene();
-    let flashlight = scene.flashlight.expect("flashlight active");
-    assert_eq!(flashlight.center_x, 384.0);
-    assert_eq!(flashlight.center_y, scene.geo.line_local as f32);
-    assert_eq!(flashlight.radius, 195.0);
+    let fl = single
+        .scene()
+        .flashlight
+        .expect("single-play flashlight active");
+    assert_eq!(fl.lower_reveal_y, 680.0);
+    assert_eq!(fl.upper_reveal_y, None);
+    assert_eq!(fl.feather, 80.0);
 
-    let mut tracker = PointerTracker::new();
-    tracker.push(PointerEvent {
-        pointer: 1,
-        action: PointerAction::Down,
-        x: 120,
-        y: 240,
-        time_s: 0.5,
-    });
-    assert_eq!(tracker.latest_position(), Some((120, 240)));
-    playback
-        .advance_to_with_input(0.5, Some(&mut tracker))
-        .unwrap();
-    let flashlight = playback.scene().flashlight.unwrap();
-    assert_eq!((flashlight.center_x, flashlight.center_y), (120.0, 240.0));
-
-    tracker.push(PointerEvent {
-        pointer: 1,
-        action: PointerAction::Move,
-        x: 200,
-        y: 400,
-        time_s: 0.6,
-    });
-    playback
-        .advance_to_with_input(0.6, Some(&mut tracker))
-        .unwrap();
-    let flashlight = playback.scene().flashlight.unwrap();
-    assert_eq!((flashlight.center_x, flashlight.center_y), (200.0, 400.0));
-
-    tracker.push(PointerEvent {
-        pointer: 1,
-        action: PointerAction::Up,
-        x: 999,
-        y: 999,
-        time_s: 0.7,
-    });
-    assert_eq!(
-        tracker.latest_position(),
-        Some((200, 400)),
-        "release does not move the pointer"
-    );
-    tracker.reset();
-    assert_eq!(tracker.latest_position(), None);
-
-    playback.set_pointer_hint(Some((310.0, 520.0)));
-    let flashlight = playback.scene().flashlight.unwrap();
-    assert_eq!((flashlight.center_x, flashlight.center_y), (310.0, 520.0));
-    playback.set_pointer_hint(None);
-    let flashlight = playback.scene().flashlight.unwrap();
-    assert_eq!(
-        (flashlight.center_x, flashlight.center_y),
-        (384.0, playback.scene().geo.line_local as f32)
-    );
-
-    playback.set_pointer_hint(Some((10.0, 20.0)));
-    playback.restart().unwrap();
-    let flashlight = playback.scene().flashlight.unwrap();
-    assert_eq!(
-        (flashlight.center_x, flashlight.center_y),
-        (384.0, playback.scene().geo.line_local as f32),
-        "reset clears the pointer hint"
-    );
+    let dual = Playback::new(
+        chart,
+        Options {
+            mode: Mode::Preview,
+            player_side: 2,
+            mods: Mods {
+                flashlight: true,
+                ..Mods::default()
+            },
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    let dual_fl = dual
+        .scene()
+        .flashlight
+        .expect("dual-play flashlight active");
+    assert_eq!(dual_fl.upper_reveal_y, Some(480.0));
+    assert_eq!(dual_fl.lower_reveal_y, 880.0);
+    assert_eq!(dual_fl.feather, 80.0);
 }
 
 #[test]
-fn flashlight_radius_shrinks_with_combo_and_restores_on_miss() {
+fn flashlight_curtain_lowers_with_combo_and_restores_on_miss() {
     const COUNT: usize = 202;
     const HITS: usize = 200;
     let notes = (0..COUNT)
@@ -296,7 +311,7 @@ fn flashlight_radius_shrinks_with_combo_and_restores_on_miss() {
         .advance_to_with_input(time_at_frame(arrivals[0].0 - 1), Some(&mut tracker))
         .unwrap();
     let flashlight = playback.scene().flashlight.unwrap();
-    assert_eq!(flashlight.radius, 195.0);
+    assert_eq!(flashlight.lower_reveal_y, 680.0);
     assert_eq!(playback.scene().score_readouts[0].unwrap().combo, 0);
 
     playback
@@ -304,14 +319,14 @@ fn flashlight_radius_shrinks_with_combo_and_restores_on_miss() {
         .unwrap();
     let scene = playback.scene();
     assert_eq!(scene.score_readouts[0].unwrap().combo, 100);
-    assert!((scene.flashlight.unwrap().radius - 195.0 * 0.75).abs() < 1e-4);
+    assert_eq!(scene.flashlight.unwrap().lower_reveal_y, 760.0);
 
     playback
         .advance_to_with_input(time_at_frame(arrivals[199].0 + 1), Some(&mut tracker))
         .unwrap();
     let scene = playback.scene();
     assert_eq!(scene.score_readouts[0].unwrap().combo, 200);
-    assert!((scene.flashlight.unwrap().radius - 195.0 * 0.58).abs() < 1e-4);
+    assert_eq!(scene.flashlight.unwrap().lower_reveal_y, 830.0);
 
     let missed_arrival = arrivals[200].0;
     let mut frame = missed_arrival;
@@ -331,7 +346,7 @@ fn flashlight_radius_shrinks_with_combo_and_restores_on_miss() {
         0,
         "the unhit note breaks the combo"
     );
-    assert_eq!(scene.flashlight.unwrap().radius, 195.0);
+    assert_eq!(scene.flashlight.unwrap().lower_reveal_y, 680.0);
 }
 
 #[test]

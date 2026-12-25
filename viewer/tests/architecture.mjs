@@ -24,7 +24,7 @@ const ownedByModules = {
   ],
   'viewer': [
     'state_json', 'loaded_json', 'debug_json', 'diagnostics_json', 'timeline_json',
-    'events_json', 'events_packed', 'set_chart', 'set_options', 'set_mods',
+    'events_json', 'events_packed', 'nightcore_schedule_packed', 'set_chart', 'set_options', 'set_mods',
   ],
   'timeline': [
     'function densityFromChart', 'function frameAtTime', 'function timeAtX',
