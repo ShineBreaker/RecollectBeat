@@ -83,6 +83,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -528,6 +529,7 @@ fun PlayScreen(
     replayTrace: String? = null,
 ) {
     val context = LocalContext.current
+    val isPhone = PlayerSettings.isPhoneDevice(LocalConfiguration.current.smallestScreenWidthDp)
     val songDir = entry.dir.absolutePath
     val replaying = replayTrace != null
     var load by remember { mutableStateOf<LoadState>(LoadState.Loading) }
@@ -666,8 +668,13 @@ fun PlayScreen(
             RbPlayer.nativePlay()
         }
     }
-    LaunchedEffect(songReady, settings.noteSizeSteps) {
-        if (songReady) RbPlayer.nativeSetObjectScale(settings.noteScale)
+    LaunchedEffect(songReady, settings.noteSizeSteps, isPhone) {
+        if (songReady) {
+            RbPlayer.nativeSetObjectScale(
+                settings.noteScale(isPhone),
+                PlayerSettings.noteSizeBase(isPhone),
+            )
+        }
     }
     LaunchedEffect(songReady, settings.judgeTextSize, settings.judgeTextPos) {
         if (songReady) RbPlayer.nativeSetCaptionLayout(settings.judgeTextSize / 100f, settings.judgeTextPos / 100f)

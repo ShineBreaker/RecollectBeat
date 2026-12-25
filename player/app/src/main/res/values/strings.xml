@@ -128,7 +128,8 @@
     <string name="settings_note_size_value">音符大小 %1$d</string>
     <string name="settings_note_size_hint">仅调整外观，不影响判定</string>
     <string name="settings_note_size_min">-3 最小</string>
-    <string name="settings_note_size_max">+2 最大</string>
+    <string name="settings_note_size_max">+1 最大</string>
+    <string name="settings_note_size_max_phone">+2 最大</string>
     <string name="settings_judge_text_size_value">判定文字大小 %1$d%%</string>
     <string name="settings_judge_text_pos_value">判定文字位置 %1$d%%</string>
     <string name="settings_judge_text_pos_hint" formatted="false">0% 贴判定线，100% 贴判定环</string>

@@ -61,8 +61,8 @@ pub enum Command {
     /// Judgement sound volumes; zero mutes. Applies to the running session and future ones.
     SetSfxConfig(session::SfxConfig),
     SetRivalSfx(bool),
-    /// Note object scale (renderer-only, never judgement).
-    SetObjectScale(f32),
+    /// Note object scale and its profile's step-0 baseline (renderer-only, never judgement).
+    SetObjectScale(f32, f32),
     SetCaptionLayout(f32, f32),
     /// Classic vs flat simultaneous-press ring.
     SetMultiFxClassic(bool),
@@ -191,6 +191,7 @@ impl Default for VisualConfig {
     fn default() -> Self {
         Self {
             object_scale: 1.0,
+            object_scale_base: 1.0,
             caption_layout: (1.0, 0.5),
             multi_fx_classic: false,
             alternate_hits: [false; 2],
@@ -210,6 +211,7 @@ impl Default for VisualConfig {
 #[derive(Clone, Copy)]
 pub struct VisualConfig {
     pub object_scale: f32,
+    pub object_scale_base: f32,
     pub caption_layout: (f32, f32),
     pub multi_fx_classic: bool,
     pub alternate_hits: [bool; 2],
@@ -225,6 +227,7 @@ pub struct VisualConfig {
 
 static VISUAL_CONFIG: Mutex<VisualConfig> = Mutex::new(VisualConfig {
     object_scale: 1.0,
+    object_scale_base: 1.0,
     caption_layout: (1.0, 0.5),
     multi_fx_classic: false,
     alternate_hits: [false; 2],
@@ -240,7 +243,9 @@ static VISUAL_CONFIG: Mutex<VisualConfig> = Mutex::new(VisualConfig {
 
 fn install_visual_config(presenter: &mut Presenter) {
     let config = VISUAL_CONFIG.lock().map(|guard| *guard).unwrap_or_default();
-    presenter.renderer.set_object_scale(config.object_scale);
+    presenter
+        .renderer
+        .set_object_scale(config.object_scale, config.object_scale_base);
     presenter
         .renderer
         .set_caption_layout(config.caption_layout.0, config.caption_layout.1);

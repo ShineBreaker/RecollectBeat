@@ -41,9 +41,10 @@ function fillStyleSelect(select, hint, present, plainLabel, hintText) {
   }
 }
 
+/** Web viewer keeps the original 5-step profile: step 0 is the 72 px canvas (1.0), 10% per step. */
 export function objectScaleFromSteps(value) {
-  const steps = clamp(Number(value) || 0, -3, 2);
-  return { steps, scale: 4 / 3 + steps * 0.1 };
+  const steps = clamp(Number(value) || 0, -3, 1);
+  return { steps, scale: 1 + steps * 0.1 };
 }
 
 export class VisualSettingsView {

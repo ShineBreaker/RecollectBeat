@@ -264,6 +264,7 @@ pub(super) fn push_collection_marks(
     clips: NoteClips,
     skin: Option<&Skin>,
     object_scale: f32,
+    object_scale_base: f32,
     surface_srgb: super::ColorSpace,
 ) {
     // /: the history marker has its own effect pool and follows the
@@ -340,7 +341,13 @@ pub(super) fn push_collection_marks(
                 _ if note.top => Role::CollectionTop,
                 _ => Role::Collection,
             };
-            draw(role, head_pos, age, head_scale(note, object_scale), alpha);
+            draw(
+                role,
+                head_pos,
+                age,
+                head_scale(note, object_scale, object_scale_base),
+                alpha,
+            );
         }
     }
     for &(pos, age) in &note.collection_points {
@@ -351,12 +358,12 @@ pub(super) fn push_collection_marks(
     }
 }
 
-fn head_scale(note: &SceneNote, object_scale: f32) -> f32 {
-    // Caps the requested size of local wide-slide artwork variants 5/6 at the step-0
-    // baseline before multiplying by the actor's entry scale.
+fn head_scale(note: &SceneNote, object_scale: f32, object_scale_base: f32) -> f32 {
+    // Caps the requested size of local wide-slide artwork variants 5/6 at the profile's
+    // step-0 baseline before multiplying by the actor's entry scale.
     let object_scale =
         if note.is_slide() && note.local && !note.top && matches!(note.slide_variant, 0 | 1) {
-            object_scale.min(super::OBJECT_SCALE_BASE)
+            object_scale.min(object_scale_base)
         } else {
             object_scale
         };
@@ -451,6 +458,7 @@ pub(super) fn push_note(
     surface_srgb: super::ColorSpace,
     skin: Option<&Skin>,
     scale: f32,
+    scale_base: f32,
     clips: NoteClips,
 ) {
     if note.visibility_alpha.clamp(0.0, 1.0) <= 0.0 || (note.opacity() <= 0.0 && !note.waiting) {
@@ -458,7 +466,7 @@ pub(super) fn push_note(
     }
     // grows source objects over the waiting beat. Reflections
     // enter directly in flight with full scale and opacity.
-    let scale = head_scale(note, scale);
+    let scale = head_scale(note, scale, scale_base);
     if note.is_slide()
         && note.local
         && !note.top
@@ -563,6 +571,7 @@ mod tests {
                 ColorSpace::Linear,
                 Some(&skin),
                 1.0,
+                1.0,
                 NoteClips(None),
             );
             let progress = age as f32 / 20.0;
@@ -582,6 +591,7 @@ mod tests {
             &note,
             ColorSpace::Linear,
             Some(&skin),
+            1.0,
             1.0,
             NoteClips(None),
         );
@@ -614,6 +624,7 @@ mod tests {
                 ColorSpace::Linear,
                 Some(&skin),
                 1.0,
+                1.0,
                 NoteClips(None),
             );
             let progress = age as f32 / 20.0;
@@ -640,7 +651,7 @@ mod tests {
             for age in [0, 5, 10, 20] {
                 note.age = age;
                 let progress = age as f32 / 20.0;
-                assert_eq!(head_scale(&note, 1.0), 0.7 + 0.3 * progress);
+                assert_eq!(head_scale(&note, 1.0, 1.0), 0.7 + 0.3 * progress);
             }
         }
         note.kind = Kind::Slide.code();
@@ -649,9 +660,10 @@ mod tests {
         note.top = false;
         note.slide_variant = 1;
         note.age = 20;
-        assert_eq!(head_scale(&note, 1.5), 4.0 / 3.0);
+        assert_eq!(head_scale(&note, 1.5, 1.0), 1.0);
+        assert_eq!(head_scale(&note, 1.5, 4.0 / 3.0), 4.0 / 3.0);
         note.slide_variant = 2;
-        assert_eq!(head_scale(&note, 1.5), 1.5);
+        assert_eq!(head_scale(&note, 1.5, 1.0), 1.5);
     }
 
     #[test]
@@ -674,6 +686,7 @@ mod tests {
                     &note,
                     NoteClips(None),
                     Some(&skin),
+                    1.,
                     1.,
                     ColorSpace::Linear,
                 );
@@ -735,6 +748,7 @@ mod tests {
                 note,
                 ColorSpace::Linear,
                 Some(&skin),
+                1.0,
                 1.0,
                 NoteClips(None),
             );

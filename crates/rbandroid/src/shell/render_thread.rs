@@ -326,12 +326,13 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                         active.set_user_offset_ms(ms);
                     }
                 }
-                Ok(Command::SetObjectScale(scale)) => {
+                Ok(Command::SetObjectScale(scale, base)) => {
                     if let Ok(mut guard) = VISUAL_CONFIG.lock() {
                         guard.object_scale = scale;
+                        guard.object_scale_base = base;
                     }
                     if let Some(current) = presenter.as_mut() {
-                        current.renderer.set_object_scale(scale);
+                        current.renderer.set_object_scale(scale, base);
                     }
                 }
                 Ok(Command::SetCaptionLayout(scale, position)) => {

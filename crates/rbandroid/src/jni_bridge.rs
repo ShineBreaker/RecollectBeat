@@ -576,14 +576,16 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetRivalSfx<'loca
     shell::send(Command::SetRivalSfx(enabled == JNI_TRUE));
 }
 
-/// Note size in renderer scale units (`4 / 3 + steps * 0.1`, steps -3..+2 like the viewer).
+/// Note size in renderer scale units plus the profile's step-0 baseline: Android phones send
+/// 4/3 + steps * 0.1 around base 4/3; tablets send 1 + steps * 0.1 around base 1.0.
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetObjectScale<'local>(
     _env: EnvUnowned<'local>,
     _this: JObject<'local>,
     scale: jfloat,
+    base: jfloat,
 ) {
-    shell::send(Command::SetObjectScale(scale));
+    shell::send(Command::SetObjectScale(scale, base));
 }
 
 #[unsafe(no_mangle)]

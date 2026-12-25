@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -110,6 +111,7 @@ fun PlayfieldPreviewStage(
     modifier: Modifier = Modifier,
 ) {
     val skin = rememberPlayfieldSkin()
+    val isPhone = PlayerSettings.isPhoneDevice(LocalConfiguration.current.smallestScreenWidthDp)
     val stageBg = rememberStageAnimTexture("gmbg", settings.backgroundStyle)
     val stageFrame = rememberStageAnimTexture("gmframe", settings.frameStyle)
     val judgeJustTex = rememberJudgeJustTexture()
@@ -298,7 +300,7 @@ fun PlayfieldPreviewStage(
                     val rivalIsRed = !localIsRed
                     val localLineColor = if (localIsRed) GameTheme.LocalPinkLight else GameTheme.OpponentBlueLight
                     val rivalLineColor = if (rivalIsRed) GameTheme.LocalPinkLight else GameTheme.OpponentBlueLight
-                    val noteScale = settings.noteScale
+                    val noteScale = settings.noteScale(isPhone)
                     val noteDia = 24.dp.toPx() * noteScale
                     val ringDia = 28.dp.toPx() * noteScale
                     val beatGlow = 0.55f + 0.45f * (0.5f + 0.5f * cos(phase * 5.2f))

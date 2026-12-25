@@ -21,12 +21,20 @@ class CustomizePreviewMathTest {
     }
 
     @Test
-    fun note_scale_steps_are_anchored_at_one_lane_pitch() {
-        assertEquals(PlayerSettings.NOTE_SIZE_BASE, PlayerSettings(noteSizeSteps = 0).noteScale, 1e-6f)
-        assertEquals(PlayerSettings.NOTE_SIZE_BASE - 0.3f, PlayerSettings(noteSizeSteps = -3).noteScale, 1e-6f)
-        assertEquals(PlayerSettings.NOTE_SIZE_BASE + 0.2f, PlayerSettings(noteSizeSteps = 2).noteScale, 1e-6f)
-        assertEquals(96f, 72f * PlayerSettings(noteSizeSteps = 0).noteScale, 1e-4f)
-        assertEquals(2, PlayerSettings.NOTE_SIZE_MAX)
+    fun note_scale_uses_phone_profile_only_on_phones() {
+        val phoneBase = PlayerSettings.NOTE_SIZE_PHONE_BASE
+        assertEquals(phoneBase, PlayerSettings(noteSizeSteps = 0).noteScale(true), 1e-6f)
+        assertEquals(phoneBase - 0.3f, PlayerSettings(noteSizeSteps = -3).noteScale(true), 1e-6f)
+        assertEquals(phoneBase + 0.2f, PlayerSettings(noteSizeSteps = 2).noteScale(true), 1e-6f)
+        assertEquals(96f, 72f * PlayerSettings(noteSizeSteps = 0).noteScale(true), 1e-4f)
+        assertEquals(1f, PlayerSettings(noteSizeSteps = 0).noteScale(false), 1e-6f)
+        assertEquals(0.7f, PlayerSettings(noteSizeSteps = -3).noteScale(false), 1e-6f)
+        assertEquals(1.1f, PlayerSettings(noteSizeSteps = 1).noteScale(false), 1e-6f)
+        assertEquals(1.1f, PlayerSettings(noteSizeSteps = 2).noteScale(false), 2e-6f)
+        assertEquals(2, PlayerSettings.noteSizeMax(true))
+        assertEquals(1, PlayerSettings.noteSizeMax(false))
+        assertTrue(PlayerSettings.isPhoneDevice(599))
+        assertTrue(!PlayerSettings.isPhoneDevice(600))
     }
 
     @Test

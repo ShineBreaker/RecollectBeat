@@ -64,13 +64,12 @@ const view = new VisualSettingsView({
   },
 });
 
-assert.deepEqual(objectScaleFromSteps(-4), { steps: -3, scale: 4 / 3 - 0.3 });
-assert.deepEqual(objectScaleFromSteps(2), { steps: 2, scale: 4 / 3 + 0.2 });
-assert.deepEqual(objectScaleFromSteps(5), { steps: 2, scale: 4 / 3 + 0.2 });
-assert.deepEqual(objectScaleFromSteps('bad'), { steps: 0, scale: 4 / 3 });
+assert.deepEqual(objectScaleFromSteps(-4), { steps: -3, scale: 0.7 });
+assert.deepEqual(objectScaleFromSteps(2), { steps: 1, scale: 1.1 });
+assert.deepEqual(objectScaleFromSteps('bad'), { steps: 0, scale: 1 });
 
 view.bind();
-assert.deepEqual(viewerCalls[0], ['scale', 4 / 3 - 0.2]);
+assert.deepEqual(viewerCalls[0], ['scale', 0.8]);
 assert.deepEqual(viewerCalls.at(-1), ['hits', false, false]);
 backgroundStyle.value = '2';
 backgroundStyle.dispatch('change');
@@ -111,7 +110,7 @@ judgeAreaOverlay.dispatch('change');
 assert.deepEqual(viewerCalls.at(-1), ['judge', false]);
 objectSize.dispatch('input');
 assert.equal(objectSizeValue.textContent, '-2');
-assert.deepEqual(viewerCalls.at(-1), ['scale', 4 / 3 - 0.2]);
+assert.deepEqual(viewerCalls.at(-1), ['scale', 0.8]);
 
 hitStyleLower.value = '1';
 hitStyleLower.dispatch('change');

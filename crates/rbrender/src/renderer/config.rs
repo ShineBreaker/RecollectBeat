@@ -1,12 +1,14 @@
 use super::*;
 
 impl Renderer {
-    /// Object-size factor from the customize slider (音符大小, steps -3..+2, 10% per step
-    /// around a 4/3 step-0 baseline). The arcade curve is undocumented; rendering-only, so
-    /// judgement geometry never sees this factor.
-    pub fn set_object_scale(&mut self, scale: f32) {
-        if scale.is_finite() && scale > 0.1 {
+    /// Note-size profiles from the customize sliders: Android phones step -3..+2 around the
+    /// 96 px (4/3) lane-pitch baseline; tablets and the web viewer keep -3..+1 around the 72 px
+    /// (1.0) baseline. Callers pass the current factor and the profile's step-0 baseline (used
+    /// to cap wide-slide artwork); rendering-only, judgement geometry never sees either.
+    pub fn set_object_scale(&mut self, scale: f32, base: f32) {
+        if scale.is_finite() && scale > 0.1 && base.is_finite() && base > 0.1 {
             self.object_scale = scale;
+            self.object_scale_base = base;
         }
     }
 

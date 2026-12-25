@@ -130,7 +130,8 @@
     <string name="settings_note_size_value">Note Size %1$d</string>
     <string name="settings_note_size_hint">Visual only; judgement unchanged</string>
     <string name="settings_note_size_min">-3 Min</string>
-    <string name="settings_note_size_max">+2 Max</string>
+    <string name="settings_note_size_max">+1 Max</string>
+    <string name="settings_note_size_max_phone">+2 Max</string>
     <string name="settings_judge_text_size_value">Judgement Text Size %1$d%%</string>
     <string name="settings_judge_text_pos_value">Judgement Text Position %1$d%%</string>
     <string name="settings_judge_text_pos_hint" formatted="false">0% = line, 100% = ring</string>

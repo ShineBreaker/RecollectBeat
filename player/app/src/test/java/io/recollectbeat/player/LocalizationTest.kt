@@ -160,6 +160,16 @@ class LocalizationTest {
     }
 
     @Test
+    fun note_size_load_clamps_to_the_legacy_profile_only_on_tablets() {
+        val prefs = InMemorySharedPreferences()
+        prefs.edit().putInt("note_size_steps", 2).apply()
+        fun loadedSteps(isPhone: Boolean): Int =
+            PlayerSettings.loadFrom(prefs, isPhone = isPhone) { _, _ -> emptyList() }.noteSizeSteps
+        assertEquals(2, loadedSteps(true))
+        assertEquals(1, loadedSteps(false))
+    }
+
+    @Test
     fun ui_bitmap_lookup_prefers_archive_then_skin_ui_then_bundled_with_fallbacks() {
         val root = Files.createTempDirectory("rb-ui-bitmap-test").toFile()
         try {

@@ -71,6 +71,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -428,13 +429,14 @@ private fun DisplayTabContent(
     sfx: SfxPlayer?,
 ) {
     val context = LocalContext.current
+    val isPhone = PlayerSettings.isPhoneDevice(LocalConfiguration.current.smallestScreenWidthDp)
     val previewSkin = rememberPlayfieldSkin()
 
     GameSectionCard(
         title = stringResource(R.string.settings_section_notes),
         icon = Icons.Rounded.AutoAwesome,
     ) {
-        // Note size 6-step tactile buttons (-3..+2) using real skin note sprites
+        // Note size buttons (-3..+2 on phones, -3..+1 on tablets) using real skin note sprites
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 stringResource(R.string.settings_note_size_value, settings.noteSizeSteps),
@@ -445,13 +447,13 @@ private fun DisplayTabContent(
                 color = GameTheme.InkLight,
                 modifier = Modifier.weight(1f),
             )
-            GameValuePill(text = "${(settings.noteScale * 100).roundToInt()}%")
+            GameValuePill(text = "${(settings.noteScale(isPhone) * 100).roundToInt()}%")
         }
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            for (step in PlayerSettings.NOTE_SIZE_MIN..PlayerSettings.NOTE_SIZE_MAX) {
+            for (step in PlayerSettings.NOTE_SIZE_MIN..PlayerSettings.noteSizeMax(isPhone)) {
                 val selected = settings.noteSizeSteps == step
                 val shape = RoundedCornerShape(10.dp)
                 val noteDp = (14 + (step - PlayerSettings.NOTE_SIZE_MIN) * 2.8f).dp
@@ -506,7 +508,7 @@ private fun DisplayTabContent(
                 color = GameTheme.InkMuted,
             )
             Text(
-                stringResource(R.string.settings_note_size_max),
+                stringResource(if (isPhone) R.string.settings_note_size_max_phone else R.string.settings_note_size_max),
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif),
                 color = GameTheme.InkMuted,
             )

@@ -608,10 +608,10 @@ impl Viewer {
         self.render();
     }
 
-    /// Object size factor from the customize slider (音符大小): step 0 is 4/3 so the 72 px
-    /// note canvas spans the 96 px lane pitch. Rendering-only, the judgement model never sees it.
+    /// Object size factor from the customize slider (音符大小): the web viewer keeps the
+    /// original 1.0 step-0 baseline. Rendering-only, the judgement model never sees it.
     pub fn set_object_scale(&mut self, scale: f32) {
-        self.renderer.set_object_scale(scale);
+        self.renderer.set_object_scale(scale, 1.0);
         self.render();
     }
 

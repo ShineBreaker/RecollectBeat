@@ -77,6 +77,7 @@ fn chain_indices_preserve_scene_order_per_colour() {
         VisualStyle {
             frame_style: 0,
             object_scale: 1.0,
+            object_scale_base: 1.0,
             caption_layout: None,
             multi_fx: MultiFx::Standard,
             alternate_hits: [HitStyle::Standard; 2],
@@ -321,6 +322,7 @@ fn judge_zones_are_drawn_only_while_the_overlay_is_on() {
             VisualStyle {
                 frame_style: 0,
                 object_scale: 1.0,
+                object_scale_base: 1.0,
                 caption_layout: None,
                 multi_fx: MultiFx::Standard,
                 alternate_hits: [HitStyle::Standard; 2],
@@ -453,6 +455,7 @@ fn visual_style(
     VisualStyle {
         frame_style: 0,
         object_scale: 1.0,
+        object_scale_base: 1.0,
         caption_layout: None,
         multi_fx: MultiFx::Standard,
         alternate_hits: [HitStyle::Standard; 2],
@@ -675,6 +678,7 @@ fn synesthesia_sets_luma_tint_and_fallback_colors() {
         ColorSpace::Linear,
         Some(&skin),
         1.0,
+        1.0,
         NoteClips(None),
     );
     assert_eq!(textured.len(), 1);
@@ -687,6 +691,7 @@ fn synesthesia_sets_luma_tint_and_fallback_colors() {
         &note,
         ColorSpace::Linear,
         None,
+        1.0,
         1.0,
         NoteClips(None),
     );

@@ -212,6 +212,7 @@ impl Renderer {
                     VisualStyle {
                         frame_style: self.frame_style,
                         object_scale: self.object_scale,
+                        object_scale_base: self.object_scale_base,
                         caption_layout: self.caption_layout,
                         multi_fx: self.multi_fx,
                         alternate_hits: self.alternate_hits,

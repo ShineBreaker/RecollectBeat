@@ -382,7 +382,7 @@ mod tests {
             );
             out
         };
-        let base = draw(crate::renderer::OBJECT_SCALE_BASE);
+        let base = draw(4.0_f32 / 3.0);
         let unit = draw(1.0);
         assert_eq!(base.len(), 3 * 6);
         let (base, _) = base.as_chunks::<6>();
@@ -391,16 +391,8 @@ mod tests {
             let base_outline = base.last().unwrap();
             let unit_outline = unit.last().unwrap();
             assert_eq!(base_outline.flags, 16 | 8);
-            assert!(
-                (base_outline.half[0] - unit_outline.half[0] * crate::renderer::OBJECT_SCALE_BASE)
-                    .abs()
-                    < 1e-4
-            );
-            assert!(
-                (base_outline.half[1] - unit_outline.half[1] * crate::renderer::OBJECT_SCALE_BASE)
-                    .abs()
-                    < 1e-4
-            );
+            assert!((base_outline.half[0] - unit_outline.half[0] * (4.0_f32 / 3.0)).abs() < 1e-4);
+            assert!((base_outline.half[1] - unit_outline.half[1] * (4.0_f32 / 3.0)).abs() < 1e-4);
         }
     }
 }

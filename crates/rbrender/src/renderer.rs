@@ -70,9 +70,6 @@ const FALLBACK_ATLAS: u32 = 8192;
 const FLASHLIGHT_MASK: u32 = 16384;
 const LUMA_TINT: u32 = 32768;
 
-/// Object-size factor at slider step 0: a 72 px note canvas spans the 96 px lane pitch.
-pub(crate) const OBJECT_SCALE_BASE: f32 = 4.0 / 3.0;
-
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, PartialEq, Zeroable)]
 struct Globals {
@@ -213,6 +210,7 @@ struct BatchStats {
 pub(super) struct VisualStyle {
     pub frame_style: u32,
     pub object_scale: f32,
+    pub object_scale_base: f32,
     pub caption_layout: Option<(f32, f32)>,
     pub multi_fx: MultiFx,
     /// Hit pack selection for the lower and upper playfields.
@@ -360,6 +358,7 @@ pub struct Renderer {
     surface_format: String,
     backend: String,
     object_scale: f32,
+    object_scale_base: f32,
     caption_layout: Option<(f32, f32)>,
     multi_fx: MultiFx,
     alternate_hits: [HitStyle; 2],

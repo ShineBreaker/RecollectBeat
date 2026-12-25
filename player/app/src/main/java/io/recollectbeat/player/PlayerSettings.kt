@@ -119,9 +119,9 @@ data class PlayerSettings(
     /** UI language preference; [AppLanguage.System] follows the system locale. */
     val language: AppLanguage = AppLanguage.System,
 ) {
-    /** Renderer scale for [noteSizeSteps]; step 0 spans one 96 px lane pitch (4/3 of the 72 px canvas). */
-    val noteScale: Float
-        get() = NOTE_SIZE_BASE + noteSizeSteps * NOTE_SIZE_STEP
+    /** Renderer scale for [noteSizeSteps] under the phone or legacy tablet/web size profile. */
+    fun noteScale(isPhone: Boolean): Float =
+        noteSizeBase(isPhone) + noteSizeSteps.coerceIn(NOTE_SIZE_MIN, noteSizeMax(isPhone)) * NOTE_SIZE_STEP
 
     /** Keeps [autoplay] mirrored with [mods] so legacy readers stay in sync. */
     fun withMods(next: ModConfig): PlayerSettings = copy(mods = next, autoplay = next.autoplay)
@@ -143,9 +143,23 @@ data class PlayerSettings(
         const val JUDGE_AREA_MAX = 150
         val DIFFICULTY_KEYS = setOf("b", "m", "h", "s", "w")
         const val NOTE_SIZE_MIN = -3
-        const val NOTE_SIZE_MAX = 2
+        /** Tablets and the web viewer keep the original 5-step profile. */
+        const val NOTE_SIZE_LEGACY_MAX = 1
+        /** Android phones use the lane-pitch profile with a sixth step. */
+        const val NOTE_SIZE_PHONE_MAX = 2
         const val NOTE_SIZE_STEP = 0.1f
-        const val NOTE_SIZE_BASE = 4f / 3f
+        const val NOTE_SIZE_LEGACY_BASE = 1f
+        const val NOTE_SIZE_PHONE_BASE = 4f / 3f
+        const val PHONE_SMALLEST_SCREEN_WIDTH_DP = 600
+
+        fun isPhoneDevice(smallestScreenWidthDp: Int): Boolean =
+            smallestScreenWidthDp < PHONE_SMALLEST_SCREEN_WIDTH_DP
+
+        fun noteSizeMax(isPhone: Boolean): Int =
+            if (isPhone) NOTE_SIZE_PHONE_MAX else NOTE_SIZE_LEGACY_MAX
+
+        fun noteSizeBase(isPhone: Boolean): Float =
+            if (isPhone) NOTE_SIZE_PHONE_BASE else NOTE_SIZE_LEGACY_BASE
         const val SFX_VOLUME_MIN = 0
         const val SFX_VOLUME_MAX = 100
         const val AUDIO_OFFSET_MIN = -300
@@ -153,10 +167,14 @@ data class PlayerSettings(
         val OPPONENT_OPACITIES = listOf(100, 70, 40, 0)
 
         fun load(context: Context): PlayerSettings =
-            loadFrom(prefs(context)) { prefix, count -> scanAnimStyles(context, prefix, count) }
+            loadFrom(
+                prefs(context),
+                isPhone = isPhoneDevice(context.resources.configuration.smallestScreenWidthDp),
+            ) { prefix, count -> scanAnimStyles(context, prefix, count) }
 
         internal fun loadFrom(
             prefs: SharedPreferences,
+            isPhone: Boolean = false,
             animStyles: (prefix: String, count: Int) -> List<Int>,
         ): PlayerSettings {
             val legacyAutoplay = prefs.getBoolean("autoplay", false)
@@ -170,7 +188,7 @@ data class PlayerSettings(
             playColor = PlayColor.fromSaved(prefs.getInt("player_side", PlayColor.Red.savedValue)),
             uiSounds = prefs.getBoolean("ui_sounds", true),
             noteSizeSteps = prefs.getInt("note_size_steps", 0)
-                .coerceIn(NOTE_SIZE_MIN, NOTE_SIZE_MAX),
+                .coerceIn(NOTE_SIZE_MIN, noteSizeMax(isPhone)),
             justCollection = prefs.getBoolean("just_collection", false),
             multiFxClassic = prefs.getBoolean("multi_fx_classic", false),
             alternateLowerHits = prefs.getBoolean("alternate_lower_hits", false),

@@ -128,7 +128,8 @@
     <string name="settings_note_size_value">オブジェクトサイズ%1$d</string>
     <string name="settings_note_size_hint">見た目のみで判定には影響しません</string>
     <string name="settings_note_size_min">-3最小</string>
-    <string name="settings_note_size_max">+2最大</string>
+    <string name="settings_note_size_max">+1最大</string>
+    <string name="settings_note_size_max_phone">+2最大</string>
     <string name="settings_judge_text_size_value">判定文字サイズ%1$d%%</string>
     <string name="settings_judge_text_pos_value">判定文字位置%1$d%%</string>
     <string name="settings_judge_text_pos_hint" formatted="false">0%で判定ライン、100%で判定リング</string>

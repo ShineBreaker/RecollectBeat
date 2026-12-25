@@ -137,7 +137,15 @@ impl SceneInstanceBuilder {
                 if note.opacity() <= 0.0 && !note.waiting {
                     continue;
                 }
-                push_note(out, note, surface_srgb, skin, style.object_scale, clips);
+                push_note(
+                    out,
+                    note,
+                    surface_srgb,
+                    skin,
+                    style.object_scale,
+                    style.object_scale_base,
+                    clips,
+                );
                 if note.simultaneous_ring || !note.switch_rings.is_empty() {
                     push_douji_rings(
                         out,
@@ -157,6 +165,7 @@ impl SceneInstanceBuilder {
                     clips,
                     skin,
                     style.object_scale,
+                    style.object_scale_base,
                     surface_srgb,
                 );
             }

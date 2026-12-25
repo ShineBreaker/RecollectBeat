@@ -75,8 +75,8 @@ object RbPlayer {
     external fun nativeSetHitSfxConfig(hitVolume: Int, correctVolume: Int)
     external fun nativeSetRivalSfx(enabled: Boolean)
 
-    /** Renderer note scale (`4/3 + steps * 0.1`, steps -3 .. +2); never affects judgement. */
-    external fun nativeSetObjectScale(scale: Float)
+    /** Renderer note scale and profile step-0 baseline (phones 4/3 + step * 0.1, tablets legacy 1.0 + step * 0.1); never affects judgement. */
+    external fun nativeSetObjectScale(scale: Float, base: Float)
     external fun nativeSetCaptionLayout(scale: Float, position: Float)
 
     /** Selects the classic multi-press radiance instead of the flat ring. */
