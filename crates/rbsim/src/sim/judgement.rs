@@ -353,7 +353,7 @@ impl Sim {
         let autoplay = matches!(policy, BodyPolicy::Auto);
         let area = self.judge_area;
         let windows_b = self.windows_b;
-        let (held, new_press, press_index, relax) = match policy {
+        let (held, switch_off_contact, new_press, press_index, relax) = match policy {
             BodyPolicy::Local {
                 touches,
                 line_y,
@@ -361,38 +361,40 @@ impl Sim {
                 relax,
             } => {
                 let actor = &self.actors[actor_index];
-                let switch_release =
-                    note.is_switch_long() && self.actors[actor_index].long.body_ticks_done % 2 == 0;
-                let contact = if switch_release {
-                    touches
+                let contact = touches.iter().any(|t| {
+                    point_in_rect_with_area(
+                        note.kind,
+                        note.object_position(),
+                        note.t190,
+                        note.isset,
+                        actor.x,
+                        actor.y,
+                        t.x,
+                        t.y,
+                        *line_y,
+                        area,
+                    )
+                });
+                let switch_off_contact = note.is_switch_long()
+                    && touches
                         .iter()
-                        .any(|t| point_in_switch_release(actor.x, actor.y, t.x, t.y))
-                } else {
-                    touches.iter().any(|t| {
-                        point_in_rect_with_area(
-                            note.kind,
-                            note.object_position(),
-                            note.t190,
-                            note.isset,
-                            actor.x,
-                            actor.y,
-                            t.x,
-                            t.y,
-                            *line_y,
-                            area,
-                        )
-                    })
-                };
+                        .any(|t| point_in_switch_release(actor.x, actor.y, t.x, t.y));
                 let claims = if note.is_switch_long() {
                     &used[..]
                 } else {
                     &[]
                 };
                 let press = first_press(actor, note, touches, claims, *line_y, area);
-                (contact, *relax || press.is_some(), press, *relax)
+                (
+                    contact,
+                    switch_off_contact,
+                    *relax || press.is_some(),
+                    press,
+                    *relax,
+                )
             }
-            BodyPolicy::Auto => (true, true, None, false),
-            BodyPolicy::Opponent { holds } => (*holds, *holds, None, false),
+            BodyPolicy::Auto => (true, true, true, None, false),
+            BodyPolicy::Opponent { holds } => (*holds, *holds, *holds, None, false),
         };
         let mut events = 0;
         let c0 = self.actors[actor_index].c0;
@@ -535,6 +537,11 @@ impl Sim {
                                 offset,
                                 (
                                     if held {
+                                        crate::ContactState::Held
+                                    } else {
+                                        crate::ContactState::Released
+                                    },
+                                    if switch_off_contact {
                                         crate::ContactState::Held
                                     } else {
                                         crate::ContactState::Released
@@ -703,7 +710,11 @@ fn switch_input(
     state: &mut crate::actor::LongState,
     frame: i32,
     offset: i32,
-    (contact, fresh_press): (crate::ContactState, Option<&mut bool>),
+    (on_contact, off_contact, fresh_press): (
+        crate::ContactState,
+        crate::ContactState,
+        Option<&mut bool>,
+    ),
     order: crate::SwitchPointOrder,
     remaining: i32,
     windows_b: crate::judge::Windows,
@@ -721,7 +732,7 @@ fn switch_input(
         }
         if pressing {
             *fresh_press? = true;
-        } else if !lit || contact == crate::ContactState::Held {
+        } else if !lit || off_contact == crate::ContactState::Held {
             return None;
         }
         return Some((
@@ -731,7 +742,7 @@ fn switch_input(
         ));
     }
     if offset < SWITCH_POINT_WINDOW.min && remaining > 2 {
-        if !pressing && contact == crate::ContactState::Held {
+        if !pressing && on_contact == crate::ContactState::Held {
             state.contact_gap = 0;
             if !lit {
                 *fresh_press? = true;
@@ -742,7 +753,7 @@ fn switch_input(
             if state.contact_gap == 6 {
                 state.switch_off_frame = Some(frame);
             }
-        } else if lit && contact == crate::ContactState::Held {
+        } else if lit && off_contact == crate::ContactState::Held {
             state.switch_off_frame = Some(frame);
         }
     }

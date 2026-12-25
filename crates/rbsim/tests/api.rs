@@ -1366,6 +1366,87 @@ fn switch_release_ignores_a_press_on_an_adjacent_note() {
 }
 
 #[test]
+fn switch_on_phase_hold_keeps_the_full_touch_rectangle() {
+    let (mut sim, arrival, points) = switch_sim();
+    hit_switch_head(&mut sim, arrival);
+
+    let actor = sim
+        .actors()
+        .iter()
+        .find(|actor| actor.note_index == 0)
+        .expect("switch actor");
+    let wide_hold = Touch::hold(actor.x + 96, actor.y);
+    let center_hold = Touch::hold(actor.x, actor.y);
+    let first_point = arrival + points[0];
+    while sim.frame() < first_point - 12 {
+        sim.step(&[wide_hold]).expect("hold during ON phase");
+    }
+    let state = &sim
+        .actors()
+        .iter()
+        .find(|actor| actor.note_index == 0)
+        .expect("switch actor")
+        .long;
+    assert_eq!(state.switch_off_frame, None);
+    assert!(state.switch_lit_since().is_some());
+
+    while sim.frame() < first_point - 1 {
+        sim.step(&[center_hold])
+            .expect("move hold to switch center");
+    }
+    sim.step(&[]).expect("release on the first point");
+    let release = sim
+        .log()
+        .events()
+        .iter()
+        .rev()
+        .find(|event| event.note_index == 0 && event.kind == EventKind::PointKeep)
+        .expect("release point kept");
+    assert_eq!(release.grade, Grade::Just);
+}
+
+#[test]
+fn switch_off_phase_contact_uses_the_compact_footprint() {
+    let (mut sim, arrival, points) = switch_sim();
+    hit_switch_head(&mut sim, arrival);
+
+    let first_point = arrival + points[0];
+    while sim.frame() < first_point - 1 {
+        step_switch(&mut sim, Some(false));
+    }
+    sim.step(&[]).expect("release on the first point");
+
+    let actor = sim
+        .actors()
+        .iter()
+        .find(|actor| actor.note_index == 0)
+        .expect("switch actor");
+    let wide_hold = Touch::hold(actor.x + 96, actor.y);
+    let compact_hold = Touch::hold(actor.x, actor.y);
+    for _ in 0..10 {
+        sim.step(&[wide_hold])
+            .expect("hold outside compact footprint");
+        let state = &sim
+            .actors()
+            .iter()
+            .find(|actor| actor.note_index == 0)
+            .expect("switch actor")
+            .long;
+        assert_eq!(state.switch_off_frame, None);
+    }
+
+    sim.step(&[compact_hold])
+        .expect("hold on the compact footprint");
+    let state = &sim
+        .actors()
+        .iter()
+        .find(|actor| actor.note_index == 0)
+        .expect("switch actor")
+        .long;
+    assert_eq!(state.switch_off_frame, Some(sim.frame()));
+}
+
+#[test]
 fn switch_release_then_press_performs_both_points_and_ends_the_note() {
     // Chart fixture: note arrives at `arrival`, points 30/60 frames later. The head press is
     // transition 0, so point 0 is a release and point 1 a new press. Both performed on time are
