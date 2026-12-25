@@ -1164,14 +1164,7 @@ private fun ResultBoardModRow(
                 } else {
                     mod.code
                 }
-                val accent = when (mod.category) {
-                    ModCategory.DifficultyReduction -> GameTheme.TopEmeraldLight
-                    ModCategory.DifficultyIncrease -> GameTheme.LocalPinkLight
-                    ModCategory.Automation -> GameTheme.SapphireLight
-                    ModCategory.Conversion -> GameTheme.DoujiGoldLight
-                    ModCategory.Fun -> GameTheme.AmethystLight
-                }
-                BoardPill(text = label, accent = accent, font = font, unit = unit)
+                BoardPill(text = label, accent = mod.category.accentColor(), font = font, unit = unit)
             }
             if (overflow > 0) {
                 BoardPill(text = "+$overflow", accent = GameTheme.Gold, font = font, unit = unit)
@@ -1242,14 +1235,7 @@ private fun ResultAnalysisModStrip(report: RunReport) {
                     } else {
                         mod.code
                     }
-                    val accent = when (mod.category) {
-                        ModCategory.DifficultyReduction -> GameTheme.TopEmeraldLight
-                        ModCategory.DifficultyIncrease -> GameTheme.LocalPinkLight
-                        ModCategory.Automation -> GameTheme.SapphireLight
-                        ModCategory.Conversion -> GameTheme.DoujiGoldLight
-                        ModCategory.Fun -> GameTheme.AmethystLight
-                    }
-                    GameValuePill(text = label, accent = accent)
+                    GameValuePill(text = label, accent = mod.category.accentColor())
                 }
             }
         }

@@ -7,18 +7,21 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -93,6 +96,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -985,6 +989,252 @@ fun GameSectionCard(
                 trailing?.invoke()
             }
             content()
+        }
+    }
+}
+
+/** Shared accent colour for each play-mod category across READY, HUD, Pause, and Result UI. */
+internal fun ModCategory.accentColor(): Color = when (this) {
+    ModCategory.DifficultyReduction -> GameTheme.TopEmeraldLight
+    ModCategory.DifficultyIncrease -> GameTheme.LocalPinkLight
+    ModCategory.Automation -> GameTheme.SapphireLight
+    ModCategory.Conversion -> GameTheme.DoujiGoldLight
+    ModCategory.Fun -> GameTheme.AmethystLight
+}
+
+/**
+ * Shared icon-badge setting row scaffold: Nocturne translucent card, 34dp gradient icon badge,
+ * title + optional hint column with uniform 9dp spacing, optional trailing control (switch /
+ * stepper / readout), and optional bottom content (e.g. segmented options or slider).
+ */
+@Composable
+fun GameSettingRow(
+    icon: ImageVector,
+    accent: Color,
+    title: String,
+    modifier: Modifier = Modifier,
+    hint: String? = null,
+    onClick: (() -> Unit)? = null,
+    clickRole: Role? = null,
+    trailing: (@Composable RowScope.() -> Unit)? = null,
+    bottomContent: (@Composable ColumnScope.() -> Unit)? = null,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    val containerModifier = modifier
+        .fillMaxWidth()
+        .clip(shape)
+        .background(Color(0x4413172A))
+        .let { base ->
+            if (onClick != null) base.clickable(role = clickRole, onClick = onClick) else base
+        }
+        .padding(horizontal = 9.dp, vertical = 7.dp)
+    Column(containerModifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.92f), accent.copy(alpha = 0.50f)))),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, contentDescription = null, tint = GameTheme.Gold98, modifier = Modifier.size(19.dp))
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontFamily = GameSerif,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = GameTheme.InkLight,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!hint.isNullOrBlank()) {
+                    Text(
+                        hint,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = GameSerif,
+                            lineHeight = 14.sp,
+                        ),
+                        color = GameTheme.InkMuted,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            trailing?.invoke(this)
+        }
+        bottomContent?.invoke(this)
+    }
+}
+
+/**
+ * Shared glass toggle tile scaffold for play-mod cards and stage/rival tweak cards.
+ * Keeps tile size, corner radius, elevation, active/inactive gradients and borders, dimmed state,
+ * icon centering, corner badges, and caption typography consistent from one base definition.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun GameToggleTile(
+    icon: ImageVector,
+    title: String,
+    active: Boolean,
+    accent: Color,
+    onToggle: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    dimmed: Boolean = false,
+    topStartBadge: (@Composable BoxScope.() -> Unit)? = null,
+    topEndBadge: (@Composable BoxScope.() -> Unit)? = null,
+    subLabel: String? = null,
+    footerBadge: String? = null,
+) {
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        modifier = modifier
+            .alpha(if (dimmed) 0.60f else 1f)
+            .clip(RoundedCornerShape(14.dp))
+            .combinedClickable(onClick = onToggle, onLongClick = onLongClick)
+            .padding(vertical = 4.dp, horizontal = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            Modifier
+                .size(68.dp)
+                .shadow(
+                    elevation = if (active) 8.dp else 2.dp,
+                    shape = shape,
+                    ambientColor = accent.copy(alpha = 0.45f),
+                    spotColor = GameTheme.AmethystCore,
+                )
+                .clip(shape)
+                .background(
+                    brush = if (active) {
+                        Brush.verticalGradient(
+                            listOf(
+                                accent.copy(alpha = 0.55f),
+                                accent.copy(alpha = 0.22f),
+                                GameTheme.NocturneLight.copy(alpha = 0.94f),
+                            ),
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            listOf(
+                                GameTheme.NocturneLight.copy(alpha = 0.94f),
+                                GameTheme.NocturneDark.copy(alpha = 0.96f),
+                            ),
+                        )
+                    },
+                    shape = shape,
+                )
+                .border(
+                    width = if (active) 1.4.dp else 0.75.dp,
+                    brush = if (active) {
+                        Brush.verticalGradient(
+                            listOf(
+                                GameTheme.GoldBright.copy(alpha = 0.95f),
+                                accent.copy(alpha = 0.75f),
+                            ),
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.22f),
+                                GameTheme.GoldDim.copy(alpha = 0.2f),
+                            ),
+                        )
+                    },
+                    shape = shape,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (topStartBadge != null) {
+                Box(Modifier.align(Alignment.TopStart).padding(4.dp), content = topStartBadge)
+            }
+            if (topEndBadge != null) {
+                Box(Modifier.align(Alignment.TopEnd).padding(4.dp), content = topEndBadge)
+            }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (active) GameTheme.Gold98 else GameTheme.InkMuted,
+                    modifier = Modifier.size(24.dp),
+                )
+                if (subLabel != null) {
+                    Text(
+                        subLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = GameSerif,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 8.sp,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = GameTheme.GoldBright,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
+        Text(
+            title,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = GameSerif,
+                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                lineHeight = 14.sp,
+            ),
+            color = if (active) GameTheme.GoldBright else GameTheme.InkMuted,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (footerBadge != null) {
+            Text(
+                footerBadge,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = GameSerif,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 9.sp,
+                ),
+                color = if (active) GameTheme.LocalPinkLight else GameTheme.InkMuted,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** Uniform N-column tile grid with equal-weight trailing spacers on partial last rows. */
+@Composable
+fun <T> GameTileGrid(
+    items: List<T>,
+    columns: Int = 3,
+    horizontalSpacing: Dp = 6.dp,
+    verticalSpacing: Dp = 6.dp,
+    itemContent: @Composable (item: T, modifier: Modifier) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(verticalSpacing)) {
+        items.chunked(columns).forEach { rowItems ->
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(horizontalSpacing),
+            ) {
+                rowItems.forEach { item ->
+                    itemContent(item, Modifier.weight(1f))
+                }
+                repeat(columns - rowItems.size) { Spacer(Modifier.weight(1f)) }
+            }
         }
     }
 }
