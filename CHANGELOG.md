@@ -5,6 +5,34 @@ the entry matching the pushed tag and publishes it as the GitHub release body.
 
 格式约定：每个版本一节 `## [vX.Y.Z] - YYYY-MM-DD`，方括号里写与 tag 同名的版本号，CI 按 tag 名精确匹配提取。
 
+## [v1.6.0] - 2026-12-25
+
+### 新增
+
+- 新增 17 个游玩 Mod，分五类：降低难度（Easy、Half Time）、增加难度（Double Time、Nightcore、Hard Rock、
+  Sudden Death、Perfect、Hidden、Invisible、Flashlight）、自动化（Autoplay、Relax）、变速转换（Custom Speed）、
+  趣味演出（Muted、Synesthesia、Wind Up、Wind Down）；互斥项自动关闭并提示，启用任一 Mod 的对局标记为
+  不计纪录（不写最佳成绩、技巧分、历史记录与 Just Collection）
+- 判定与模拟语义（`rbsim` / `rbviewer-core`）覆盖全部 Mod：Easy 放宽 JUST / GREAT 窗口并把提前按击算作可连击
+  的 GOOD，Hard Rock 收紧判定，Sudden Death 在任意 MISS 时立即失败、Perfect 在任意非最高判定时失败，Relax
+  在音符到达时按住判定区即判 JUST，Autoplay 由引擎代打；`nativeLoadSong` 扩展为 16 参数传入 `modsJson`
+  配置并在原生侧校验冲突，`nativeState` 暴露 `mods`、`mods_snapshot`、`unranked`、`rate` 与
+  `failure_reason`
+- 实时变速与音频：`rbtime` 新增 `TempoMap`，`rbaudio` 新增 WSOLA 保调 / 跟随变调时间伸缩、歌曲音乐轨静音
+  （打击音保持可听）与 Nightcore 跟随 BPM 的合成鼓点节奏轨；Half Time / Double Time / Nightcore /
+  Custom Speed 支持 0.50×–2.00× 自由调节，Wind Up / Wind Down 从初始速率平滑变化到最终速率
+- 玩法渲染新增 Mod 视觉表现（`rbrender` / `rbviewer-core`）：Hidden 在距判定线约 1/3 屏处渐隐（长条按住
+  期间缓慢隐去，Switch 仅隐藏靠近判定线部分）并隐藏轨道指引与判定框；Invisible 完全隐藏音符、长条与轨道
+  指引，仅保留 HUD 与判定文字；Flashlight 以全宽黑幕布遮挡上方视野，100/200 连击平滑下压至半屏并在
+  断连时恢复；Synesthesia 按 1/1–1/8 节拍细分为音符染色并调整 Switch OFF 段表现
+- Android READY 面板新增 Mod 设置页：五类分组 17 个双字代号瓷砖网格、启用摘要条与计数角标、互斥提示与
+  自动替换反馈、全宽速率滑块与 ±0.05× 步进、Wind Up / Wind Down 初始与最终速率双行、音高模式标识与
+  清除全部；设置行、开关瓷砖与分类强调色统一视觉规范；游玩顶栏、加载页、暂停菜单、结算板与 PNG 分享
+  报告卡展示生效 Mod、实时速率徽章与 Sudden Death / Perfect 失败标签
+- Web 预览器同步新增 17 Mod 设置面板与 HUD 徽章、实时说明栏、互斥替换提示、速率滑块与步进、WSOLA 保调 /
+  跟随变调音频、Nightcore 鼓点与曲目静音；URL 参数支持 `mods` 与 `modrate`
+- 原有「自动游玩」设置自动迁移为 Autoplay Mod 配置
+
 ## [v1.5.2] - 2026-12-22
 
 ### 修复
