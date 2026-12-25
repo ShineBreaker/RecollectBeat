@@ -3027,50 +3027,55 @@ private fun ReadyOpponentLevelRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(Color(0x4413172A))
-            .padding(horizontal = 9.dp, vertical = 6.dp),
+            .padding(horizontal = 9.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
         Box(
             Modifier
-                .size(32.dp)
+                .size(34.dp)
                 .clip(RoundedCornerShape(9.dp))
                 .background(Brush.linearGradient(listOf(Color(0xFF8E7BE8), Color(0xFF5D4CAC)))),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Rounded.Person, contentDescription = null, tint = GameTheme.Gold98, modifier = Modifier.size(18.dp))
+            Icon(Icons.Rounded.Person, contentDescription = null, tint = GameTheme.Gold98, modifier = Modifier.size(19.dp))
         }
         Text(
             stringResource(R.string.play_ready_opponent_level),
             style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif, fontWeight = FontWeight.SemiBold),
             color = GameTheme.InkLight,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        GameGlassButton(
-            label = "−",
-            tone = GlassTone.GoldOutline,
-            enabled = settings.opponentLevel > 1,
-            height = 34.dp,
-            onClick = { onSettings(settings.copy(opponentLevel = settings.opponentLevel - 1)); onReload(); sfx?.play("cycle") },
-            modifier = Modifier.width(38.dp),
-        )
-        Text(
-            "LV ${settings.opponentLevel}",
-            modifier = Modifier.width(60.dp),
-            color = GameTheme.Gold98,
-            textAlign = TextAlign.Center,
-            fontFamily = GameSerif,
-            fontWeight = FontWeight.Bold,
-        )
-        GameGlassButton(
-            label = "+",
-            tone = GlassTone.GoldOutline,
-            enabled = settings.opponentLevel < 10,
-            height = 34.dp,
-            onClick = { onSettings(settings.copy(opponentLevel = settings.opponentLevel + 1)); onReload(); sfx?.play("cycle") },
-            modifier = Modifier.width(38.dp),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            GameGlassButton(
+                label = "−",
+                tone = GlassTone.GoldOutline,
+                enabled = settings.opponentLevel > 1,
+                height = 34.dp,
+                onClick = { onSettings(settings.copy(opponentLevel = settings.opponentLevel - 1)); onReload(); sfx?.play("cycle") },
+                modifier = Modifier.width(38.dp),
+            )
+            Text(
+                "LV ${settings.opponentLevel}",
+                modifier = Modifier.width(56.dp),
+                color = GameTheme.Gold98,
+                textAlign = TextAlign.Center,
+                fontFamily = GameSerif,
+                fontWeight = FontWeight.Bold,
+            )
+            GameGlassButton(
+                label = "+",
+                tone = GlassTone.GoldOutline,
+                enabled = settings.opponentLevel < 10,
+                height = 34.dp,
+                onClick = { onSettings(settings.copy(opponentLevel = settings.opponentLevel + 1)); onReload(); sfx?.play("cycle") },
+                modifier = Modifier.width(38.dp),
+            )
+        }
     }
 }
 
