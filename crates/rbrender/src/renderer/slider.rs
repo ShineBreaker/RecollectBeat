@@ -18,6 +18,9 @@ const NODE_SIZE_PX: f32 = 72.0;
 const HIDDEN_SLICE_PX: f32 = 16.0;
 const HIDDEN_MIN_SLICES: usize = 2;
 const HIDDEN_MAX_SLICES: usize = 32;
+/// Finer slicing density inside the entry fade band so its alpha ramp stays smooth.
+const ENTRY_SLICE_PX: f32 = 8.0;
+const ENTRY_MAX_SLICES: usize = 128;
 
 pub(super) fn draw(
     out: &mut Vec<Instance>,
@@ -35,6 +38,9 @@ pub(super) fn draw(
         .tint
         .map_or([1.0, 1.0, 1.0, opacity], |t| [t[0], t[1], t[2], opacity]);
     let fallback_gold = note.tint.map_or([1.0, 0.8, 0.28], |t| [t[0], t[1], t[2]]);
+    // Waiting heads already fade over the entry beat via `opacity`; trailing track slices,
+    // arrows and caps use the spatial entry fade only once the slider starts flying.
+    let entry_fade = note.slider_entry_y.is_some() && !note.waiting;
 
     // 1. Bottom layer: gold track segments between consecutive polyline points, ending at the
     // invisible entry-line clip point when one is present.
@@ -49,15 +55,42 @@ pub(super) fn draw(
         let angle = ax.atan2(ay);
         let (sin, cos) = rotation_sin_cos(angle);
         let mid = (0.5 * (a.x + b.x), 0.5 * (a.y + b.y));
-        if note.hidden_target_y.is_some() {
-            let slices = ((length / HIDDEN_SLICE_PX).ceil() as usize)
-                .clamp(HIDDEN_MIN_SLICES, HIDDEN_MAX_SLICES);
+        let entry_a = if entry_fade {
+            note.slider_entry_alpha(a.y)
+        } else {
+            1.0
+        };
+        let entry_b = if entry_fade {
+            note.slider_entry_alpha(b.y)
+        } else {
+            1.0
+        };
+        let hidden = note.hidden_target_y.is_some();
+        let entry_gradient = entry_fade && (entry_a - entry_b).abs() > 1e-4;
+        let within_entry_band = entry_fade && (entry_a < 1.0 || entry_b < 1.0);
+        if hidden || entry_gradient {
+            let slice_px = if within_entry_band {
+                ENTRY_SLICE_PX
+            } else {
+                HIDDEN_SLICE_PX
+            };
+            let max_slices = if within_entry_band {
+                ENTRY_MAX_SLICES
+            } else {
+                HIDDEN_MAX_SLICES
+            };
+            let slices = ((length / slice_px).ceil() as usize).clamp(HIDDEN_MIN_SLICES, max_slices);
             for slice in 0..slices {
                 let t0 = slice as f32 / slices as f32;
                 let t1 = (slice + 1) as f32 / slices as f32;
                 let t_mid = 0.5 * (t0 + t1);
                 let pos = (a.x + ax * t_mid, a.y + ay * t_mid);
-                let vis = note.spatial_visibility_at(pos.1);
+                let entry_vis = if entry_fade {
+                    note.slider_entry_alpha(pos.1)
+                } else {
+                    1.0
+                };
+                let vis = note.spatial_visibility_at(pos.1) * entry_vis;
                 if vis <= 0.0 {
                     continue;
                 }
@@ -73,6 +106,15 @@ pub(super) fn draw(
                 );
             }
         } else {
+            let entry_vis = if entry_fade {
+                note.slider_entry_alpha(mid.1)
+            } else {
+                1.0
+            };
+            let vis = note.spatial_visibility_at(mid.1) * entry_vis;
+            if vis <= 0.0 {
+                continue;
+            }
             push_body_piece(
                 out,
                 skin,
@@ -80,7 +122,7 @@ pub(super) fn draw(
                 length,
                 (0.0, 1.0),
                 (sin, cos),
-                (body_tint, fallback_gold, 1.0, scale, note.tint.is_some()),
+                (body_tint, fallback_gold, vis, scale, note.tint.is_some()),
                 srgb,
             );
         }
@@ -91,7 +133,12 @@ pub(super) fn draw(
         if !v.visible || v.dir.is_some() {
             continue;
         }
-        let cap_alpha = opacity * note.spatial_visibility_at(v.y);
+        let entry_alpha = if index == 0 {
+            1.0
+        } else {
+            note.slider_entry_alpha(v.y)
+        };
+        let cap_alpha = opacity * note.spatial_visibility_at(v.y) * entry_alpha;
         if cap_alpha <= 0.0 {
             continue;
         }
@@ -195,14 +242,19 @@ pub(super) fn draw(
     }
 
     // 4. Direction arrows from tail to head so head-side arrows sit on top.
-    for v in note.slider_chain.iter().rev() {
+    for (index, v) in note.slider_chain.iter().enumerate().rev() {
         if !v.visible {
             continue;
         }
         let Some(dir) = v.dir else {
             continue;
         };
-        let alpha = opacity * note.spatial_visibility_at(v.y);
+        let entry_alpha = if index == 0 {
+            1.0
+        } else {
+            note.slider_entry_alpha(v.y)
+        };
+        let alpha = opacity * note.spatial_visibility_at(v.y) * entry_alpha;
         if alpha <= 0.0 {
             continue;
         }
@@ -358,6 +410,7 @@ mod tests {
         note.light_age = None;
         note.hidden_target_y = None;
         note.tint = None;
+        note.slider_entry_y = None;
         note.slider_chain = chain;
         note
     }
@@ -669,5 +722,227 @@ mod tests {
             .expect("upper cap instance");
         assert!(upper_cap.rotation_sin.abs() < 1e-5);
         assert!((upper_cap.rotation_cos + 1.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn entry_fade_slices_body_and_arrows_without_fading_head() {
+        let skin = Skin::builtin();
+        let chain = vec![
+            SliderVertex {
+                x: 300.0,
+                y: 900.0,
+                dir: Some(SliderDir::Up),
+                visible: true,
+            },
+            SliderVertex {
+                x: 400.0,
+                y: 960.0,
+                dir: Some(SliderDir::Left),
+                visible: true,
+            },
+            SliderVertex {
+                x: 500.0,
+                y: 980.0,
+                dir: None,
+                visible: true,
+            },
+        ];
+        let mut note = base_note(chain);
+        note.route_side = 0;
+        note.red = false;
+        note.slider_entry_y = Some(1026.0);
+        let head_entry = note.slider_entry_alpha(900.0);
+        let mid_entry = note.slider_entry_alpha(960.0);
+        let tail_entry = note.slider_entry_alpha(980.0);
+        assert!(tail_entry < mid_entry && mid_entry < head_entry);
+        assert!(head_entry < 0.95);
+        assert!(tail_entry > 0.0);
+
+        let mut out = Vec::new();
+        draw(
+            &mut out,
+            &note,
+            Some(&skin),
+            NoteClips(None),
+            1.0,
+            ColorSpace::Linear,
+        );
+
+        let body_uv = skin.hot_uv(HotRole::SliderBody).unwrap().1;
+        let body: Vec<_> = out
+            .iter()
+            .filter(|i| {
+                i.flags & 1 != 0
+                    && (i.uv_min[0] - body_uv[0]).abs() < 1e-5
+                    && (i.uv_max[0] - body_uv[2]).abs() < 1e-5
+            })
+            .collect();
+        assert!(
+            body.len() >= 10,
+            "entry-faded body segments split into fine slices, got {}",
+            body.len()
+        );
+        assert!(body.iter().all(|i| i.color[3] <= head_entry + 1e-4));
+        let max_alpha = body.iter().map(|i| i.color[3]).fold(0.0f32, f32::max);
+        let min_alpha = body.iter().map(|i| i.color[3]).fold(1.0f32, f32::min);
+        assert!(
+            max_alpha > 0.5 && min_alpha < 0.2,
+            "body slice alpha range {min_alpha}..{max_alpha}"
+        );
+
+        let cap_uv = skin.hot_uv(HotRole::SliderEndOpponent).unwrap().1;
+        let cap_mid_v = 0.5 * (cap_uv[1] + cap_uv[3]);
+        let cap = out
+            .iter()
+            .find(|i| {
+                i.flags & 1 != 0
+                    && (i.uv_min[0] - cap_uv[0]).abs() < 1e-5
+                    && (i.uv_max[0] - cap_uv[2]).abs() < 1e-5
+                    && (i.uv_max[1] - cap_mid_v).abs() < 1e-5
+            })
+            .expect("terminal cap instance");
+        assert!((cap.color[3] - tail_entry).abs() < 1e-4);
+
+        let left_uv = skin.hot_uv(HotRole::SliderLeftOpponent).unwrap().1;
+        let mid_arrow = out
+            .iter()
+            .find(|i| {
+                i.flags & 1 != 0
+                    && i.center == [400.0, 960.0]
+                    && (i.uv_min[0] - left_uv[0]).abs() < 1e-5
+            })
+            .expect("inflection arrow instance");
+        assert!((mid_arrow.color[3] - mid_entry).abs() < 1e-4);
+
+        let head_arrow = out.last().expect("head arrow instance");
+        let up_uv = skin.hot_uv(HotRole::SliderUpOpponent).unwrap().1;
+        assert!(uv_close(
+            [
+                head_arrow.uv_min[0],
+                head_arrow.uv_min[1],
+                head_arrow.uv_max[0],
+                head_arrow.uv_max[1]
+            ],
+            up_uv
+        ));
+        assert_eq!(
+            head_arrow.color[3], 1.0,
+            "head arrow stays opaque even inside the entry fade band"
+        );
+    }
+
+    #[test]
+    fn entry_fade_keeps_uniform_segments_unsliced_once_inside() {
+        let skin = Skin::builtin();
+        let mut note = base_note(sample_chain());
+        note.route_side = 1;
+        note.slider_entry_y = Some(276.0);
+        assert_eq!(note.slider_entry_alpha(900.0), 1.0);
+        assert_eq!(note.slider_entry_alpha(500.0), 1.0);
+
+        let mut out = Vec::new();
+        draw(
+            &mut out,
+            &note,
+            Some(&skin),
+            NoteClips(None),
+            1.0,
+            ColorSpace::Linear,
+        );
+        let body_uv = skin.hot_uv(HotRole::SliderBody).unwrap().1;
+        let body: Vec<_> = out
+            .iter()
+            .filter(|i| {
+                i.flags & 1 != 0
+                    && (i.uv_min[0] - body_uv[0]).abs() < 1e-5
+                    && (i.uv_max[0] - body_uv[2]).abs() < 1e-5
+            })
+            .collect();
+        assert_eq!(
+            body.len(),
+            2,
+            "fully-entered track keeps single-piece bodies"
+        );
+        assert!(body.iter().all(|i| (i.color[3] - 1.0).abs() < 1e-5));
+    }
+
+    #[test]
+    fn entry_fade_combines_with_spatial_hidden_through_the_middle() {
+        let skin = Skin::builtin();
+        let chain = vec![
+            SliderVertex {
+                x: 300.0,
+                y: 276.0,
+                dir: Some(SliderDir::Up),
+                visible: true,
+            },
+            SliderVertex {
+                x: 300.0,
+                y: 1098.0,
+                dir: None,
+                visible: true,
+            },
+        ];
+        let mut note = base_note(chain);
+        note.route_side = 1;
+        note.slider_entry_y = Some(276.0);
+        note.hidden_target_y = Some(1098.0);
+
+        let mut out = Vec::new();
+        draw(
+            &mut out,
+            &note,
+            Some(&skin),
+            NoteClips(None),
+            1.0,
+            ColorSpace::Linear,
+        );
+        let body_uv = skin.hot_uv(HotRole::SliderBody).unwrap().1;
+        let body: Vec<_> = out
+            .iter()
+            .filter(|i| {
+                i.flags & 1 != 0
+                    && (i.uv_min[0] - body_uv[0]).abs() < 1e-5
+                    && (i.uv_max[0] - body_uv[2]).abs() < 1e-5
+            })
+            .collect();
+        assert!(body.len() > 10);
+        assert!(
+            body.iter().any(|i| i.color[3] > 0.05 && i.color[3] < 0.9),
+            "middle of the entry-to-line span stays partially visible"
+        );
+    }
+
+    #[test]
+    fn waiting_slider_keeps_spatial_entry_fade_inactive() {
+        let skin = Skin::builtin();
+        let chain = vec![SliderVertex {
+            x: 300.0,
+            y: 1026.0,
+            dir: Some(SliderDir::Up),
+            visible: true,
+        }];
+        let mut note = base_note(chain);
+        note.route_side = 0;
+        note.red = false;
+        note.waiting = true;
+        note.age = 10;
+        note.hold_beat_steps = 20.0;
+        note.slider_entry_y = Some(1026.0);
+
+        let mut out = Vec::new();
+        draw(
+            &mut out,
+            &note,
+            Some(&skin),
+            NoteClips(None),
+            1.0,
+            ColorSpace::Linear,
+        );
+        let arrow = out.last().expect("waiting head arrow");
+        assert!(
+            (arrow.color[3] - 0.5).abs() < 1e-5,
+            "waiting head fades via entry_alpha instead of zero spatial fade"
+        );
     }
 }

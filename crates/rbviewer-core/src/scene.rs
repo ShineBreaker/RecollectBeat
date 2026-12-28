@@ -49,6 +49,10 @@ pub const HIDDEN_FADE_END_PX: f32 = crate::layout::PLAY_H * 0.08;
 pub const HIDDEN_LONG_APPROACH_FLOOR: f32 = 0.72;
 /// Fraction of an ordinary hold's `body_steps` over which Hidden fades the held body to zero.
 pub const HIDDEN_LONG_HOLD_FADE_END: f32 = 0.85;
+/// Length of the spatial entry fade-in band (logical pixels) measured inward from a type-2
+/// slider's entry line. Trailing body slices, inflection arrows and the terminal cap ramp
+/// smoothly from zero at the entry line to full opacity over this distance.
+pub const SLIDER_ENTRY_FADE_PX: f32 = 220.0;
 
 /// Spatial Hidden visibility alpha at logical height `y` approaching `target_y` on `route_side`.
 pub fn hidden_alpha(y: f32, target_y: f32, route_side: u8, waiting: bool) -> f32 {
@@ -137,6 +141,12 @@ pub struct SceneNote {
     /// Projected type-2 slider polyline from head to tail; empty for non-sliders.
     #[serde(skip_serializing)]
     pub slider_chain: Vec<SliderVertex>,
+    /// Entry-line y of a type-2 slider track. The renderer fades trailing body slices,
+    /// inflection arrows and the terminal cap inward from this line with
+    /// [`SceneNote::slider_entry_alpha`] so the clipped track emerges smoothly instead of
+    /// popping in at the playfield boundary.
+    #[serde(skip)]
+    pub slider_entry_y: Option<f32>,
     /// Elapsed steps on the current switch light or held-contact timeline.
     #[serde(skip_serializing)]
     pub light_age: Option<i32>,
@@ -298,6 +308,25 @@ impl SceneNote {
             Some(target_y) => hidden_alpha(y, target_y, self.route_side, self.waiting),
             None => 1.0,
         }
+    }
+
+    /// Smoothstep fade-in for a type-2 slider's trailing artwork measured inward from its
+    /// entry line. Returns `1.0` while waiting (the head fades in over the entry beat via
+    /// [`SceneNote::entry_alpha`]), for non-sliders, and beyond the fade band.
+    pub fn slider_entry_alpha(&self, y: f32) -> f32 {
+        if self.waiting {
+            return 1.0;
+        }
+        let Some(entry_y) = self.slider_entry_y else {
+            return 1.0;
+        };
+        let depth = if self.route_side == 1 {
+            y - entry_y
+        } else {
+            entry_y - y
+        };
+        let t = (depth / SLIDER_ENTRY_FADE_PX).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
     }
 
     /// The validated note kind used by core consumers. The serialized `kind` field stays a raw
@@ -670,7 +699,7 @@ pub struct Scene {
 
 #[cfg(test)]
 mod tests {
-    use super::{SceneCaption, SceneGeo, SceneNote, TERMINAL_HOLD_ALPHA};
+    use super::{SceneCaption, SceneGeo, SceneNote, SLIDER_ENTRY_FADE_PX, TERMINAL_HOLD_ALPHA};
     use rbchart::Kind;
     use rbsim::Grade;
 
@@ -687,6 +716,7 @@ mod tests {
             diagonal_ring: false,
             switch_rings: Vec::new(),
             slider_chain: Vec::new(),
+            slider_entry_y: None,
             light_age: None,
             switch_on_age: None,
             switch_off_age: 0,
@@ -726,6 +756,33 @@ mod tests {
             hidden_target_y: None,
             tint: None,
         }
+    }
+
+    #[test]
+    fn slider_entry_alpha_ramps_from_the_entry_line_into_each_half() {
+        let mut upper = note(Kind::Slider.code());
+        upper.route_side = 0;
+        upper.slider_entry_y = Some(1026.0);
+        assert_eq!(upper.slider_entry_alpha(1026.0), 0.0);
+        assert_eq!(upper.slider_entry_alpha(1100.0), 0.0);
+        assert!((upper.slider_entry_alpha(1026.0 - SLIDER_ENTRY_FADE_PX) - 1.0).abs() < 1e-6);
+        assert_eq!(upper.slider_entry_alpha(204.0), 1.0);
+        assert!((upper.slider_entry_alpha(1026.0 - 0.5 * SLIDER_ENTRY_FADE_PX) - 0.5).abs() < 1e-5);
+        // The entry beat fades the waiting head via `entry_alpha`, not the spatial band.
+        upper.waiting = true;
+        assert_eq!(upper.slider_entry_alpha(1026.0), 1.0);
+
+        let mut lower = note(Kind::Slider.code());
+        lower.route_side = 1;
+        lower.slider_entry_y = Some(276.0);
+        assert_eq!(lower.slider_entry_alpha(276.0), 0.0);
+        assert_eq!(lower.slider_entry_alpha(100.0), 0.0);
+        assert!((lower.slider_entry_alpha(276.0 + SLIDER_ENTRY_FADE_PX) - 1.0).abs() < 1e-6);
+        assert_eq!(lower.slider_entry_alpha(1098.0), 1.0);
+
+        // Non-sliders (no entry line) stay fully opaque.
+        let tap = note(Kind::Tap.code());
+        assert_eq!(tap.slider_entry_alpha(1026.0), 1.0);
     }
 
     #[test]

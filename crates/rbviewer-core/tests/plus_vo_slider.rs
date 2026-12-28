@@ -184,6 +184,20 @@ fn flight_scene_emits_pink_and_blue_vo_and_all_slider_directions() {
     assert!(blue_slider.is_slider() && !blue_slider.local && !blue_slider.red);
     assert_eq!(blue_slider.route_side, 0);
     assert_eq!(dirs_of(blue_slider).first(), Some(&Some(SliderDir::Left)));
+    // The opponent track emerges through the entry-line fade band instead of popping in.
+    let opponent_entry_y = playback.runtime().note(7).entry.1 as f32;
+    assert_eq!(blue_slider.slider_entry_y, Some(opponent_entry_y));
+    assert_eq!(blue_slider.slider_entry_alpha(opponent_entry_y), 0.0);
+    assert!(blue_slider.slider_chain.iter().any(|v| {
+        let alpha = blue_slider.slider_entry_alpha(v.y);
+        alpha > 0.0 && alpha < 1.0
+    }));
+    assert_eq!(
+        blue_slider.slider_entry_alpha(
+            SceneGeo::from(playback.runtime().notes()[0].geo).line_opponent as f32
+        ),
+        1.0
+    );
 
     // Segment interpolation on both judge lines, sampled mid-segment from runtime offsets.
     let geo = SceneGeo::from(playback.runtime().notes()[0].geo);

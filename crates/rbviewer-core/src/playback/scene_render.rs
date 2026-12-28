@@ -504,6 +504,7 @@ fn empty_scene_note() -> SceneNote {
         diagonal_ring: false,
         switch_rings: Vec::new(),
         slider_chain: Vec::new(),
+        slider_entry_y: None,
         light_age: None,
         switch_on_age: None,
         switch_off_age: 0,
@@ -577,6 +578,7 @@ pub(super) fn scene_note_into(target: &mut SceneNote, input: SceneNoteInput<'_>)
     } = input;
     target.collection_points.clear();
     target.slider_chain.clear();
+    target.slider_entry_y = None;
     target.display_alpha = if visual.local { 1.0 } else { opponent_alpha };
     target.switch_chain.clear();
     target.switch_marks.clear();
@@ -654,6 +656,7 @@ pub(super) fn scene_note_into(target: &mut SceneNote, input: SceneNoteInput<'_>)
         hx = projected.0;
         hy = projected.1;
         slider_chain = projected.2;
+        target.slider_entry_y = Some(note.entry.1 as f32);
     }
     let (visibility_alpha, hidden_target_y) = if mods.invisible {
         (0.0, None)
@@ -1396,6 +1399,7 @@ mod tests {
         assert!(waiting.is_slider());
         assert_eq!(waiting.head_kind, Kind::Slider);
         assert!(waiting.waiting);
+        assert_eq!(waiting.slider_entry_y, Some(entry_y));
         assert_eq!(waiting.slider_chain.len(), 1);
         assert!(waiting.slider_chain[0].visible);
         assert_eq!(waiting.slider_chain[0].dir, Some(dir_for_dx(xs[1] - xs[0])));
@@ -1416,6 +1420,10 @@ mod tests {
                 assert!(chain[..chain.len() - 1]
                     .iter()
                     .all(|v| v.visible && v.dir.is_some()));
+                // The clipped tail point sits on the entry line and fades to zero, while the
+                // same track reaches full opacity before its judgement line.
+                assert_eq!(n.slider_entry_alpha(entry_y), 0.0);
+                assert_eq!(n.slider_entry_alpha(line_y), 1.0);
             }
             assert!(chain.iter().all(|v| v.y >= entry_y - 0.5));
         }
@@ -1483,6 +1491,9 @@ mod tests {
         let mut found_upper_clip = false;
         for f in 152..178 {
             let (_, sampled) = sample_slider(Mode::Preview, 1, 0, rbsim::Mods::default(), f, 0.0);
+            assert_eq!(sampled.slider_entry_y, Some(entry_y));
+            assert_eq!(sampled.slider_entry_alpha(entry_y), 0.0);
+            assert_eq!(sampled.slider_entry_alpha(line_y), 1.0);
             assert!(sampled.slider_chain.iter().all(|v| {
                 if line_y >= entry_y {
                     v.y >= entry_y - 0.5
