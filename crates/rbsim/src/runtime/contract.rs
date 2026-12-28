@@ -15,6 +15,25 @@ pub struct SwitchMarker {
     pub flags: u16,
 }
 
+/// One inflection point of a type-2 slider body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SliderPoint {
+    /// Point identifier (`sopoints[].id`).
+    pub id: u16,
+    /// Raw bottom lane (`0..=6`).
+    pub lane: u8,
+    /// Normalized bottom lane plus 9 (`9..=15`).
+    pub slot: i32,
+    /// Appearance step (`starttime`), clamped to -150.
+    pub start_frames: i32,
+    /// Flight steps (`flytime`).
+    pub fly_frames: i32,
+    /// Arrival step (`frames_from_millis(starttime + flytime)`).
+    pub arrival_frames: i32,
+    /// Arrival step offset relative to the head's arrival.
+    pub offset: i32,
+}
+
 /// One note as the game stores it after chart load (`CNoteData`, 0x194 bytes in the game).
 ///
 /// Field names in the comments are the game's offsets; the values are what the simulation
@@ -34,6 +53,8 @@ pub struct RuntimeNote {
     pub side: u8,
     pub kind: Kind,
     pub top: bool,
+    /// Format-13/14 Tap/Long note at a fixed bottom position without the vertical flag bit.
+    pub is_vertical: bool,
     pub lolength_ms: u16,
     /// Raw chart position (`+0x126`); -1 means "pick a lane at load".
     pub position: i16,
@@ -81,6 +102,8 @@ pub struct RuntimeNote {
     pub switch_points: Vec<i32>,
     /// Display positions and artwork for the first 16 points, in point ID order.
     pub switch_markers: Vec<SwitchMarker>,
+    /// Type-2 slider inflection points, ordered by point ID.
+    pub slider_points: Vec<SliderPoint>,
 }
 
 impl RuntimeNote {
@@ -135,6 +158,16 @@ impl RuntimeNote {
         self.kind.is_long()
     }
 
+    /// Whether this object is a type-2 slider.
+    pub fn is_slider(&self) -> bool {
+        self.kind.is_slider()
+    }
+
+    /// Whether this object keeps a sustained body after the head is judged.
+    pub fn has_sustained_body(&self) -> bool {
+        self.kind.is_long() || self.kind.is_slider()
+    }
+
     /// Whether this object uses the alternating switch-long body rules.
     pub fn is_switch_long(&self) -> bool {
         self.kind.is_switch_long()
@@ -167,13 +200,14 @@ impl RuntimeNote {
 
     /// Length of the playable body in logic steps, excluding the head.
     ///
-    /// Ordinary long notes use their loaded hold length. Switch-long notes use the final
-    /// switch-point offset because their point schedule defines the body end. Other note kinds
+    /// Ordinary long notes use their loaded hold length. Switch-long and slider notes use the final
+    /// point offset because their point schedule defines the body end. Other note kinds
     /// have no body.
     pub fn body_frames(&self) -> i32 {
         match self.kind {
             Kind::Long => self.lol_frames,
             Kind::SwitchLong => self.switch_points.last().copied().unwrap_or(0).max(0),
+            Kind::Slider => self.slider_points.last().map_or(0, |p| p.offset.max(0)),
             _ => 0,
         }
     }
@@ -191,6 +225,37 @@ impl RuntimeNote {
             == 0
     }
 
+    /// Screen x of a slider inflection lane on the judgement line.
+    pub fn slider_point_x(&self, slot: i32) -> Result<i32, String> {
+        self.geo
+            .slot_point(slot, self.route_side, -1)
+            .map(|point| point.0)
+            .ok_or_else(|| format!("note {} has invalid slider slot {slot}", self.id))
+    }
+
+    /// Piecewise-linear slider body x at `elapsed` steps after the head arrival.
+    pub fn slider_x_at(&self, elapsed: f32) -> Result<f32, String> {
+        let mut prev_x = self.target_point()?.0 as f32;
+        if elapsed <= 0.0 || self.slider_points.is_empty() {
+            return Ok(prev_x);
+        }
+        let mut prev_offset = 0.0f32;
+        for point in &self.slider_points {
+            let end = point.offset.max(0) as f32;
+            let x = self.slider_point_x(point.slot)? as f32;
+            if elapsed <= end {
+                if end <= prev_offset {
+                    return Ok(x);
+                }
+                let t = (elapsed - prev_offset) / (end - prev_offset);
+                return Ok(prev_x + (x - prev_x) * t);
+            }
+            prev_offset = end;
+            prev_x = x;
+        }
+        Ok(prev_x)
+    }
+
     /// Chart units at /. Each switch point bounds a fresh tick sequence.
     pub fn judgement_units(&self) -> i32 {
         match self.kind {
@@ -199,6 +264,16 @@ impl RuntimeNote {
                 let mut start = 0;
                 let mut units = 1;
                 for &end in &self.switch_points {
+                    units += 1 + hold_tick_count(end - start);
+                    start = end;
+                }
+                units
+            }
+            Kind::Slider => {
+                let mut start = 0;
+                let mut units = 1;
+                for point in &self.slider_points {
+                    let end = point.offset.max(start);
                     units += 1 + hold_tick_count(end - start);
                     start = end;
                 }

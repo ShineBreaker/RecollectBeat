@@ -123,7 +123,7 @@ impl Sim {
             units[note.chart_side_index()] += count;
             // counts each head and SO point at weight six. A hold
             // tail and all periodic ticks count at weight one.
-            let full_weight = 1 + note.switch_points.len() as u32;
+            let full_weight = 1 + note.switch_points.len() as u32 + note.slider_points.len() as u32;
             players[note.player_index()].max_weight += count + 5 * full_weight;
         }
         let tiers = [
@@ -319,7 +319,7 @@ impl Sim {
 
         // Long-note bodies. In AutoPlay every body of both halves is kept; in normal play only
         // the opponent's bodies are driven here (the local body needs touch contact).
-        report.events += self.judge_automatic_bodies();
+        report.events += self.judge_automatic_bodies()?;
 
         // --- 2. advance -----------------------------------------------------------------
         for i in 0..count {
@@ -345,6 +345,7 @@ impl Sim {
                 0.0
             };
             actor.advance(frame, wait_bpm)?;
+            actor.sync_slider_head(note)?;
         }
 
         // --- 3. spawn -------------------------------------------------------------------

@@ -145,6 +145,7 @@ impl Sim {
         let note = self.runtime.note(note_index);
         let is_local = note.is_local();
         let is_long = note.is_long();
+        let is_slider = note.is_slider();
         let line_y = note.geo.judge_line(note.route_side);
         let area = self.judge_area;
         let relax = self.mods.relax;
@@ -156,7 +157,7 @@ impl Sim {
             if self.actors[actor_index].head_done || self.actors[actor_index].waiting {
                 return Ok(events);
             }
-            if is_long {
+            if is_long || is_slider {
                 let c0 = self.actors[actor_index].c0;
                 if c0 <= LONG_HEAD_MISS_C0 {
                     events += self.record(
@@ -170,6 +171,9 @@ impl Sim {
                     actor.head_done = true;
                     actor.long.head_missed = true;
                     actor.long.switch_off_frame = Some(frame);
+                    if is_slider {
+                        actor.long.seg_start_frame = self.runtime.note(note_index).arrival();
+                    }
                     self.schedule.cancel_note(note_index);
                     self.spawn_reflections(note_index, frame, None)?;
                 }
@@ -198,6 +202,82 @@ impl Sim {
                 self.spawn_reflections(note_index, frame, None)?;
             }
             return Ok(events);
+        }
+        if is_slider {
+            let arrival = note.arrival();
+            if !self.actors[actor_index].head_done {
+                let c0 = self.actors[actor_index].c0;
+                if c0 <= LONG_HEAD_MISS_C0 {
+                    events += self.record(
+                        note_index,
+                        Some(actor_index),
+                        EventKind::HeadMiss,
+                        Grade::Miss,
+                        c0,
+                    );
+                    let actor = &mut self.actors[actor_index];
+                    actor.head_done = true;
+                    actor.long.head_missed = true;
+                    actor.long.switch_off_frame = Some(frame);
+                    actor.long.seg_start_frame = arrival;
+                    self.schedule.cancel_note(note_index);
+                    self.spawn_reflections(note_index, frame, None)?;
+                } else if relax {
+                    if c0 == 1 {
+                        if let Some(touch_index) = first_relax_contact(note, touches, used, area) {
+                            used[touch_index] = true;
+                            events += self.record(
+                                note_index,
+                                Some(actor_index),
+                                EventKind::Hit,
+                                Grade::Just,
+                                c0,
+                            );
+                            let actor = &mut self.actors[actor_index];
+                            actor.head_done = true;
+                            actor.long.head = Some(Grade::Just.index() as u8);
+                            actor.long.switch_light_frame = Some(frame);
+                            actor.long.contact_frame = Some(frame);
+                            actor.long.seg_start_frame = arrival;
+                            self.spawn_reflections(
+                                note_index,
+                                frame,
+                                just_contact(Grade::Just, &touches[touch_index]),
+                            )?;
+                        }
+                    }
+                } else if let Some(touch_index) =
+                    first_press(&self.actors[actor_index], note, touches, used, line_y, area)
+                {
+                    used[touch_index] = true;
+                    let grade = grade_for_hit(windows_a, self.actors[actor_index].c0);
+                    events += self.record(note_index, Some(actor_index), EventKind::Hit, grade, c0);
+                    let actor = &mut self.actors[actor_index];
+                    actor.head_done = true;
+                    actor.long.head = Some(grade.index() as u8);
+                    actor.long.switch_light_frame = Some(frame);
+                    actor.long.contact_frame = Some(frame);
+                    actor.long.seg_start_frame = arrival;
+                    self.spawn_reflections(
+                        note_index,
+                        frame,
+                        just_contact(grade, &touches[touch_index]),
+                    )?;
+                }
+            }
+            if !self.actors[actor_index].head_done {
+                return Ok(events);
+            }
+            return Ok(events
+                + self.judge_slider_body(
+                    actor_index,
+                    &mut BodyPolicy::Local {
+                        touches,
+                        line_y,
+                        used,
+                        relax,
+                    },
+                )?);
         }
 
         if !is_long {
@@ -343,6 +423,149 @@ impl Sim {
                     relax,
                 },
             ))
+    }
+
+    fn judge_slider_body(
+        &mut self,
+        actor_index: usize,
+        policy: &mut BodyPolicy<'_>,
+    ) -> Result<usize, String> {
+        let note_index = self.actors[actor_index].note_index;
+        let area = self.judge_area;
+        let frame = self.frame;
+        let is_local = matches!(policy, BodyPolicy::Local { .. });
+        let held = match policy {
+            BodyPolicy::Local {
+                touches, line_y, ..
+            } => {
+                let actor = &self.actors[actor_index];
+                let note = self.runtime.note(note_index);
+                touches.iter().any(|t| {
+                    point_in_rect_with_area(
+                        note.kind,
+                        note.object_position(),
+                        note.t190,
+                        note.isset,
+                        actor.x,
+                        actor.y,
+                        t.x,
+                        t.y,
+                        *line_y,
+                        area,
+                    )
+                })
+            }
+            _ => false,
+        };
+        if is_local {
+            let state = &mut self.actors[actor_index].long;
+            if held {
+                state.contact_gap = 0;
+                state.contact_frame.get_or_insert(frame);
+            } else if state.contact_frame.is_some() {
+                state.contact_gap = state.contact_gap.saturating_add(1);
+                if state.contact_gap >= 6 {
+                    state.contact_frame = None;
+                }
+            }
+        }
+
+        let mut events = 0;
+        let n_points = self.runtime.note(note_index).slider_points.len() as i32;
+        while self.actors[actor_index].long.body_ticks_done < n_points {
+            let index = self.actors[actor_index].long.body_ticks_done as usize;
+            let point = self.runtime.note(note_index).slider_points[index];
+            let due_frame = self.runtime.note(note_index).arrival() + point.offset;
+            let offset = frame - due_frame;
+            let (kind, grade, timing) = match policy {
+                BodyPolicy::Auto => {
+                    if frame < due_frame {
+                        break;
+                    }
+                    (EventKind::PointKeep, Grade::Just, 0)
+                }
+                BodyPolicy::Opponent { holds } => {
+                    if frame < due_frame {
+                        break;
+                    }
+                    if *holds {
+                        (EventKind::PointKeep, Grade::Just, 0)
+                    } else {
+                        (EventKind::PointMiss, Grade::Miss, 0)
+                    }
+                }
+                BodyPolicy::Local {
+                    touches, line_y, ..
+                } => {
+                    if offset > 9 {
+                        (EventKind::PointMiss, Grade::Miss, 9)
+                    } else if offset >= 0 {
+                        let note = self.runtime.note(note_index);
+                        let point_x = note.slider_point_x(point.slot)?;
+                        let touch_at_point = touches.iter().any(|t| {
+                            point_in_rect_with_area(
+                                note.kind,
+                                note.object_position(),
+                                note.t190,
+                                note.isset,
+                                point_x,
+                                *line_y,
+                                t.x,
+                                t.y,
+                                *line_y,
+                                area,
+                            )
+                        });
+                        if held || touch_at_point {
+                            (EventKind::PointKeep, Grade::Just, offset)
+                        } else {
+                            break;
+                        }
+                    } else {
+                        break;
+                    }
+                }
+            };
+            events += self.record(note_index, Some(actor_index), kind, grade, timing);
+            let state = &mut self.actors[actor_index].long;
+            state.body_ticks_done += 1;
+            state.seg_start_frame = due_frame;
+            state.ticks_done = 0;
+            state.last_body = Some(grade.index() as u8);
+            state.held = held;
+            state.body_missed |= kind == EventKind::PointMiss;
+        }
+
+        if self.actors[actor_index].long.body_ticks_done >= n_points {
+            self.actors[actor_index].long.ended = true;
+            self.actors[actor_index].alive = false;
+            return Ok(events);
+        }
+
+        let index = self.actors[actor_index].long.body_ticks_done as usize;
+        let note = self.runtime.note(note_index);
+        let seg_end = note.arrival() + note.slider_points[index].offset;
+        let state = &self.actors[actor_index].long;
+        let seg_elapsed = frame - state.seg_start_frame;
+        let tick_due = 15 + 10 * state.ticks_done;
+        if seg_elapsed == tick_due && seg_end - frame >= 15 {
+            let auto_or_opponent_held = match policy {
+                BodyPolicy::Auto => true,
+                BodyPolicy::Opponent { holds } => *holds,
+                BodyPolicy::Local { .. } => false,
+            };
+            let keep = auto_or_opponent_held || held || state.contact_frame.is_some();
+            let (kind, grade) = if keep {
+                (EventKind::TickKeep, Grade::Keep)
+            } else {
+                (EventKind::TickMiss, Grade::Miss)
+            };
+            events += self.record(note_index, Some(actor_index), kind, grade, 0);
+            let state = &mut self.actors[actor_index].long;
+            state.ticks_done += 1;
+            state.body_missed |= !keep;
+        }
+        Ok(events)
     }
 
     fn judge_long_body(&mut self, actor_index: usize, policy: &mut BodyPolicy<'_>) -> usize {
@@ -654,9 +877,12 @@ impl Sim {
         if let Some(i) = actor_index {
             let actor = &mut self.actors[i];
             actor.head_done = true;
-            if note.is_long() {
+            if note.is_long() || note.is_slider() {
                 actor.long.head = Some(grade.index() as u8);
                 actor.long.switch_light_frame = Some(self.frame);
+                if note.is_slider() {
+                    actor.long.seg_start_frame = note.arrival();
+                }
             } else {
                 actor.alive = false;
             }
@@ -667,7 +893,7 @@ impl Sim {
     }
 
     /// Drive both sides in AutoPlay, or only successful opponent holds in normal play.
-    pub(super) fn judge_automatic_bodies(&mut self) -> usize {
+    pub(super) fn judge_automatic_bodies(&mut self) -> Result<usize, String> {
         let mut events = 0;
         for i in 0..self.actors.len() {
             let actor = &self.actors[i];
@@ -675,9 +901,10 @@ impl Sim {
                 continue;
             }
             let note = self.runtime.note(actor.note_index);
+            let is_slider = note.is_slider();
             let hit_head = actor.long.head.is_some();
             let missed_opponent_head = !note.is_local() && actor.long.head_missed;
-            if !note.is_long()
+            if (!note.is_long() && !is_slider)
                 || (!hit_head && !missed_opponent_head)
                 || (!self.autoplay && note.is_local())
             {
@@ -690,9 +917,13 @@ impl Sim {
                     holds: hit_head && self.opponent.holds_long(),
                 }
             };
-            events += self.judge_long_body(i, &mut policy);
+            events += if is_slider {
+                self.judge_slider_body(i, &mut policy)?
+            } else {
+                self.judge_long_body(i, &mut policy)
+            };
         }
-        events
+        Ok(events)
     }
 }
 

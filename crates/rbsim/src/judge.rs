@@ -121,7 +121,7 @@ pub fn half_width(kind: Kind, t190: i32) -> i32 {
         0 => 180,
         1 => 120,
         _ => {
-            if kind.is_long() {
+            if kind.is_long() || kind.is_slider() {
                 144
             } else {
                 130
@@ -141,7 +141,7 @@ pub fn half_width_with_width(kind: Kind, t190: i32, isset: u8) -> i32 {
 
 /// Half height of the touch rectangle: 97 normally, 108 for long notes.
 pub fn half_height(kind: Kind) -> i32 {
-    if kind.is_long() {
+    if kind.is_long() || kind.is_slider() {
         108
     } else {
         97

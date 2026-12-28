@@ -141,10 +141,10 @@ impl Actor {
             reflec_slots: [None; 2],
             points,
             cmds,
-            extra_step_pending: !note.is_long(),
+            extra_step_pending: !note.has_sustained_body(),
             entry: note.entry,
             pinned: false,
-            pins_at_target: note.is_long(),
+            pins_at_target: note.has_sustained_body(),
         })
     }
 
@@ -212,6 +212,19 @@ impl Actor {
             .copied()
             .flatten()
             .ok_or_else(|| format!("actor {} has no route target", self.note_index))
+    }
+
+    /// Track a pinned slider head along its inflection polyline as the body progresses.
+    pub(crate) fn sync_slider_head(&mut self, note: &crate::RuntimeNote) -> Result<(), String> {
+        if self.pinned && note.is_slider() {
+            let target = self.target_point()?;
+            let elapsed = (-self.c0).max(0) as f32;
+            self.x_f = note.slider_x_at(elapsed)?;
+            self.x = round_px(self.x_f);
+            self.y_f = target.1 as f32;
+            self.y = target.1;
+        }
+        Ok(())
     }
 
     pub(crate) fn track_reflec_press(&mut self, id: u64) {

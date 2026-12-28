@@ -5,7 +5,9 @@
 
 use rbchart::{Chart, Kind};
 
-use super::{frames_from_millis, BpmPoint, Runtime, RuntimeNote, SwitchMarker, TempoSegment};
+use super::{
+    frames_from_millis, BpmPoint, Runtime, RuntimeNote, SliderPoint, SwitchMarker, TempoSegment,
+};
 use crate::geometry::Geo;
 use crate::rng::{AreaMaker, Rng};
 
@@ -67,10 +69,16 @@ impl Runtime {
             let fly_frames = frames_from_millis(i64::from(chart_note.flytime));
             let lol_frames = frames_from_millis(i64::from(chart_note.lolength));
 
-            let mut slot = if top {
-                i32::from(chart_note.position) + 7
+            let effective_position = if !top && !rbchart::has_vertical_positions(chart.format_type)
+            {
+                -1
             } else {
-                normalized_slot(chart_note.position)
+                chart_note.position
+            };
+            let mut slot = if top {
+                i32::from(effective_position) + 7
+            } else {
+                normalized_slot(effective_position)
             };
             let mut t190 = -1;
             if kind == Kind::Slide {
@@ -95,6 +103,12 @@ impl Runtime {
                 side: chart_note.side,
                 kind,
                 top,
+                is_vertical: !top
+                    && matches!(kind, Kind::Tap | Kind::Long)
+                    && rbchart::has_vertical_positions(chart.format_type)
+                    && chart_note.position >= 0
+                    && (chart_note.isset & 2) == 0
+                    && chart_note.source < 0,
                 lolength_ms: chart_note.lolength,
                 position: chart_note.position,
                 isset: chart_note.isset,
@@ -122,6 +136,7 @@ impl Runtime {
                 is_source: chart_note.is_source(),
                 switch_points: Vec::new(),
                 switch_markers: Vec::new(),
+                slider_points: Vec::new(),
             });
         }
 
@@ -132,6 +147,36 @@ impl Runtime {
             if note < n {
                 so_by_note[note].push(i);
             }
+        }
+
+        // ---- type-2 slider inflection points --------------------------------------------------
+        for i in 0..n {
+            if notes[i].kind != Kind::Slider {
+                continue;
+            }
+            let arrival = notes[i].arrival();
+            let mut points: Vec<_> = so_by_note[i].iter().map(|&k| &chart.sopoints[k]).collect();
+            points.sort_by_key(|p| p.id);
+            let mut loaded = Vec::with_capacity(points.len());
+            for p in points {
+                let lane = p
+                    .slider_lane()
+                    .ok_or_else(|| format!("slider point {} lane out of range", p.id))?;
+                let start_frames = frames_from_millis(i64::from(p.starttime)).max(-150);
+                let fly_frames = frames_from_millis(i64::from(p.flytime));
+                let arrival_frames =
+                    frames_from_millis(i64::from(p.starttime) + i64::from(p.flytime));
+                loaded.push(SliderPoint {
+                    id: p.id,
+                    lane,
+                    slot: normalized_slot(i16::from(lane)) + 9,
+                    start_frames,
+                    fly_frames,
+                    arrival_frames,
+                    offset: arrival_frames - arrival,
+                });
+            }
+            notes[i].slider_points = loaded;
         }
         for i in 0..n {
             let (kind, position) = (notes[i].kind, notes[i].object_position());
@@ -155,6 +200,10 @@ impl Runtime {
                         ))
                     };
                     base + conflict_tail_offset(position)
+                }
+                Kind::Slider => {
+                    let last_offset = notes[i].slider_points.last().map_or(0, |p| p.offset).max(0);
+                    last_offset + conflict_tail_offset(crate::ObjectPosition::Bottom)
                 }
                 _ => {
                     if !notes[i].is_chained() {
@@ -212,6 +261,17 @@ impl Runtime {
             if (0..7).contains(&blocked) {
                 let start = note.arrival();
                 conflicts[note.player_index()][blocked as usize].push((start, start + note.dur154));
+            }
+            if note.is_slider() {
+                let side = note.player_index();
+                for point in &note.slider_points {
+                    let track = point.slot - 9;
+                    if (0..7).contains(&track) {
+                        let start = note.arrival() + point.offset;
+                        let end = start + conflict_tail_offset(crate::ObjectPosition::Bottom);
+                        conflicts[side][track as usize].push((start, end));
+                    }
+                }
             }
         }
         // For each lane, store the latest end among all intervals starting at or before

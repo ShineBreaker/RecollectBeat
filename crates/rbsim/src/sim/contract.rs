@@ -148,6 +148,7 @@ mod cpu_tests {
                 side: 1,
                 kind: rbchart::Kind::Tap,
                 top: false,
+                is_vertical: false,
                 lolength_ms: 0,
                 position: 0,
                 isset: 0,
@@ -174,6 +175,7 @@ mod cpu_tests {
                 is_source: true,
                 switch_points: Vec::new(),
                 switch_markers: Vec::new(),
+                slider_points: Vec::new(),
             };
             assert!(matches!(
                 cpu.decide(&note),

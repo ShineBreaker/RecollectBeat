@@ -21,7 +21,7 @@
 
 use crate::geometry::Geo;
 mod contract;
-pub use contract::{BpmPoint, RuntimeNote, SwitchMarker};
+pub use contract::{BpmPoint, RuntimeNote, SliderPoint, SwitchMarker};
 mod loader;
 
 #[derive(Debug, Clone, Copy)]
