@@ -123,7 +123,7 @@ fn push_textured_note(
     };
 
     // Opponent slides use the round material. Older atlases can also use it as a fallback.
-    let colors = if note.gold {
+    let normal_colors = if note.gold {
         [HotRole::GoldLocal, HotRole::GoldOpponent]
     } else if note.top {
         [HotRole::TopLocal, HotRole::TopOpponent]
@@ -132,8 +132,20 @@ fn push_textured_note(
     } else {
         [HotRole::TapLocal, HotRole::TapOpponent]
     };
-    let role = colors[usize::from(!note.red)];
-    let Some((bound, uv)) = skin.hot_uv(role) else {
+    let side_index = usize::from(!note.red);
+    let role = if !note.top && note.head_kind == Kind::Tap && note.vertical {
+        if note.gold {
+            [HotRole::VoGoldLocal, HotRole::VoGoldOpponent][side_index]
+        } else {
+            [HotRole::VoLocal, HotRole::VoOpponent][side_index]
+        }
+    } else {
+        normal_colors[side_index]
+    };
+    let resolved = skin
+        .hot_uv(role)
+        .or_else(|| skin.hot_uv(normal_colors[side_index]));
+    let Some((bound, uv)) = resolved else {
         return false;
     };
     let w = bound.sprite.w as f32 * scale;
@@ -474,6 +486,10 @@ pub(super) fn push_note(
     {
         return;
     }
+    if note.head_kind == Kind::Slider {
+        super::slider::draw(out, note, skin, clips, scale, surface_srgb);
+        return;
+    }
     if note.head_kind == Kind::SwitchLong {
         super::switch::draw(out, note, skin, clips, scale, surface_srgb);
         return;
@@ -503,7 +519,6 @@ pub(super) fn fallback_head(
     // neither does `isset` — wide notes fly as ordinary round notes in the original game.
     let (w, h, r) = match kind {
         Kind::Long | Kind::Slide | Kind::SwitchLong => (72.0, 72.0, 20.0),
-        // Placeholder round head until the Slider track and head skin are implemented.
         Kind::Slider | Kind::Tap => (72.0, 72.0, 16.0),
     };
     let head_scale = scale * if note.top { 0.88 } else { 1.0 };
@@ -848,5 +863,118 @@ mod tests {
         // The bottom edge stays at the first note even with directional artwork.
         assert!((belt.rotation_sin + 0.6).abs() < 1e-6);
         assert!((belt.rotation_cos - 0.8).abs() < 1e-6);
+    }
+
+    #[test]
+    fn vo_heads_prefer_vo_roles_and_fall_back_to_gold_or_tap() {
+        let skin = Skin::builtin();
+        let mut note = synthetic_note();
+        note.kind = Kind::Tap.code();
+        note.head_kind = Kind::Tap;
+        note.top = false;
+        note.vertical = true;
+        note.gold = false;
+        note.red = true;
+        note.body_angle = 0.0;
+
+        let check_role = |note: &SceneNote, role: HotRole| {
+            let mut out = Vec::new();
+            push_note(
+                &mut out,
+                note,
+                ColorSpace::Linear,
+                Some(&skin),
+                1.0,
+                1.0,
+                NoteClips(None),
+            );
+            assert_eq!(out.len(), 1);
+            let (_, expected_uv) = skin.hot_uv(role).unwrap();
+            assert_eq!(
+                out[0].uv_min,
+                [expected_uv[0], expected_uv[1]],
+                "role {role:?}"
+            );
+        };
+        check_role(&note, HotRole::VoLocal);
+        note.gold = true;
+        check_role(&note, HotRole::VoGoldLocal);
+        note.gold = false;
+        note.red = false;
+        check_role(&note, HotRole::VoOpponent);
+        note.gold = true;
+        note.red = true;
+        check_role(&note, HotRole::VoGoldLocal);
+        // VO only applies to non-TOP Tap heads; FallMode/SwitchLong unaffected.
+        note.gold = false;
+        note.top = true;
+        check_role(&note, HotRole::TopLocal);
+        note.top = false;
+        note.vertical = false;
+        check_role(&note, HotRole::TapLocal);
+        note.vertical = true;
+
+        // Legacy partial skin without VO roles falls back to Tap/Gold head roles.
+        let partial = Skin {
+            sprites: Default::default(),
+            roles: [
+                (
+                    "tap_local".into(),
+                    Sprite {
+                        x: 16,
+                        y: 0,
+                        w: 72,
+                        h: 72,
+                    },
+                ),
+                (
+                    "gold_local".into(),
+                    Sprite {
+                        x: 100,
+                        y: 0,
+                        w: 72,
+                        h: 72,
+                    },
+                ),
+            ]
+            .into_iter()
+            .collect(),
+            has_counter_row: false,
+            score_panel: Default::default(),
+            atlas_w: 256,
+            atlas_h: 256,
+            fallback: None,
+            hot: Default::default(),
+        };
+        note.top = false;
+        note.head_kind = Kind::Tap;
+        note.vertical = true;
+        note.gold = false;
+        note.red = true;
+        let mut out = Vec::new();
+        push_note(
+            &mut out,
+            &note,
+            ColorSpace::Linear,
+            Some(&partial),
+            1.0,
+            1.0,
+            NoteClips(None),
+        );
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].uv_min[0], 16.0 / 256.0);
+
+        note.gold = true;
+        out.clear();
+        push_note(
+            &mut out,
+            &note,
+            ColorSpace::Linear,
+            Some(&partial),
+            1.0,
+            1.0,
+            NoteClips(None),
+        );
+        assert_eq!(out[0].uv_min[0], 100.0 / 256.0);
     }
 }

@@ -10,13 +10,14 @@ use rbsim::Actor;
 
 use crate::layout::{PLAY_H, PLAY_W};
 use crate::playback::FallMode;
-use crate::scene::{is_red_chart_side, SceneNote};
+use crate::scene::{is_red_chart_side, SceneNote, SliderDir, SliderVertex};
 
 /// Per-note values the renderer needs but the runtime record does not carry directly.
 #[derive(Debug, Clone)]
 pub(super) struct NoteVisual {
     pub(super) kind: Kind,
     pub(super) top: bool,
+    pub(super) vertical: bool,
     pub(super) local: bool,
     pub(super) body_steps: i32,
     pub(super) collection_mask: u32,
@@ -49,6 +50,7 @@ impl NoteVisual {
         Ok(NoteVisual {
             kind: note.kind,
             top: note.top,
+            vertical: note.is_vertical,
             local: note.is_local(),
             body_steps,
             collection_mask: 0,
@@ -501,11 +503,13 @@ fn empty_scene_note() -> SceneNote {
         simultaneous_ring: false,
         diagonal_ring: false,
         switch_rings: Vec::new(),
+        slider_chain: Vec::new(),
         light_age: None,
         switch_on_age: None,
         switch_off_age: 0,
         isset: 0,
         top: false,
+        vertical: false,
         local: false,
         display_alpha: 1.0,
         route_side: 0,
@@ -572,6 +576,7 @@ pub(super) fn scene_note_into(target: &mut SceneNote, input: SceneNoteInput<'_>)
         mods,
     } = input;
     target.collection_points.clear();
+    target.slider_chain.clear();
     target.display_alpha = if visual.local { 1.0 } else { opponent_alpha };
     target.switch_chain.clear();
     target.switch_marks.clear();
@@ -633,6 +638,23 @@ pub(super) fn scene_note_into(target: &mut SceneNote, input: SceneNoteInput<'_>)
     } else {
         (actor.x as f32, actor.y as f32)
     };
+    let mut hx = hx;
+    let mut hy = hy;
+    let mut slider_chain = Vec::new();
+    if visual.kind == Kind::Slider {
+        let projected = project_slider(
+            note,
+            actor,
+            visual,
+            target_y,
+            frame,
+            step_fraction,
+            (hx, hy),
+        );
+        hx = projected.0;
+        hy = projected.1;
+        slider_chain = projected.2;
+    }
     let (visibility_alpha, hidden_target_y) = if mods.invisible {
         (0.0, None)
     } else if mods.hidden {
@@ -649,7 +671,7 @@ pub(super) fn scene_note_into(target: &mut SceneNote, input: SceneNoteInput<'_>)
                 ),
                 None,
             ),
-            Kind::SwitchLong => (1.0, Some(target_y as f32)),
+            Kind::SwitchLong | Kind::Slider => (1.0, Some(target_y as f32)),
             _ => (
                 crate::scene::hidden_alpha(
                     hy,
@@ -847,7 +869,12 @@ pub(super) fn scene_note_into(target: &mut SceneNote, input: SceneNoteInput<'_>)
     };
     // gives rival long/slide heads the regular or TOP orb.
     // A non-TOP rival switch keeps its switch artwork without a body.
-    let head_kind = if !playable_art && (visual.top || visual.kind != Kind::SwitchLong) {
+    // Non-playable rival sliders still draw their full track; ordinary rival holds/slides
+    // keep orb heads.
+    let head_kind = if !playable_art
+        && visual.kind != Kind::Slider
+        && (visual.top || visual.kind != Kind::SwitchLong)
+    {
         Kind::Tap
     } else {
         visual.kind
@@ -885,12 +912,13 @@ pub(super) fn scene_note_into(target: &mut SceneNote, input: SceneNoteInput<'_>)
     target.age = frame - actor.spawn_frame;
     target.slide_variant = note.t190;
     target.simultaneous_ring = !note.kind.is_slide()
+        && (!note.is_slider() || !actor.pinned)
         && note.magic & 1 != 0
         && !(note.is_switch_long() && head_kept.is_some());
     target.diagonal_ring = note.magic & 2 != 0;
     target.light_age = if visual.kind == Kind::SwitchLong {
         switch_on_frame.filter(|&on| actor.long.switch_off_frame.is_none_or(|off| on > off))
-    } else if playable_art {
+    } else if playable_art || visual.kind == Kind::Slider {
         actor.long.contact_frame
     } else {
         None
@@ -900,6 +928,7 @@ pub(super) fn scene_note_into(target: &mut SceneNote, input: SceneNoteInput<'_>)
     target.switch_off_age = frame - actor.long.switch_off_frame.unwrap_or(actor.spawn_frame);
     target.isset = note.isset;
     target.top = visual.top;
+    target.vertical = visual.vertical;
     target.local = visual.local;
     target.route_side = note.route_side as u8;
     target.red = is_red_chart_side(note.side);
@@ -935,6 +964,7 @@ pub(super) fn scene_note_into(target: &mut SceneNote, input: SceneNoteInput<'_>)
     target.body_failed = actor.long.head_missed || actor.long.body_missed;
     target.visibility_alpha = visibility_alpha;
     target.hidden_target_y = hidden_target_y;
+    target.slider_chain = slider_chain;
     target.tint = visual.synesthesia_tint;
     // fixes normal/gold/slide sprites to their participant's
     // orientation. TOP and long heads use the live velocity.
@@ -945,6 +975,176 @@ pub(super) fn scene_note_into(target: &mut SceneNote, input: SceneNoteInput<'_>)
     } else {
         std::f32::consts::PI
     };
+}
+
+/// Project a type-2 slider's control polyline continuously at `frame + step_fraction`.
+///
+/// Returns `(head_x, head_y, chain)`. Nodes with `visible == true` draw arrow/end-cap sprites;
+/// a `visible == false` tail node is an entry-line clip intersection where the body segment stops.
+fn project_slider(
+    note: &rbsim::RuntimeNote,
+    actor: &Actor,
+    visual: &NoteVisual,
+    target_y: i32,
+    frame: i32,
+    step_fraction: f32,
+    head: (f32, f32),
+) -> (f32, f32, Vec<SliderVertex>) {
+    let (head_x, head_y) = head;
+    fn dir_for_dx(dx: f32) -> SliderDir {
+        if dx > 1.0 {
+            SliderDir::Right
+        } else if dx < -1.0 {
+            SliderDir::Left
+        } else {
+            SliderDir::Up
+        }
+    }
+
+    let entry_y = note.entry.1 as f32;
+    let line_y = target_y as f32;
+    let t0 = note.arrival() as f32;
+    let now = frame as f32 + step_fraction.clamp(0.0, 1.0);
+    let dur_0 = (t0 - (actor.spawn_frame as f32 + visual.beat_steps)).max(1.0);
+    let vy = (line_y - entry_y) / dur_0;
+
+    let mut xs = Vec::with_capacity(note.slider_points.len() + 1);
+    let mut ts = Vec::with_capacity(note.slider_points.len() + 1);
+    xs.push(visual.target_x as f32);
+    ts.push(t0);
+    for sp in &note.slider_points {
+        let Ok(x) = note.slider_point_x(sp.slot) else {
+            continue;
+        };
+        xs.push(x as f32);
+        ts.push(t0 + sp.offset as f32);
+    }
+
+    if actor.waiting {
+        let first_dir = xs
+            .get(1)
+            .map_or(SliderDir::Up, |&x1| dir_for_dx(x1 - xs[0]));
+        return (
+            head_x,
+            head_y,
+            vec![SliderVertex {
+                x: head_x,
+                y: head_y,
+                dir: Some(first_dir),
+                visible: true,
+            }],
+        );
+    }
+
+    let t_end = ts[ts.len() - 1];
+    if xs.len() < 2 || now >= t_end {
+        let x_end = *xs.last().unwrap_or(&(xs[0]));
+        return (
+            x_end,
+            line_y,
+            vec![SliderVertex {
+                x: x_end,
+                y: line_y,
+                dir: None,
+                visible: true,
+            }],
+        );
+    }
+
+    // Build unclipped points from the active head to the final point on the approach plane.
+    let raw: Vec<(f32, f32)> = if now < t0 {
+        (0..xs.len())
+            .map(|k| (xs[k], line_y - vy * (ts[k] - now)))
+            .collect()
+    } else {
+        let m = ts
+            .partition_point(|&t| t <= now)
+            .saturating_sub(1)
+            .min(xs.len() - 2);
+        let span = (ts[m + 1] - ts[m]).max(1e-4);
+        let u = ((now - ts[m]) / span).clamp(0.0, 1.0);
+        let curr_x = xs[m] + (xs[m + 1] - xs[m]) * u;
+        let mut pts = Vec::with_capacity(xs.len() - m);
+        pts.push((curr_x, line_y));
+        for k in (m + 1)..xs.len() {
+            pts.push((xs[k], line_y - vy * (ts[k] - now)));
+        }
+        pts
+    };
+
+    // Clip the polyline at the source entry line: unreached tail points above the entry
+    // line have not spawned on the playfield yet.
+    let downward = line_y >= entry_y;
+    let entered = |y: f32| {
+        if downward {
+            y >= entry_y - 0.5
+        } else {
+            y <= entry_y + 0.5
+        }
+    };
+    let mut nodes: Vec<(f32, f32, Option<f32>)> = Vec::new();
+    let mut end_clipped = false;
+    for (i, &(x, y)) in raw.iter().enumerate() {
+        if !entered(y) {
+            if i > 0 {
+                let (px, py) = raw[i - 1];
+                let dy = y - py;
+                let t = if dy.abs() < 1e-6 {
+                    0.0
+                } else {
+                    ((entry_y - py) / dy).clamp(0.0, 1.0)
+                };
+                nodes.push((px + (x - px) * t, entry_y, None));
+                end_clipped = true;
+            }
+            break;
+        }
+        nodes.push((x, y, raw.get(i + 1).map(|p| p.0)));
+    }
+
+    if nodes.is_empty() {
+        return (
+            raw[0].0,
+            raw[0].1,
+            vec![SliderVertex {
+                x: raw[0].0,
+                y: raw[0].1,
+                dir: None,
+                visible: true,
+            }],
+        );
+    }
+
+    let last = nodes.len() - 1;
+    let chain = nodes
+        .into_iter()
+        .enumerate()
+        .map(|(k, (x, y, next_x))| {
+            if end_clipped && k == last {
+                SliderVertex {
+                    x,
+                    y,
+                    dir: None,
+                    visible: false,
+                }
+            } else if k == last {
+                SliderVertex {
+                    x,
+                    y,
+                    dir: None,
+                    visible: true,
+                }
+            } else {
+                SliderVertex {
+                    x,
+                    y,
+                    dir: Some(dir_for_dx(next_x.unwrap_or(x) - x)),
+                    visible: true,
+                }
+            }
+        })
+        .collect();
+    (raw[0].0, raw[0].1, chain)
 }
 
 pub(super) fn preview_finished(actor: &Actor, note: &rbsim::RuntimeNote) -> bool {
@@ -973,6 +1173,10 @@ pub(super) fn preview_visible(actor: &Actor, note: &rbsim::RuntimeNote) -> bool 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::playback::{Mode, Options, Playback};
+    use crate::scene::{hidden_alpha, SliderDir};
+    use crate::time_at_frame;
+    use rbchart::{Chart, Kind, Note, SoPoint};
 
     #[test]
     fn pinned_tail_matches_the_run1a_short_hold() {
@@ -985,5 +1189,396 @@ mod tests {
         for (c0, expected) in [(-1, (-38, -72)), (-6, (-27, -52)), (-12, (-15, -28))] {
             assert_eq!(hold.tail_offset(c0, 20), expected);
         }
+    }
+
+    fn make_chart(format_type: u32, notes: Vec<Note>, sopoints: Vec<SoPoint>) -> Chart {
+        let generated = notes.iter().filter(|n| n.is_source()).count() as u32;
+        Chart {
+            header: rbchart::HEADER_MAGIC,
+            format_type,
+            startbpm: 120.0,
+            length: 120_000,
+            numnotes: notes.len() as u32,
+            numbpmchanges: 0,
+            numgeneratednotes: generated,
+            numsopoints: sopoints.len() as u32,
+            notes,
+            bpmchanges: Vec::new(),
+            sopoints,
+        }
+    }
+
+    fn make_note(kind: Kind, position: i16) -> Note {
+        Note {
+            starttime: 2_000,
+            flytime: 1_000,
+            id: 0,
+            source: -1,
+            numreflectnotes: 0,
+            reflectnotes: Vec::new(),
+            numalsoreflectednotes: 0,
+            side: 1,
+            istop: 0,
+            kind: kind as u8,
+            lolength: if kind == Kind::Long { 500 } else { 0 },
+            position,
+            isset: 0,
+            magicnumber: 0,
+            param36: 0,
+            chainlastid: -1,
+            chainnextid: -1,
+            chainid: 0,
+            chaindeltatime: 0,
+        }
+    }
+
+    fn so(id: u16, lane: u16, arrival_ms: i32) -> SoPoint {
+        SoPoint {
+            noteid: 0,
+            id,
+            flags: lane,
+            starttime: arrival_ms - 300,
+            flytime: 300,
+        }
+    }
+
+    // Offsets after the head arrival are +300ms (+18 steps), +600ms (+36), +900ms (+54).
+    // Lanes alternate 0 -> 6 -> 0 -> 6 so segment dx signs alternate and the last segment is Up.
+    fn slider_chart(side: u8) -> Chart {
+        let mut note = make_note(Kind::Slider, 0);
+        note.side = side;
+        note.magicnumber = 0x11; // source object (waits one beat at the entry point)
+        make_chart(
+            14,
+            vec![note],
+            vec![so(1, 6, 3_300), so(2, 0, 3_600), so(3, 0, 3_900)],
+        )
+    }
+
+    fn slider_playback(chart: Chart, mode: Mode, player_side: u8, mods: rbsim::Mods) -> Playback {
+        Playback::new(
+            chart,
+            Options {
+                mode,
+                player_side,
+                show_opponent: true,
+                mods,
+                ..Options::default()
+            },
+        )
+        .unwrap()
+    }
+
+    fn sample_slider(
+        mode: Mode,
+        player_side: u8,
+        note_side: u8,
+        mods: rbsim::Mods,
+        frame: i32,
+        fraction: f64,
+    ) -> (Playback, crate::scene::SceneNote) {
+        let mut playback = slider_playback(slider_chart(note_side), mode, player_side, mods);
+        playback
+            .advance_to(time_at_frame(frame) + fraction / 60.0)
+            .unwrap();
+        let scene_note = playback
+            .scene()
+            .notes
+            .into_iter()
+            .find(|n| n.index == 0)
+            .expect("slider is visible at sampled frame");
+        (playback, scene_note)
+    }
+
+    fn slider_xs(note: &rbsim::RuntimeNote) -> Vec<f32> {
+        std::iter::once(note.target_point().unwrap().0 as f32)
+            .chain(
+                note.slider_points
+                    .iter()
+                    .map(|sp| note.slider_point_x(sp.slot).unwrap() as f32),
+            )
+            .collect()
+    }
+
+    fn dir_for_dx(dx: f32) -> SliderDir {
+        if dx > 1.0 {
+            SliderDir::Right
+        } else if dx < -1.0 {
+            SliderDir::Left
+        } else {
+            SliderDir::Up
+        }
+    }
+
+    #[test]
+    fn vertical_flag_follows_note_origin_not_fall_mode() {
+        let mut vo_tap = make_note(Kind::Tap, 2);
+        vo_tap.magicnumber = 0;
+        let mut long_note = make_note(Kind::Long, 3);
+        long_note.id = 1;
+        let mut random_v13 = make_note(Kind::Tap, -1);
+        random_v13.id = 2;
+        let mut multi_tap = make_note(Kind::Tap, 4);
+        multi_tap.id = 3;
+        multi_tap.isset = 2;
+        let notes = vec![vo_tap, long_note, random_v13, multi_tap];
+        for fall_mode in [FallMode::Arcade, FallMode::Vertical] {
+            let mut playback = Playback::new(
+                make_chart(14, notes.clone(), Vec::new()),
+                Options {
+                    mode: Mode::Preview,
+                    fall_mode,
+                    ..Options::default()
+                },
+            )
+            .unwrap();
+            playback.advance_to(time_at_frame(135)).unwrap();
+            let scene = playback.scene();
+            assert_eq!(scene.notes.len(), 4);
+            for visible in &scene.notes {
+                let runtime_note = playback.runtime().note(visible.index as usize);
+                assert_eq!(
+                    visible.vertical, runtime_note.is_vertical,
+                    "fall_mode {fall_mode:?} must not alter VO origin"
+                );
+                assert!(!visible.vertical || !visible.top);
+            }
+            assert!(scene.notes.iter().any(|n| n.vertical));
+        }
+        let mut v11 = Playback::new(
+            make_chart(11, vec![make_note(Kind::Tap, 0)], Vec::new()),
+            Options {
+                mode: Mode::Preview,
+                fall_mode: FallMode::Vertical,
+                ..Options::default()
+            },
+        )
+        .unwrap();
+        v11.advance_to(time_at_frame(135)).unwrap();
+        assert!(v11.scene().notes.iter().all(|n| !n.vertical));
+
+        let mut slider = slider_playback(slider_chart(1), Mode::Preview, 1, rbsim::Mods::default());
+        slider.advance_to(time_at_frame(165)).unwrap();
+        let value = serde_json::to_value(&slider.scene().notes[0]).unwrap();
+        assert!(value.get("slider_chain").is_none());
+        assert!(value.get("vertical").is_none());
+
+        let vo_chart = make_chart(14, vec![make_note(Kind::Tap, 2)], Vec::new());
+        let mut vo_playback = Playback::new(
+            vo_chart,
+            Options {
+                mode: Mode::Preview,
+                fall_mode: FallMode::Arcade,
+                ..Options::default()
+            },
+        )
+        .unwrap();
+        vo_playback.advance_to(time_at_frame(135)).unwrap();
+        let vo_note = &vo_playback.scene().notes[0];
+        assert!(vo_note.vertical && !vo_note.is_slider());
+        assert_eq!(vo_note.head_kind, Kind::Tap);
+        let vo_json = serde_json::to_value(vo_note).unwrap();
+        assert_eq!(vo_json.get("vertical"), Some(&serde_json::json!(true)));
+    }
+
+    #[test]
+    fn slider_polyline_tracks_waiting_flight_slide_and_end() {
+        let (probe, waiting) = sample_slider(Mode::Preview, 1, 1, rbsim::Mods::default(), 122, 0.0);
+        let runtime_note = probe.runtime().note(0);
+        let t0 = runtime_note.arrival();
+        let line_y = runtime_note.geo.judge_line(runtime_note.route_side) as f32;
+        let entry_y = runtime_note.entry.1 as f32;
+        let xs = slider_xs(runtime_note);
+        assert!((xs[1] - xs[0]).abs() > 1.0);
+        assert!((xs[2] - xs[3]).abs() < 1e-3);
+
+        assert!(waiting.is_slider());
+        assert_eq!(waiting.head_kind, Kind::Slider);
+        assert!(waiting.waiting);
+        assert_eq!(waiting.slider_chain.len(), 1);
+        assert!(waiting.slider_chain[0].visible);
+        assert_eq!(waiting.slider_chain[0].dir, Some(dir_for_dx(xs[1] - xs[0])));
+        assert_eq!(waiting.slider_chain[0].x, waiting.x);
+        assert_eq!(waiting.slider_chain[0].y, waiting.y);
+
+        // Flight: tail points that have not crossed the entry line are clipped at entry_y.
+        let mut saw_clipped = false;
+        for frame in 150..t0 {
+            let (_, n) = sample_slider(Mode::Preview, 1, 1, rbsim::Mods::default(), frame, 0.0);
+            assert_eq!(n.x, n.slider_chain[0].x);
+            assert_eq!(n.y, n.slider_chain[0].y);
+            let chain = &n.slider_chain;
+            if chain.last().is_some_and(|v| !v.visible) {
+                saw_clipped = true;
+                assert_eq!(chain.last().unwrap().dir, None);
+                assert!((chain.last().unwrap().y - entry_y).abs() < 0.01);
+                assert!(chain[..chain.len() - 1]
+                    .iter()
+                    .all(|v| v.visible && v.dir.is_some()));
+            }
+            assert!(chain.iter().all(|v| v.y >= entry_y - 0.5));
+        }
+        assert!(saw_clipped, "flight chain clips tail above the entry line");
+
+        // Segment directions along the approach plane, with exact dx sign convention.
+        for (offset, next_dx) in [(9, xs[1] - xs[0]), (27, xs[2] - xs[1]), (45, xs[3] - xs[2])] {
+            let (_, n) = sample_slider(
+                Mode::Preview,
+                1,
+                1,
+                rbsim::Mods::default(),
+                t0 + offset,
+                0.0,
+            );
+            assert_eq!(n.slider_chain[0].dir, Some(dir_for_dx(next_dx)));
+            assert_eq!(n.y, line_y);
+            assert_eq!(n.slider_chain[0].y, line_y);
+            assert_eq!(n.x, n.slider_chain[0].x);
+            let last = n.slider_chain.last().unwrap();
+            if last.visible {
+                assert_eq!(last.dir, None);
+            } else {
+                assert!((last.y - entry_y).abs() < 0.01);
+            }
+        }
+        let (_, seg1) = sample_slider(Mode::Preview, 1, 1, rbsim::Mods::default(), t0 + 27, 0.0);
+        assert!(seg1.slider_chain.last().unwrap().visible);
+        assert_eq!(seg1.slider_chain.last().unwrap().dir, None);
+
+        // Exact midpoint of segment 1 (offset 18..36 steps): head x interpolates linearly.
+        let (_, mid) = sample_slider(Mode::Preview, 1, 1, rbsim::Mods::default(), t0 + 27, 0.0);
+        assert!((mid.x - (xs[1] + xs[2]) * 0.5).abs() < 0.01);
+
+        // Sub-step display interpolation advances the polyline head continuously.
+        let (_, frac) = sample_slider(Mode::Preview, 1, 1, rbsim::Mods::default(), t0 + 27, 0.25);
+        let expected_u = (27.25 - 18.0) / 18.0;
+        let expected_x = xs[1] + (xs[2] - xs[1]) * expected_u;
+        assert!((frac.slider_chain[0].x - expected_x).abs() < 0.05);
+        assert!((frac.slider_chain[0].x - mid.x).abs() > 0.01);
+
+        // At or past the last control point time, the track degenerates to a single end node.
+        let (_, done) = sample_slider(Mode::Preview, 1, 1, rbsim::Mods::default(), t0 + 54, 0.0);
+        assert_eq!(done.slider_chain.len(), 1);
+        assert_eq!(done.slider_chain[0].dir, None);
+        assert!(done.slider_chain[0].visible);
+        assert!((done.slider_chain[0].x - xs[3]).abs() < 0.01);
+        assert!((done.slider_chain[0].y - line_y).abs() < 0.01);
+    }
+
+    #[test]
+    fn opponent_slider_draws_full_track_and_mirrors_entry_clip() {
+        // Game mode: rival note (side 0, player_side 1) is non-playable art yet keeps its track.
+        let (playback, n) = sample_slider(Mode::Game, 1, 0, rbsim::Mods::default(), 156, 0.0);
+        let rt = playback.runtime().note(0);
+        assert!(!n.local);
+        assert_eq!(n.route_side, 0);
+        assert_eq!(n.head_kind, Kind::Slider);
+        assert!((n.display_alpha - 1.0).abs() < 1e-4);
+        assert!(!n.slider_chain.is_empty());
+        let line_y = rt.geo.judge_line(rt.route_side) as f32;
+        let entry_y = rt.entry.1 as f32;
+        assert!(line_y < entry_y, "upper line sits above its entry line");
+
+        let mut found_upper_clip = false;
+        for f in 152..178 {
+            let (_, sampled) = sample_slider(Mode::Preview, 1, 0, rbsim::Mods::default(), f, 0.0);
+            assert!(sampled.slider_chain.iter().all(|v| {
+                if line_y >= entry_y {
+                    v.y >= entry_y - 0.5
+                } else {
+                    v.y <= entry_y + 0.5
+                }
+            }));
+            if sampled.slider_chain.last().is_some_and(|v| !v.visible) {
+                found_upper_clip = true;
+                assert!((sampled.slider_chain.last().unwrap().y - entry_y).abs() < 0.01);
+            }
+        }
+        assert!(found_upper_clip);
+    }
+
+    #[test]
+    fn slider_light_age_ring_contact_and_mods() {
+        // AutoPlay produces Hit and PointKeep judgements and never opens a hold loop.
+        let mut playback = slider_playback(slider_chart(1), Mode::Auto, 1, rbsim::Mods::default());
+        playback.advance_to(time_at_frame(230)).unwrap();
+        assert!(playback
+            .judgement_events()
+            .iter()
+            .any(|e| e.kind == rbsim::EventKind::Hit));
+        assert!(playback
+            .judgement_events()
+            .iter()
+            .any(|e| e.kind == rbsim::EventKind::PointKeep));
+        assert!(playback.held_longs().next().is_none());
+        let auto_scene = playback.scene();
+        let auto_note = auto_scene.notes.iter().find(|n| n.index == 0).unwrap();
+        assert_eq!(auto_note.light_age, None);
+        assert!(
+            !auto_note.simultaneous_ring,
+            "pinned slider hides simultaneous ring"
+        );
+
+        // Direct projection with a live local contact exercises light_age and ring state.
+        let (probe, _) = sample_slider(Mode::Preview, 1, 1, rbsim::Mods::default(), 150, 0.0);
+        let rt_note = probe.runtime().note(0);
+        let visual = NoteVisual::new(rt_note, 120.0).unwrap();
+        let mut actor = Actor::spawn(rt_note, rt_note.start_frames).unwrap();
+        actor.waiting = false;
+        actor.pinned = true;
+        actor.x = rt_note.target_point().unwrap().0;
+        actor.y = rt_note.geo.judge_line(rt_note.route_side);
+        actor.long.contact_frame = Some(190);
+        let motion = MotionHistory::default();
+        let base_input = SceneNoteInput {
+            actor: &actor,
+            visual: &visual,
+            note: rt_note,
+            motion: &motion,
+            frame: 195,
+            point_events: Some(&[][..]),
+            step_fraction: 0.0,
+            opponent_alpha: 0.6,
+            mods: rbsim::Mods::default(),
+        };
+        let local_note = scene_note(base_input);
+        assert_eq!(local_note.light_age, Some(5));
+        assert!(!local_note.simultaneous_ring);
+        assert!(!local_note.slider_chain.is_empty());
+
+        actor.pinned = false;
+        actor.long.contact_frame = None;
+        let unpinned = scene_note(SceneNoteInput {
+            actor: &actor,
+            visual: &visual,
+            note: rt_note,
+            motion: &motion,
+            frame: 195,
+            point_events: Some(&[][..]),
+            step_fraction: 0.0,
+            opponent_alpha: 0.6,
+            mods: rbsim::Mods::default(),
+        });
+        assert!(unpinned.simultaneous_ring);
+        assert_eq!(unpinned.light_age, None);
+
+        let hidden = rbsim::Mods {
+            hidden: true,
+            ..Default::default()
+        };
+        let (_, h) = sample_slider(Mode::Preview, 1, 1, hidden, 150, 0.0);
+        assert_eq!(h.visibility_alpha, 1.0);
+        let target_y = h.hidden_target_y.expect("slider uses spatial hidden");
+        assert_eq!(
+            h.spatial_visibility_at(target_y),
+            hidden_alpha(target_y, target_y, h.route_side, false)
+        );
+
+        let invisible = rbsim::Mods {
+            invisible: true,
+            ..Default::default()
+        };
+        let (_, inv) = sample_slider(Mode::Preview, 1, 1, invisible, 150, 0.0);
+        assert_eq!(inv.visibility_alpha, 0.0);
     }
 }

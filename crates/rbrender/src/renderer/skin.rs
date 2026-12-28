@@ -277,6 +277,21 @@ define_hot_roles! {
         TopOpponent => ("top_opponent", "obj_top_blue"),
         GoldLocal => ("gold_local", "obj_gold_red"),
         GoldOpponent => ("gold_opponent", "obj_gold_blue"),
+        VoLocal => ("vo_local", "x_snake"),
+        VoOpponent => ("vo_opponent", "x_snake"),
+        VoGoldLocal => ("vo_gold_local", "x_snake"),
+        VoGoldOpponent => ("vo_gold_opponent", "x_snake"),
+        LongHeadVoLocal => ("long_head_vo_local", "x_snake"),
+        LongHeadVoOpponent => ("long_head_vo_opponent", "x_snake"),
+        SliderLeftLocal => ("slider_left_local", "x_snake"),
+        SliderLeftOpponent => ("slider_left_opponent", "x_snake"),
+        SliderRightLocal => ("slider_right_local", "x_snake"),
+        SliderRightOpponent => ("slider_right_opponent", "x_snake"),
+        SliderUpLocal => ("slider_up_local", "x_snake"),
+        SliderUpOpponent => ("slider_up_opponent", "x_snake"),
+        SliderBody => ("slider_body", "x_snake"),
+        SliderEndLocal => ("slider_end_local", "x_snake"),
+        SliderEndOpponent => ("slider_end_opponent", "x_snake"),
         ChainLocal => ("chain_local", "eff_chain_red"),
         ChainOpponent => ("chain_opponent", "eff_chain_blue"),
         DoujiRingClassic => ("douji_ring_classic", "eff_douji_classic"),
@@ -627,6 +642,108 @@ mod tests {
                 expected,
                 "pose {pose}"
             );
+        }
+    }
+
+    #[test]
+    fn vo_and_slider_roles_use_x_snake_sprite_fallback_and_builtin_fallback_atlas() {
+        let builtin = Arc::new(Skin::builtin());
+        let legacy = Skin {
+            sprites: [
+                (
+                    "x_snake".into(),
+                    Sprite {
+                        x: 10,
+                        y: 20,
+                        w: 64,
+                        h: 64,
+                    },
+                ),
+                (
+                    "tap_local".into(),
+                    Sprite {
+                        x: 80,
+                        y: 0,
+                        w: 72,
+                        h: 72,
+                    },
+                ),
+            ]
+            .into_iter()
+            .collect(),
+            roles: [(
+                "tap_local".into(),
+                Sprite {
+                    x: 80,
+                    y: 0,
+                    w: 72,
+                    h: 72,
+                },
+            )]
+            .into_iter()
+            .collect(),
+            has_counter_row: false,
+            score_panel: Default::default(),
+            atlas_w: 256,
+            atlas_h: 256,
+            fallback: Some(builtin.clone()),
+            hot: Default::default(),
+        };
+        for role in [
+            HotRole::VoLocal,
+            HotRole::VoOpponent,
+            HotRole::VoGoldLocal,
+            HotRole::VoGoldOpponent,
+            HotRole::LongHeadVoLocal,
+            HotRole::LongHeadVoOpponent,
+            HotRole::SliderLeftLocal,
+            HotRole::SliderLeftOpponent,
+            HotRole::SliderRightLocal,
+            HotRole::SliderRightOpponent,
+            HotRole::SliderUpLocal,
+            HotRole::SliderUpOpponent,
+            HotRole::SliderBody,
+            HotRole::SliderEndLocal,
+            HotRole::SliderEndOpponent,
+        ] {
+            assert_eq!(role.names().1, Some("x_snake"));
+            let (bound, uv) = legacy.hot_uv(role).expect("legacy x_snake sprite resolves");
+            assert!(!bound.fallback);
+            assert_eq!(bound.sprite.x, 10);
+            assert_eq!(uv[0], 10.0 / 256.0);
+
+            let builtin_role = builtin.hot_uv(role).unwrap();
+            assert_eq!(
+                builtin_role.0.sprite.w,
+                if matches!(role, HotRole::SliderBody) {
+                    92
+                } else {
+                    72
+                }
+            );
+        }
+
+        // Without x_snake in the primary atlas, each role falls back to the builtin atlas entry.
+        let bare = Skin {
+            sprites: Default::default(),
+            roles: Default::default(),
+            has_counter_row: false,
+            score_panel: Default::default(),
+            atlas_w: 64,
+            atlas_h: 64,
+            fallback: Some(builtin.clone()),
+            hot: Default::default(),
+        };
+        for role in [
+            HotRole::VoLocal,
+            HotRole::VoGoldOpponent,
+            HotRole::LongHeadVoLocal,
+            HotRole::SliderBody,
+            HotRole::SliderEndOpponent,
+        ] {
+            let (bound, _) = bare.hot_uv(role).expect("builtin fallback role resolves");
+            assert!(bound.fallback);
+            assert_eq!(bound.sprite, builtin.hot_uv(role).unwrap().0.sprite);
         }
     }
 

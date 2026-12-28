@@ -17,6 +17,25 @@ pub enum PlayfieldHalf {
     Lower,
 }
 
+/// Direction of a slider polyline segment from one node toward the next.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SliderDir {
+    Left,
+    Right,
+    Up,
+}
+
+/// One projected control point of a type-2 slider polyline. Non-terminal nodes carry an
+/// arrow sprite; the terminal visible node draws the rounded end cap, and a node with
+/// `visible == false` marks an entry-line clip intersection (not drawn as a node).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SliderVertex {
+    pub x: f32,
+    pub y: f32,
+    pub dir: Option<SliderDir>,
+    pub visible: bool,
+}
+
 /// Spatial Hidden fade-out window in logical pixels measured along the note's approach direction
 /// from its target judgement line (or TOP ring line): starts fading at roughly one third of the
 /// playfield height (`PLAY_H / 3`) before the line and reaches zero shortly before arrival.
@@ -115,6 +134,9 @@ pub struct SceneNote {
     /// Visible switch action markers with simultaneous-hit artwork.
     #[serde(skip_serializing)]
     pub switch_rings: Vec<SwitchRing>,
+    /// Projected type-2 slider polyline from head to tail; empty for non-sliders.
+    #[serde(skip_serializing)]
+    pub slider_chain: Vec<SliderVertex>,
     /// Elapsed steps on the current switch light or held-contact timeline.
     #[serde(skip_serializing)]
     pub light_age: Option<i32>,
@@ -128,6 +150,9 @@ pub struct SceneNote {
     /// not a sprite selector — wide notes fly as ordinary round notes.
     pub isset: u8,
     pub top: bool,
+    /// Vertical origin flag from v13+ `position` rules. Independent of `FallMode`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub vertical: bool,
     /// True for the local player's half (`+0x148 == 0`). In dual play every object is local,
     /// so renderers that need the screen half must use `route_side` instead.
     pub local: bool,
@@ -284,6 +309,11 @@ impl SceneNote {
     /// Whether this object uses the ordinary long-note body.
     pub fn is_long(&self) -> bool {
         self.semantic_kind().is_some_and(Kind::is_long)
+    }
+
+    /// Whether this object is a type-2 slider track.
+    pub fn is_slider(&self) -> bool {
+        self.semantic_kind().is_some_and(Kind::is_slider)
     }
 
     /// Whether this object uses the alternating switch-long body.
@@ -656,11 +686,13 @@ mod tests {
             simultaneous_ring: false,
             diagonal_ring: false,
             switch_rings: Vec::new(),
+            slider_chain: Vec::new(),
             light_age: None,
             switch_on_age: None,
             switch_off_age: 0,
             isset: 0,
             top: false,
+            vertical: false,
             local: true,
             display_alpha: 1.0,
             route_side: 1,

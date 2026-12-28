@@ -56,6 +56,7 @@ mod score;
 mod skin;
 pub use skin::validate_skin_manifest;
 mod slide_hit;
+mod slider;
 mod stage_frame;
 mod switch;
 use background_cache::{BackgroundCache, BackgroundMovie};

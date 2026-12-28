@@ -17,6 +17,7 @@ type Part = HotRole;
 /// static so that drawing a hold does not allocate strings per visible frame.
 struct HoldParts {
     head: Part,
+    head_fallback: Option<Part>,
     fill: Part,
     body: Part,
     tail: Part,
@@ -25,11 +26,20 @@ struct HoldParts {
 
 impl HoldParts {
     fn for_note(note: &SceneNote) -> Self {
-        let head = match (note.top, note.red) {
-            (false, true) => HotRole::LongHeadLocal,
-            (false, false) => HotRole::LongHeadOpponent,
-            (true, true) => HotRole::LongHeadTopLocal,
-            (true, false) => HotRole::LongHeadTopOpponent,
+        let (head, head_fallback) = if !note.top && note.vertical {
+            if note.red {
+                (HotRole::LongHeadVoLocal, Some(HotRole::LongHeadLocal))
+            } else {
+                (HotRole::LongHeadVoOpponent, Some(HotRole::LongHeadOpponent))
+            }
+        } else {
+            let head = match (note.top, note.red) {
+                (false, true) => HotRole::LongHeadLocal,
+                (false, false) => HotRole::LongHeadOpponent,
+                (true, true) => HotRole::LongHeadTopLocal,
+                (true, false) => HotRole::LongHeadTopOpponent,
+            };
+            (head, None)
         };
         let (fill, body, tail, tail_fill) = if note.top {
             (
@@ -55,6 +65,7 @@ impl HoldParts {
         };
         Self {
             head,
+            head_fallback,
             fill,
             body,
             tail,
@@ -220,7 +231,12 @@ pub(super) fn draw(
         );
     }
     if !draw_sprite(out, parts.head, head, body_sin, body_cos, None, true) {
-        fallback_head(out, note, scale, srgb);
+        let alt_drawn = parts
+            .head_fallback
+            .is_some_and(|role| draw_sprite(out, role, head, body_sin, body_cos, None, true));
+        if !alt_drawn {
+            fallback_head(out, note, scale, srgb);
+        }
     }
     // Tail particles occupy AFP priority 63, above the rim and head.
     if let Some(age) = note.light_age {
@@ -243,7 +259,7 @@ pub(super) fn draw(
 }
 
 /// : the head loop has three additive layers and its own 60-step clock.
-fn contact_light(
+pub(super) fn contact_light(
     out: &mut Vec<Instance>,
     skin: &Skin,
     (x, y): (f32, f32),
@@ -413,5 +429,63 @@ mod tests {
         assert_eq!(cap.center, [note.x, note.y]);
         assert!((note.tail_angle + std::f32::consts::FRAC_PI_2).abs() < 1e-6);
         assert_eq!(cap.color[3], 0.550_000_1);
+    }
+
+    #[test]
+    fn vertical_hold_head_uses_vo_role_with_long_head_fallback() {
+        let chart = include_str!("../../../../viewer/tests/fixtures/synthetic.json");
+        let mut play = Playback::from_json(
+            chart,
+            Options {
+                mode: Mode::Preview,
+                ..Options::default()
+            },
+        )
+        .unwrap();
+        play.advance_to(time_at_frame(play.runtime().note(19).arrival() - 5))
+            .unwrap();
+        let mut note = play
+            .scene()
+            .notes
+            .into_iter()
+            .find(|n| n.index == 19)
+            .unwrap();
+        note.vertical = true;
+        let skin = Skin::builtin();
+        let mut out = Vec::new();
+        draw(
+            &mut out,
+            &note,
+            Some(&skin),
+            NoteClips(None),
+            1.0,
+            ColorSpace::Linear,
+        );
+        let vo_uv = skin.hot_uv(HotRole::LongHeadVoLocal).unwrap().1;
+        assert!(out.iter().any(|i| (i.uv_min[0] - vo_uv[0]).abs() < 1e-5));
+
+        let mut partial = Skin {
+            sprites: Default::default(),
+            roles: Default::default(),
+            score_panel: Default::default(),
+            has_counter_row: false,
+            atlas_w: 256,
+            atlas_h: 256,
+            fallback: None,
+            hot: Default::default(),
+        };
+        let local_head = skin.hot_uv(HotRole::LongHeadLocal).unwrap().0.sprite;
+        partial.roles.insert("long_head_local".into(), local_head);
+        out.clear();
+        draw(
+            &mut out,
+            &note,
+            Some(&partial),
+            NoteClips(None),
+            1.0,
+            ColorSpace::Linear,
+        );
+        let local_uv = partial.hot_uv(HotRole::LongHeadLocal).unwrap().1;
+        assert!(out.iter().any(|i| (i.uv_min[0] - local_uv[0]).abs() < 1e-5));
     }
 }

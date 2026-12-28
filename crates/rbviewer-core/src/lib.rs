@@ -47,6 +47,7 @@ pub use rbchart::Difficulty;
 pub use rbsim::{ModFailure, Mods, ModsSnapshot, PitchMode, RateConfig, RateKind, RateSnapshot};
 pub use scene::{
     CaptionRows, Scene, SceneFlashlight, SceneGeo, SceneJudgeOutline, SceneJudgeZone, SceneNote,
+    SliderDir, SliderVertex,
 };
 
 /// The arcade game's logic rate. Every step is 1/60 s of chart time.
