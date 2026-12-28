@@ -112,13 +112,20 @@ pub(super) fn draw(
             HotRole::SliderEndOpponent
         };
         if let Some((bound, uv)) = skin.and_then(|sk| sk.hot_uv(role)) {
+            // Only the top half of the 72x72 cap sprite contains the semicircle (`y <= 36`);
+            // cropping UV to that half lets `CLAMP_SPRITE_EDGES` stop bilinear filtering at
+            // `y = 35.5` so transparent-black pixels below `y = 36` never bleed a dark hairline
+            // across the body-to-cap join. A 0.5 px overlap seals diagonal rasterizer edges.
+            let cap_h = 0.5 * NODE_SIZE_PX * scale;
+            let shift = (0.5 * cap_h - 0.5 * scale).max(0.0);
+            let cap_uv = [uv[0], uv[1], uv[2], 0.5 * (uv[1] + uv[3])];
             push_sprite_rotated_uv_trig_atlas(
                 out,
-                v.x,
-                v.y,
+                v.x - sin * shift,
+                v.y - cos * shift,
                 NODE_SIZE_PX * scale,
-                NODE_SIZE_PX * scale,
-                uv,
+                cap_h,
+                cap_uv,
                 note.tint.map_or([1.0, 1.0, 1.0, cap_alpha], |t| {
                     [t[0], t[1], t[2], cap_alpha]
                 }),
@@ -414,13 +421,14 @@ mod tests {
             "slider body keeps edge clamping"
         );
 
-        // Cap comes right after the two segments.
+        // Cap comes right after the two segments (cropped to its populated top half).
         let cap = &out[2];
-        assert_eq!(cap.center, [450.0, 500.0]);
-        assert_eq!(cap.half, [36.0, 36.0]);
         let dlen = 250.0_f32.hypot(-200.0);
         assert!((-cap.rotation_sin - 250.0 / dlen).abs() < 1e-4);
         assert!((-cap.rotation_cos - (-200.0 / dlen)).abs() < 1e-4);
+        assert_eq!(cap.half, [36.0, 18.0]);
+        assert!((cap.center[0] - (450.0 - cap.rotation_sin * 17.5)).abs() < 0.01);
+        assert!((cap.center[1] - (500.0 - cap.rotation_cos * 17.5)).abs() < 0.01);
 
         // Arrows draw last in reverse node order: Left then Up.
         let arrow_count = 2;
@@ -605,12 +613,14 @@ mod tests {
             ColorSpace::Linear,
         );
         let cap_uv = skin.hot_uv(HotRole::SliderEndLocal).unwrap().1;
+        let cap_mid_v = 0.5 * (cap_uv[1] + cap_uv[3]);
         let caps: Vec<_> = out
             .iter()
             .filter(|i| {
                 i.flags & 1 != 0
                     && (i.uv_min[0] - cap_uv[0]).abs() < 1e-5
                     && (i.uv_max[0] - cap_uv[2]).abs() < 1e-5
+                    && (i.uv_max[1] - cap_mid_v).abs() < 1e-5
             })
             .collect();
         assert_eq!(caps.len(), 1);
