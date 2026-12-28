@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate all 83 playfield skin sprite SVGs under assets/skin/sprites/ (v2).
+"""Generate all 98 playfield skin sprite SVGs under assets/skin/sprites/ (v2).
 
 v2 Design: Modern Flat (85%) x iOS 27 Liquid Glass x Smartisan Precision (15%).
 Zero bulky gray-metal bezels, zero plastic white ovals; clean optical rims,
@@ -52,7 +52,7 @@ def glass_rim_grad(gid: str, tint: str) -> str:
 # 1. Core Note Heads (72x72) — iOS 27 Liquid Glass
 # ---------------------------------------------------------------------------
 
-def gen_tap(name: str, pal: dict[str, str], gold_ring: bool = False) -> None:
+def gen_tap(name: str, pal: dict[str, str], gold_ring: bool = False, emblem: str | None = None) -> None:
     ring_pal = T.PAL_GOLD if gold_ring else pal
     defs = "\n".join([
         glass_ring_grad("ring_g", ring_pal["spec"], ring_pal["core"], ring_pal["rim"]),
@@ -72,6 +72,7 @@ def gen_tap(name: str, pal: dict[str, str], gold_ring: bool = False) -> None:
         f'<circle cx="36" cy="36" r="26.4" fill="none" stroke="{T.GOLD_98}" stroke-width="1.2" opacity="0.82"/>'
         if gold_ring else ""
     )
+    badge = emblem if emblem is not None else T.original_r_emblem(36, 36.2, scale=0.96, stroke="#FFFFFF", opacity=0.92)
     body = f"""  <!-- Flat Liquid Glass outer collar -->
   <circle cx="36" cy="36" r="34.2" fill="url(#ring_g)" stroke="{ring_pal['deep']}" stroke-width="0.9"/>
   <circle cx="36" cy="36" r="33.2" fill="none" stroke="#FFFFFF" stroke-width="0.9" opacity="0.52"/>
@@ -81,7 +82,7 @@ def gen_tap(name: str, pal: dict[str, str], gold_ring: bool = False) -> None:
   <circle cx="36" cy="36" r="25.0" fill="url(#core_g)"/>
   <circle cx="36" cy="36" r="25.0" fill="url(#inner_g)"/>
   <circle cx="36" cy="36" r="24.1" fill="none" stroke="url(#rim_g)" stroke-width="1.4"/>
-  {T.original_r_emblem(36, 36.2, scale=0.96, stroke="#FFFFFF", opacity=0.92)}"""
+  {badge}"""
     write_sprite(name, T.svg_doc(72, 72, body, defs))
 
 
@@ -109,7 +110,7 @@ def gen_top_note(name: str, pal: dict[str, str]) -> None:
     write_sprite(name, T.svg_doc(72, 72, body, defs))
 
 
-def gen_long_head(name: str, pal: dict[str, str], top: bool = False) -> None:
+def gen_long_head(name: str, pal: dict[str, str], top: bool = False, emblem: str | None = None) -> None:
     ring_pal = T.PAL_TOP if top else pal
     defs = "\n".join([
         glass_ring_grad("cradle", ring_pal["spec"], ring_pal["core"], ring_pal["rim"]),
@@ -129,10 +130,13 @@ def gen_long_head(name: str, pal: dict[str, str], top: bool = False) -> None:
             + T.four_point_star(36, 33, 4.4, 1.1, "#FFFFFF", 0.90)
         )
     else:
+        badge = emblem if emblem is not None else (
+            f'<path d="M 29 37.5 L 37.2 25.5 L 35.8 34 L 43 34 L 34.5 46.5 L 36 37.5 Z" fill="#FFFFFF" opacity="0.94"/>'
+        )
         center = (
             f'<circle cx="36" cy="36" r="23.8" fill="url(#core)" stroke="{pal["deep"]}" stroke-width="0.8"/>'
             f'<circle cx="36" cy="36" r="22.8" fill="none" stroke="url(#rim_g)" stroke-width="1.3"/>'
-            f'<path d="M 29 37.5 L 37.2 25.5 L 35.8 34 L 43 34 L 34.5 46.5 L 36 37.5 Z" fill="#FFFFFF" opacity="0.94"/>'
+            + badge
         )
     write_sprite(name, T.svg_doc(72, 72, cradle + "\n  " + center, defs))
 
@@ -184,6 +188,143 @@ def gen_long_body(name: str, pal: dict[str, str], striped: bool = False) -> None
             parts.append(f'<rect x="{rx - 0.75}" y="0" width="1.5" height="312" fill="{pal["spec"]}" opacity="0.32"/>')
     write_sprite(name, T.svg_doc(92, 312, "\n  ".join(parts), defs))
 
+
+# ---------------------------------------------------------------------------
+# 1B. Vertical Object (VO) & Slider Object (SO) — Liquid Glass Playfield
+# ---------------------------------------------------------------------------
+
+
+def vo_emblem(pal: dict[str, str]) -> str:
+    """Dual-facet optical glass V / heart-wing badge pointing down (+Y)."""
+    left_d = (
+        "M 0 -4.0 C -2.9 -7.6 -7.1 -13.0 -12.4 -14.0 "
+        "C -16.0 -14.6 -18.2 -12.1 -17.1 -8.0 C -15.2 -0.5 -2.4 13.7 0 15.4 Z"
+    )
+    right_d = (
+        "M 0 -4.0 C 2.9 -7.6 7.1 -13.0 12.4 -14.0 "
+        "C 16.0 -14.6 18.2 -12.1 17.1 -8.0 C 15.2 -0.5 2.4 13.7 0 15.4 Z"
+    )
+    outline_d = (
+        "M 0 -4.0 C -2.9 -7.6 -7.1 -13.0 -12.4 -14.0 C -16.0 -14.6 -18.2 -12.1 -17.1 -8.0 "
+        "C -15.2 -0.5 -2.4 13.7 0 15.4 C 2.4 13.7 15.2 -0.5 17.1 -8.0 C 18.2 -12.1 16.0 -14.6 12.4 -14.0 "
+        "C 7.1 -13.0 2.9 -7.6 0 -4.0 Z"
+    )
+    return f"""<g transform="translate(36 36)">
+    <defs>
+      <linearGradient id="vo_fl" x1="0" y1="0" x2="0.65" y2="1">
+        <stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="{pal['spec']}"/>
+      </linearGradient>
+      <linearGradient id="vo_fr" x1="0.2" y1="0" x2="0.8" y2="1">
+        <stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="{pal['light']}" stop-opacity="0.88"/>
+      </linearGradient>
+    </defs>
+    <path d="{outline_d}" transform="translate(0 1.2)" fill="{pal['deep']}" opacity="0.30"/>
+    <path d="{left_d}" fill="url(#vo_fl)"/>
+    <path d="{right_d}" fill="url(#vo_fr)"/>
+    <path d="{outline_d}" fill="none" stroke="#FFFFFF" stroke-width="1.45" stroke-linejoin="round" opacity="0.96"/>
+    <path d="M 0.85 -3.0 L 0.85 13.6" stroke="{pal['deep']}" stroke-width="1.1" opacity="0.24" stroke-linecap="round"/>
+    <path d="M 0 -3.2 L 0 14.2" stroke="#FFFFFF" stroke-width="1.05" opacity="0.92" stroke-linecap="round"/>
+    <path d="M -13.4 -10.6 C -10.6 -12.4 -7.4 -10.4 -5.0 -7.8" fill="none" stroke="#FFFFFF" stroke-width="1.2" stroke-linecap="round" opacity="0.88"/>
+    <path d="M 7.4 -11.2 C 9.8 -12.4 12.4 -11.8 13.9 -9.8" fill="none" stroke="#FFFFFF" stroke-width="1.1" stroke-linecap="round" opacity="0.55"/>
+  </g>"""
+
+
+def gen_slider_arrow(name: str, pal: dict[str, str], direction: str) -> None:
+    angle = {"left": 0, "right": 180, "up": 90}[direction]
+    cuts = "\n      ".join(
+        f'<line x1="6" y1="{36 + i * 6.5:.2f}" x2="66" y2="{36 + i * 6.5:.2f}" stroke="{pal["light"]}" stroke-width="1.25" opacity="0.10"/>'
+        for i in range(-5, 6)
+    )
+    defs = "\n".join([
+        glass_ring_grad("ring_g", pal["light"], pal["core"], pal["rim"]),
+        glass_rim_grad("rim_g", pal["light"]),
+        f'<linearGradient id="disc_g" x1="0.15" y1="0.08" x2="0.85" y2="0.92">'
+        f'<stop offset="0" stop-color="{pal["deep"]}"/><stop offset="1" stop-color="{T.NOCTURNE_DEEP}"/>'
+        f'</linearGradient>',
+        glass_ring_grad("tail_g", pal["light"], pal["core"], pal["rim"]),
+        glass_ring_grad("tip_g", T.PAL_GOLD["light"], T.PAL_GOLD["core"], T.PAL_GOLD["rim"]),
+        f'<clipPath id="disc_clip"><circle cx="36" cy="36" r="26.4"/></clipPath>',
+    ])
+    arrow = f"""<g transform="translate(36 36)">
+      <g transform="rotate({angle})">
+        <path d="M -18 1.6 L 18 -13.9 L 18 17.1 Z" fill="#000000" opacity="0.24"/>
+        <path d="M -18 0 L 18 -15.5 L 18 15.5 Z" fill="url(#tail_g)"/>
+        <path d="M -18 0 L -3.6 -6.2 L -3.6 6.2 Z" fill="url(#tip_g)"/>
+        <path d="M -15.8 -0.9 L 15.4 -13.9" stroke="#FFFFFF" stroke-width="0.85" stroke-linecap="round" opacity="0.38"/>
+        <line x1="-14.5" y1="0" x2="15.8" y2="0" stroke="#FFFFFF" stroke-width="1.0" stroke-linecap="round" opacity="0.56"/>
+        <path d="M -18 0 L 18 -15.5 L 18 15.5 Z" fill="none" stroke="#FFFFFF" stroke-width="1.5" stroke-linejoin="round"/>
+      </g>
+    </g>"""
+    body = f"""  <circle cx="36" cy="36" r="34.2" fill="url(#ring_g)" stroke="{pal['deep']}" stroke-width="0.9"/>
+  <circle cx="36" cy="36" r="33.2" fill="none" stroke="#FFFFFF" stroke-width="1.0" opacity="0.62"/>
+  <circle cx="36" cy="36" r="27.2" fill="{pal['deep']}" fill-opacity="0.72"/>
+  <circle cx="36" cy="36" r="26.4" fill="url(#disc_g)"/>
+  <g clip-path="url(#disc_clip)">
+    <g transform="rotate(-45 36 36)">
+      {cuts}
+    </g>
+  </g>
+  <circle cx="36" cy="36" r="25.2" fill="none" stroke="url(#rim_g)" stroke-width="1.2" opacity="0.92"/>
+  {arrow}"""
+    write_sprite(name, T.svg_doc(72, 72, body, defs))
+
+
+def gen_slider_body() -> None:
+    g = T.PAL_GOLD
+    defs = (
+        f'<linearGradient id="beam" x1="0" y1="0" x2="1" y2="0">'
+        f'<stop offset="0" stop-color="{g["rim"]}" stop-opacity="0"/>'
+        f'<stop offset="0.12" stop-color="{g["rim"]}" stop-opacity="0.36"/>'
+        f'<stop offset="0.22" stop-color="{g["light"]}" stop-opacity="0.95"/>'
+        f'<stop offset="0.34" stop-color="{g["core"]}" stop-opacity="0.78"/>'
+        f'<stop offset="0.50" stop-color="{g["spec"]}" stop-opacity="0.68"/>'
+        f'<stop offset="0.66" stop-color="{g["core"]}" stop-opacity="0.78"/>'
+        f'<stop offset="0.78" stop-color="{g["light"]}" stop-opacity="0.95"/>'
+        f'<stop offset="0.88" stop-color="{g["rim"]}" stop-opacity="0.36"/>'
+        f'<stop offset="1" stop-color="{g["rim"]}" stop-opacity="0"/>'
+        f'</linearGradient>'
+    )
+    parts = [
+        '<rect x="0" y="0" width="92" height="312" fill="url(#beam)"/>',
+        f'<rect x="19" y="0" width="1.8" height="312" fill="{T.GOLD_98}" opacity="0.68"/>',
+        f'<rect x="71.2" y="0" width="1.8" height="312" fill="{T.GOLD_98}" opacity="0.68"/>',
+        f'<rect x="33" y="0" width="1.2" height="312" fill="{T.GOLD_80}" opacity="0.22"/>',
+        f'<rect x="57.8" y="0" width="1.2" height="312" fill="{T.GOLD_80}" opacity="0.22"/>',
+    ]
+    write_sprite("slider_body", T.svg_doc(92, 312, "\n  ".join(parts), defs))
+
+
+def gen_slider_end(name: str, pal: dict[str, str]) -> None:
+    g = T.PAL_GOLD
+    defs = "\n".join([
+        glass_ring_grad("end_ring", pal["light"], pal["core"], pal["rim"]),
+        glass_ring_grad("fan_g", g["spec"], g["light"], g["core"]),
+        f'<radialGradient id="fan_glow" cx="0.5" cy="0.92" r="0.85">'
+        f'<stop offset="0" stop-color="{g["spec"]}" stop-opacity="0.38"/>'
+        f'<stop offset="1" stop-color="{g["rim"]}" stop-opacity="0"/>'
+        f'</radialGradient>',
+    ])
+    body = (
+        f'<path d="M 1.8 36 A 34.2 34.2 0 0 1 70.2 36 L 64 36 A 28 28 0 0 0 8 36 Z" '
+        f'fill="url(#end_ring)" stroke="{pal["deep"]}" stroke-width="0.8"/>'
+        f'<path d="M 3.2 36 A 32.8 32.8 0 0 1 68.8 36" fill="none" stroke="#FFFFFF" stroke-width="1.0" opacity="0.68"/>'
+        f'<path d="M 7.5 36 A 28.5 28.5 0 0 1 64.5 36 Z" fill="url(#fan_g)"/>'
+        f'<path d="M 7.5 36 A 28.5 28.5 0 0 1 64.5 36 Z" fill="url(#fan_glow)"/>'
+        f'<path d="M 8.8 36 A 27.2 27.2 0 0 1 63.2 36" fill="none" stroke="#FFFFFF" stroke-width="0.9" opacity="0.45"/>'
+        f'<line x1="7.5" y1="35.6" x2="64.5" y2="35.6" stroke="{T.GOLD_98}" stroke-width="0.8" opacity="0.6"/>'
+    )
+    write_sprite(name, T.svg_doc(72, 72, body, defs))
+
+
+def gen_vo_and_slider_sprites() -> None:
+    for tag, pal in (("local", T.PAL_LOCAL), ("opponent", T.PAL_OPPONENT)):
+        gen_tap(f"vo_{tag}", pal, gold_ring=False, emblem=vo_emblem(pal))
+        gen_tap(f"vo_gold_{tag}", pal, gold_ring=True, emblem=vo_emblem(pal))
+        gen_long_head(f"long_head_vo_{tag}", pal, top=False, emblem=vo_emblem(pal))
+        for direction in ("left", "right", "up"):
+            gen_slider_arrow(f"slider_{direction}_{tag}", pal, direction)
+        gen_slider_end(f"slider_end_{tag}", pal)
+    gen_slider_body()
 
 # ---------------------------------------------------------------------------
 # 2. Switch Sprites
@@ -833,6 +974,7 @@ def main() -> int:
     gen_long_tail("long_tail_bg_local", T.PAL_LOCAL, is_bg=True)
     gen_long_tail("long_tail_bg_opponent", T.PAL_OPPONENT, is_bg=True)
     gen_long_tail("long_tail_bg_top", T.PAL_TOP, is_bg=True)
+    gen_vo_and_slider_sprites()
 
     gen_switch_sprites()
     gen_wide("wide_big_local", 360, T.PAL_LOCAL)
@@ -848,7 +990,7 @@ def main() -> int:
 
     gen_vfx_sheets()
     gen_hud_fonts()
-    print(f"Generated 83 v2 sprites -> {SPRITES_DIR}")
+    print(f"Generated 98 v2 sprites -> {SPRITES_DIR}")
     return 0
 
 

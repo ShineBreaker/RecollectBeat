@@ -20,6 +20,14 @@
 
 全局视觉设计准则与色板/形状规范见 [DESIGN.md](../DESIGN.md)；皮肤精灵的独立绘制说明见 `assets/skin/CREDITS.md`。
 
+内置游玩区图集当前包含 **98 张精灵 / 96 个角色**（`assets/skin/atlas.json` 与 `viewer/www/ui/atlas.json`
+一致）。除基础 Tap、Gold、TOP、长按与 Switch 系列外，还提供原生 Vertical Object 精灵角色
+（`vo_local`/`vo_opponent`、`vo_gold_local`/`vo_gold_opponent`、`long_head_vo_local`/`long_head_vo_opponent`）
+与 Slider 精灵角色（`slider_left_local`/`slider_left_opponent`、`slider_right_local`/`slider_right_opponent`、
+`slider_up_local`/`slider_up_opponent`、`slider_body`、`slider_end_local`/`slider_end_opponent`），
+玩法语义见 [rbplus-format.md](rbplus-format.md) §3.2–3.3。所有精灵均由
+`scripts/art/gen_skin_sprites.py` 纯矢量原创生成，不含第三方像素。
+
 多语言皮肤字形只覆盖 `main_change_bt_00/01`（基础名为 zh-CN，`_en` / `_ja` 为英文/日文变体），
 生成链路与加载回退顺序见 [i18n.md](i18n.md) §4。界面衬线字体 `game_serif.ttf` 使用完整字库（覆盖
 GB2312 简中与 JIS X 0208 日文汉字），仅字体外字符回落系统字体；SVG 栅格化需要构建机安装 SVG 字体栈引用的字体（`LXGW Neo ZhiSong`、

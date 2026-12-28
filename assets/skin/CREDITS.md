@@ -5,7 +5,7 @@
 参数化粒子精灵：
 
 - `scripts/art/tokens.py`：全局颜色、形状、材质与排版 Token；
-- `scripts/art/gen_skin_sprites.py`：确定性生成全部 83 张游玩区精灵 SVG；
+- `scripts/art/gen_skin_sprites.py`：确定性生成全部 98 张游玩区精灵 SVG（含 VO 与 Slider 原创矢量系列）；
 - `assets/skin/pack.py`：打包生成 `atlas.png` / `atlas.json` / `preview.png`，并同步导出
   `viewer/www/ui/atlas.svg` 与 `viewer/www/ui/atlas.json`；
 - `scripts/art/gen_lettering.py`：生成并栅格化内置判定字、演出标题与量表图；

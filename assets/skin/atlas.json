@@ -7,13 +7,13 @@
   "sprites": {
     "chain_local": {
       "x": 789,
-      "y": 2991,
+      "y": 3064,
       "w": 24,
       "h": 46
     },
     "chain_opponent": {
       "x": 814,
-      "y": 2991,
+      "y": 3064,
       "w": 24,
       "h": 46
     },
@@ -25,37 +25,37 @@
     },
     "collection_wide_big_0": {
       "x": 1,
-      "y": 2849,
+      "y": 2922,
       "w": 280,
       "h": 70
     },
     "collection_wide_big_1": {
       "x": 282,
-      "y": 2849,
+      "y": 2922,
       "w": 280,
       "h": 70
     },
     "collection_wide_big_2": {
       "x": 563,
-      "y": 2849,
+      "y": 2922,
       "w": 280,
       "h": 70
     },
     "collection_wide_small_0": {
       "x": 1,
-      "y": 2920,
+      "y": 2993,
       "w": 196,
       "h": 70
     },
     "collection_wide_small_1": {
       "x": 198,
-      "y": 2920,
+      "y": 2993,
       "w": 196,
       "h": 70
     },
     "collection_wide_small_2": {
       "x": 395,
-      "y": 2920,
+      "y": 2993,
       "w": 196,
       "h": 70
     },
@@ -73,7 +73,7 @@
     },
     "danger_font": {
       "x": 1,
-      "y": 2991,
+      "y": 3064,
       "w": 304,
       "h": 52
     },
@@ -163,19 +163,19 @@
     },
     "hud_labels": {
       "x": 306,
-      "y": 2991,
+      "y": 3064,
       "w": 384,
       "h": 48
     },
     "life_labels": {
       "x": 1,
-      "y": 3044,
+      "y": 3117,
       "w": 400,
       "h": 14
     },
     "line_blue": {
       "x": 1,
-      "y": 3059,
+      "y": 3132,
       "w": 798,
       "h": 12
     },
@@ -187,7 +187,7 @@
     },
     "line_red": {
       "x": 1,
-      "y": 3072,
+      "y": 3145,
       "w": 798,
       "h": 12
     },
@@ -199,7 +199,7 @@
     },
     "line_top_blue": {
       "x": 800,
-      "y": 3072,
+      "y": 3145,
       "w": 74,
       "h": 12
     },
@@ -229,7 +229,7 @@
     },
     "line_top_red": {
       "x": 875,
-      "y": 3072,
+      "y": 3145,
       "w": 74,
       "h": 12
     },
@@ -287,50 +287,62 @@
       "w": 72,
       "h": 72
     },
-    "long_tail_bg_local": {
+    "long_head_vo_local": {
       "x": 680,
       "y": 2703,
       "w": 72,
       "h": 72
     },
-    "long_tail_bg_opponent": {
+    "long_head_vo_opponent": {
       "x": 753,
       "y": 2703,
       "w": 72,
       "h": 72
     },
-    "long_tail_bg_switch": {
+    "long_tail_bg_local": {
       "x": 826,
       "y": 2703,
       "w": 72,
       "h": 72
     },
-    "long_tail_bg_top": {
+    "long_tail_bg_opponent": {
       "x": 899,
       "y": 2703,
       "w": 72,
       "h": 72
     },
-    "long_tail_local": {
+    "long_tail_bg_switch": {
       "x": 1,
       "y": 2776,
       "w": 72,
       "h": 72
     },
-    "long_tail_opponent": {
+    "long_tail_bg_top": {
       "x": 74,
       "y": 2776,
       "w": 72,
       "h": 72
     },
-    "long_tail_switch": {
+    "long_tail_local": {
       "x": 147,
       "y": 2776,
       "w": 72,
       "h": 72
     },
-    "long_tail_top": {
+    "long_tail_opponent": {
       "x": 220,
+      "y": 2776,
+      "w": 72,
+      "h": 72
+    },
+    "long_tail_switch": {
+      "x": 293,
+      "y": 2776,
+      "w": 72,
+      "h": 72
+    },
+    "long_tail_top": {
+      "x": 366,
       "y": 2776,
       "w": 72,
       "h": 72
@@ -383,75 +395,129 @@
       "w": 640,
       "h": 144
     },
-    "sub_line": {
-      "x": 1,
-      "y": 3085,
-      "w": 798,
-      "h": 8
-    },
-    "sub_ring_down_red": {
-      "x": 691,
-      "y": 2991,
-      "w": 48,
-      "h": 48
-    },
-    "sub_ring_up_blue": {
-      "x": 740,
-      "y": 2991,
-      "w": 48,
-      "h": 48
-    },
-    "swich_eff": {
-      "x": 592,
-      "y": 2920,
-      "w": 64,
-      "h": 64
-    },
-    "swich_eff_on": {
-      "x": 657,
-      "y": 2920,
-      "w": 64,
-      "h": 64
-    },
-    "swich_long_body_off": {
+    "slider_body": {
       "x": 187,
       "y": 927,
       "w": 92,
       "h": 312
     },
-    "swich_long_body_on": {
-      "x": 280,
-      "y": 927,
-      "w": 92,
-      "h": 312
-    },
-    "swich_off_00": {
-      "x": 293,
-      "y": 2776,
-      "w": 72,
-      "h": 72
-    },
-    "swich_off_01": {
-      "x": 366,
-      "y": 2776,
-      "w": 72,
-      "h": 72
-    },
-    "swich_on": {
+    "slider_end_local": {
       "x": 439,
       "y": 2776,
       "w": 72,
       "h": 72
     },
-    "tap_local": {
+    "slider_end_opponent": {
       "x": 512,
       "y": 2776,
       "w": 72,
       "h": 72
     },
-    "tap_opponent": {
+    "slider_left_local": {
       "x": 585,
       "y": 2776,
+      "w": 72,
+      "h": 72
+    },
+    "slider_left_opponent": {
+      "x": 658,
+      "y": 2776,
+      "w": 72,
+      "h": 72
+    },
+    "slider_right_local": {
+      "x": 731,
+      "y": 2776,
+      "w": 72,
+      "h": 72
+    },
+    "slider_right_opponent": {
+      "x": 804,
+      "y": 2776,
+      "w": 72,
+      "h": 72
+    },
+    "slider_up_local": {
+      "x": 877,
+      "y": 2776,
+      "w": 72,
+      "h": 72
+    },
+    "slider_up_opponent": {
+      "x": 950,
+      "y": 2776,
+      "w": 72,
+      "h": 72
+    },
+    "sub_line": {
+      "x": 1,
+      "y": 3158,
+      "w": 798,
+      "h": 8
+    },
+    "sub_ring_down_red": {
+      "x": 691,
+      "y": 3064,
+      "w": 48,
+      "h": 48
+    },
+    "sub_ring_up_blue": {
+      "x": 740,
+      "y": 3064,
+      "w": 48,
+      "h": 48
+    },
+    "swich_eff": {
+      "x": 592,
+      "y": 2993,
+      "w": 64,
+      "h": 64
+    },
+    "swich_eff_on": {
+      "x": 657,
+      "y": 2993,
+      "w": 64,
+      "h": 64
+    },
+    "swich_long_body_off": {
+      "x": 280,
+      "y": 927,
+      "w": 92,
+      "h": 312
+    },
+    "swich_long_body_on": {
+      "x": 373,
+      "y": 927,
+      "w": 92,
+      "h": 312
+    },
+    "swich_off_00": {
+      "x": 1,
+      "y": 2849,
+      "w": 72,
+      "h": 72
+    },
+    "swich_off_01": {
+      "x": 74,
+      "y": 2849,
+      "w": 72,
+      "h": 72
+    },
+    "swich_on": {
+      "x": 147,
+      "y": 2849,
+      "w": 72,
+      "h": 72
+    },
+    "tap_local": {
+      "x": 220,
+      "y": 2849,
+      "w": 72,
+      "h": 72
+    },
+    "tap_opponent": {
+      "x": 293,
+      "y": 2849,
       "w": 72,
       "h": 72
     },
@@ -463,19 +529,43 @@
     },
     "top_assist_line": {
       "x": 722,
-      "y": 2920,
+      "y": 2993,
       "w": 68,
       "h": 62
     },
     "top_local": {
-      "x": 658,
-      "y": 2776,
+      "x": 366,
+      "y": 2849,
       "w": 72,
       "h": 72
     },
     "top_opponent": {
+      "x": 439,
+      "y": 2849,
+      "w": 72,
+      "h": 72
+    },
+    "vo_gold_local": {
+      "x": 512,
+      "y": 2849,
+      "w": 72,
+      "h": 72
+    },
+    "vo_gold_opponent": {
+      "x": 585,
+      "y": 2849,
+      "w": 72,
+      "h": 72
+    },
+    "vo_local": {
+      "x": 658,
+      "y": 2849,
+      "w": 72,
+      "h": 72
+    },
+    "vo_opponent": {
       "x": 731,
-      "y": 2776,
+      "y": 2849,
       "w": 72,
       "h": 72
     },
@@ -544,6 +634,8 @@
     "long_head_opponent": "long_head_opponent",
     "long_head_top_local": "long_head_top_local",
     "long_head_top_opponent": "long_head_top_opponent",
+    "long_head_vo_local": "long_head_vo_local",
+    "long_head_vo_opponent": "long_head_vo_opponent",
     "long_tail_bg_local": "long_tail_bg_local",
     "long_tail_bg_opponent": "long_tail_bg_opponent",
     "long_tail_bg_top": "long_tail_bg_top",
@@ -560,6 +652,15 @@
     "slide_local": "tap_local",
     "slide_opponent": "tap_opponent",
     "slide_sparks": "slide_sparks",
+    "slider_body": "slider_body",
+    "slider_end_local": "slider_end_local",
+    "slider_end_opponent": "slider_end_opponent",
+    "slider_left_local": "slider_left_local",
+    "slider_left_opponent": "slider_left_opponent",
+    "slider_right_local": "slider_right_local",
+    "slider_right_opponent": "slider_right_opponent",
+    "slider_up_local": "slider_up_local",
+    "slider_up_opponent": "slider_up_opponent",
     "sub_line": "sub_line",
     "sub_ring_down": "sub_ring_down_red",
     "sub_ring_up": "sub_ring_up_blue",
@@ -582,6 +683,10 @@
     "top_assist_line": "top_assist_line",
     "top_local": "top_local",
     "top_opponent": "top_opponent",
+    "vo_gold_local": "vo_gold_local",
+    "vo_gold_opponent": "vo_gold_opponent",
+    "vo_local": "vo_local",
+    "vo_opponent": "vo_opponent",
     "wide_big_local": "wide_big_local",
     "wide_big_opponent": "wide_big_opponent",
     "wide_small_local": "wide_small_local",
