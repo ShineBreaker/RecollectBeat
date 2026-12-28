@@ -60,6 +60,7 @@ pub fn stats(src: &Path) -> Result<(), String> {
     let mut sources = 0usize;
     let mut reflected = 0usize;
     let mut so_notes = 0usize;
+    let mut slider_notes = 0usize;
     let mut failures = Vec::new();
     for f in &files {
         let c = match read_json_chart(f) {
@@ -97,16 +98,19 @@ pub fn stats(src: &Path) -> Result<(), String> {
             if n.kind == Kind::SwitchLong {
                 so_notes += 1;
             }
+            if n.kind == Kind::Slider {
+                slider_notes += 1;
+            }
         }
     }
     println!("files: {} ({} failed)", files.len(), failures.len());
     println!("versions: {versions:?}");
     println!("notes: {notes_total}");
-    println!("  by type: {kinds:?}  (0 tap, 1 long, 3 slide, 4 switch long)");
+    println!("  by type: {kinds:?}  (0 tap, 1 long, 2 slider, 3 slide, 4 switch long)");
     println!("  by side: {sides:?}");
     println!("  top objects: {top}; random-lane: {random_lane}");
     println!("  source objects: {sources}; reflected: {reflected}; chained: {chained}");
-    println!("  switch-long heads: {so_notes}");
+    println!("  switch-long heads: {so_notes}; slider heads: {slider_notes}");
     let distinct_magic = magic.len();
     println!("  distinct magic values: {distinct_magic}");
     for f in failures.iter().take(20) {

@@ -405,13 +405,14 @@ pub(super) fn note_color(kind: Kind, note: &rbviewer_core::SceneNote) -> [f32; 4
     if !note.red {
         return match kind {
             Kind::Long | Kind::SwitchLong => [0.55, 0.48, 0.52, 0.30],
-            Kind::Slide => [0.30, 0.48, 0.58, 0.30],
+            Kind::Slide | Kind::Slider => [0.30, 0.48, 0.58, 0.30],
             Kind::Tap => [0.45, 0.50, 0.62, 0.28],
         };
     }
+    // Slider temporarily borrows the slide fallback palette.
     let c = match kind {
         Kind::Long => [1.0, 0.62, 0.22, 1.0],
-        Kind::Slide => [0.18, 0.80, 0.95, 1.0],
+        Kind::Slide | Kind::Slider => [0.18, 0.80, 0.95, 1.0],
         Kind::SwitchLong => [0.68, 0.50, 1.0, 1.0],
         Kind::Tap => [0.98, 0.35, 0.56, 1.0],
     };

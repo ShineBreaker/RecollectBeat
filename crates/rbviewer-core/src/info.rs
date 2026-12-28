@@ -3,19 +3,20 @@
 use rbchart::{Chart, Kind};
 use serde::Serialize;
 
-/// Note counts by kind. The chart validator rejects other kinds, so the four fields cover every
+/// Note counts by kind. The chart validator rejects other kinds, so the five fields cover every
 /// note in a loaded chart.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct KindCounts {
     pub tap: usize,
     pub long: usize,
+    pub slider: usize,
     pub slide: usize,
     pub switch_long: usize,
 }
 
 impl KindCounts {
     pub fn total(&self) -> usize {
-        self.tap + self.long + self.slide + self.switch_long
+        self.tap + self.long + self.slider + self.slide + self.switch_long
     }
 }
 
@@ -62,6 +63,7 @@ impl ChartInfo {
             match note.kind {
                 Kind::Tap => kinds.tap += 1,
                 Kind::Long => kinds.long += 1,
+                Kind::Slider => kinds.slider += 1,
                 Kind::Slide => kinds.slide += 1,
                 Kind::SwitchLong => kinds.switch_long += 1,
             }
@@ -119,5 +121,22 @@ impl ChartInfo {
             last_note_ms,
             has_switch_long,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::KindCounts;
+
+    #[test]
+    fn kind_counts_total_includes_sliders() {
+        let counts = KindCounts {
+            tap: 1,
+            long: 2,
+            slider: 3,
+            slide: 4,
+            switch_long: 5,
+        };
+        assert_eq!(counts.total(), 15);
     }
 }

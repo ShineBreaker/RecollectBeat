@@ -721,10 +721,14 @@ mod tests {
         assert_eq!(note(Kind::Long.code()).semantic_kind(), Some(Kind::Long));
         assert_eq!(note(Kind::Slide.code()).semantic_kind(), Some(Kind::Slide));
         assert_eq!(
+            note(Kind::Slider.code()).semantic_kind(),
+            Some(Kind::Slider)
+        );
+        assert_eq!(
             note(Kind::SwitchLong.code()).semantic_kind(),
             Some(Kind::SwitchLong)
         );
-        assert_eq!(note(2).semantic_kind(), None);
+        assert_eq!(note(5).semantic_kind(), None);
 
         let mut chained = note(Kind::Tap.code());
         chained.chain_next = 3;

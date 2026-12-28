@@ -33,14 +33,10 @@ impl Chart {
     /// instead of being guessed.
     pub fn validate(&self) -> Problems {
         let mut p = Problems::default();
-        if self.format_type != crate::FORMAT_VERSION_CURRENT
-            && self.format_type != crate::FORMAT_VERSION_OLD
-        {
+        if !crate::is_known_format_version(self.format_type) {
             p.push(format!(
-                "format type {} is not a known chart version ({} or {})",
-                self.format_type,
-                crate::FORMAT_VERSION_CURRENT,
-                crate::FORMAT_VERSION_OLD
+                "format type {} is not a known chart version (11, 13, 14 or 20)",
+                self.format_type
             ));
         }
         if self.numnotes as usize != self.notes.len() {
@@ -72,7 +68,7 @@ impl Chart {
         }
 
         let mut generated = 0u32;
-        let mut so_by_note = std::collections::HashMap::<u16, Vec<u16>>::new();
+        let mut so_by_note = std::collections::HashMap::<usize, Vec<usize>>::new();
         for (i, n) in self.notes.iter().enumerate() {
             let at = |what: &str, msg: String| format!("note {i} (id {}): {what} {msg}", n.id);
             if n.id as usize != i {
@@ -146,8 +142,22 @@ impl Chart {
             if n.is_source() {
                 generated += 1;
             }
-            if kind == Some(Kind::SwitchLong) {
-                so_by_note.insert(n.id, Vec::new());
+            if kind == Some(Kind::SwitchLong) || kind == Some(Kind::Slider) {
+                so_by_note.insert(i, Vec::new());
+            }
+            if kind == Some(Kind::Slider) {
+                if n.istop != 0 {
+                    p.push(at(
+                        "istop",
+                        "slider notes must be bottom objects (istop == 0)".to_string(),
+                    ));
+                }
+                if !(0..=6).contains(&n.position) {
+                    p.push(at(
+                        "position",
+                        format!("{} is not a bottom lane 0..=6 for a slider", n.position),
+                    ));
+                }
             }
             // Type 1 long notes carry their length in `lolength`; in the shipped data every other kind
             // (including the switch long notes, whose length is implied by their points) has 0.
@@ -175,14 +185,21 @@ impl Chart {
                 continue;
             }
             let note = &self.notes[s.noteid as usize];
-            if Kind::from_code(note.kind) != Some(Kind::SwitchLong) {
+            let parent_kind = Kind::from_code(note.kind);
+            if parent_kind != Some(Kind::SwitchLong) && parent_kind != Some(Kind::Slider) {
                 p.push(format!(
-                    "so point {i}: note {} has type {}, but so points belong to type 4 objects",
+                    "so point {i}: note {} has type {}, but so points belong to type 2 or type 4 objects",
                     s.noteid, note.kind
                 ));
             }
-            if let Some(ids) = so_by_note.get_mut(&s.noteid) {
-                ids.push(s.id);
+            if parent_kind == Some(Kind::Slider) && s.slider_lane().is_none() {
+                p.push(format!(
+                    "so point {i}: slider position {} is not in 0..=6",
+                    s.flags
+                ));
+            }
+            if let Some(points) = so_by_note.get_mut(&(s.noteid as usize)) {
+                points.push(i);
             }
             if s.flytime < 0 {
                 p.push(format!("so point {i}: negative flytime {}", s.flytime));
@@ -209,16 +226,32 @@ impl Chart {
                 ));
             }
         }
-        for (noteid, ids) in &so_by_note {
-            if ids.is_empty() {
-                p.push(format!("switch long note {noteid} has no so point"));
+        for (note_index, points) in &so_by_note {
+            let n = &self.notes[*note_index];
+            let is_slider = Kind::from_code(n.kind) == Some(Kind::Slider);
+            let label = if is_slider { "slider" } else { "switch long" };
+            if points.is_empty() {
+                p.push(format!("{label} note {note_index} has no so point"));
             }
+            let ids: Vec<u16> = points.iter().map(|&j| self.sopoints[j].id).collect();
             let mut sorted = ids.clone();
             sorted.sort_unstable();
-            if sorted != *ids {
+            if sorted != ids {
                 p.push(format!(
-                    "so points of note {noteid} are not in id order: {ids:?}"
+                    "so points of note {note_index} are not in id order: {ids:?}"
                 ));
+            }
+            if is_slider {
+                let mut prev_arrival = n.starttime.saturating_add(n.flytime);
+                for &j in points {
+                    let arrival = self.sopoints[j].arrival_ms();
+                    if arrival <= prev_arrival {
+                        p.push(format!(
+                            "slider note {note_index}: so point arrival times must be strictly increasing ({arrival} is not after {prev_arrival})"
+                        ));
+                    }
+                    prev_arrival = arrival;
+                }
             }
         }
 
@@ -228,7 +261,7 @@ impl Chart {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Chart, Note};
+    use super::super::{Chart, Note, SoPoint};
 
     fn note(id: u16, magic: u8) -> Note {
         Note {
@@ -302,5 +335,113 @@ mod tests {
         let mut reflected = note(2, 0);
         reflected.source = 0;
         assert!(chart(vec![root, member, reflected]).validate().is_empty());
+    }
+
+    #[test]
+    fn accepts_known_format_versions_and_rejects_unknown_ones() {
+        for version in [11, 13, 14, 20] {
+            let mut c = chart(Vec::new());
+            c.format_type = version;
+            assert!(
+                c.validate().is_empty(),
+                "version {version}: {}",
+                c.validate()
+            );
+        }
+        for version in [0, 10, 12, 15, 19, 21] {
+            let mut c = chart(Vec::new());
+            c.format_type = version;
+            assert!(!c.validate().is_empty(), "version {version} accepted");
+        }
+    }
+
+    fn so_point(id: u16, lane: u16, starttime: i32, flytime: i32) -> SoPoint {
+        SoPoint {
+            noteid: 0,
+            id,
+            flags: lane,
+            starttime,
+            flytime,
+        }
+    }
+
+    fn slider_chart() -> Chart {
+        let mut n = note(0, 0);
+        n.kind = 2;
+        n.position = 2;
+        let mut c = chart(vec![n]);
+        c.sopoints = vec![so_point(0, 5, 200, 1000), so_point(1, 0, 400, 1000)];
+        c.numsopoints = c.sopoints.len() as u32;
+        c
+    }
+
+    #[test]
+    fn accepts_valid_single_and_multi_segment_sliders() {
+        let mut single = slider_chart();
+        single.sopoints.truncate(1);
+        single.numsopoints = 1;
+        assert!(single.validate().is_empty(), "{}", single.validate());
+
+        let multi = slider_chart();
+        assert!(multi.validate().is_empty(), "{}", multi.validate());
+    }
+
+    #[test]
+    fn rejects_invalid_slider_shapes_and_points() {
+        let mut cases: Vec<(&str, Chart)> = Vec::new();
+
+        let mut c = slider_chart();
+        c.notes[0].istop = 1;
+        cases.push(("top slider", c));
+
+        let mut c = slider_chart();
+        c.notes[0].position = -1;
+        cases.push(("negative position", c));
+
+        let mut c = slider_chart();
+        c.notes[0].position = 7;
+        cases.push(("position 7", c));
+
+        let mut c = slider_chart();
+        c.notes[0].lolength = 100;
+        cases.push(("nonzero lolength", c));
+
+        let mut c = slider_chart();
+        c.sopoints.clear();
+        c.numsopoints = 0;
+        cases.push(("missing so point", c));
+
+        let mut c = slider_chart();
+        c.sopoints[1].flags = 7;
+        cases.push(("so point position 7", c));
+
+        let mut c = slider_chart();
+        c.sopoints[0].id = 1;
+        c.sopoints[1].id = 0;
+        cases.push(("so point ids out of order", c));
+
+        let mut c = slider_chart();
+        c.sopoints[1].starttime = 200; // arrival 1200 == first point arrival 1200
+        cases.push(("equal consecutive arrivals", c));
+
+        let mut c = slider_chart();
+        c.sopoints[1].starttime = 100; // arrival 1100 < first point arrival 1200
+        cases.push(("decreasing arrivals", c));
+
+        let mut c = slider_chart();
+        c.sopoints[0].starttime = 0; // arrival 1000 == parent arrival 1000
+        cases.push(("first point at parent arrival", c));
+
+        let mut c = slider_chart();
+        c.sopoints[0].flytime = -1;
+        cases.push(("negative so point flytime", c));
+
+        let mut c = slider_chart();
+        c.notes[0].kind = 0;
+        cases.push(("so points on a tap note", c));
+
+        for (name, c) in cases {
+            assert!(!c.validate().is_empty(), "{name} passed validation");
+        }
     }
 }

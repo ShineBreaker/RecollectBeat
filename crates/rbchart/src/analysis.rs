@@ -23,6 +23,7 @@ pub struct AnalysisBucket {
     pub tap: u32,
     pub long: u32,
     pub slide: u32,
+    pub slider: u32,
     pub switch_long: u32,
     pub max_concurrent: u32,
 }
@@ -274,6 +275,7 @@ fn timeline(notes: &[NoteView], length_ms: u32) -> Vec<AnalysisBucket> {
             tap: 0,
             long: 0,
             slide: 0,
+            slider: 0,
             switch_long: 0,
             max_concurrent: 0,
         })
@@ -297,6 +299,7 @@ fn timeline(notes: &[NoteView], length_ms: u32) -> Vec<AnalysisBucket> {
             Kind::Tap => bucket.tap += 1,
             Kind::Long => bucket.long += 1,
             Kind::Slide => bucket.slide += 1,
+            Kind::Slider => bucket.slider += 1,
             Kind::SwitchLong => bucket.switch_long += 1,
         }
         bucket.max_concurrent = bucket
@@ -386,6 +389,20 @@ mod tests {
         assert_eq!(features.peak_start_ms, 0);
         assert_eq!(features.timeline[0].tap, 1);
         assert_eq!(features.timeline[0].long, 1);
+
+        let mut with_slider = chart(vec![note(0, 2, 0, 2, 1_000)]);
+        with_slider.sopoints = vec![crate::SoPoint {
+            noteid: 0,
+            id: 0,
+            flags: 3,
+            starttime: 100,
+            flytime: 500,
+        }];
+        with_slider.numsopoints = 1;
+        let slider_features = analyze_chart(&with_slider).unwrap();
+        assert_eq!(slider_features.timeline[1].count, 1);
+        assert_eq!(slider_features.timeline[1].slider, 1);
+        assert_eq!(slider_features.timeline[1].switch_long, 0);
         assert!(features.tags.contains(&"dense_chords".to_owned()));
     }
 

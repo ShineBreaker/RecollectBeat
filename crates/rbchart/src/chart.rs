@@ -27,8 +27,11 @@ pub struct Chart {
     pub sopoints: Vec<SoPoint>,
 }
 
-/// One object. `position` is -1 for the random-lane objects; `source` is -1 (or absent in some old
-/// charts) for the source objects; the chain fields only carry data when `magicnumber & 0x08`.
+/// One object. `position` is -1 for random-lane bottom objects (in v11 bottom `position` is always
+/// 0 and treated as unspecified); for `Kind::Slider` it is the starting bottom
+/// lane `0..=6`. `source` is -1 (or absent in some old charts) for source objects; the chain fields
+/// only carry data when `magicnumber & 0x08`. `kind` is the object `type`: 0 Tap, 1 Long,
+/// 2 Slider (`Kind::Slider`), 3 Slide / BigBang (`Kind::Slide`), 4 SwitchLong (`Kind::SwitchLong`).
 ///
 /// Field order below is the order the community files use.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -150,12 +153,15 @@ impl BpmChange {
     }
 }
 
-/// One point of a switch long note. The community key `position` holds the arcade record's 32-bit
-/// flags word. The arcade copies only bits 0 and 1: bit 0 draws the simultaneous-hit
-/// ring, bit 1 selects the diagonal ring artwork. Shipped charts use 0, 1 or 3, and higher bits are
-/// not read. The reference simulator named the word `position` before the layout was known, and the
-/// key name is kept so community files stay readable. `starttime` is the point's own appearance
-/// time, `flytime` its parent note's.
+/// One point of a `Kind::SwitchLong` or `Kind::Slider` note. The community key `position` is stored
+/// in `flags` and has dual meaning depending on the owning note's kind:
+/// - For `Kind::SwitchLong`, it is the arcade 32-bit flags word: bit 0 draws the simultaneous-hit
+///   ring, bit 1 selects the diagonal ring artwork (shipped charts use 0, 1 or 3).
+/// - For `Kind::Slider`, it is the target bottom lane `0..=6` (read via [`SoPoint::slider_lane`]).
+///
+/// The field is named `flags` after the reference simulator while the community JSON key stays
+/// `position`. `starttime` is the point's own appearance time; `flytime` is its flight time (in
+/// SwitchLong data it matches the parent note's flight time).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SoPoint {
     pub noteid: u16,
@@ -166,9 +172,25 @@ pub struct SoPoint {
     pub flytime: i32,
 }
 
+impl SoPoint {
+    /// Target bottom lane `0..=6` when this point belongs to a `Kind::Slider` note.
+    pub const fn slider_lane(&self) -> Option<u8> {
+        if self.flags <= 6 {
+            Some(self.flags as u8)
+        } else {
+            None
+        }
+    }
+
+    /// Time the point arrives at the judge line, ms.
+    pub const fn arrival_ms(&self) -> i32 {
+        self.starttime.saturating_add(self.flytime)
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{BpmChange, Note};
+    use super::{BpmChange, Note, SoPoint};
 
     fn note(magicnumber: u8) -> Note {
         Note {
@@ -246,6 +268,26 @@ mod tests {
         assert!(marker.is_time_marker());
         assert!(!event(1).is_known());
     }
+
+    #[test]
+    fn so_point_lane_and_arrival_helpers() {
+        let mut point = SoPoint {
+            noteid: 0,
+            id: 0,
+            flags: 0,
+            starttime: 1200,
+            flytime: 300,
+        };
+        assert_eq!(point.slider_lane(), Some(0));
+        point.flags = 6;
+        assert_eq!(point.slider_lane(), Some(6));
+        point.flags = 7;
+        assert_eq!(point.slider_lane(), None);
+        assert_eq!(point.arrival_ms(), 1500);
+        point.starttime = i32::MAX - 10;
+        point.flytime = 20;
+        assert_eq!(point.arrival_ms(), i32::MAX);
+    }
 }
 
 mod validate;
@@ -274,7 +316,7 @@ impl Chart {
             .notes
             .iter()
             .enumerate()
-            .map(|(i, n)| NoteView::from_note(i, n))
+            .map(|(i, n)| NoteView::from_note_for_format(i, n, self.format_type))
             .collect::<Result<_, _>>()?;
         v.sort_by_key(|n| (n.arrival_ms, n.id));
         Ok(v)

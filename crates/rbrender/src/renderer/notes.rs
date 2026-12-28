@@ -503,7 +503,8 @@ pub(super) fn fallback_head(
     // neither does `isset` — wide notes fly as ordinary round notes in the original game.
     let (w, h, r) = match kind {
         Kind::Long | Kind::Slide | Kind::SwitchLong => (72.0, 72.0, 20.0),
-        Kind::Tap => (72.0, 72.0, 16.0),
+        // Placeholder round head until the Slider track and head skin are implemented.
+        Kind::Slider | Kind::Tap => (72.0, 72.0, 16.0),
     };
     let head_scale = scale * if note.top { 0.88 } else { 1.0 };
     push_rect(

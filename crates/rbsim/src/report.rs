@@ -236,7 +236,8 @@ fn kind_index(kind: Kind) -> usize {
     match kind {
         Kind::Tap => 0,
         Kind::Long => 1,
-        Kind::Slide => 2,
+        // Slider temporarily shares the slide bucket in run reports.
+        Kind::Slide | Kind::Slider => 2,
         Kind::SwitchLong => 3,
     }
 }
