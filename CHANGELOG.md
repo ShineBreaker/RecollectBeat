@@ -5,6 +5,35 @@ the entry matching the pushed tag and publishes it as the GitHub release body.
 
 格式约定：每个版本一节 `## [vX.Y.Z] - YYYY-MM-DD`，方括号里写与 tag 同名的版本号，CI 按 tag 名精确匹配提取。
 
+## [v1.7.0] - 2026-12-28
+
+### 新增
+
+- 支持 RB plus 谱面：解析并复用 RBFF v11 / v13 / v14 与既有 v20 格式（新增 `docs/rbplus-format.md`
+  记录二进制布局与字段映射）；新增竖直下落音符（VO）与多段 type-2 Slider 的解析、模拟
+  （`rbsim`）与渲染（`rbrender` / `rbviewer-core`）
+- 内置皮肤新增 Liquid Glass VO 与 Slider 音符精灵，VO 徽标采用圆角 V 箭头造型；统一 Slider
+  轨道与端帽材质，与 Liquid Glass 长条轨道一致
+- Android 客户端支持 RB plus：新增 SPECIAL（`s`）难度选择与徽章展示，曲目分析时间线纳入
+  Slider 条目（Android 与 Web 预览器同步支持）
+
+### 修复
+
+- 渲染修复：长条头部（含尾帽）改为非叠加不透明绘制，裁切 Slider 端帽 UV 至贴图上半部以消除
+  接缝，Slider 轨道自入场线淡入，并优化 Slider 轨道衔接
+- 移动端触控拖动超出游玩区时（Move / Up 事件）收敛到边缘，避免滑出边界丢失触点
+- Slider 支持 Just Collection 收集判定与表现，并增加对手半场打击音效守卫，避免误播
+- Android 导入 zip 压缩包与目录树时，曲包文件夹优先按 `song.json` 的曲名命名（无曲名回退
+  原目录名），重名自动追加数字后缀而不覆盖已有曲包
+- 修复 Switch 长按 ON 期间按住判定区域被缩小的问题，仅在松开与 OFF 接触判定时收窄区域
+- Android 手机音符大小改为 6 档（`-3..+2`），0 档基准放大至 96 px（+1/+2 允许相邻音符少量重叠），
+  平板与网页端保持原 5 档与 72 px 基准
+
+### 测试
+
+- 新增合成 VO / Slider 谱面夹具并调整展示时序，覆盖双侧 VO / Slider 渲染与模拟、Just Collection
+  与移动端触控拖动场景
+
 ## [v1.6.0] - 2026-12-25
 
 ### 新增
