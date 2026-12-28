@@ -146,6 +146,22 @@ pub fn playfield_to_logical_fit(
     }
 }
 
+/// [`playfield_to_logical_fit`] but clamps to the logical playfield edge instead of returning
+/// `None` for out-of-bounds pixels. Used for active touches (`Move`/`Up`) so a finger that drifts
+/// slightly outside the field during a drag keeps its last in-field position instead of freezing.
+pub fn playfield_to_logical_clamped_fit(
+    px: f32,
+    py: f32,
+    width: u32,
+    height: u32,
+    fit: Fit,
+) -> (i32, i32) {
+    let (scale, ox, oy) = fit_scale_offsets(width, height, fit);
+    let lx = ((px - ox) / scale).clamp(0.0, PLAY_W - 1.0);
+    let ly = ((py - oy) / scale).clamp(0.0, PLAY_H - 1.0);
+    (lx.round() as i32, ly.round() as i32)
+}
+
 /// [`playfield_to_logical_fit`] with the default letterbox fit.
 pub fn playfield_to_logical(px: f32, py: f32, width: u32, height: u32) -> Option<(i32, i32)> {
     playfield_to_logical_fit(px, py, width, height, Fit::Letterbox)
@@ -270,5 +286,87 @@ mod tests {
         assert_eq!(BORDER_BOTTOM, rbsim::geometry::BORDER_BOTTOM as f32);
         assert_eq!(BORDER_X, rbsim::geometry::BORDER_INSET as f32);
         assert_eq!(HIT_ZONE_INSET, 122.0);
+    }
+
+    #[test]
+    fn clamped_fit_maps_out_of_bounds_to_playfield_edges() {
+        // Tall phone (1080x2340, WidthFirst): playfield is centred vertically with side slack 0.
+        let (scale, ox, oy) = fit_scale_offsets(1080, 2340, Fit::WidthFirst);
+        assert_eq!(ox, 0.0);
+        let panel_h = PLAY_H * scale;
+        let slack = 2340.0 - panel_h;
+        assert!((oy - slack * 0.5).abs() < 0.001);
+
+        // Far left / right clamp X to logical edges.
+        assert_eq!(
+            playfield_to_logical_clamped_fit(-100.0, 1200.0, 1080, 2340, Fit::WidthFirst),
+            (
+                0,
+                playfield_to_logical_clamped_fit(0.0, 1200.0, 1080, 2340, Fit::WidthFirst).1
+            )
+        );
+        assert_eq!(
+            playfield_to_logical_clamped_fit(2000.0, 1200.0, 1080, 2340, Fit::WidthFirst),
+            (
+                767,
+                playfield_to_logical_clamped_fit(1079.0, 1200.0, 1080, 2340, Fit::WidthFirst).1
+            )
+        );
+
+        // Above the top bar clamps to y=0.
+        assert_eq!(
+            playfield_to_logical_clamped_fit(540.0, -50.0, 1080, 2340, Fit::WidthFirst),
+            (384, 0)
+        );
+        // Below the bottom bar clamps to the last logical row (1359).
+        assert_eq!(
+            playfield_to_logical_clamped_fit(540.0, 5000.0, 1080, 2340, Fit::WidthFirst),
+            (384, 1359)
+        );
+
+        // A point 30px below the visible playfield bottom clamps to the bottom edge.
+        let bottom_surface_y = (PLAY_H - 1.0) * scale + oy;
+        let clamped = playfield_to_logical_clamped_fit(
+            540.0,
+            bottom_surface_y + 30.0,
+            1080,
+            2340,
+            Fit::WidthFirst,
+        );
+        assert_eq!(clamped.0, 384);
+        assert_eq!(clamped.1, 1359);
+
+        // Wide tablet (1024x600, WidthFirst): bottom flush, top crops.
+        let (scale2, _ox2, oy2) = fit_scale_offsets(1024, 600, Fit::WidthFirst);
+        assert!(oy2 < 0.0);
+        // Above the surface top (py negative) moves toward logical 0; far above clamps to 0.
+        let top_visible =
+            playfield_to_logical_clamped_fit(512.0, 0.0, 1024, 600, Fit::WidthFirst).1;
+        let above = playfield_to_logical_clamped_fit(512.0, -10.0, 1024, 600, Fit::WidthFirst).1;
+        assert!(above < top_visible);
+        assert_eq!(
+            playfield_to_logical_clamped_fit(512.0, -100000.0, 1024, 600, Fit::WidthFirst).1,
+            0
+        );
+        // Below bottom clamps to last row.
+        assert_eq!(
+            playfield_to_logical_clamped_fit(512.0, 700.0, 1024, 600, Fit::WidthFirst),
+            (384, 1359)
+        );
+        // Left/right off-screen clamp X.
+        assert_eq!(
+            playfield_to_logical_clamped_fit(-1.0, 300.0, 1024, 600, Fit::WidthFirst).0,
+            0
+        );
+        assert_eq!(
+            playfield_to_logical_clamped_fit(2000.0, 300.0, 1024, 600, Fit::WidthFirst).0,
+            767
+        );
+        // A point inside remains identical to the unclamped mapping.
+        let inside = playfield_to_logical_fit(512.0, 300.0, 1024, 600, Fit::Letterbox).unwrap();
+        let inside_clamped =
+            playfield_to_logical_clamped_fit(512.0, 300.0, 1024, 600, Fit::Letterbox);
+        assert_eq!(inside, inside_clamped);
+        let _ = scale2;
     }
 }

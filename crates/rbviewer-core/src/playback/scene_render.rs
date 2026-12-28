@@ -883,8 +883,9 @@ pub(super) fn scene_note_into(target: &mut SceneNote, input: SceneNoteInput<'_>)
     // The head keeps playing through consecutive marked points.
     let mut head_since = (visual.collection_mask & 1 != 0).then_some(actor.spawn_frame);
     if visual.collection_mask != 0 {
+        let point_count = note.switch_points.len().max(note.slider_points.len());
         for (i, &(_, at)) in point_events.unwrap_or_default().iter().take(16).enumerate() {
-            if i + 1 == note.switch_points.len() {
+            if point_count > 0 && i + 1 == point_count {
                 break;
             }
             if visual.collection_mask & (2 << i) == 0 {

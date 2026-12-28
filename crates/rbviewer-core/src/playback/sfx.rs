@@ -83,6 +83,13 @@ impl LocalSoundFrames {
                     frame.saturating_add(SWITCH_POINT_WINDOW.max + RIVAL_PAIR_AUDIO_PAD_STEPS),
                 ));
             }
+            for point in &note.slider_points {
+                let frame = arrival.saturating_add(point.offset);
+                windows.push((
+                    frame.saturating_sub(RIVAL_PAIR_AUDIO_PAD_STEPS),
+                    frame.saturating_add(SWITCH_POINT_WINDOW.max + RIVAL_PAIR_AUDIO_PAD_STEPS),
+                ));
+            }
         }
         Ok(Self {
             windows: merge_windows(windows),
@@ -190,8 +197,10 @@ fn local_touch_reach(
     let frames =
         |px: i32| ((f64::from(px) / vy).ceil() as i32).clamp(0, RIVAL_PAIR_MAX_REACH_STEPS);
     let early = frames(early_px);
-    let late = if note.kind.is_long() {
-        frames(late_px).min(-LONG_HEAD_MISS_C0)
+    // Long and slider heads pin at the target line and never fly past the pass line; the
+    // late reach is set by the c0 miss threshold alone.
+    let late = if note.has_sustained_body() {
+        -LONG_HEAD_MISS_C0
     } else {
         frames(late_px)
     };
@@ -791,5 +800,89 @@ mod tests {
             auto_schedule,
             one_shots(&mut auto_sim, auto.end_frame(), Mode::Auto, &auto, None,),
         );
+    }
+
+    fn slider_vs_rival_chart(rival_start_ms: i32) -> String {
+        serde_json::json!({
+            "header": 1179009618,
+            "type": 20,
+            "startbpm": 120.0,
+            "length": 8000,
+            "numnotes": 2,
+            "numbpmchanges": 0,
+            "numgeneratednotes": 2,
+            "numsopoints": 2,
+            "notes": [
+                {
+                    "starttime": 0, "flytime": 1200, "id": 0, "source": -1,
+                    "numreflectnotes": 0, "reflectnotes": [], "numalsoreflectednotes": 0,
+                    "side": 0, "istop": 0, "type": 2, "lolength": 0, "position": 0,
+                    "isset": 0, "magicnumber": 16, "chainlastid": -1, "chainnextid": -1,
+                    "chainid": 0, "chaindeltatime": 0
+                },
+                {
+                    "starttime": rival_start_ms, "flytime": 1200, "id": 1, "source": -1,
+                    "numreflectnotes": 0, "reflectnotes": [], "numalsoreflectednotes": 0,
+                    "side": 1, "istop": 0, "type": 0, "lolength": 0, "position": 3,
+                    "isset": 0, "magicnumber": 16, "chainlastid": -1, "chainnextid": -1,
+                    "chainid": 0, "chaindeltatime": 0
+                }
+            ],
+            "bpmchanges": [],
+            "sopoints": [
+                {"noteid": 0, "id": 0, "position": 6, "starttime": 800, "flytime": 1200},
+                {"noteid": 0, "id": 1, "position": 2, "starttime": 1400, "flytime": 1200}
+            ]
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn manual_rival_yields_to_local_slider_point_window() {
+        // Place the rival so its arrival lands on the slider's first inflection point.
+        let probe = playback(&slider_vs_rival_chart(0), Mode::Game);
+        let slider = probe
+            .runtime()
+            .notes()
+            .iter()
+            .find(|n| n.is_local())
+            .unwrap();
+        let point_frame = slider.arrival() + slider.slider_points[0].offset;
+        let rival_arrival_ms = ((point_frame as f64) * 1000.0 / 60.0).round() as i32 - 1200;
+        let mut chosen = None;
+        for delta in -30..=30 {
+            let pb = playback(&slider_vs_rival_chart(rival_arrival_ms + delta), Mode::Game);
+            let rival = pb.runtime().notes().iter().find(|n| !n.is_local()).unwrap();
+            if rival.arrival() == point_frame {
+                chosen = Some(pb);
+                break;
+            }
+        }
+        let pb = chosen.expect("expected a rival start that lands on the slider point frame");
+        let rival = pb.runtime().notes().iter().find(|n| !n.is_local()).unwrap();
+        let rival_idx = pb
+            .runtime()
+            .notes()
+            .iter()
+            .position(|n| !n.is_local())
+            .unwrap();
+        let gate = SfxGate::from_playback(&pb)
+            .unwrap()
+            .expect("game playback has a sound gate");
+        let rival_event = event(&pb, rival_idx, rival.arrival());
+        assert!(
+            !gate.scheduled_audible(&pb, &rival_event),
+            "rival at slider inflection point must yield to local slider point"
+        );
+        assert!(automatic_sfx_schedule(&pb).is_empty());
+    }
+
+    #[test]
+    fn local_slider_touch_reach_is_clamped_like_long_head() {
+        let pb = playback(&slider_vs_rival_chart(5000), Mode::Game);
+        let slider = pb.runtime().notes().iter().find(|n| n.is_local()).unwrap();
+        let bpm = pb.runtime().bpm_at(slider.arrival());
+        let (_, late) = super::local_touch_reach(slider, bpm, pb.options().judge_area()).unwrap();
+        assert_eq!(late, -rbsim::judge::LONG_HEAD_MISS_C0);
     }
 }

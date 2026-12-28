@@ -7,7 +7,7 @@
 
 use rbsim::Grade;
 use rbtime::{Anchor, ClockModel, MonotonicNs};
-use rbviewer_core::layout::{playfield_to_logical_fit, Fit};
+use rbviewer_core::layout::{playfield_to_logical_clamped_fit, playfield_to_logical_fit, Fit};
 use rbviewer_core::playback::{
     CollectionDisplay, BUILTIN_READY_FRAMES, CHART_PREROLL_FRAMES, STAGE_ENTRY_FRAMES,
 };
@@ -818,10 +818,9 @@ impl Session {
         let logical = playfield_to_logical_fit(raw.x, raw.y, width, height, Fit::WidthFirst);
         let (x, y) = match logical {
             Some(point) => point,
-            None if raw.action == TouchAction::Up => (
-                raw.x.clamp(0.0, 767.0) as i32,
-                raw.y.clamp(0.0, 1359.0) as i32,
-            ),
+            None if matches!(raw.action, TouchAction::Move | TouchAction::Up) => {
+                playfield_to_logical_clamped_fit(raw.x, raw.y, width, height, Fit::WidthFirst)
+            }
             None => return,
         };
         let Some(time_s) = self
