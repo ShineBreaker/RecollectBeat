@@ -277,21 +277,6 @@ define_hot_roles! {
         TopOpponent => ("top_opponent", "obj_top_blue"),
         GoldLocal => ("gold_local", "obj_gold_red"),
         GoldOpponent => ("gold_opponent", "obj_gold_blue"),
-        VoLocal => ("vo_local", "x_snake"),
-        VoOpponent => ("vo_opponent", "x_snake"),
-        VoGoldLocal => ("vo_gold_local", "x_snake"),
-        VoGoldOpponent => ("vo_gold_opponent", "x_snake"),
-        LongHeadVoLocal => ("long_head_vo_local", "x_snake"),
-        LongHeadVoOpponent => ("long_head_vo_opponent", "x_snake"),
-        SliderLeftLocal => ("slider_left_local", "x_snake"),
-        SliderLeftOpponent => ("slider_left_opponent", "x_snake"),
-        SliderRightLocal => ("slider_right_local", "x_snake"),
-        SliderRightOpponent => ("slider_right_opponent", "x_snake"),
-        SliderUpLocal => ("slider_up_local", "x_snake"),
-        SliderUpOpponent => ("slider_up_opponent", "x_snake"),
-        SliderBody => ("slider_body", "x_snake"),
-        SliderEndLocal => ("slider_end_local", "x_snake"),
-        SliderEndOpponent => ("slider_end_opponent", "x_snake"),
         ChainLocal => ("chain_local", "eff_chain_red"),
         ChainOpponent => ("chain_opponent", "eff_chain_blue"),
         DoujiRingClassic => ("douji_ring_classic", "eff_douji_classic"),
@@ -358,6 +343,21 @@ define_hot_roles! {
         JudgeLineOpponent => ("judge_line_opponent", "line_normal_blue"),
     }
     same: {
+        VoLocal => "vo_local",
+        VoOpponent => "vo_opponent",
+        VoGoldLocal => "vo_gold_local",
+        VoGoldOpponent => "vo_gold_opponent",
+        LongHeadVoLocal => "long_head_vo_local",
+        LongHeadVoOpponent => "long_head_vo_opponent",
+        SliderLeftLocal => "slider_left_local",
+        SliderLeftOpponent => "slider_left_opponent",
+        SliderRightLocal => "slider_right_local",
+        SliderRightOpponent => "slider_right_opponent",
+        SliderUpLocal => "slider_up_local",
+        SliderUpOpponent => "slider_up_opponent",
+        SliderBody => "slider_body",
+        SliderEndLocal => "slider_end_local",
+        SliderEndOpponent => "slider_end_opponent",
         GlyphClGauge => "cl_gauge",
         GlyphClGaugeLine => "cl_gauge_line",
         GlyphJrRed => "jr_gauge_tubu_red",
@@ -646,42 +646,28 @@ mod tests {
     }
 
     #[test]
-    fn vo_and_slider_roles_use_x_snake_sprite_fallback_and_builtin_fallback_atlas() {
+    fn vo_and_slider_roles_resolve_by_name_and_fall_back_to_builtin_atlas() {
         let builtin = Arc::new(Skin::builtin());
-        let legacy = Skin {
+        let custom_vo = Sprite {
+            x: 10,
+            y: 20,
+            w: 64,
+            h: 64,
+        };
+        let custom_body = Sprite {
+            x: 80,
+            y: 0,
+            w: 72,
+            h: 256,
+        };
+        let partial = Skin {
             sprites: [
-                (
-                    "x_snake".into(),
-                    Sprite {
-                        x: 10,
-                        y: 20,
-                        w: 64,
-                        h: 64,
-                    },
-                ),
-                (
-                    "tap_local".into(),
-                    Sprite {
-                        x: 80,
-                        y: 0,
-                        w: 72,
-                        h: 72,
-                    },
-                ),
+                ("vo_local".into(), custom_vo),
+                ("slider_body".into(), custom_body),
             ]
             .into_iter()
             .collect(),
-            roles: [(
-                "tap_local".into(),
-                Sprite {
-                    x: 80,
-                    y: 0,
-                    w: 72,
-                    h: 72,
-                },
-            )]
-            .into_iter()
-            .collect(),
+            roles: Default::default(),
             has_counter_row: false,
             score_panel: Default::default(),
             atlas_w: 256,
@@ -689,6 +675,17 @@ mod tests {
             fallback: Some(builtin.clone()),
             hot: Default::default(),
         };
+        let (vo_bound, vo_uv) = partial.hot_uv(HotRole::VoLocal).expect("vo_local resolves");
+        assert!(!vo_bound.fallback);
+        assert_eq!(vo_bound.sprite, custom_vo);
+        assert_eq!(vo_uv[0], 10.0 / 256.0);
+
+        let (body_bound, _) = partial
+            .hot_uv(HotRole::SliderBody)
+            .expect("slider_body resolves");
+        assert!(!body_bound.fallback);
+        assert_eq!(body_bound.sprite, custom_body);
+
         for role in [
             HotRole::VoLocal,
             HotRole::VoOpponent,
@@ -706,24 +703,12 @@ mod tests {
             HotRole::SliderEndLocal,
             HotRole::SliderEndOpponent,
         ] {
-            assert_eq!(role.names().1, Some("x_snake"));
-            let (bound, uv) = legacy.hot_uv(role).expect("legacy x_snake sprite resolves");
-            assert!(!bound.fallback);
-            assert_eq!(bound.sprite.x, 10);
-            assert_eq!(uv[0], 10.0 / 256.0);
-
+            assert_eq!(role.names().1, Some(role.names().0));
             let builtin_role = builtin.hot_uv(role).unwrap();
-            assert_eq!(
-                builtin_role.0.sprite.w,
-                if matches!(role, HotRole::SliderBody) {
-                    92
-                } else {
-                    72
-                }
-            );
+            assert_eq!(builtin_role.0.sprite.w, 72);
         }
 
-        // Without x_snake in the primary atlas, each role falls back to the builtin atlas entry.
+        // Without VO/slider sprites in the primary atlas, each role falls back to builtin.
         let bare = Skin {
             sprites: Default::default(),
             roles: Default::default(),

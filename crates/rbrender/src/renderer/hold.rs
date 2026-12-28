@@ -216,7 +216,7 @@ pub(super) fn draw(
             true,
         );
     }
-    let rim = draw_sprite(out, parts.tail, tail, tail_sin, tail_cos, None, true);
+    let rim = draw_sprite(out, parts.tail, tail, tail_sin, tail_cos, None, false);
     if !fill && !rim {
         push_rotated_rect(
             out,
@@ -230,10 +230,10 @@ pub(super) fn draw(
             note.tail_angle,
         );
     }
-    if !draw_sprite(out, parts.head, head, body_sin, body_cos, None, true) {
+    if !draw_sprite(out, parts.head, head, body_sin, body_cos, None, false) {
         let alt_drawn = parts
             .head_fallback
-            .is_some_and(|role| draw_sprite(out, role, head, body_sin, body_cos, None, true));
+            .is_some_and(|role| draw_sprite(out, role, head, body_sin, body_cos, None, false));
         if !alt_drawn {
             fallback_head(out, note, scale, srgb);
         }
@@ -487,5 +487,93 @@ mod tests {
         );
         let local_uv = partial.hot_uv(HotRole::LongHeadLocal).unwrap().1;
         assert!(out.iter().any(|i| (i.uv_min[0] - local_uv[0]).abs() < 1e-5));
+    }
+
+    #[test]
+    fn hold_head_and_tail_cap_are_non_additive_while_body_and_fill_stay_additive() {
+        let chart = include_str!("../../../../viewer/tests/fixtures/synthetic.json");
+        let mut play = Playback::from_json(
+            chart,
+            Options {
+                mode: Mode::Preview,
+                ..Options::default()
+            },
+        )
+        .unwrap();
+        let note_index: u32 = 19;
+        let arrival = play.runtime().note(note_index as usize).arrival();
+        play.advance_to(time_at_frame(arrival - 5)).unwrap();
+        let mut note = play
+            .scene()
+            .notes
+            .into_iter()
+            .find(|n| n.index == note_index)
+            .unwrap();
+        // Keep the note vertical to cover the VO head path too.
+        note.vertical = true;
+
+        let skin = Skin::builtin();
+        let mut out = Vec::new();
+        draw(
+            &mut out,
+            &note,
+            Some(&skin),
+            NoteClips(None),
+            1.0,
+            ColorSpace::Linear,
+        );
+
+        let body_uv = skin.hot_uv(HotRole::LongBodyLocal).unwrap().1;
+        let body: Vec<_> = out
+            .iter()
+            .filter(|i| {
+                (i.uv_min[0] - body_uv[0]).abs() < 1e-5 && (i.uv_max[0] - body_uv[2]).abs() < 1e-5
+            })
+            .collect();
+        assert!(!body.is_empty(), "body should be drawn");
+        assert!(
+            body.iter().all(|i| i.flags & 8 != 0),
+            "long body must remain additive"
+        );
+
+        let tail_fill_uv = skin.hot_uv(HotRole::LongTailBgLocal).unwrap().1;
+        let tail_fills: Vec<_> = out
+            .iter()
+            .filter(|i| {
+                (i.uv_min[0] - tail_fill_uv[0]).abs() < 1e-5
+                    && (i.uv_max[0] - tail_fill_uv[2]).abs() < 1e-5
+            })
+            .collect();
+        assert!(!tail_fills.is_empty(), "tail fill should be drawn");
+        assert!(
+            tail_fills.iter().all(|i| i.flags & 8 != 0),
+            "tail fill must remain additive"
+        );
+
+        let head_uv = skin.hot_uv(HotRole::LongHeadVoLocal).unwrap().1;
+        let heads: Vec<_> = out
+            .iter()
+            .filter(|i| {
+                (i.uv_min[0] - head_uv[0]).abs() < 1e-5 && (i.uv_max[0] - head_uv[2]).abs() < 1e-5
+            })
+            .collect();
+        assert!(!heads.is_empty(), "vo head should be drawn");
+        assert!(
+            heads.iter().all(|i| i.flags & 8 == 0),
+            "head must be non-additive"
+        );
+
+        let tail_uv = skin.hot_uv(HotRole::LongTailLocal).unwrap().1;
+        let tails: Vec<_> = out
+            .iter()
+            .filter(|i| {
+                (i.uv_min[0] - tail_uv[0]).abs() < 1e-5 && (i.uv_max[0] - tail_uv[2]).abs() < 1e-5
+            })
+            .collect();
+        assert!(!tails.is_empty(), "tail cap should be drawn");
+        assert!(
+            tails.iter().all(|i| i.flags & 8 == 0),
+            "tail cap must be non-additive"
+        );
     }
 }

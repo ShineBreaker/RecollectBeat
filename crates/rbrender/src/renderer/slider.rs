@@ -12,7 +12,7 @@ use super::skin::HotRole;
 use super::{ColorSpace, Instance, Skin};
 use crate::animation::Role;
 
-const BODY_WIDTH_PX: f32 = 92.0;
+const BODY_WIDTH_PX: f32 = 72.0;
 const NODE_SIZE_PX: f32 = 72.0;
 /// Logical length per Hidden slice along a slider body segment.
 const HIDDEN_SLICE_PX: f32 = 16.0;
@@ -278,14 +278,14 @@ fn push_body_piece(
             out,
             x,
             y,
-            BODY_WIDTH_PX * scale,
+            bound.sprite.w as f32 * scale,
             height,
             [uv[0], v0, uv[2], v1],
             [tint[0], tint[1], tint[2], tint[3] * vis_alpha],
             srgb,
             sin,
             cos,
-            true,
+            false,
             bound.fallback,
         );
         if let Some(inst) = out.last_mut() {
@@ -400,13 +400,19 @@ mod tests {
         );
 
         // Two body segments first, each anchored at its midpoint with local +y along a->b.
-        assert!(out[0].half[0] == 46.0);
+        assert_eq!(out[0].half[0], 36.0);
         let len0 = 100.0_f32.hypot(200.0);
         assert!((out[0].half[1] - len0 * 0.5).abs() < 0.01);
         assert_eq!(out[0].center, [250.0, 800.0]);
         assert!((out[0].rotation_sin - (-100.0 / len0)).abs() < 1e-4);
         assert!((out[0].rotation_cos - (-200.0 / len0)).abs() < 1e-4);
         assert!((out[1].center[0] - 325.0).abs() < 0.01);
+        assert_eq!(out[0].flags & 8, 0, "slider body must not be additive");
+        assert_ne!(
+            out[0].flags & crate::renderer::CLAMP_SPRITE_EDGES,
+            0,
+            "slider body keeps edge clamping"
+        );
 
         // Cap comes right after the two segments.
         let cap = &out[2];
@@ -469,6 +475,10 @@ mod tests {
             expected_up_opp
         ));
         assert_eq!(upper_out[upper_out.len() - 2].rotation_cos, 1.0);
+        assert!(
+            upper_out[..2].iter().all(|i| i.flags & 8 == 0),
+            "opponent slider body stays non-additive"
+        );
     }
 
     #[test]
@@ -556,7 +566,7 @@ mod tests {
             ColorSpace::Linear,
         );
         assert!(fallback_out.iter().all(|i| i.flags & 1 == 0));
-        assert!(fallback_out.iter().any(|i| (i.half[0] - 46.0).abs() < 0.01));
+        assert!(fallback_out.iter().any(|i| (i.half[0] - 36.0).abs() < 0.01));
 
         note.tint = Some([1.0, 0.5, 0.8, 1.0]);
         let skin = Skin::builtin();
@@ -577,7 +587,7 @@ mod tests {
         assert!(!body.is_empty());
         assert!(body
             .iter()
-            .all(|i| { i.flags & crate::renderer::LUMA_TINT != 0 && i.flags & 8 != 0 }));
+            .all(|i| { i.flags & crate::renderer::LUMA_TINT != 0 && i.flags & 8 == 0 }));
     }
 
     #[test]
