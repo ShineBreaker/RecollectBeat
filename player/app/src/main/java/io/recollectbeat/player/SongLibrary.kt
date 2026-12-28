@@ -127,8 +127,8 @@ fun isValidFolderName(name: String): Boolean {
         trimmed.length <= 80 && trimmed.none { it == '/' || it == '\\' || it < ' ' }
 }
 
-/** The few manifest fields classification needs, read leniently from an untrusted `song.json`. */
-data class ManifestLite(val tags: List<String>, val artist: String)
+/** The few manifest fields import and classification need, read leniently from an untrusted `song.json`. */
+data class ManifestLite(val tags: List<String>, val artist: String, val title: String = "")
 
 /** The unified `tags` array: trimmed, non-blank, de-duplicated (order kept). */
 fun JSONObject.tagList(): List<String> =
@@ -143,6 +143,7 @@ fun parseManifestLite(text: String): ManifestLite {
     return ManifestLite(
         tags = json.tagList(),
         artist = json.optString("artist", ""),
+        title = json.optString("title", "").trim(),
     )
 }
 
@@ -461,9 +462,10 @@ private fun collectPackages(root: DocumentFile, maxDepth: Int = 3): List<Documen
 /**
  * Copies a SAF-picked tree into [dest]: packages are found at any depth up to three levels
  * below the picked root (a single package, a flat container, or an already-classified tree
- * all work), then filed under [target] — by default the classification key. Existing files
- * are overwritten; directory names are sanitized so re-imports update in place, and a name
- * repeated inside one target folder gets a numeric suffix.
+ * all work), then filed under [target] — by default the classification key. Each package's
+ * directory is named after the song title in its `song.json` (falling back to the source
+ * directory name), sanitized for the filesystem; a name already used in the destination
+ * gets a numeric suffix instead of overwriting an existing package.
  */
 fun importTree(
     context: Context,
@@ -484,11 +486,10 @@ fun importTree(
     val errors = mutableListOf<UiText>()
     val used = HashSet<String>()
     for (pkgDir in packages) {
-        val base = sanitizeName(pkgDir.name ?: "imported")
-        val folder = resolveImportFolder(target, readManifestLite(context, pkgDir))
-        var name = base
-        var n = 2
-        while (!used.add("$folder/$name")) name = "${base}_$n".also { n += 1 }
+        val lite = readManifestLite(context, pkgDir)
+        val folder = resolveImportFolder(target, lite)
+        val base = importedPackageBaseName(lite.title, pkgDir.name)
+        val name = uniquePackageName(dest, folder, base, used)
         val dir = folder?.let { File(dest, it) } ?: dest
         val target1 = File(dir, name)
         target1.mkdirs()
@@ -518,9 +519,11 @@ fun importTree(
 /**
  * Imports a zip archive. Every entry ending in `song.json` marks a package root; the flat files
  * beside it (the format forbids nested files inside a package) are extracted into [dest] under a
- * directory named after the package root, filed by [target]. Works for a single package, a whole
+ * directory named after the song title in `song.json` (falling back to the package's own folder
+ * name), filed by [target]. Works for a single package (flat files at the zip root), a whole
  * library, and an archive that wraps everything in extra directories, which is how release packs
- * are shipped. [open] is called once per pass, so a reopenable source (a Uri, a file) is needed.
+ * are shipped. A duplicated name in the destination gets a numeric suffix. [open] is called once
+ * per pass, so a reopenable source (a Uri, a file) is needed.
  */
 fun importZipStream(
     open: () -> java.io.InputStream?,
@@ -576,15 +579,16 @@ fun importZipStream(
         )
     }
 
-    // Root directory -> destination folder/leaf path; later duplicates get a numeric suffix.
+    // Root directory -> destination folder/leaf path; duplicates get a numeric suffix instead
+    // of overwriting an existing package.
     val targetOf = HashMap<String, String>(roots.size)
     val used = HashSet<String>(roots.size)
     for (root in roots) {
-        val base = if (root.isEmpty()) "imported" else sanitizeName(root.substringAfterLast('/'))
-        val folder = resolveImportFolder(target, liteOf[root] ?: ManifestLite(emptyList(), ""))
-        var name = base
-        var n = 2
-        while (!used.add("$folder/$name")) name = "${base}_$n".also { n += 1 }
+        val lite = liteOf[root] ?: ManifestLite(emptyList(), "")
+        val sourceName = root.substringAfterLast('/').takeIf { it.isNotEmpty() }
+        val base = importedPackageBaseName(lite.title, sourceName)
+        val folder = resolveImportFolder(target, lite)
+        val name = uniquePackageName(dest, folder, base, used)
         targetOf[root] = folder?.let { "$it/$name" } ?: name
     }
 
@@ -801,5 +805,42 @@ fun importSfxZip(context: Context, uri: Uri, dest: File): SkinImport {
     return SkinImport(files, errors)
 }
 
-private fun sanitizeName(name: String): String =
-    name.replace(Regex("[/\\\\\\x00-\\x1f]"), "_").trim().ifBlank { "imported" }
+/**
+ * Leaf directory name for one imported package: the song title from `song.json` when present,
+ * otherwise the source/archive directory name. Illegal characters are replaced and overlong
+ * titles are trimmed with a short hash suffix.
+ */
+internal fun importedPackageBaseName(title: String, sourceName: String?): String =
+    sanitizeFolderName(title) ?: sourceName?.let(::sanitizeFolderName) ?: "song"
+
+/** True when [name] is already taken under [folder] (or [baseDir] when [folder] is null). */
+private fun packageNameTaken(baseDir: File, folder: String?, name: String): Boolean {
+    val parent = if (folder != null) File(baseDir, folder) else baseDir
+    if (File(parent, name).exists()) return true
+    // Android's shared storage is case-insensitive; avoid creating sibling folders that
+    // collide once copied there.
+    return parent.list()?.any { it.equals(name, ignoreCase = true) } == true
+}
+
+/**
+ * Picks the first free package directory name (`base`, `base_2`, `base_3`, …) that is neither
+ * already in [used] for this import batch nor present under [folder] in [baseDir].
+ */
+internal fun uniquePackageName(
+    baseDir: File,
+    folder: String?,
+    base: String,
+    used: MutableSet<String>,
+): String {
+    var name = base
+    var n = 2
+    while (true) {
+        val key = folder?.let { "$it/$name" } ?: name
+        if (key !in used && !packageNameTaken(baseDir, folder, name)) {
+            used += key
+            return name
+        }
+        name = "${base}_$n"
+        n += 1
+    }
+}

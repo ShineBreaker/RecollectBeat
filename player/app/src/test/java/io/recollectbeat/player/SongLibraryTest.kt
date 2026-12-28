@@ -316,15 +316,123 @@ class SongLibraryTest {
             dest = root,
             target = ImportTarget.Folder("自制谱"),
         )
-        assertTrue(File(root, "自制谱/Pkg/song.json").isFile)
+        assertTrue(File(root, "自制谱/Named/song.json").isFile)
 
         val intoRoot = importZipStream(
             open = { ByteArrayInputStream(archive()) },
             dest = root,
             target = ImportTarget.Root,
         )
-        assertTrue(File(root, "Pkg/song.json").isFile)
+        assertTrue(File(root, "Named/song.json").isFile)
         assertEquals(2, intoFolder.songs + intoRoot.songs)
+        root.deleteRecursively()
+    }
+
+    @Test
+    fun flat_zip_import_names_folder_from_song_title_and_suffixes_duplicates() {
+        fun flatZip(id: String, title: String, tags: List<String> = emptyList()): ByteArray =
+            ByteArrayOutputStream().also { out ->
+                ZipOutputStream(out).use { zip ->
+                    zip.putNextEntry(ZipEntry("song.json"))
+                    zip.write(manifest(id, title, tags = tags).toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
+                    zip.putNextEntry(ZipEntry("notes_hard.json"))
+                    zip.write("{}".toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
+                }
+            }.toByteArray()
+
+        val root = tempRoot()
+        val first = importZipStream(
+            open = { ByteArrayInputStream(flatZip("f1", "Erosion Mark")) },
+            dest = root,
+            target = ImportTarget.Root,
+        )
+        assertEquals(1, first.songs)
+        assertTrue(File(root, "Erosion Mark/song.json").isFile)
+        assertFalse(File(root, "imported").exists())
+
+        val second = importZipStream(
+            open = { ByteArrayInputStream(flatZip("f2", "Erosion Mark")) },
+            dest = root,
+            target = ImportTarget.Root,
+        )
+        assertEquals(1, second.songs)
+        assertTrue(File(root, "Erosion Mark_2/song.json").isFile)
+        val scanned = scanLibrary(root).rootSongs
+        assertEquals("f1", scanned.first { it.dir.name == "Erosion Mark" }.id)
+        assertEquals("f2", scanned.first { it.dir.name == "Erosion Mark_2" }.id)
+
+        // A ':' in the title is sanitized to '_', and a second copy gets the numeric suffix.
+        val third = importZipStream(
+            open = { ByteArrayInputStream(flatZip("f3", "CODE:1")) },
+            dest = root,
+            target = ImportTarget.Root,
+        )
+        assertEquals(1, third.songs)
+        assertTrue(File(root, "CODE_1/song.json").isFile)
+        importZipStream(
+            open = { ByteArrayInputStream(flatZip("f4", "CODE:1")) },
+            dest = root,
+            target = ImportTarget.Root,
+        )
+        assertTrue(File(root, "CODE_1_2/song.json").isFile)
+
+        // Tag-classified import uses the title under the classification folder too.
+        val tagged = importZipStream(
+            open = { ByteArrayInputStream(flatZip("f5", "Tagged Song", listOf("REFLEC BEAT plus"))) },
+            dest = root,
+            target = ImportTarget.Auto(ClassifyKey.Tags),
+        )
+        assertEquals(1, tagged.songs)
+        assertTrue(File(root, "REFLEC BEAT plus/Tagged Song/song.json").isFile)
+        root.deleteRecursively()
+    }
+
+    @Test
+    fun zip_import_suffixes_duplicate_titles_within_one_archive_and_against_existing_folders() {
+        val root = tempRoot()
+        File(root, "Same").mkdirs()
+        File(root, "Same/keep.txt").writeText("existing")
+        val bytes = ByteArrayOutputStream().also { out ->
+            ZipOutputStream(out).use { zip ->
+                for ((dir, id) in listOf("p1" to "d1", "p2" to "d2")) {
+                    zip.putNextEntry(ZipEntry("$dir/song.json"))
+                    zip.write(manifest(id, "Same").toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
+                    zip.putNextEntry(ZipEntry("$dir/notes_hard.json"))
+                    zip.write("{}".toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
+                }
+            }
+        }.toByteArray()
+        val result = importZipStream(
+            open = { ByteArrayInputStream(bytes) },
+            dest = root,
+            target = ImportTarget.Root,
+        )
+        assertEquals(2, result.songs)
+        assertTrue(File(root, "Same/keep.txt").isFile)
+        assertTrue(File(root, "Same_2/song.json").isFile)
+        assertTrue(File(root, "Same_3/song.json").isFile)
+        root.deleteRecursively()
+    }
+
+    @Test
+    fun imported_package_names_follow_title_and_skip_taken_names() {
+        assertEquals("CODE_1", importedPackageBaseName("CODE:1", null))
+        assertEquals("Fallback Name", importedPackageBaseName("   ", "Fallback Name"))
+        assertEquals("song", importedPackageBaseName("", null))
+
+        val root = tempRoot()
+        File(root, "Code_1").mkdirs()
+        val used = HashSet<String>()
+        // Existing "Code_1" collides case-insensitively with "code_1".
+        assertEquals("code_1_2", uniquePackageName(root, null, "code_1", used))
+        File(root, "Folder").mkdirs()
+        File(root, "Folder/Fresh").mkdirs()
+        assertEquals("Fresh_2", uniquePackageName(root, "Folder", "Fresh", used))
+        assertEquals("Fresh_3", uniquePackageName(root, "Folder", "Fresh", used))
         root.deleteRecursively()
     }
 
