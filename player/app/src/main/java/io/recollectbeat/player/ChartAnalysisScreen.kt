@@ -3,6 +3,8 @@ package io.recollectbeat.player
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -105,6 +107,7 @@ private fun AxisProfileBars(axes: Map<String, Double>, normalized: JSONObject?, 
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TimelineBars(features: JSONObject) {
     val bins = features.optJSONArray("timeline") ?: return
@@ -121,15 +124,15 @@ private fun TimelineBars(features: JSONObject) {
             drawLine(Color(0x334D5873), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
         }
         val binWidth = size.width / bins.length()
-        val types = listOf("tap", "long", "slide", "switchLong")
+        val types = analysisNoteKinds
         for (index in 0 until bins.length()) {
             val bin = bins.getJSONObject(index)
             var bottom = size.height
-            types.forEachIndexed { kind, key ->
-                val height = size.height * bin.optInt(key) / maximum
+            types.forEachIndexed { kind, item ->
+                val height = size.height * bin.optInt(item.key) / maximum
                 if (height > 0f) {
                     drawRect(
-                        radarColors[kind],
+                        item.color,
                         Offset(index * binWidth + 1f, bottom - height),
                         Size((binWidth - 2f).coerceAtLeast(2f), height),
                     )
@@ -156,13 +159,17 @@ private fun TimelineBars(features: JSONObject) {
         Spacer(Modifier.weight(1f))
         Text("${features.optInt("lengthMs") / 1000} s", color = GameTheme.InkMuted, style = androidx.compose.material3.MaterialTheme.typography.labelSmall)
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        listOf("TAP", "LONG", "SLIDE", "SWITCH LONG").forEachIndexed { index, label ->
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        analysisNoteKinds.forEach { item ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Canvas(Modifier.size(9.dp)) {
-                    drawRoundRect(radarColors[index], cornerRadius = CornerRadius(size.height / 2f))
+                    drawRoundRect(item.color, cornerRadius = CornerRadius(size.height / 2f))
                 }
-                Text(label, color = GameTheme.InkMuted, style = androidx.compose.material3.MaterialTheme.typography.labelSmall)
+                Text(item.label, color = GameTheme.InkMuted, style = androidx.compose.material3.MaterialTheme.typography.labelSmall)
             }
         }
     }
@@ -171,8 +178,7 @@ private fun TimelineBars(features: JSONObject) {
 @Composable
 private fun NoteTypeBars(features: JSONObject) {
     val bins = features.optJSONArray("timeline") ?: return
-    val types = listOf("tap", "long", "slide", "switchLong")
-    val totals = types.map { type -> (0 until bins.length()).sumOf { bins.getJSONObject(it).optInt(type) } }
+    val totals = analysisNoteKinds.map { item -> (0 until bins.length()).sumOf { bins.getJSONObject(it).optInt(item.key) } }
     val maximum = totals.maxOrNull()?.coerceAtLeast(1) ?: 1
     Text(
         stringResource(R.string.analysis_kinds),
@@ -180,15 +186,15 @@ private fun NoteTypeBars(features: JSONObject) {
         style = androidx.compose.material3.MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
     )
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        listOf("TAP", "LONG", "SLIDE", "SWITCH LONG").forEachIndexed { index, label ->
+        analysisNoteKinds.forEachIndexed { index, item ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(label, color = GameTheme.InkLight, modifier = Modifier.width(84.dp), style = androidx.compose.material3.MaterialTheme.typography.labelSmall)
+                Text(item.label, color = GameTheme.InkLight, modifier = Modifier.width(84.dp), style = androidx.compose.material3.MaterialTheme.typography.labelSmall)
                 Canvas(Modifier.weight(1f).height(14.dp)) {
                     val radius = CornerRadius(size.height / 2f)
                     drawRoundRect(GameTheme.GlassTrack, cornerRadius = radius)
                     if (totals[index] > 0) {
                         drawRoundRect(
-                            radarColors[index],
+                            item.color,
                             size = Size(size.width * totals[index] / maximum, size.height),
                             cornerRadius = radius,
                         )
@@ -422,6 +428,16 @@ internal fun LibraryAnalysis(songs: List<SongEntry>, song: SongEntry, difficulty
         ) { selectedRun = null }
     }
 }
+
+private data class NoteKindVisual(val key: String, val label: String, val color: Color)
+
+private val analysisNoteKinds = listOf(
+    NoteKindVisual("tap", "TAP", GameTheme.GoldBright),
+    NoteKindVisual("long", "LONG", Color(0xFF70D6A4)),
+    NoteKindVisual("slide", "SLIDE", Color(0xFF67B9ED)),
+    NoteKindVisual("slider", "SLIDER", Color(0xFFF06292)),
+    NoteKindVisual("switchLong", "SWITCH LONG", Color(0xFFE89C53)),
+)
 
 private val radarColors = listOf(GameTheme.GoldBright, Color(0xFF70D6A4), Color(0xFF67B9ED), Color(0xFFE89C53))
 

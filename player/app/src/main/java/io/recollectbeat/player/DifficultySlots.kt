@@ -27,7 +27,38 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.roundToInt
 
-/**HARD and WHITE HARD have overlapping placements. The selected family is in front. */
+/**HARD, SPECIAL and WHITE HARD share the third slot; the selected family is in front. */
+internal fun difficultySlotCluster(available: Set<String>): List<String> =
+    listOf("h", "s", "w").filter { it in available }
+
+internal fun difficultySlotOrder(available: Set<String>, active: String?): List<String> {
+    val base = listOf("b", "m").filter { it in available }
+    val cluster = difficultySlotCluster(available)
+    val top = active?.takeIf { it in cluster } ?: listOf("h", "s", "w").firstOrNull { it in cluster }
+    return base + cluster.filter { it != top } + listOfNotNull(top)
+}
+
+/** Slot centre x in the 752-unit music panel (orb width 80, DECIDE buttons start at ~520). */
+internal fun difficultySlotX(difficulty: String, available: Set<String>): Int = when (difficulty) {
+    "b" -> 306
+    "m" -> 375
+    "h" -> 444
+    "s", "w" -> when {
+        "h" !in available -> 444
+        "s" in available && "w" in available -> if (difficulty == "s") 451 else 458
+        else -> 453
+    }
+    else -> 444
+}
+
+/** Re-tapping the active clustered orb cycles through all available cluster difficulties. */
+internal fun resolveDifficultySlotTap(available: Set<String>, tapped: String, active: String?): String {
+    if (tapped != active) return tapped
+    val cluster = difficultySlotCluster(available)
+    if (tapped !in cluster || cluster.size <= 1) return tapped
+    return cluster[(cluster.indexOf(tapped) + 1) % cluster.size]
+}
+
 @Composable
 internal fun DifficultySlots(song: SongEntry?, diff: String?, unit: Dp, skillMode: Boolean,
     onToggleSkill: () -> Unit, onSelect: (String) -> Unit) {
@@ -35,27 +66,25 @@ internal fun DifficultySlots(song: SongEntry?, diff: String?, unit: Dp, skillMod
     val start = remember(song.dir, diff) { System.nanoTime() }
     val track = MenuMovies.resultLayouts["main"]
     val frame by rememberPanelFrame(track, start)
-    val order = if (diff == "w") listOf("b", "m", "h", "w") else listOf("b", "m", "w", "h")
-    for (difficulty in order) {
-        if (!song.charts.containsKey(difficulty)) continue
+    val available = song.charts.keys
+    for (difficulty in difficultySlotOrder(available, diff)) {
         key(difficulty) {
             val family = difficultyFamily(difficulty)
-            val x = when (difficulty) { "b" -> 306; "m" -> 375; "h" -> 444; else -> 453 }
-                //One counter per orb is shared by both modes: switching targets it from
-                // the current level to the coefficient and back, striding like the cabinet.
-                val target = if (skillMode) skillTarget(song.skillCoefficients[difficulty])
-                    else song.levels[difficulty]?.let { it - 1 }
-                val shown = browseCounter(target, initial = if (skillMode) 1 else 0)
+            val x = difficultySlotX(difficulty, available)
+            //One counter per orb is shared by both modes: switching targets it from
+            // the current level to the coefficient and back, striding like the cabinet.
+            val target = if (skillMode) skillTarget(song.skillCoefficients[difficulty])
+                else song.levels[difficulty]?.let { it - 1 }
+            val shown = browseCounter(target, initial = if (skillMode) 1 else 0)
             ResultPlacement(track, frame, "main_dif_$family", unit, x, 215, 80, 80) {
-                    DifficultySlot(song, difficulty, difficulty == diff, start, "music", unit,
-                        shownLevel = if (skillMode) null else shown?.plus(1),
-                        shownCoefficient = if (skillMode) shown else null)
+                DifficultySlot(song, difficulty, difficulty == diff, start, "music", unit,
+                    shownLevel = if (skillMode) null else shown?.plus(1),
+                    shownCoefficient = if (skillMode) shown else null)
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Box(Modifier.size(unit * 58).clickable(
                         onClickLabel = DIFF_NAMES[difficulty], interactionSource = null, indication = null,
                     ) {
-                        val other = when (difficulty) { "h" -> "w"; "w" -> "h"; else -> null }
-                        onSelect(if (difficulty == diff && other != null && other in song.charts) other else difficulty)
+                        onSelect(resolveDifficultySlotTap(available, difficulty, diff))
                     })
                 }
             }

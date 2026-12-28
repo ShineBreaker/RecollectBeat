@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { reader, retain } from '../www/analysis.mjs';
+import { reader, retain, timelineTotals, TIMELINE_TYPES, TIMELINE_COLORS } from '../www/analysis.mjs';
 
 const report = (achievementBasisPoints, extra = {}) => ({
   achievementBasisPoints,
@@ -20,6 +20,19 @@ assert.equal(retain([], report(9012))[0].achievementBasisPoints, 9012);
 const oldReplay = report(9200, { score: 123, inputs: [{ id: 1, kind: 'down', x: 0.5, y: 0.5, time: 1 }] });
 const replayRetention = retain([...Array.from({ length: 20 }, (_, i) => report(8000 - i, { score: i })), oldReplay], report(7000, { score: 999 }));
 assert.deepEqual(replayRetention.find(item => item.achievementBasisPoints === 9200).inputs, []);
+
+assert.deepEqual(TIMELINE_TYPES, ['tap', 'long', 'slide', 'slider', 'switchLong']);
+assert.equal(new Set(TIMELINE_COLORS).size, 5);
+assert.deepEqual(
+  timelineTotals({
+    timeline: [
+      { tap: 2, long: 1, slide: 0, slider: 3, switchLong: 1 },
+      { tap: 0, long: 2, slide: 4, slider: 1, switchLong: 0 },
+      { tap: 1, long: 0, slide: 0, switchLong: 2 },
+    ],
+  }),
+  { tap: 3, long: 3, slide: 4, slider: 4, switchLong: 3 },
+);
 
 let calls = 0;
 const catalog = {

@@ -271,7 +271,10 @@ internal fun ResultBoard(
                     ResultPlacement(music, details, key, unit, x, y, w, h, body)
                 ResultImage("main_base", Modifier.fillMaxSize())
                 val family = difficultyFamily(song.difficulty)
-                At("main_mj_base", 145, 135, 218, 218) { ResultImage("main_mj_base_$family", Modifier.fillMaxSize()) }
+                At("main_mj_base", 145, 135, 218, 218) {
+                    if (song.difficulty == "s") SpecialJacketPlate(Modifier.fillMaxSize())
+                    else ResultImage("main_mj_base_$family", Modifier.fillMaxSize())
+                }
                 val cover = remember(entry.coverFile) { entry.coverFile?.let(::decodeCover) } ?: uiBitmap("mj_none")
                 if (cover != null) At("mj", 145, 135, 212, 212) {
                     Image(cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -279,7 +282,7 @@ internal fun ResultBoard(
                 At("bpm", 364, 36, 172, 20) { BoardText(song.bpm, unit * 16, GameTheme.ArcadeInk, Modifier.fillMaxSize(), true) }
                 At("main_music_name", 375, 80, 204, 27) { BoardText(song.title, unit * 19, GameTheme.ArcadeInk, Modifier.fillMaxSize()) }
                 At("main_art_name", 375, 128, 204, 23) { BoardText(song.artist, unit * 16, GameTheme.ArcadeInk, Modifier.fillMaxSize()) }
-                val difficultyX = when (family) { "b" -> 306; "m" -> 375; "wh" -> 453; else -> 444 }
+                val difficultyX = when (song.difficulty) { "b" -> 306; "m" -> 375; "h" -> 444; else -> 453 }
                 At("main_dif_$family", difficultyX, 215, 80, 80) {
                     DifficultySlot(entry, song.difficulty, true, state.resultStartNs, "result", unit)
                 }

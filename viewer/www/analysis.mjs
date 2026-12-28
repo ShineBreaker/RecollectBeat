@@ -230,6 +230,20 @@ function history(parent,runs,jump,replay) {
   parent.append(picker,panel);
 }
 
+export const TIMELINE_TYPES = ['tap', 'long', 'slide', 'slider', 'switchLong'];
+export const TIMELINE_COLORS = ['#eec76c', '#a887dc', '#58be9a', '#58d5f5', '#df607a'];
+
+export function timelineTotals(report) {
+  const bins = report?.timeline || [];
+  const sum = Object.fromEntries(TIMELINE_TYPES.map(type => [type, 0]));
+  bins.forEach(bin => {
+    TIMELINE_TYPES.forEach(type => {
+      sum[type] += bin?.[type] || 0;
+    });
+  });
+  return sum;
+}
+
 function renderTimeline(body, report, jump) {
   const canvas = el('canvas');
   canvas.className = 'analysis-timeline';
@@ -239,16 +253,17 @@ function renderTimeline(body, report, jump) {
   const bins = report.timeline || [];
   const end = bins.at(-1)?.endMs || 1000;
   const peak = Math.max(1,...bins.map(bin=>bin.count));
-  const types = ['tap','long','slide','switchLong'];
-  const colors = ['#eec76c','#a887dc','#58be9a','#df607a'];
-  const sum = types.map(()=>0);
+  const types = TIMELINE_TYPES;
+  const colors = TIMELINE_COLORS;
+  const sum = types.map(type => 0);
   ctx.fillStyle = '#f2c85d33';
   ctx.fillRect(1200*report.peakStartMs/end,0,1200*4000/end,220);
   bins.forEach(bin=>{
     let bottom = 210;
     types.forEach((type,kind)=>{
-      sum[kind] += bin[type];
-      const height = 180*bin[type]/peak;
+      const value = bin?.[type] || 0;
+      sum[kind] += value;
+      const height = 180*value/peak;
       ctx.fillStyle = colors[kind];
       ctx.fillRect(1200*bin.startMs/end,bottom-height,1200*1000/end,height);
       bottom -= height;
@@ -256,7 +271,8 @@ function renderTimeline(body, report, jump) {
   });
   ctx.fillStyle = '#fff9';
   (report.bpmChangesMs || []).forEach(ms=>ctx.fillRect(1200*ms/end,0,2,220));
-  const key = el('p',sum.map((count,index)=>types[index].toUpperCase()+' '+count).join(' · ')+
+  const totals = timelineTotals(report);
+  const key = el('p',types.map(type => type.toUpperCase()+' '+(totals[type] || 0)).join(' · ')+
     ' · TOP '+report.topCount+' · SIDE '+report.sideCounts.join('/')+' · PEAK '+(report.peakStartMs/1000)+' s');
   canvas.onpointermove = event => {
     const ms = end*event.offsetX/canvas.clientWidth;

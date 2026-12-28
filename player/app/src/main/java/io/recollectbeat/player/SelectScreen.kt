@@ -408,6 +408,38 @@ internal fun DifficultyOrb(
     }
 }
 
+/**
+ * Glossy blue rounded jacket plate for SPECIAL (`s`), matching the bundled
+ * `main_mj_base_*` 218x218 bevel style (gradient + dark rim + white inner highlight).
+ */
+@Composable
+internal fun SpecialJacketPlate(modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val unitPx = size.minDimension / 218f
+        drawRoundRect(
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xFF9CD6FF), difficultyColor("s"), Color(0xFF1D5FA8)),
+                start = Offset.Zero,
+                end = Offset(size.width * 0.3f, size.height),
+            ),
+            cornerRadius = CornerRadius(8f * unitPx),
+        )
+        drawRoundRect(
+            color = Color(0xFF123F73),
+            cornerRadius = CornerRadius(8f * unitPx),
+            style = Stroke(width = 1.2f * unitPx),
+        )
+        val inset = 3f * unitPx
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.45f),
+            topLeft = Offset(inset, inset),
+            size = Size(size.width - inset * 2f, size.height - inset * 2f),
+            cornerRadius = CornerRadius(6.5f * unitPx),
+            style = Stroke(width = 0.9f * unitPx),
+        )
+    }
+}
+
 data class BrowsePick(val song: SongEntry, val diff: String)
 
 /** Sort orders for the song grid; [SongSortMode.Level] uses the active browse difficulty. */
@@ -1702,7 +1734,7 @@ private fun DetailPanel(
             "b" -> "main_mj_base_b"
             "m" -> "main_mj_base_m"
             "w" -> "main_mj_base_wh"
-            else -> "main_mj_base_h" // h and the unmapped s both fall back to the red plate
+            else -> "main_mj_base_h"
         }
         Box(
             Modifier
@@ -1711,13 +1743,17 @@ private fun DetailPanel(
                 .height(h * 0.8074f),
             contentAlignment = Alignment.Center,
         ) {
-            uiBitmap(plateKey)?.let {
-                Image(
-                    bitmap = it,
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.FillBounds,
-                )
+            if (diff == "s") {
+                SpecialJacketPlate(Modifier.fillMaxSize())
+            } else {
+                uiBitmap(plateKey)?.let {
+                    Image(
+                        bitmap = it,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.FillBounds,
+                    )
+                }
             }
             val cover = remember(song?.coverFile) { song?.coverFile?.let(::decodeCover) }
             val jacketModifier = Modifier

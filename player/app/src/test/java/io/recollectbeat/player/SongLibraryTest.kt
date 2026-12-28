@@ -2,6 +2,7 @@ package io.recollectbeat.player
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -62,6 +63,58 @@ class SongLibraryTest {
         assertEquals(listOf("VOLZZA"), library.folders.map { it.name })
         assertEquals(listOf("Old Song"), library.folders[0].songs.map { it.title })
         assertEquals(4, library.songCount)
+        root.deleteRecursively()
+    }
+
+    @Test
+    fun scan_and_zip_import_read_rb_plus_special_packages() {
+        val root = tempRoot()
+        val pkg = File(root, "RB Plus Special")
+        pkg.mkdirs()
+        File(pkg, "song.json").writeText(
+            "{\"format\":1,\"id\":\"rbp1\",\"title\":\"RB+ Song\",\"artist\":\"Tester\",\"version\":13," +
+                "\"levels\":{\"b\":3,\"m\":7,\"h\":10,\"s\":12},\"charts\":{\"b\":\"notes_basic.json\",\"m\":\"notes_medium.json\",\"h\":\"notes_hard.json\",\"s\":\"notes_special.json\"}," +
+                "\"cover\":\"cover.png\",\"audio\":\"audio.ogg\",\"tags\":[\"RB plus\",\"RB plus (extend)\"]}"
+        )
+        File(pkg, "cover.png").writeBytes(byteArrayOf(1, 2, 3))
+        File(pkg, "audio.ogg").writeBytes(byteArrayOf(4, 5, 6))
+        File(pkg, "notes_basic.json").writeText("{\"format\":1,\"difficulty\":\"b\",\"level\":3,\"notes\":[]}")
+        File(pkg, "notes_medium.json").writeText("{\"format\":1,\"difficulty\":\"m\",\"level\":7,\"notes\":[]}")
+        File(pkg, "notes_hard.json").writeText("{\"format\":1,\"difficulty\":\"h\",\"level\":10,\"notes\":[]}")
+        File(pkg, "notes_special.json").writeText(
+            "{\"format\":1,\"difficulty\":\"s\",\"level\":12,\"notes\":[{\"time\":1000,\"lane\":0,\"size\":2,\"type\":14,\"chain_index\":1,\"chain_pos\":0,\"chain_len\":3},{\"time\":1100,\"lane\":1,\"size\":2,\"type\":15,\"chain_index\":1,\"chain_pos\":1,\"chain_len\":3},{\"time\":1200,\"lane\":2,\"size\":2,\"type\":16,\"chain_index\":1,\"chain_pos\":2,\"chain_len\":3}]}"
+        )
+
+        val scanned = scanLibrary(root)
+        val song = scanned.rootSongs.single()
+        assertEquals(listOf("b", "m", "h", "s"), song.availableDiffs)
+        assertEquals(12, song.levels["s"])
+        assertEquals("s", song.resolveDiff("s"))
+        assertEquals("h", song.preferredDiff())
+        assertEquals("notes_special.json", song.charts["s"])
+        assertTrue(song.hasAudio)
+
+        val bytes = ByteArrayOutputStream().also { out ->
+            ZipOutputStream(out).use { zip ->
+                pkg.walkTopDown().filter { it.isFile }.forEach { file ->
+                    zip.putNextEntry(ZipEntry("pack/${file.name}"))
+                    zip.write(file.readBytes())
+                    zip.closeEntry()
+                }
+            }
+        }.toByteArray()
+        val importedRoot = tempRoot()
+        val result = importZipStream(
+            open = { ByteArrayInputStream(bytes) },
+            dest = importedRoot,
+            target = ImportTarget.Root,
+        )
+        assertEquals(1, result.songs)
+        val imported = scanLibrary(importedRoot).rootSongs.single()
+        assertEquals(listOf("b", "m", "h", "s"), imported.availableDiffs)
+        assertEquals("s", imported.resolveDiff("s"))
+        assertEquals(listOf("RB plus", "RB plus (extend)"), imported.tags)
+        importedRoot.deleteRecursively()
         root.deleteRecursively()
     }
 
