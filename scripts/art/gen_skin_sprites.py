@@ -194,38 +194,46 @@ def gen_long_body(name: str, pal: dict[str, str], striped: bool = False) -> None
 # ---------------------------------------------------------------------------
 
 
+def _rounded_poly(points: list[tuple[float, float]], trims: list[float]) -> str:
+    parts: list[str] = []
+    n = len(points)
+    for i in range(n):
+        ax, ay = points[i - 1]
+        bx, by = points[i]
+        cx, cy = points[(i + 1) % n]
+        v1x, v1y = ax - bx, ay - by
+        v2x, v2y = cx - bx, cy - by
+        l1, l2 = math.hypot(v1x, v1y), math.hypot(v2x, v2y)
+        d = min(trims[i], 0.42 * l1, 0.42 * l2)
+        sx, sy = bx + v1x / l1 * d, by + v1y / l1 * d
+        ex, ey = bx + v2x / l2 * d, by + v2y / l2 * d
+        parts.append(f"{'M' if i == 0 else 'L'} {sx:.2f} {sy:.2f} Q {bx:.2f} {by:.2f} {ex:.2f} {ey:.2f}")
+    return " ".join(parts) + " Z"
+
+
 def vo_emblem(pal: dict[str, str]) -> str:
-    """Dual-facet optical glass V / heart-wing badge pointing down (+Y)."""
-    left_d = (
-        "M 0 -4.0 C -2.9 -7.6 -7.1 -13.0 -12.4 -14.0 "
-        "C -16.0 -14.6 -18.2 -12.1 -17.1 -8.0 C -15.2 -0.5 -2.4 13.7 0 15.4 Z"
-    )
-    right_d = (
-        "M 0 -4.0 C 2.9 -7.6 7.1 -13.0 12.4 -14.0 "
-        "C 16.0 -14.6 18.2 -12.1 17.1 -8.0 C 15.2 -0.5 2.4 13.7 0 15.4 Z"
-    )
-    outline_d = (
-        "M 0 -4.0 C -2.9 -7.6 -7.1 -13.0 -12.4 -14.0 C -16.0 -14.6 -18.2 -12.1 -17.1 -8.0 "
-        "C -15.2 -0.5 -2.4 13.7 0 15.4 C 2.4 13.7 15.2 -0.5 17.1 -8.0 C 18.2 -12.1 16.0 -14.6 12.4 -14.0 "
-        "C 7.1 -13.0 2.9 -7.6 0 -4.0 Z"
+    """Long, low-profile rounded V arrow badge with dual optical facets."""
+    outline_d = _rounded_poly(
+        [(-17.2, -9.6), (-6.2, -4.8), (0, -3.0), (6.2, -4.8), (17.2, -9.6), (0, 16.4)],
+        [3.6, 2.4, 2.6, 2.4, 3.6, 4.2],
     )
     return f"""<g transform="translate(36 36)">
     <defs>
-      <linearGradient id="vo_fl" x1="0" y1="0" x2="0.65" y2="1">
+      <linearGradient id="vo_fl" x1="0.1" y1="0" x2="0.85" y2="1">
         <stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="{pal['spec']}"/>
       </linearGradient>
-      <linearGradient id="vo_fr" x1="0.2" y1="0" x2="0.8" y2="1">
-        <stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="{pal['light']}" stop-opacity="0.88"/>
+      <linearGradient id="vo_fr" x1="0" y1="0" x2="0.7" y2="1">
+        <stop offset="0" stop-color="{pal['spec']}" stop-opacity="0.55"/><stop offset="1" stop-color="{pal['light']}" stop-opacity="0.62"/>
       </linearGradient>
+      <clipPath id="vo_c"><path d="{outline_d}"/></clipPath>
     </defs>
-    <path d="{outline_d}" transform="translate(0 1.2)" fill="{pal['deep']}" opacity="0.30"/>
-    <path d="{left_d}" fill="url(#vo_fl)"/>
-    <path d="{right_d}" fill="url(#vo_fr)"/>
+    <path d="{outline_d}" transform="translate(0 1.3)" fill="{pal['deep']}" opacity="0.30"/>
+    <path d="{outline_d}" fill="url(#vo_fl)"/>
+    <rect x="0" y="-24" width="30" height="52" fill="url(#vo_fr)" clip-path="url(#vo_c)"/>
     <path d="{outline_d}" fill="none" stroke="#FFFFFF" stroke-width="1.45" stroke-linejoin="round" opacity="0.96"/>
-    <path d="M 0.85 -3.0 L 0.85 13.6" stroke="{pal['deep']}" stroke-width="1.1" opacity="0.24" stroke-linecap="round"/>
-    <path d="M 0 -3.2 L 0 14.2" stroke="#FFFFFF" stroke-width="1.05" opacity="0.92" stroke-linecap="round"/>
-    <path d="M -13.4 -10.6 C -10.6 -12.4 -7.4 -10.4 -5.0 -7.8" fill="none" stroke="#FFFFFF" stroke-width="1.2" stroke-linecap="round" opacity="0.88"/>
-    <path d="M 7.4 -11.2 C 9.8 -12.4 12.4 -11.8 13.9 -9.8" fill="none" stroke="#FFFFFF" stroke-width="1.1" stroke-linecap="round" opacity="0.55"/>
+    <path d="M 0.8 -2.0 L 0.8 11.8" stroke="{pal['deep']}" stroke-width="1.0" opacity="0.20" stroke-linecap="round"/>
+    <path d="M 0 -2.5 L 0 12.8" stroke="#FFFFFF" stroke-width="1.05" opacity="0.90" stroke-linecap="round"/>
+    <path d="M -12.6 -7.8 L -7.2 -5.5" fill="none" stroke="#FFFFFF" stroke-width="1.4" stroke-linecap="round" opacity="0.88"/>
   </g>"""
 
 
