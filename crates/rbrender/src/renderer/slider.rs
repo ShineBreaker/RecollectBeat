@@ -12,7 +12,7 @@ use super::skin::HotRole;
 use super::{ColorSpace, Instance, Skin};
 use crate::animation::Role;
 
-const BODY_WIDTH_PX: f32 = 72.0;
+const BODY_WIDTH_PX: f32 = 92.0;
 const NODE_SIZE_PX: f32 = 72.0;
 /// Logical length per Hidden slice along a slider body segment.
 const HIDDEN_SLICE_PX: f32 = 16.0;
@@ -115,9 +115,10 @@ pub(super) fn draw(
             // Only the top half of the 72x72 cap sprite contains the semicircle (`y <= 36`);
             // cropping UV to that half lets `CLAMP_SPRITE_EDGES` stop bilinear filtering at
             // `y = 35.5` so transparent-black pixels below `y = 36` never bleed a dark hairline
-            // across the body-to-cap join. A 0.5 px overlap seals diagonal rasterizer edges.
+            // across the body-to-cap join. A 0.25 px sub-pixel overlap seals diagonal rasterizer
+            // pinholes between the 92 px body and 72 px cap without creating a bright seam band.
             let cap_h = 0.5 * NODE_SIZE_PX * scale;
-            let shift = (0.5 * cap_h - 0.5 * scale).max(0.0);
+            let shift = (0.5 * cap_h - 0.25 * scale).max(0.0);
             let cap_uv = [uv[0], uv[1], uv[2], 0.5 * (uv[1] + uv[3])];
             push_sprite_rotated_uv_trig_atlas(
                 out,
@@ -407,7 +408,7 @@ mod tests {
         );
 
         // Two body segments first, each anchored at its midpoint with local +y along a->b.
-        assert_eq!(out[0].half[0], 36.0);
+        assert_eq!(out[0].half[0], 46.0);
         let len0 = 100.0_f32.hypot(200.0);
         assert!((out[0].half[1] - len0 * 0.5).abs() < 0.01);
         assert_eq!(out[0].center, [250.0, 800.0]);
@@ -427,8 +428,8 @@ mod tests {
         assert!((-cap.rotation_sin - 250.0 / dlen).abs() < 1e-4);
         assert!((-cap.rotation_cos - (-200.0 / dlen)).abs() < 1e-4);
         assert_eq!(cap.half, [36.0, 18.0]);
-        assert!((cap.center[0] - (450.0 - cap.rotation_sin * 17.5)).abs() < 0.01);
-        assert!((cap.center[1] - (500.0 - cap.rotation_cos * 17.5)).abs() < 0.01);
+        assert!((cap.center[0] - (450.0 - cap.rotation_sin * 17.75)).abs() < 0.01);
+        assert!((cap.center[1] - (500.0 - cap.rotation_cos * 17.75)).abs() < 0.01);
 
         // Arrows draw last in reverse node order: Left then Up.
         let arrow_count = 2;
@@ -574,7 +575,7 @@ mod tests {
             ColorSpace::Linear,
         );
         assert!(fallback_out.iter().all(|i| i.flags & 1 == 0));
-        assert!(fallback_out.iter().any(|i| (i.half[0] - 36.0).abs() < 0.01));
+        assert!(fallback_out.iter().any(|i| (i.half[0] - 46.0).abs() < 0.01));
 
         note.tint = Some([1.0, 0.5, 0.8, 1.0]);
         let skin = Skin::builtin();

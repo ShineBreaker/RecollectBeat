@@ -705,7 +705,12 @@ mod tests {
         ] {
             assert_eq!(role.names().1, Some(role.names().0));
             let builtin_role = builtin.hot_uv(role).unwrap();
-            assert_eq!(builtin_role.0.sprite.w, 72);
+            let expected_w = if matches!(role, HotRole::SliderBody) {
+                92
+            } else {
+                72
+            };
+            assert_eq!(builtin_role.0.sprite.w, expected_w);
         }
 
         // Without VO/slider sprites in the primary atlas, each role falls back to builtin.

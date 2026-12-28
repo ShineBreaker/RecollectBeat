@@ -13,8 +13,8 @@
       "output": "player/app/src/main/assets/ui/atlas.png",
       "raster_width": 2048,
       "raster_height": 8192,
-      "sha256": "47d49a5455cbcdc516add632562d020f2a60423b6524abad260b08b6b263023a",
-      "bytes": 3765649
+      "sha256": "3c0bacdedd4f85271591e3568502ed2ea11479293b01345caf682eff1dd033f5",
+      "bytes": 3762928
     },
     {
       "source_svg": "viewer/www/ui/bg_select.svg",

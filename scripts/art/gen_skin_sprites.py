@@ -277,83 +277,29 @@ def gen_slider_arrow(name: str, pal: dict[str, str], direction: str) -> None:
     write_sprite(name, T.svg_doc(72, 72, body, defs))
 
 
-def gen_slider_body() -> None:
-    g = T.PAL_GOLD
-    # Warm amber-gold metallic ribbon: dark-amber bevels -> rich gold -> sunlit amber -> champagne specular -> mirror.
-    # No pale white-grey center; reads as warm gold on dark playfield and matches slider_end_*.
-    defs = (
-        f'<linearGradient id="beam" x1="0" y1="0" x2="1" y2="0">'
-        f'<stop offset="0" stop-color="{g["deep"]}" stop-opacity="0"/>'
-        f'<stop offset="0.0625" stop-color="{g["rim"]}" stop-opacity="0.22"/>'
-        f'<stop offset="0.0694" stop-color="{g["rim"]}" stop-opacity="0.92"/>'
-        f'<stop offset="0.1042" stop-color="{g["core"]}" stop-opacity="0.98"/>'
-        f'<stop offset="0.22" stop-color="{g["light"]}" stop-opacity="0.98"/>'
-        f'<stop offset="0.38" stop-color="{g["core"]}" stop-opacity="0.96"/>'
-        f'<stop offset="0.50" stop-color="#FFF0B8" stop-opacity="0.96"/>'
-        f'<stop offset="0.62" stop-color="{g["core"]}" stop-opacity="0.96"/>'
-        f'<stop offset="0.78" stop-color="{g["light"]}" stop-opacity="0.98"/>'
-        f'<stop offset="0.8958" stop-color="{g["core"]}" stop-opacity="0.98"/>'
-        f'<stop offset="0.9306" stop-color="{g["rim"]}" stop-opacity="0.92"/>'
-        f'<stop offset="0.9375" stop-color="{g["rim"]}" stop-opacity="0.22"/>'
-        f'<stop offset="1" stop-color="{g["deep"]}" stop-opacity="0"/>'
-        f'</linearGradient>'
-    )
-    parts = [
-        # Main ribbon: 57px gold core (x=7.5..64.5) with dark-amber bevels (x=5.0..7.5 / 64.5..67.0).
-        '<rect x="4.5" y="0" width="63" height="312" rx="0.5" fill="url(#beam)"/>',
-        # Subtle dark-amber inner rim shading matching the cap join.
-        f'<rect x="5.2" y="0" width="2.2" height="312" fill="{g["deep"]}" opacity="0.16"/>',
-        f'<rect x="64.6" y="0" width="2.2" height="312" fill="{g["deep"]}" opacity="0.16"/>',
-        f'<line x1="7.8" y1="0" x2="7.8" y2="312" stroke="{g["deep"]}" stroke-width="0.8" opacity="0.20"/>',
-        f'<line x1="64.2" y1="0" x2="64.2" y2="312" stroke="{g["deep"]}" stroke-width="0.8" opacity="0.20"/>',
-        # Narrow champagne specular ribbon (not white).
-        '<rect x="31.5" y="0" width="9" height="312" fill="#FFF0B8" opacity="0.10"/>',
-    ]
-    write_sprite("slider_body", T.svg_doc(72, 312, "\n  ".join(parts), defs))
-
-
 def gen_slider_end(name: str, pal: dict[str, str]) -> None:
     g = T.PAL_GOLD
     defs = "\n".join([
         glass_ring_grad("end_ring", pal["light"], pal["core"], pal["rim"]),
-        # Same horizontal amber-gold gradient as slider_body for a seamless join.
-        f'<linearGradient id="fan_g" x1="0" y1="0" x2="1" y2="0">'
-        f'<stop offset="0" stop-color="{g["deep"]}" stop-opacity="0"/>'
-        f'<stop offset="0.0625" stop-color="{g["rim"]}" stop-opacity="0.22"/>'
-        f'<stop offset="0.0694" stop-color="{g["rim"]}" stop-opacity="0.92"/>'
-        f'<stop offset="0.1042" stop-color="{g["core"]}" stop-opacity="0.98"/>'
-        f'<stop offset="0.22" stop-color="{g["light"]}" stop-opacity="0.98"/>'
-        f'<stop offset="0.38" stop-color="{g["core"]}" stop-opacity="0.96"/>'
-        f'<stop offset="0.50" stop-color="#FFF0B8" stop-opacity="0.96"/>'
-        f'<stop offset="0.62" stop-color="{g["core"]}" stop-opacity="0.96"/>'
-        f'<stop offset="0.78" stop-color="{g["light"]}" stop-opacity="0.98"/>'
-        f'<stop offset="0.8958" stop-color="{g["core"]}" stop-opacity="0.98"/>'
-        f'<stop offset="0.9306" stop-color="{g["rim"]}" stop-opacity="0.92"/>'
-        f'<stop offset="0.9375" stop-color="{g["rim"]}" stop-opacity="0.22"/>'
-        f'<stop offset="1" stop-color="{g["deep"]}" stop-opacity="0"/>'
+        # Same satin gradient as slider_body, aligned to its 92px horizontal coordinates.
+        f'<linearGradient id="fan_g" gradientUnits="userSpaceOnUse" x1="-10" y1="0" x2="82" y2="0">'
+        f'<stop offset="0" stop-color="{g["core"]}" stop-opacity="0"/>'
+        f'<stop offset="0.14" stop-color="{g["rim"]}" stop-opacity="0.38"/>'
+        f'<stop offset="0.21" stop-color="{g["light"]}" stop-opacity="0.86"/>'
+        f'<stop offset="0.34" stop-color="{g["core"]}" stop-opacity="0.52"/>'
+        f'<stop offset="0.50" stop-color="{g["spec"]}" stop-opacity="0.62"/>'
+        f'<stop offset="0.66" stop-color="{g["core"]}" stop-opacity="0.52"/>'
+        f'<stop offset="0.79" stop-color="{g["light"]}" stop-opacity="0.86"/>'
+        f'<stop offset="0.86" stop-color="{g["rim"]}" stop-opacity="0.38"/>'
+        f'<stop offset="1" stop-color="{g["core"]}" stop-opacity="0"/>'
         f'</linearGradient>',
-        # Subtle top highlight to give the semicircle cap liquid-glass depth.
-        f'<radialGradient id="fan_glow" cx="0.5" cy="0.18" r="0.72">'
-        f'<stop offset="0" stop-color="#FFF0B8" stop-opacity="0.28"/>'
-        f'<stop offset="1" stop-color="#FFF0B8" stop-opacity="0"/>'
-        f'</radialGradient>',
-        # Clip inner shading to the gold semicircle.
-        f'<clipPath id="fan_clip"><path d="M 7.5 36 A 28.5 28.5 0 0 1 64.5 36 Z"/></clipPath>',
     ])
     body = (
+        f'<path d="M 5 36 A 31 31 0 0 1 67 36 Z" fill="url(#fan_g)"/>'
+        f'<path d="M 9.9 36 A 26.1 26.1 0 0 1 62.1 36" fill="none" stroke="#FFFFFF" stroke-width="1.8" opacity="0.62"/>'
         f'<path d="M 1.8 36 A 34.2 34.2 0 0 1 70.2 36 L 64 36 A 28 28 0 0 0 8 36 Z" '
         f'fill="url(#end_ring)" stroke="{pal["deep"]}" stroke-width="0.8"/>'
         f'<path d="M 3.2 36 A 32.8 32.8 0 0 1 68.8 36" fill="none" stroke="#FFFFFF" stroke-width="1.0" opacity="0.68"/>'
-        f'<path d="M 7.5 36 A 28.5 28.5 0 0 1 64.5 36 Z" fill="url(#fan_g)"/>'
-        f'<path d="M 7.5 36 A 28.5 28.5 0 0 1 64.5 36 Z" fill="url(#fan_glow)"/>'
-        # Matching dark-amber inner rim shading at the join edges (clipped to semicircle).
-        f'<g clip-path="url(#fan_clip)">'
-        f'<rect x="5.2" y="6" width="2.2" height="30" fill="{g["deep"]}" opacity="0.16"/>'
-        f'<rect x="64.6" y="6" width="2.2" height="30" fill="{g["deep"]}" opacity="0.16"/>'
-        f'<line x1="7.8" y1="8" x2="7.8" y2="36" stroke="{g["deep"]}" stroke-width="0.8" opacity="0.20"/>'
-        f'<line x1="64.2" y1="8" x2="64.2" y2="36" stroke="{g["deep"]}" stroke-width="0.8" opacity="0.20"/>'
-        f'</g>'
-        f'<path d="M 8.8 36 A 27.2 27.2 0 0 1 63.2 36" fill="none" stroke="#FFFFFF" stroke-width="0.9" opacity="0.45"/>'
     )
     write_sprite(name, T.svg_doc(72, 72, body, defs))
 
@@ -366,7 +312,7 @@ def gen_vo_and_slider_sprites() -> None:
         for direction in ("left", "right", "up"):
             gen_slider_arrow(f"slider_{direction}_{tag}", pal, direction)
         gen_slider_end(f"slider_end_{tag}", pal)
-    gen_slider_body()
+    gen_long_body("slider_body", T.PAL_GOLD, striped=False)
 
 # ---------------------------------------------------------------------------
 # 2. Switch Sprites

@@ -24,7 +24,7 @@
 一致）。除基础 Tap、Gold、TOP、长按与 Switch 系列外，还提供原生 Vertical Object 精灵角色
 （`vo_local`/`vo_opponent`、`vo_gold_local`/`vo_gold_opponent`、`long_head_vo_local`/`long_head_vo_opponent`）
 与 Slider 精灵角色（`slider_left_local`/`slider_left_opponent`、`slider_right_local`/`slider_right_opponent`、
-`slider_up_local`/`slider_up_opponent`、`slider_body`（72x312）、`slider_end_local`/`slider_end_opponent`），
+`slider_up_local`/`slider_up_opponent`、`slider_body`（92x312）、`slider_end_local`/`slider_end_opponent`），
 玩法语义见 [rbplus-format.md](rbplus-format.md) §3.2–3.3。所有精灵均由
 `scripts/art/gen_skin_sprites.py` 纯矢量原创生成，不含第三方像素。
 

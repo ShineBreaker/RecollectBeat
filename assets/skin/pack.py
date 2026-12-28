@@ -73,7 +73,7 @@ SPRITES = {
     "slider_right_opponent": (72, 72),
     "slider_up_local": (72, 72),
     "slider_up_opponent": (72, 72),
-    "slider_body": (72, 312),
+    "slider_body": (92, 312),
     "slider_end_local": (72, 72),
     "slider_end_opponent": (72, 72),
     "swich_on": (72, 72),
