@@ -209,7 +209,8 @@ fn flight_scene_emits_pink_and_blue_vo_and_all_slider_directions() {
         let bounds = [0.0, offsets[0], offsets[1]];
         for (seg, dir) in expected.into_iter().enumerate() {
             let elapsed = (bounds[seg] + offsets[seg]) * 0.5;
-            let time_s = time_at_frame((t0 + elapsed).round() as i32);
+            let sample_frame = (t0 + elapsed).round() as i32;
+            let time_s = time_at_frame(sample_frame);
             playback.advance_to(time_s).unwrap();
             let frame_notes = playback.scene().notes;
             let mid = by_index(&frame_notes, index);
@@ -219,7 +220,7 @@ fn flight_scene_emits_pink_and_blue_vo_and_all_slider_directions() {
                 Some(dir),
                 "note {index} segment {seg}"
             );
-            let u = (elapsed - bounds[seg]) / (offsets[seg] - bounds[seg]);
+            let u = (sample_frame as f32 - t0 - bounds[seg]) / (offsets[seg] - bounds[seg]);
             let expected_x = if seg == 0 {
                 head_x + (xs[0] - head_x) * u
             } else {

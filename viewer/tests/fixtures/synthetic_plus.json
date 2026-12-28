@@ -12,10 +12,10 @@
     {"starttime": 3100, "flytime": 1200, "id": 1, "source": -1, "numreflectnotes": 1, "reflectnotes": [8], "numalsoreflectednotes": 0, "side": 0, "istop": 0, "type": 0, "lolength": 0, "position": 2, "isset": 0, "magicnumber": 48, "chainlastid": -1, "chainnextid": -1, "chainid": 0, "chaindeltatime": 0},
     {"starttime": 3200, "flytime": 1200, "id": 2, "source": -1, "numreflectnotes": 0, "reflectnotes": [], "numalsoreflectednotes": 0, "side": 0, "istop": 0, "type": 1, "lolength": 750, "position": 6, "isset": 0, "magicnumber": 16, "chainlastid": -1, "chainnextid": -1, "chainid": 0, "chaindeltatime": 0},
     {"starttime": 2800, "flytime": 1200, "id": 3, "source": -1, "numreflectnotes": 0, "reflectnotes": [], "numalsoreflectednotes": 0, "side": 0, "istop": 0, "type": 2, "lolength": 0, "position": 4, "isset": 0, "magicnumber": 16, "chainlastid": -1, "chainnextid": -1, "chainid": 0, "chaindeltatime": 0},
-    {"starttime": 3000, "flytime": 1200, "id": 4, "source": -1, "numreflectnotes": 0, "reflectnotes": [], "numalsoreflectednotes": 0, "side": 1, "istop": 0, "type": 0, "lolength": 0, "position": 1, "isset": 0, "magicnumber": 16, "chainlastid": -1, "chainnextid": -1, "chainid": 0, "chaindeltatime": 0},
+    {"starttime": 2900, "flytime": 1200, "id": 4, "source": -1, "numreflectnotes": 0, "reflectnotes": [], "numalsoreflectednotes": 0, "side": 1, "istop": 0, "type": 0, "lolength": 0, "position": 1, "isset": 0, "magicnumber": 16, "chainlastid": -1, "chainnextid": -1, "chainid": 0, "chaindeltatime": 0},
     {"starttime": 3100, "flytime": 1200, "id": 5, "source": -1, "numreflectnotes": 1, "reflectnotes": [9], "numalsoreflectednotes": 0, "side": 1, "istop": 0, "type": 0, "lolength": 0, "position": 3, "isset": 0, "magicnumber": 48, "chainlastid": -1, "chainnextid": -1, "chainid": 0, "chaindeltatime": 0},
     {"starttime": 3200, "flytime": 1200, "id": 6, "source": -1, "numreflectnotes": 0, "reflectnotes": [], "numalsoreflectednotes": 0, "side": 1, "istop": 0, "type": 1, "lolength": 750, "position": 5, "isset": 0, "magicnumber": 16, "chainlastid": -1, "chainnextid": -1, "chainid": 0, "chaindeltatime": 0},
-    {"starttime": 2900, "flytime": 1200, "id": 7, "source": -1, "numreflectnotes": 0, "reflectnotes": [], "numalsoreflectednotes": 0, "side": 1, "istop": 0, "type": 2, "lolength": 0, "position": 1, "isset": 0, "magicnumber": 16, "chainlastid": -1, "chainnextid": -1, "chainid": 0, "chaindeltatime": 0},
+    {"starttime": 3250, "flytime": 1200, "id": 7, "source": -1, "numreflectnotes": 0, "reflectnotes": [], "numalsoreflectednotes": 0, "side": 1, "istop": 0, "type": 2, "lolength": 0, "position": 1, "isset": 0, "magicnumber": 16, "chainlastid": -1, "chainnextid": -1, "chainid": 0, "chaindeltatime": 0},
     {"starttime": 3900, "flytime": 1200, "id": 8, "source": 1, "numreflectnotes": 0, "reflectnotes": [], "numalsoreflectednotes": 0, "side": 1, "istop": 0, "type": 0, "lolength": 0, "position": 4, "isset": 0, "magicnumber": 0, "chainlastid": -1, "chainnextid": -1, "chainid": 0, "chaindeltatime": 0},
     {"starttime": 3900, "flytime": 1200, "id": 9, "source": 5, "numreflectnotes": 0, "reflectnotes": [], "numalsoreflectednotes": 0, "side": 0, "istop": 0, "type": 0, "lolength": 0, "position": 3, "isset": 0, "magicnumber": 0, "chainlastid": -1, "chainnextid": -1, "chainid": 0, "chaindeltatime": 0},
     {"starttime": 1500, "flytime": 1200, "id": 10, "source": -1, "numreflectnotes": 0, "reflectnotes": [], "numalsoreflectednotes": 0, "side": 1, "istop": 0, "type": 0, "lolength": 0, "position": -1, "isset": 0, "magicnumber": 16, "chainlastid": -1, "chainnextid": -1, "chainid": 0, "chaindeltatime": 0},
@@ -38,8 +38,8 @@
     {"noteid": 3, "id": 0, "position": 6, "starttime": 3400, "flytime": 1200},
     {"noteid": 3, "id": 1, "position": 6, "starttime": 4000, "flytime": 1200},
     {"noteid": 3, "id": 2, "position": 2, "starttime": 4600, "flytime": 1200},
-    {"noteid": 7, "id": 0, "position": 4, "starttime": 3500, "flytime": 1200},
-    {"noteid": 7, "id": 1, "position": 4, "starttime": 4100, "flytime": 1200},
-    {"noteid": 7, "id": 2, "position": 2, "starttime": 4700, "flytime": 1200}
+    {"noteid": 7, "id": 0, "position": 4, "starttime": 3700, "flytime": 1200},
+    {"noteid": 7, "id": 1, "position": 4, "starttime": 4150, "flytime": 1200},
+    {"noteid": 7, "id": 2, "position": 2, "starttime": 4600, "flytime": 1200}
   ]
 }
