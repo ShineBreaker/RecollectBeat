@@ -370,8 +370,8 @@ player/
   （`0..BORDER_TOP` 与 `BORDER_BOTTOM..PLAY_H`）完全透明直透曲绘背景或夜空。
 - **全屏曲绘封面与舞台面板**：`Renderer::background_style == COVER_BACKGROUND_STYLE`（`crates/rbrender/src/lib.rs`，`u32::MAX - 1`；
   Android `COVER_BACKGROUND_STYLE_INT = -2`）且封面纹理已上传时，`frame.rs::cover_draw` 在渲染 pass 最底层以 `PROJ_SCREEN_ORTHO`
-  画全屏 cover-fit 四边形（对称 UV 裁切、不拉伸，颜色乘 `background_brightness`），跳过 `outer_frame` 暗区背景与 `gmbg`
-  背景影片选择；有封面时舞台基底面板为半透明黑（`set_stage_opacity`）。`set_background_brightness` 钳制 `0.0..=1.0`，
+  画全屏 cover-fit 四边形（对称 UV 裁切、不拉伸，颜色乘 `background_brightness`），跳过 `outer_frame` 暗区背景。
+  数字样式沿用曲绘优先；工坊显式选定的场地图片或动画仍在曲绘上方绘制。`set_background_brightness` 钳制 `0.0..=1.0`，
   无封面时乘到暗区外框 RGB，不影响音符/判定线/HUD；`set_stage_opacity` 通过 `BackgroundKey.stage_panel_opacity` 重新生成
   背景实例。Android `PlayScreen` 在 `coverBackgroundEnabled`（默认 `true`）且曲目有 `entry.coverFile` 时经 `CoverArtCache`
   解码（长边 ≤1024、RGBA8、alpha 置不透明），按 `bgBlur`（`0..25`，默认 `0`）做两轮可分离滑动窗口 box blur

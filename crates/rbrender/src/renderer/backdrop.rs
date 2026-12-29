@@ -11,8 +11,17 @@ pub(super) fn panel_opacity(skin: Option<&Skin>, fallback: Option<f32>) -> Optio
         .map(|a| a.clamp(0., 1.))
 }
 
-/// Returns false when no image can replace the cached panel. Hardware cover
-/// mode is handled by the caller and takes priority over all field backdrops.
+/// The cover is a full-screen layer. A preset can still paint its chosen playfield over it.
+/// Preserve the pre-Studio behavior when the renderer is driven by the old numeric picker.
+pub(super) fn field_visible(cover_draw: bool, selection: &serde_json::Value) -> bool {
+    !cover_draw
+        || selection
+            .get("pack")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|id| id != "builtin")
+}
+
+/// Returns false when no image can replace the cached panel.
 pub(super) fn draw(
     out: &mut Vec<Instance>,
     skin: &Skin,

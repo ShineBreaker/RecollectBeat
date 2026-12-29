@@ -39,6 +39,17 @@ fn impact(skin: &Skin, upper: bool, age: i32) -> Vec<Instance> {
 }
 
 #[test]
+fn full_screen_cover_preserves_explicit_studio_backdrops_only() {
+    assert!(backdrop::field_visible(false, &Value::Null));
+    assert!(!backdrop::field_visible(true, &Value::Null));
+    assert!(!backdrop::field_visible(true, &json!({"pack":"builtin"})));
+    assert!(backdrop::field_visible(
+        true,
+        &json!({"pack":"mint","backdrop":{"engine":"layered_image"}})
+    ));
+}
+
+#[test]
 fn side_specific_fractional_grid_samples_subranges_and_owns_expired_frames() {
     let skin = fixture(
         json!({"fx_hit_local":{"x":0,"y":0,"w":1024,"h":512},"fx_hit_opponent":{"x":1024,"y":0,"w":1024,"h":512}}),

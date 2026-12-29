@@ -47,7 +47,9 @@ impl Renderer {
         self.outer_frame_instances.clear();
         let cover_style = self.background_style == crate::COVER_BACKGROUND_STYLE;
         let cover_draw = cover_style && self.cover_bind_group.is_some();
-        let params = &style::component(skin, "stage.backdrop")["params"];
+        let backdrop = style::component(skin, "stage.backdrop");
+        let field_visible = backdrop::field_visible(cover_draw, backdrop);
+        let params = &backdrop["params"];
         let strength = style::number(&params["beat_pulse_strength"])
             .unwrap_or(1.)
             .clamp(0., 4.);
@@ -86,7 +88,7 @@ impl Renderer {
             let panel_opacity = backdrop::panel_opacity(skin, self.stage_panel_opacity);
             let geo = scene.map(|scene| scene.geo).unwrap_or_default();
             let background = scene
-                .filter(|_| self.animations_enabled && !cover_style)
+                .filter(|_| self.animations_enabled && field_visible)
                 .and_then(|s| {
                     BackgroundMovie::select(s, background_style, &self.animations, studio)
                 });
@@ -105,7 +107,7 @@ impl Renderer {
                 proj.far_horizon_logical_y,
                 panel_opacity,
             );
-            dynamic_background = !cover_style
+            dynamic_background = field_visible
                 && skin.is_some_and(|sk| {
                     backdrop::draw(
                         instances,
