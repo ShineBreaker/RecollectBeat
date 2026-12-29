@@ -15,6 +15,7 @@ crate-type = ["cdylib", "rlib"]
 # decoding and JNI bindings are Android-only.
 [dependencies]
 rbviewer-core = { path = "../rbviewer-core" }
+rbskin = { path = "../rbskin" }
 rbtime = { path = "../rbtime" }
 rbsim = { path = "../rbsim" }
 rbchart = { path = "../rbchart" }

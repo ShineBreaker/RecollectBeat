@@ -12,13 +12,14 @@ use serde_json::Value;
 const ALLOWED_WORKSPACE_DEPS: &[(&str, &[&str])] = &[
     ("rbafp", &[]),
     ("rbchart", &[]),
-    ("rbtools", &["rbchart"]),
+    ("rbskin", &[]),
+    ("rbtools", &["rbchart", "rbskin"]),
     ("rbsim", &["rbchart"]),
     ("rbviewer-core", &["rbchart", "rbsim"]),
     // Presentation: the shared wgpu pipeline sits between the playback core and the platform
     // shells; it never depends on a shell.
     ("rbrender", &["rbviewer-core", "rbafp"]),
-    ("rbviewer-web", &["rbrender", "rbviewer-core"]),
+    ("rbviewer-web", &["rbrender", "rbviewer-core", "rbskin"]),
     // Time: pure clock arithmetic, no workspace dependencies.
     ("rbtime", &[]),
     // Audio: decoding, mixing, device output and tempo stretching over the shared clock model.
@@ -31,6 +32,7 @@ const ALLOWED_WORKSPACE_DEPS: &[(&str, &[&str])] = &[
             "rbaudio",
             "rbrender",
             "rbsim",
+            "rbskin",
             "rbtime",
             "rbviewer-core",
         ],

@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/rbafp",
+    "crates/rbskin",
     "crates/rbchart",
     "crates/rbtools",
     "crates/rbsim",

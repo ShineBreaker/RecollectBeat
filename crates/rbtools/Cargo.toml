@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 serde_json = { version = "1", features = ["float_roundtrip"] }
 rbchart = { path = "../rbchart" }
+rbskin = { path = "../rbskin" }
 
 [lib]
 name = "rbtools"
