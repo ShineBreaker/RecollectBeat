@@ -7,6 +7,9 @@ impl Renderer {
         let show_opponent = opponent.is_shown();
         self.frame_diagnostics = FrameDiagnostics::default();
         let mut frame_diagnostics = FrameDiagnostics::default();
+        let proj = self.playfield_projection();
+        let effective_perspective = self.effective_perspective();
+        let globals = globals_for_projection(&proj, self.config.width, self.config.height);
         let (scale, offset) = view_transform_fit(self.config.width, self.config.height, self.fit);
         let y_top = ((1.0 - offset[1]) / scale[1]).min(0.0);
         let y_bottom = ((-1.0 - offset[1]) / scale[1]).max(PLAY_H);
@@ -21,14 +24,25 @@ impl Renderer {
                     .any(|r| self.animations.contains_key(&(r as u32)))
             };
         self.outer_frame_instances.clear();
-        stage_frame::push_outer_extension(
-            &mut self.outer_frame_instances,
-            (y_top, y_bottom),
-            self.half_red,
-            has_imported_frame,
-            scene.map_or(1.0, |s| s.beat_pulse),
-            self.surface_srgb,
-        );
+        let beat_pulse = scene.map_or(1.0, |s| s.beat_pulse);
+        if proj.is_perspective || self.config.width > self.config.height {
+            // Full-bleed immersive sky covers the wings and letterbox margins without seams.
+            stage_frame::push_immersive_background(
+                &mut self.outer_frame_instances,
+                self.half_red,
+                beat_pulse,
+                self.surface_srgb,
+            );
+        } else {
+            stage_frame::push_outer_extension(
+                &mut self.outer_frame_instances,
+                (y_top, y_bottom),
+                self.half_red,
+                has_imported_frame,
+                beat_pulse,
+                self.surface_srgb,
+            );
+        }
         self.instance_buffer.advance_slot();
         self.instance_buffer.clear();
         let mut ready_range = 0..0;
@@ -50,6 +64,8 @@ impl Renderer {
                 },
                 self.playfield_decor,
                 background,
+                proj.is_perspective,
+                proj.far_horizon_logical_y,
             );
             instances.extend_from_slice(self.background_cache.instances());
             let line_alpha = scene.map_or([1.0; 2], |s| {
@@ -222,12 +238,14 @@ impl Renderer {
                         half_red: self.half_red,
                         show_opponent: opponent,
                     },
+                    effective_perspective,
+                    &proj,
                 );
                 // The failed shutter covers the field, notes and captions (CStageFailedShutter).
                 if let Some(age) = scene.failed_age {
                     clips.failed_shutter(instances, age, self.surface_srgb);
                 }
-            } else {
+            } else if !proj.is_perspective {
                 stage_frame::push_default_stage_frame(
                     instances,
                     self.half_red,
@@ -248,7 +266,6 @@ impl Renderer {
             self.instance_buffer.slot(),
         );
 
-        let globals = Globals { scale, offset };
         if self.uploaded_globals.get() != Some(globals) {
             self.queue
                 .write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
@@ -338,8 +355,7 @@ impl Renderer {
                 pass.set_bind_group(0, &self.bind_group, &[]);
                 pass.draw(0..6, 0..outer_count);
             }
-            let (sx, sy, sw, sh) =
-                playfield_rect_fit(self.config.width, self.config.height, self.fit);
+            let (sx, sy, sw, sh) = proj.scissor_rect();
             pass.set_scissor_rect(sx, sy, sw, sh);
             let mut quads_active = false;
             let mut quad_source = None;
@@ -392,17 +408,21 @@ impl Renderer {
                             };
                             // The cabinet frame covers the portion of a border flash outside
                             // gameplay. Clip in screen space, for either anchor.
-                            let (x, y, w, h) = field_effect_rect_between_fit(
-                                self.config.width,
-                                self.config.height,
-                                self.fit,
-                                scene.geo.border_opponent as f32,
-                                scene.geo.border_local as f32,
-                            );
-                            if h == 0 {
-                                continue;
+                            if proj.is_perspective {
+                                pass.set_scissor_rect(0, 0, self.config.width, self.config.height);
+                            } else {
+                                let (x, y, w, h) = field_effect_rect_between_fit(
+                                    self.config.width,
+                                    self.config.height,
+                                    self.fit,
+                                    scene.geo.border_opponent as f32,
+                                    scene.geo.border_local as f32,
+                                );
+                                if h == 0 {
+                                    continue;
+                                }
+                                pass.set_scissor_rect(x, y, w, h);
                             }
-                            pass.set_scissor_rect(x, y, w, h);
                             true
                         } else {
                             false
@@ -456,17 +476,21 @@ impl Renderer {
                         let count = *end - *start;
                         let damage_scissor = *role == crate::animation::Role::Damage as u32;
                         if damage_scissor {
-                            let (x, y, w, h) = field_effect_rect_between_fit(
-                                self.config.width,
-                                self.config.height,
-                                self.fit,
-                                scene.geo.border_opponent as f32,
-                                scene.geo.border_local as f32,
-                            );
-                            if h == 0 {
-                                continue;
+                            if proj.is_perspective {
+                                pass.set_scissor_rect(0, 0, self.config.width, self.config.height);
+                            } else {
+                                let (x, y, w, h) = field_effect_rect_between_fit(
+                                    self.config.width,
+                                    self.config.height,
+                                    self.fit,
+                                    scene.geo.border_opponent as f32,
+                                    scene.geo.border_local as f32,
+                                );
+                                if h == 0 {
+                                    continue;
+                                }
+                                pass.set_scissor_rect(x, y, w, h);
                             }
-                            pass.set_scissor_rect(x, y, w, h);
                         }
                         layer.draw_sampled_instances(
                             &mut pass,

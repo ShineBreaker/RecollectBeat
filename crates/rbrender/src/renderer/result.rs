@@ -223,8 +223,10 @@ impl super::Renderer {
         };
         let quad = movie_quad(layer.size, w, h, cover);
         let globals = super::Globals {
-            scale: [1.0, -1.0],
-            offset: [0.0; 2],
+            row0: [1.0, 0.0, 0.0, 1.0],
+            row1: [0.0, -1.0, 0.0, 0.0],
+            row2: [0.0, 0.0, 1.0, 0.0],
+            screen_info: [1.0, 0.0, 0.0, 0.0],
         };
         if self.uploaded_globals.get() != Some(globals) {
             self.queue
@@ -286,7 +288,7 @@ mod tests {
 
     #[test]
     fn movie_quad_matches_the_animation_instance_layout() {
-        assert_eq!(std::mem::size_of::<GpuInstance>(), 44);
+        assert_eq!(std::mem::size_of::<GpuInstance>(), 48);
         let fit = movie_quad([768.0, 1360.0], 1080, 2340, CoverMode::Contain);
         assert_eq!((fit.placement[0], fit.placement[1]), (0.0, 0.0));
         assert_eq!(fit.placement[2], 1.0);

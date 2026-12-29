@@ -583,7 +583,7 @@ pub(super) fn pipelines(renderer: &super::Renderer) -> Pipelines {
                 attributes: &[
                     VertexAttribute { shader_location: 4, offset: std::mem::offset_of!(super::instance_buffer::GpuInstance, placement) as u64, format: VertexFormat::Float32x4 },
                     VertexAttribute { shader_location: 5, offset: std::mem::offset_of!(super::instance_buffer::GpuInstance, color_bounds) as u64, format: VertexFormat::Uint32x4 },
-                    VertexAttribute { shader_location: 6, offset: std::mem::offset_of!(super::instance_buffer::GpuInstance, radius_transform) as u64, format: VertexFormat::Uint32x3 },
+                    VertexAttribute { shader_location: 6, offset: std::mem::offset_of!(super::instance_buffer::GpuInstance, radius_transform) as u64, format: VertexFormat::Uint32x4 },
                 ] }),
         ];
         device.create_render_pipeline(&RenderPipelineDescriptor {

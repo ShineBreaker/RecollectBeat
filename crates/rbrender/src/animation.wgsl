@@ -1,4 +1,9 @@
-struct Globals { scale: vec2<f32>, offset: vec2<f32> };
+struct Globals {
+    row0: vec4<f32>,
+    row1: vec4<f32>,
+    row2: vec4<f32>,
+    screen_info: vec4<f32>,
+};
 @group(0) @binding(0) var<uniform> globals: Globals;
 @group(0) @binding(1) var image: texture_2d<f32>;
 @group(0) @binding(2) var image_sampler: sampler;
@@ -14,7 +19,7 @@ struct VertexOut {
 fn vs_main(@location(0) position_uv: vec4<f32>, @location(1) mult: vec4<f32>,
            @location(2) add: vec4<f32>, @location(3) w: f32,
            @location(4) placement: vec4<f32>, @location(5) color_bounds: vec4<u32>,
-           @location(6) radius_transform: vec3<u32>) -> VertexOut {
+           @location(6) radius_transform: vec4<u32>) -> VertexOut {
     let position = position_uv.xy;
     let uv = position_uv.zw;
     let center = placement.xy;
@@ -24,7 +29,14 @@ fn vs_main(@location(0) position_uv: vec4<f32>, @location(1) mult: vec4<f32>,
     let logical = center + rotation * (position * extent);
     let color = vec4<f32>(unpack2x16unorm(color_bounds.x), unpack2x16unorm(color_bounds.y));
     let tint = vec4(1.0, 1.0, 1.0, color.a);
-    return VertexOut(vec4<f32>(logical * globals.scale + globals.offset, 0.0, 1.0) * w, uv, mult * tint, add * tint);
+    let p = vec3<f32>(logical, 1.0);
+    let clip = vec4<f32>(
+        dot(globals.row0.xyz, p),
+        dot(globals.row1.xyz, p),
+        0.0,
+        dot(globals.row2.xyz, p),
+    ) * w;
+    return VertexOut(clip, uv, mult * tint, add * tint);
 }
 
 fn source_color(in: VertexOut) -> vec4<f32> {

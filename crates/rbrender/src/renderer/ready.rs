@@ -91,6 +91,7 @@ impl Letters {
         reveal: f32,
         alpha: f32,
         add: bool,
+        proj_mode: u32,
     ) {
         if alpha <= 0.0 || reveal <= 0.0 {
             return;
@@ -130,6 +131,7 @@ impl Letters {
             return;
         };
         quad.uv_max[0] = quad.uv_min[0] + (quad.uv_max[0] - quad.uv_min[0]) * reveal;
+        quad.proj_mode = proj_mode;
     }
 }
 
@@ -197,6 +199,7 @@ pub(super) fn draw(
     out: &mut Vec<Instance>,
     tick: i32,
     skin: Option<&Skin>,
+    is_perspective: bool,
 ) -> std::ops::Range<u32> {
     let start = out.len() as u32;
     if !(1..111).contains(&tick) {
@@ -206,17 +209,41 @@ pub(super) fn draw(
     let art = external.as_ref().unwrap_or(&Letters::BUILTIN);
     let dim = (tick as f32 / 10.0).min(1.0) * ((110 - tick) as f32 / 15.0).min(1.0);
     if dim > 0.0 {
-        push_rect(
-            out,
-            PLAY_W * 0.5,
-            PLAY_H * 0.5,
-            PLAY_W,
-            PLAY_H,
-            0.0,
-            [0., 0., 0., (dim * 178.).floor() / 255.],
-            ColorSpace::Linear,
-        );
+        let alpha = (dim * 178.).floor() / 255.;
+        if is_perspective {
+            // Cover the whole tilted screen rather than just the 2D field rectangle.
+            push_rect(
+                out,
+                0.5,
+                0.5,
+                1.0,
+                1.0,
+                0.0,
+                [0., 0., 0., alpha],
+                ColorSpace::Linear,
+            );
+            if let Some(quad) = out.last_mut() {
+                quad.flags = 64;
+                quad.proj_mode = super::PROJ_SCREEN_ORTHO;
+            }
+        } else {
+            push_rect(
+                out,
+                PLAY_W * 0.5,
+                PLAY_H * 0.5,
+                PLAY_W,
+                PLAY_H,
+                0.0,
+                [0., 0., 0., alpha],
+                ColorSpace::Linear,
+            );
+        }
     }
+    let letter_mode = if is_perspective {
+        super::PROJ_UPRIGHT_TEXT
+    } else {
+        super::PROJ_PLANAR
+    };
     let exit = (tick - 96).clamp(0, 15) as f32;
     for (i, row) in ROWS.iter().enumerate() {
         let age = tick - row.start;
@@ -235,6 +262,7 @@ pub(super) fn draw(
                 1.,
                 enter,
                 false,
+                letter_mode,
             );
             let reveal = ((age - 10) as f32 / 14.).clamp(0., 1.);
             art.draw(
@@ -245,6 +273,7 @@ pub(super) fn draw(
                 reveal,
                 1.,
                 false,
+                letter_mode,
             );
         } else {
             let joined = [
@@ -259,6 +288,7 @@ pub(super) fn draw(
                 1.,
                 1. - exit / 15.,
                 false,
+                letter_mode,
             );
         }
     }
@@ -267,7 +297,16 @@ pub(super) fn draw(
         if (1..48).contains(&age) {
             let reveal = (age as f32 / 14.).min(1.);
             let fade = ((48 - age) as f32 / 34.).min(1.);
-            art.draw(out, 4 + i, row.joined, row.joined_size, reveal, fade, true);
+            art.draw(
+                out,
+                4 + i,
+                row.joined,
+                row.joined_size,
+                reveal,
+                fade,
+                true,
+                letter_mode,
+            );
         }
     }
     if external.is_some() {
@@ -284,7 +323,7 @@ mod tests {
     fn lettering_reveals_both_rows_sweeps_and_clears() {
         let frame = |tick| {
             let mut out = vec![];
-            draw(&mut out, tick, None);
+            draw(&mut out, tick, None, false);
             out
         };
         assert!(frame(0).is_empty());
@@ -300,5 +339,29 @@ mod tests {
         assert_eq!(frame(105)[2].center[0], 486.);
         assert!(frame(111).is_empty());
         assert!(frame(130).is_empty());
+    }
+
+    #[test]
+    fn perspective_ready_uses_screen_ortho_curtain_and_upright_text() {
+        let mut persp = Vec::new();
+        draw(&mut persp, 50, None, true);
+        assert!(!persp.is_empty());
+        let curtain = &persp[0];
+        assert_eq!(curtain.proj_mode, super::super::PROJ_SCREEN_ORTHO);
+        assert_eq!(curtain.flags, 64);
+        assert_eq!(curtain.center, [0.5, 0.5]);
+        assert_eq!(curtain.half, [0.5, 0.5]);
+        assert!(persp[1..]
+            .iter()
+            .all(|q| q.proj_mode == super::super::PROJ_UPRIGHT_TEXT));
+
+        let mut flat = Vec::new();
+        draw(&mut flat, 50, None, false);
+        assert_eq!(flat[0].proj_mode, super::super::PROJ_PLANAR);
+        assert_eq!(flat[0].flags, 0);
+        assert_eq!(flat[0].center, [PLAY_W * 0.5, PLAY_H * 0.5]);
+        assert!(flat
+            .iter()
+            .all(|q| q.proj_mode == super::super::PROJ_PLANAR));
     }
 }

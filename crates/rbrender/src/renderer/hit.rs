@@ -11,6 +11,7 @@ pub(super) fn draw(
     style: crate::HitStyle,
     srgb: super::ColorSpace,
 ) -> bool {
+    let start = out.len();
     let alternate = style == crate::HitStyle::Alternate;
     let (x, y) = (impact.x as f32, impact.y as f32);
     let age = impact.age as u32;
@@ -40,6 +41,9 @@ pub(super) fn draw(
                 draw(column, y - h * 0.5, w, h);
             }
         }
+    }
+    for inst in &mut out[start..] {
+        inst.proj_mode = super::PROJ_UPRIGHT;
     }
     sparks.is_some()
 }

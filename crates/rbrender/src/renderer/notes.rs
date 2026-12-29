@@ -245,6 +245,9 @@ pub(super) fn push_douji_rings(
                 instance.flags |= 8;
             }
         }
+        for instance in &mut out[start..] {
+            instance.proj_mode = super::PROJ_UPRIGHT;
+        }
     };
     // passes +0xc0 into. computes cosine.
     if note.simultaneous_ring {
@@ -342,6 +345,9 @@ pub(super) fn push_collection_marks(
             true,
             fallback,
         );
+        if let Some(inst) = out.last_mut() {
+            inst.proj_mode = super::PROJ_UPRIGHT;
+        }
     };
     if let Some(age) = note.collection_head {
         let head_pos = note_position(note);
@@ -460,6 +466,7 @@ fn draw_slide(
             part.flags |= super::LUMA_TINT;
         }
         part.flags |= super::CLAMP_SPRITE_EDGES;
+        part.proj_mode = super::PROJ_UPRIGHT;
     }
     true
 }
@@ -498,10 +505,13 @@ pub(super) fn push_note(
         super::hold::draw(out, note, skin, clips, scale, surface_srgb);
         return;
     }
-    if skin.is_some_and(|sk| push_textured_note(out, note, sk, surface_srgb, scale)) {
-        return;
+    let start = out.len();
+    if !skin.is_some_and(|sk| push_textured_note(out, note, sk, surface_srgb, scale)) {
+        fallback_head(out, note, scale, surface_srgb);
     }
-    fallback_head(out, note, scale, surface_srgb);
+    for inst in &mut out[start..] {
+        inst.proj_mode = super::PROJ_UPRIGHT;
+    }
 }
 
 pub(super) fn fallback_head(
@@ -510,6 +520,7 @@ pub(super) fn fallback_head(
     scale: f32,
     surface_srgb: super::ColorSpace,
 ) {
+    let start = out.len();
     let kind = note.head_kind;
     let alpha = note.opacity();
     let mut color = note_color(kind, note);
@@ -549,6 +560,9 @@ pub(super) fn fallback_head(
         core,
         surface_srgb,
     );
+    for inst in &mut out[start..] {
+        inst.proj_mode = super::PROJ_UPRIGHT;
+    }
 }
 
 #[cfg(test)]

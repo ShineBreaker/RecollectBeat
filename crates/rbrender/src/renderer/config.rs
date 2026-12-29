@@ -41,6 +41,31 @@ impl Renderer {
         self.fit
     }
 
+    /// Tilted-track perspective settings; stored sanitized. Default is flat 2D.
+    pub fn set_perspective(&mut self, perspective: PlayfieldPerspective) {
+        self.perspective = perspective.sanitized();
+    }
+
+    pub fn perspective(&self) -> PlayfieldPerspective {
+        self.perspective
+    }
+
+    /// Perspective after applying dual-play fallback (two players always get a flat field).
+    pub fn effective_perspective(&self) -> PlayfieldPerspective {
+        resolve_effective_perspective(self.perspective, self.dual_play)
+    }
+
+    /// Resolved logical-to-clip projection for the current surface, fit and perspective.
+    pub fn playfield_projection(&self) -> PlayfieldProjection {
+        projection_for(
+            self.config.width,
+            self.config.height,
+            self.fit,
+            self.perspective,
+            self.dual_play,
+        )
+    }
+
     /// Judgement-point ring x positions; see the `ring_xs` field docs.
     pub fn set_ring_xs(&mut self, xs: Vec<f32>) {
         if !xs.is_empty() {
@@ -54,6 +79,7 @@ impl Renderer {
 
     /// The lower half is local in single play and chart side 1 in dual play.
     pub fn set_player_side(&mut self, player_side: u8) {
+        self.dual_play = player_side == 2;
         let lower_side = if player_side == 2 { 1 } else { player_side };
         let lower_red = rbviewer_core::scene::is_red_chart_side(lower_side);
         self.set_half_palette(

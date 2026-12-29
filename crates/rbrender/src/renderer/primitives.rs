@@ -88,6 +88,7 @@ pub(super) fn push_rect(
         rotation_cos: 1.0,
         animation_id: 0,
         animation_tick: 0,
+        proj_mode: super::PROJ_PLANAR,
         perspective: [0.0; 2],
     });
 }
@@ -145,6 +146,7 @@ pub(super) fn push_rotated_rect_trig(
         rotation_cos,
         animation_id: 0,
         animation_tick: 0,
+        proj_mode: super::PROJ_PLANAR,
         perspective: [0.0; 2],
     });
 }
@@ -383,6 +385,7 @@ pub(super) fn push_sprite_rotated_uv_trig_atlas(
         rotation_cos,
         animation_id: 0,
         animation_tick: 0,
+        proj_mode: super::PROJ_PLANAR,
         perspective: [0.0; 2],
     });
 }

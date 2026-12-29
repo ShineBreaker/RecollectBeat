@@ -2,6 +2,7 @@ use super::*;
 use crate::renderer::ColorSpace;
 use crate::HitStyle;
 use crate::MultiFx;
+use rbviewer_core::layout::{PlayfieldPerspective, PlayfieldProjection, PlayfieldView};
 use rbviewer_core::scene::PlayfieldHalf;
 use rbviewer_core::scene::TopAssist;
 use rbviewer_core::scene::{Scene, SceneGeo};
@@ -87,9 +88,131 @@ fn chain_indices_preserve_scene_order_per_colour() {
             half_red: (false, true),
             show_opponent: crate::OpponentVisibility::Hidden,
         },
+        PlayfieldPerspective::default(),
+        &flat_projection(),
     );
     assert_eq!(builder.chain_note_indices[0], [0, 2]);
     assert_eq!(builder.chain_note_indices[1], [1, 3]);
+}
+
+#[test]
+fn lane_cover_emits_between_impacts_and_flashlight_only_when_open() {
+    use crate::renderer::{PROJ_NO_HORIZON_FADE, PROJ_PLANAR};
+    use rbviewer_core::scene::{ImpactKind, SceneImpact};
+
+    let mut play = Playback::from_json(
+        include_str!("../../../../../viewer/tests/fixtures/synthetic.json"),
+        Options::default(),
+    )
+    .unwrap();
+    play.advance_to(1.0).unwrap();
+    let mut scene = play.scene().clone();
+    scene.impacts.push(SceneImpact {
+        kind: ImpactKind::Hit,
+        age: 5,
+        upper: false,
+        x: 384,
+        y: 1098,
+    });
+    scene.flashlight = Some(SceneFlashlight {
+        lower_reveal_y: 1000.0,
+        upper_reveal_y: None,
+        feather: 40.0,
+    });
+    scene.hide_notes = true;
+    scene.hide_lane_guide = true;
+
+    let mask_color = [0.043, 0.059, 0.118, 0.94];
+    let mode = PROJ_PLANAR | PROJ_NO_HORIZON_FADE;
+    let build = |perspective: PlayfieldPerspective, size: (u32, u32)| {
+        let view = PlayfieldView {
+            width: size.0,
+            height: size.1,
+            fit: rbviewer_core::layout::Fit::Letterbox,
+            perspective,
+        };
+        let proj = view.projection();
+        let eff = view.perspective;
+        let mut out = Vec::new();
+        SceneInstanceBuilder::new().push_scene_instances(
+            &mut out,
+            &scene,
+            ColorSpace::Linear,
+            None,
+            NoteClips(None),
+            visual_style(false, false, None),
+            eff,
+            &proj,
+        );
+        (out, proj, eff)
+    };
+
+    // Closed cover (ratio 0) emits no cover mask in either 2D or 3D.
+    let (closed_2d, _, _) = build(PlayfieldPerspective::default(), (1920, 1080));
+    assert!(!closed_2d.iter().any(|i| i.color == mask_color));
+
+    // Landscape 2D still honours a positive lane_cover ratio.
+    let ratio_2d = PlayfieldPerspective {
+        enabled: false,
+        lane_cover: 0.25,
+        ..PlayfieldPerspective::default()
+    };
+    let (with_2d, proj_2d, eff_2d) = build(ratio_2d, (1920, 1080));
+    assert!(!proj_2d.is_perspective);
+    let pos = with_2d
+        .iter()
+        .position(|i| i.color == mask_color)
+        .expect("2D lane cover mask");
+    let cover_y = eff_2d.cover_bottom_y().unwrap();
+    let body = &with_2d[pos];
+    assert_eq!(body.proj_mode, mode);
+    assert_eq!(body.center[1] - body.half[1], 0.0);
+    assert!((body.center[1] + body.half[1] - cover_y).abs() < 1e-3);
+
+    // Draw order: identical to the no-cover build with 6 instances spliced at pos,
+    // sitting after impacts and before the flashlight curtain.
+    let (without, _, _) = build(
+        PlayfieldPerspective {
+            lane_cover: 0.0,
+            ..ratio_2d
+        },
+        (1920, 1080),
+    );
+    assert_eq!(with_2d.len(), without.len() + 6);
+    assert_eq!(with_2d[..pos], without[..pos]);
+    assert_eq!(with_2d[pos + 6..], without[pos..]);
+    assert!(with_2d[pos + 6..]
+        .iter()
+        .any(|i| i.flags & crate::renderer::FLASHLIGHT_MASK != 0));
+    assert!(!without[..pos]
+        .iter()
+        .any(|i| i.flags & crate::renderer::FLASHLIGHT_MASK != 0));
+    assert!(pos > 0);
+
+    // 3D perspective starts the mask at far_horizon_logical_y and skips default canopy.
+    let ratio_3d = PlayfieldPerspective {
+        enabled: true,
+        tilt_deg: 45.0,
+        lane_cover: 0.25,
+        ..PlayfieldPerspective::default()
+    };
+    let (with_3d, proj_3d, _) = build(ratio_3d, (1920, 1080));
+    assert!(proj_3d.is_perspective);
+    let pos3 = with_3d
+        .iter()
+        .position(|i| i.color == mask_color)
+        .expect("3D lane cover mask");
+    let body3 = &with_3d[pos3];
+    assert_eq!(
+        body3.center[1] - body3.half[1],
+        proj_3d.far_horizon_logical_y
+    );
+    assert!(with_3d
+        .iter()
+        .all(|i| !(i.color == [0.051, 0.071, 0.141, 0.94])));
+    assert!(closed_2d
+        .iter()
+        .any(|i| i.color == [0.051, 0.071, 0.141, 0.94]));
 }
 
 #[test]
@@ -332,6 +455,8 @@ fn judge_zones_are_drawn_only_while_the_overlay_is_on() {
                 half_red: (false, true),
                 show_opponent: crate::OpponentVisibility::Hidden,
             },
+            PlayfieldPerspective::default(),
+            &flat_projection(),
         );
         out
     };
@@ -467,6 +592,16 @@ fn visual_style(
     }
 }
 
+fn flat_projection() -> PlayfieldProjection {
+    PlayfieldView {
+        width: 1080,
+        height: 2340,
+        fit: rbviewer_core::layout::Fit::Letterbox,
+        perspective: PlayfieldPerspective::default(),
+    }
+    .projection()
+}
+
 fn build_instances(scene: &Scene, skin: Option<&Skin>, style: VisualStyle) -> Vec<Instance> {
     let mut out = Vec::new();
     let _ = SceneInstanceBuilder::new().push_scene_instances(
@@ -476,6 +611,8 @@ fn build_instances(scene: &Scene, skin: Option<&Skin>, style: VisualStyle) -> Ve
         skin,
         NoteClips(None),
         style,
+        PlayfieldPerspective::default(),
+        &flat_projection(),
     );
     out
 }

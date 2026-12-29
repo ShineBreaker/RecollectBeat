@@ -186,6 +186,64 @@ pub(super) fn push_outer_extension(
     }
 }
 
+/// Screen-space immersive night backdrop for tilted-perspective and landscape 2D views.
+///
+/// Runs in `outer_frame_instances` under `PROJ_SCREEN_ORTHO` (`logical` in `[0..1] x [0..1]`)
+/// before any portrait extension so side wings and letterbox margins share the NocturneDeep
+/// sky with restrained beat-reactive ambience instead of dead black bars.
+pub(super) fn push_immersive_background(
+    out: &mut Vec<Instance>,
+    half_red: (bool, bool),
+    beat_pulse: f32,
+    surface_srgb: ColorSpace,
+) {
+    let pulse = beat_pulse.clamp(0.0, 1.0);
+    let local_rgb = side_rgb(half_red.1);
+    let rival_rgb = side_rgb(half_red.0);
+
+    let mut push_screen =
+        |cx: f32, cy: f32, w: f32, h: f32, flip: bool, color: [f32; 4], flags: u32| {
+            push_rect(out, cx, cy, w, h, 0.0, color, surface_srgb);
+            if let Some(inst) = out.last_mut() {
+                inst.flags = flags;
+                inst.proj_mode = super::PROJ_SCREEN_ORTHO;
+                inst.rotation_sin = 0.0;
+                inst.rotation_cos = if flip { -1.0 } else { 1.0 };
+            }
+        };
+
+    // 1. Solid NocturneDeep base covering the entire physical surface (no edge AA seam).
+    push_screen(0.5, 0.5, 1.0, 1.0, false, NOCTURNE_DEEP, 64);
+
+    // 2. Soft vertical starry-sky gradient: deeper zenith, faint indigo lift toward the runway.
+    push_screen(0.5, 0.5, 1.0, 1.3, false, [0.075, 0.105, 0.225, 0.52], 2);
+    // Faint cool horizon bloom just above the runway so the far track melts into the sky.
+    push_screen(
+        0.5,
+        0.22,
+        0.92,
+        0.42,
+        false,
+        rgba(OPPONENT_BLUE, 0.035),
+        2 | 8,
+    );
+
+    // 3. Side Liquid Glass ambience washes: wide low-alpha tapers per wing, gently breathing.
+    for (cx, rgb, strength) in [(0.14, rival_rgb, 0.042), (0.86, local_rgb, 0.052)] {
+        for (w, k) in [(0.42, 0.55), (0.24, 1.0)] {
+            push_screen(
+                cx,
+                0.5,
+                w,
+                1.35,
+                true,
+                rgba(rgb, (strength + 0.03 * pulse) * k),
+                2 | 8,
+            );
+        }
+    }
+}
+
 /// Emits the built-in top canopy and bottom console deck inside the 768x1360 logical
 /// playfield. Leaves the full playfield width (`0..PLAY_W`) open between `BORDER_TOP` and
 /// `BORDER_BOTTOM` so there are no left/right side borders.
@@ -469,5 +527,25 @@ mod tests {
             }),
             "outer extension must not draw narrow left/right side pillars"
         );
+    }
+
+    #[test]
+    fn immersive_background_fills_screen_ortho_and_breathes_with_pulse() {
+        let mut low = Vec::new();
+        let mut high = Vec::new();
+        push_immersive_background(&mut low, (false, true), 0.0, ColorSpace::Linear);
+        push_immersive_background(&mut high, (false, true), 1.0, ColorSpace::Linear);
+        assert!(low.len() <= 16);
+        assert_eq!(low.len(), high.len());
+        assert!(low
+            .iter()
+            .all(|i| i.proj_mode == super::super::PROJ_SCREEN_ORTHO));
+        let base = &low[0];
+        assert_eq!((base.center, base.half), ([0.5, 0.5], [0.5, 0.5]));
+        assert_eq!(base.color, NOCTURNE_DEEP);
+        let (x0, x1, y0, y1) = bounds(base);
+        assert_eq!((x0, x1, y0, y1), (0.0, 1.0, 0.0, 1.0));
+        // Side washes breathe with beat_pulse while the base stays fixed.
+        assert!(low.iter().zip(&high).any(|(a, b)| b.color[3] > a.color[3]));
     }
 }

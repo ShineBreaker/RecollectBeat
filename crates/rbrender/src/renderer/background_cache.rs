@@ -63,9 +63,15 @@ struct BackgroundKey {
     surface_srgb: ColorSpace,
     has_movie: bool,
     decor: crate::FeatureState,
+    is_perspective: bool,
+    far_horizon_y: f32,
 }
 
 impl BackgroundKey {
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "Cache key mirrors the independent background build inputs."
+    )]
     fn new(
         show_opponent: crate::OpponentVisibility,
         geo: SceneGeo,
@@ -73,6 +79,8 @@ impl BackgroundKey {
         surface_srgb: ColorSpace,
         movie: Option<&BackgroundMovie>,
         decor: crate::FeatureState,
+        is_perspective: bool,
+        far_horizon_y: f32,
     ) -> Self {
         Self {
             show_opponent,
@@ -86,6 +94,8 @@ impl BackgroundKey {
             surface_srgb,
             has_movie: movie.is_some(),
             decor,
+            is_perspective,
+            far_horizon_y,
         }
     }
 }
@@ -109,6 +119,10 @@ impl BackgroundCache {
         }
     }
 
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "Background preparation receives independent scene and projection inputs."
+    )]
     pub(super) fn prepare(
         &mut self,
         show_opponent: crate::OpponentVisibility,
@@ -117,6 +131,8 @@ impl BackgroundCache {
         skin_enabled: crate::FeatureState,
         decor: crate::FeatureState,
         movie: Option<BackgroundMovie>,
+        is_perspective: bool,
+        far_horizon_y: f32,
     ) {
         let key = BackgroundKey::new(
             show_opponent,
@@ -125,6 +141,8 @@ impl BackgroundCache {
             surface_srgb,
             movie.as_ref(),
             decor,
+            is_perspective,
+            far_horizon_y,
         );
         if self.key != Some(key) {
             self.instances.clear();
@@ -135,6 +153,8 @@ impl BackgroundCache {
                 surface_srgb,
                 skin_enabled,
                 decor,
+                is_perspective,
+                far_horizon_y,
             );
             if movie.is_some() {
                 // draws a black field behind the translucent movie.
@@ -196,5 +216,47 @@ impl BackgroundCache {
             self.uploaded_key[slot] = self.key;
             self.dirty[slot] = false;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rbviewer_core::layout::BORDER_TOP;
+
+    #[test]
+    fn perspective_and_far_horizon_are_part_of_the_cache_key() {
+        let mut cache = BackgroundCache::new();
+        let geo = SceneGeo::default();
+        let call = |cache: &mut BackgroundCache, persp: bool, far_y: f32| {
+            cache.prepare(
+                crate::OpponentVisibility::Hidden,
+                geo,
+                ColorSpace::Linear,
+                crate::FeatureState::Disabled,
+                crate::FeatureState::Enabled,
+                None,
+                persp,
+                far_y,
+            );
+        };
+
+        call(&mut cache, false, BORDER_TOP);
+        let flat = cache.instances().to_vec();
+        call(&mut cache, false, -500.0);
+        assert_eq!(cache.instances(), &flat[..]);
+
+        call(&mut cache, true, -500.0);
+        assert_ne!(cache.instances(), &flat[..]);
+        assert_eq!(
+            cache.instances()[0].center[1] - cache.instances()[0].half[1],
+            -500.0
+        );
+
+        call(&mut cache, true, -900.0);
+        assert_eq!(
+            cache.instances()[0].center[1] - cache.instances()[0].half[1],
+            -900.0
+        );
     }
 }

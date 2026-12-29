@@ -28,6 +28,7 @@ pub(super) fn draw(
         return;
     }
     let t = age as usize;
+    let start = out.len();
     let mut word = |glyph: &Glyph, dx, dy, sx, sy, alpha, add| {
         glyph.draw(
             out,
@@ -107,6 +108,9 @@ pub(super) fn draw(
             let g = if grade == Grade::Keep { &KEEP } else { &GOOD };
             word(g, 0., 0., 1., sy, 255, false);
         }
+    }
+    for inst in &mut out[start..] {
+        inst.proj_mode = super::PROJ_UPRIGHT_TEXT;
     }
 }
 

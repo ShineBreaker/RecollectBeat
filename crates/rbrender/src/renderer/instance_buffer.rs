@@ -21,22 +21,21 @@ pub(super) const BUFFER_SLOTS: usize = 64;
 ///
 /// Animation ids and ticks stay CPU-only, the corner radius, rotation and perspective use half
 /// floats, and flags share their word with the radius. Colours and UVs use normalized 16-bit
-/// pairs, which are both faster and more precise than half floats for 0..1 values. This cuts
-/// each upload from 80 to 44 bytes and the vertex layout from six attributes to three without
-/// changing the instance-building code.
+/// pairs, which are both faster and more precise than half floats for 0..1 values. Projection
+/// mode and horizon-fade flags occupy a fourth radius_transform word, for 48 bytes per instance.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 pub(super) struct GpuInstance {
     pub(super) placement: [f32; 4],
     pub(super) color_bounds: [u32; 4],
-    pub(super) radius_transform: [u32; 3],
+    pub(super) radius_transform: [u32; 4],
 }
 
 impl GpuInstance {
     pub(super) const IDENTITY: Self = Self {
         placement: [0.0, 0.0, 1.0, 1.0],
         color_bounds: [u32::MAX, u32::MAX, 0, u32::MAX],
-        radius_transform: [0, 0x3c00_0000, 0],
+        radius_transform: [0, 0x3c00_0000, 0, 0],
     };
 }
 
@@ -130,7 +129,12 @@ impl From<&Instance> for GpuInstance {
                 unorm_pair(instance.uv_min[0], instance.uv_min[1]),
                 unorm_pair(instance.uv_max[0], instance.uv_max[1]),
             ],
-            radius_transform: [(radius << 16) | instance.flags, rotation, perspective],
+            radius_transform: [
+                (radius << 16) | instance.flags,
+                rotation,
+                perspective,
+                instance.proj_mode,
+            ],
         }
     }
 }
@@ -286,7 +290,7 @@ mod tests {
 
     #[test]
     fn gpu_instance_is_compact_and_preserves_hot_fields() {
-        assert_eq!(size_of::<GpuInstance>(), 44);
+        assert_eq!(size_of::<GpuInstance>(), 48);
         let instance = Instance {
             center: [12.0, -4.0],
             half: [8.0, 6.0],
@@ -300,6 +304,7 @@ mod tests {
             perspective: [-0.2, 0.1],
             animation_id: 7,
             animation_tick: 9,
+            proj_mode: crate::renderer::PROJ_UPRIGHT | crate::renderer::PROJ_NO_HORIZON_FADE,
         };
         let packed = GpuInstance::from(&instance);
         assert_eq!(packed.placement, [12.0, -4.0, 8.0, 6.0]);
@@ -325,7 +330,7 @@ mod tests {
             f16::from_f32(instance.radius)
         );
         assert_eq!(
-            packed.radius_transform[1..]
+            packed.radius_transform[1..3]
                 .iter()
                 .map(|word| {
                     [
@@ -339,6 +344,7 @@ mod tests {
                 [f16::from_f32(-0.2), f16::from_f32(0.1)],
             ]
         );
+        assert_eq!(packed.radius_transform[3], instance.proj_mode);
     }
 
     #[test]
@@ -356,6 +362,7 @@ mod tests {
             perspective: [0.0, 0.0],
             animation_id: 0,
             animation_tick: 0,
+            proj_mode: crate::renderer::PROJ_UPRIGHT_TEXT,
         };
         let packed = GpuInstance::from(&instance);
         assert_eq!(packed.color_bounds[0], u32::MAX);
@@ -365,7 +372,10 @@ mod tests {
         );
         assert_eq!(packed.color_bounds[2], 0);
         assert_eq!(packed.color_bounds[3], u32::MAX);
-        assert_eq!(packed.radius_transform, [7, 0x3c00_0000, 0]);
+        assert_eq!(
+            packed.radius_transform,
+            [7, 0x3c00_0000, 0, crate::renderer::PROJ_UPRIGHT_TEXT]
+        );
     }
 
     #[test]
@@ -384,6 +394,7 @@ mod tests {
                 perspective: [-0.2, 0.1],
                 animation_id: 7,
                 animation_tick: 9,
+                proj_mode: crate::renderer::PROJ_UPRIGHT | crate::renderer::PROJ_NO_HORIZON_FADE,
             },
             Instance {
                 center: [-1.0, 2.0],
@@ -398,6 +409,7 @@ mod tests {
                 perspective: [0.0, 0.0],
                 animation_id: 0,
                 animation_tick: 0,
+                proj_mode: crate::renderer::PROJ_UPRIGHT_TEXT,
             },
         ];
         let mut expected = Vec::new();
@@ -409,5 +421,30 @@ mod tests {
             bytemuck::cast_slice::<_, u8>(&actual),
             bytemuck::cast_slice::<_, u8>(&expected)
         );
+    }
+
+    #[test]
+    fn proj_mode_packs_and_unpacks_without_losing_mode_or_flags() {
+        for bits in [
+            crate::renderer::PROJ_PLANAR,
+            crate::renderer::PROJ_UPRIGHT,
+            crate::renderer::PROJ_SCREEN_ORTHO,
+            crate::renderer::PROJ_UPRIGHT_TEXT,
+            crate::renderer::PROJ_UPRIGHT | crate::renderer::PROJ_NO_HORIZON_FADE,
+            crate::renderer::PROJ_UPRIGHT_TEXT | crate::renderer::PROJ_NO_HORIZON_FADE,
+        ] {
+            let instance = Instance {
+                proj_mode: bits,
+                ..Instance::zeroed()
+            };
+            let packed = GpuInstance::from(&instance);
+            assert_eq!(
+                packed.radius_transform[3] & crate::renderer::PROJ_MODE_MASK,
+                bits & crate::renderer::PROJ_MODE_MASK
+            );
+            assert_eq!(packed.radius_transform[3], bits);
+            assert_eq!(packed.radius_transform[0], 0);
+        }
+        assert_eq!(GpuInstance::IDENTITY.radius_transform[3], 0);
     }
 }

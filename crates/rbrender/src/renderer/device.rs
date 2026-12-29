@@ -108,7 +108,7 @@ impl Renderer {
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
@@ -361,6 +361,8 @@ impl Renderer {
             playfield_decor: FeatureState::Enabled,
             judge_area_overlay: false,
             fit: Fit::default(),
+            perspective: PlayfieldPerspective::default(),
+            dual_play: false,
             ring_xs: vec![128.0, 384.0, 640.0],
             half_red: (false, true),
             beam_color: Some([1.0, 0.78, 0.20]),

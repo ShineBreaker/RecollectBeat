@@ -4,7 +4,7 @@
 //! needed to turn one playback scene into ordered draw instances, so scene interpretation does not
 //! become renderer state.
 
-use rbviewer_core::layout::{PLAY_H, PLAY_W};
+use rbviewer_core::layout::{PlayfieldPerspective, PlayfieldProjection, BORDER_X, PLAY_H, PLAY_W};
 use rbviewer_core::{Scene, SceneFlashlight, SceneJudgeOutline};
 use rustc_hash::FxHashMap;
 
@@ -14,7 +14,7 @@ use super::primitives::{
     encode, push_bound_sprite_rotated, push_rect, push_rotated_rect, push_rotated_rect_trig,
 };
 use super::skin::HotRole;
-use super::{ColorSpace, Instance, Skin, VisualStyle};
+use super::{ColorSpace, Instance, Skin, VisualStyle, PROJ_NO_HORIZON_FADE, PROJ_PLANAR};
 
 pub(super) struct SceneInstanceBuilder {
     visible_notes: FxHashMap<u32, usize>,
@@ -48,6 +48,10 @@ impl SceneInstanceBuilder {
         }
     }
 
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "Scene instance building receives scene, skin, style and projection inputs explicitly."
+    )]
     pub(super) fn push_scene_instances(
         &mut self,
         out: &mut Vec<Instance>,
@@ -56,6 +60,8 @@ impl SceneInstanceBuilder {
         skin: Option<&Skin>,
         clips: NoteClips,
         style: VisualStyle,
+        perspective: PlayfieldPerspective,
+        proj: &PlayfieldProjection,
     ) -> std::ops::Range<u32> {
         clips.stage_damage(out, scene.stage_damage, skin, surface_srgb);
         if !scene.hide_notes {
@@ -186,6 +192,15 @@ impl SceneInstanceBuilder {
                 surface_srgb,
             );
         }
+        if let Some(cover_y) = perspective.cover_bottom_y() {
+            push_lane_cover(
+                out,
+                cover_y,
+                proj.is_perspective,
+                proj.far_horizon_logical_y,
+                surface_srgb,
+            );
+        }
         if let Some(fl) = scene.flashlight {
             push_flashlight(out, fl, surface_srgb);
         }
@@ -200,6 +215,7 @@ impl SceneInstanceBuilder {
             style.half_red,
             style.show_opponent,
             surface_srgb,
+            proj.is_perspective,
         )
     }
 }
@@ -234,7 +250,82 @@ fn push_flashlight(out: &mut Vec<Instance>, fl: SceneFlashlight, surface_srgb: C
         perspective: [0.0; 2],
         animation_id: 0,
         animation_tick: 0,
+        proj_mode: PROJ_PLANAR,
     });
+}
+
+/// Lane cover mask and Liquid Glass lower edge above `cover_y`.
+///
+/// `proj_mode` uses `PROJ_PLANAR | PROJ_NO_HORIZON_FADE` so the cover hugs the tilted trapezoid
+/// in 3D (and the flat board in 2D) without being eaten by the horizon fade.
+fn push_lane_cover(
+    out: &mut Vec<Instance>,
+    cover_y: f32,
+    is_perspective: bool,
+    far_horizon_y: f32,
+    surface_srgb: ColorSpace,
+) {
+    const NOCTURNE_MASK: [f32; 4] = [0.043, 0.059, 0.118, 0.94];
+    const GOLD_80: [f32; 3] = [0.910, 0.824, 0.608];
+    const GOLD_98: [f32; 3] = [1.000, 0.984, 0.941];
+    let mode = PROJ_PLANAR | PROJ_NO_HORIZON_FADE;
+    let top_y = if is_perspective { far_horizon_y } else { 0.0 };
+    let span = (cover_y - top_y).max(1.0);
+    let line_w = PLAY_W - 2.0 * BORDER_X;
+
+    // Frosted Nocturne body down to the cover edge.
+    push_rect(
+        out,
+        PLAY_W * 0.5,
+        top_y + span * 0.5,
+        PLAY_W,
+        span,
+        0.0,
+        NOCTURNE_MASK,
+        surface_srgb,
+    );
+    if let Some(inst) = out.last_mut() {
+        inst.proj_mode = mode;
+    }
+
+    // 24 px micro-gradient transition into the cover's lower edge.
+    push_rect(
+        out,
+        PLAY_W * 0.5,
+        cover_y - 12.0,
+        PLAY_W,
+        24.0,
+        0.0,
+        [GOLD_80[0], GOLD_80[1], GOLD_80[2], 0.14],
+        surface_srgb,
+    );
+    if let Some(inst) = out.last_mut() {
+        inst.flags = 2;
+        inst.proj_mode = mode;
+    }
+
+    // Lower edge line: soft additive halo, GOLD_80 rail, GOLD_98 bright core.
+    for (h, r, rgb, a, additive) in [
+        (24.0, 12.0, GOLD_80, 0.10, true),
+        (10.0, 5.0, GOLD_80, 0.22, true),
+        (4.0, 2.0, GOLD_80, 0.88, false),
+        (1.8, 0.9, GOLD_98, 0.95, false),
+    ] {
+        push_rect(
+            out,
+            PLAY_W * 0.5,
+            cover_y,
+            line_w,
+            h,
+            r,
+            [rgb[0], rgb[1], rgb[2], a],
+            surface_srgb,
+        );
+        if let Some(inst) = out.last_mut() {
+            inst.flags = if additive { 8 } else { 0 };
+            inst.proj_mode = mode;
+        }
+    }
 }
 
 /// Corner-bracket colour, stroke and arm length of a judgement zone box.

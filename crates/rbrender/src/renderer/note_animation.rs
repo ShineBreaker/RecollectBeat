@@ -95,6 +95,7 @@ impl<'a> NoteClips<'a> {
         half_red: (bool, bool),
         show_opponent: crate::OpponentVisibility,
         srgb: super::ColorSpace,
+        is_perspective: bool,
     ) -> std::ops::Range<u32> {
         let center = (PLAY_W / 2.0, PLAY_H / 2.0);
         let once = |out: &mut Vec<_>, role, pos, age, angle| {
@@ -149,7 +150,7 @@ impl<'a> NoteClips<'a> {
         let mut builtin_ready = start..start;
         if let Some(tick) = scene.ready_tick {
             if !self.sprite(out, Role::Ready, center, tick, 1.0, 0.0, 1.0) {
-                builtin_ready = super::ready::draw(out, tick, skin);
+                builtin_ready = super::ready::draw(out, tick, skin, is_perspective);
             }
         }
         // `u32::MAX` is the picker's default built-in frame; numbered styles draw the
@@ -178,7 +179,7 @@ impl<'a> NoteClips<'a> {
                 drew_imported_frame = true;
             }
         }
-        if !drew_imported_frame {
+        if !drew_imported_frame && !is_perspective {
             super::stage_frame::push_default_stage_frame(
                 out,
                 half_red,

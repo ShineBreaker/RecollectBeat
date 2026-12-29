@@ -142,6 +142,7 @@ pub(super) fn draw(
         if cap_alpha <= 0.0 {
             continue;
         }
+        let start = out.len();
         let prev = note.slider_chain[..index]
             .iter()
             .rev()
@@ -206,6 +207,9 @@ pub(super) fn draw(
                 srgb,
             );
         }
+        for inst in &mut out[start..] {
+            inst.proj_mode = super::PROJ_UPRIGHT;
+        }
     }
 
     // 3. Contact light on the current head position while the hold contact clock is active.
@@ -213,6 +217,7 @@ pub(super) fn draw(
         let head = (note.x, note.y);
         let alpha = opacity * note.spatial_visibility_at(head.1);
         if alpha > 0.0 {
+            let start = out.len();
             let tint = note
                 .tint
                 .map_or([1.0, 1.0, 1.0, alpha], |t| [t[0], t[1], t[2], alpha]);
@@ -238,6 +243,9 @@ pub(super) fn draw(
                     srgb,
                 );
             }
+            for inst in &mut out[start..] {
+                inst.proj_mode = super::PROJ_UPRIGHT;
+            }
         }
     }
 
@@ -258,6 +266,7 @@ pub(super) fn draw(
         if alpha <= 0.0 {
             continue;
         }
+        let start = out.len();
         let role = match (dir, note.red) {
             (SliderDir::Left, true) => HotRole::SliderLeftLocal,
             (SliderDir::Left, false) => HotRole::SliderLeftOpponent,
@@ -316,6 +325,9 @@ pub(super) fn draw(
                 disc,
                 srgb,
             );
+        }
+        for inst in &mut out[start..] {
+            inst.proj_mode = super::PROJ_UPRIGHT;
         }
     }
 }
@@ -443,6 +455,37 @@ mod tests {
             .iter()
             .zip(expected)
             .all(|(a, b)| (a - b).abs() < 1e-5)
+    }
+
+    #[test]
+    fn slider_body_stays_planar_while_caps_and_action_discs_are_upright() {
+        let mut note = base_note(sample_chain());
+        note.light_age = Some(3);
+        let mut out = Vec::new();
+        draw(
+            &mut out,
+            &note,
+            None,
+            NoteClips(None),
+            1.0,
+            ColorSpace::Linear,
+        );
+        let bodies: Vec<_> = out
+            .iter()
+            .filter(|i| (i.half[0] - 46.0).abs() < 1e-4)
+            .collect();
+        assert_eq!(bodies.len(), 2);
+        assert!(bodies
+            .iter()
+            .all(|i| i.proj_mode == super::super::PROJ_PLANAR));
+        let discs: Vec<_> = out
+            .iter()
+            .filter(|i| (i.half[0] - 46.0).abs() >= 1e-4)
+            .collect();
+        assert!(!discs.is_empty());
+        assert!(discs
+            .iter()
+            .all(|i| i.proj_mode == super::super::PROJ_UPRIGHT));
     }
 
     #[test]

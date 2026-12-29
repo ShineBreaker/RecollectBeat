@@ -5,9 +5,12 @@
 // The same pipeline is used on WebGL2 in the browser and on Vulkan/GLES in the Android build.
 
 struct Globals {
-    // NDC position = logical position * scale + offset.
-    scale: vec2<f32>,
-    offset: vec2<f32>,
+    // Homography rows: clip.xy / clip.w = projected NDC; row2.xyzw = (h20, h21, h22, horizon_fade_span).
+    row0: vec4<f32>,
+    row1: vec4<f32>,
+    row2: vec4<f32>,
+    // [aspect (W/H), is_perspective (0 or 1), 0, 0].
+    screen_info: vec4<f32>,
 };
 
 @group(0) @binding(0)
@@ -30,6 +33,8 @@ struct VertexOut {
     @location(4) uv: vec2<f32>,
     @location(5) @interpolate(flat) flags: u32,
     @location(6) @interpolate(flat) sprite_bounds: vec4<f32>,
+    @location(7) logical_y: f32,
+    @location(8) @interpolate(flat) proj_bits: u32,
 };
 
 @vertex
@@ -37,7 +42,7 @@ fn vs_main(
     @builtin(vertex_index) vertex_index: u32,
     @location(0) placement: vec4<f32>,
     @location(1) color_bounds: vec4<u32>,
-    @location(2) radius_transform: vec3<u32>,
+    @location(2) radius_transform: vec4<u32>,
 ) -> VertexOut {
     let center = placement.xy;
     let half_size = placement.zw;
@@ -71,13 +76,46 @@ fn vs_main(
     );
     let logical = center + rotation_matrix * local;
     var out: VertexOut;
-    out.position = vec4<f32>(logical * globals.scale + globals.offset, 0.0, 1.0);
-    if ((flags & 128u) != 0u) {
-        let w = 1.0 + dot(perspective, corner);
+    let proj_bits = radius_transform.w;
+    let proj_mode = proj_bits & 0xffu;
+    out.proj_bits = proj_bits;
+    if (proj_mode == 2u) {
+        // Screen-space orthographic quad: logical is normalised [0..1] x [0..1].
+        out.position = vec4<f32>(logical.x * 2.0 - 1.0, 1.0 - logical.y * 2.0, 0.0, 1.0);
+        out.logical_y = 10000.0;
+    } else if ((proj_mode == 1u || proj_mode == 3u) && globals.screen_info.y > 0.5) {
+        // Upright billboard on the tilted track: perspective-projected centre, unskewed axes.
+        let cp = vec3<f32>(center, 1.0);
+        let cw = max(dot(globals.row2.xyz, cp), 1e-4);
+        let c_ndc = vec2<f32>(dot(globals.row0.xyz, cp) / cw, dot(globals.row1.xyz, cp) / cw);
+        let sx = globals.row0.x / cw;
+        let squash = select(globals.row0.w, 1.0, proj_mode == 3u);
+        let sy = -sx * globals.screen_info.x * squash;
+        let delta = rotation_matrix * local;
+        out.position = vec4<f32>(c_ndc + vec2<f32>(delta.x * sx, delta.y * sy), 0.0, 1.0);
+        out.logical_y = center.y;
+    } else if ((flags & 128u) != 0u) {
+        // Internal perspective quad (slide hit rings) expressed in homogeneous coordinates.
+        let w_local = 1.0 + dot(perspective, corner);
         let axes = mat2x2<f32>(half_size, vec2<f32>(rotation_sin, rotation_cos));
-        let projected = (center * globals.scale + globals.offset) * w
-                        + (axes * corner) * globals.scale;
-        out.position = vec4<f32>(projected, 0.0, w);
+        let h_in = vec3<f32>(center * w_local + axes * corner, w_local);
+        out.position = vec4<f32>(
+            dot(globals.row0.xyz, h_in),
+            dot(globals.row1.xyz, h_in),
+            0.0,
+            dot(globals.row2.xyz, h_in),
+        );
+        out.logical_y = center.y;
+    } else {
+        // Planar quad projected by the homography (also used by 2D orthographic mode).
+        let p = vec3<f32>(logical, 1.0);
+        out.position = vec4<f32>(
+            dot(globals.row0.xyz, p),
+            dot(globals.row1.xyz, p),
+            0.0,
+            dot(globals.row2.xyz, p),
+        );
+        out.logical_y = logical.y;
     }
     out.local = local;
     out.half_size = half_size;
@@ -222,7 +260,15 @@ fn quad_color(in: VertexOut) -> vec4<f32> {
 
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
-    let c = quad_color(in);
+    var c = quad_color(in);
+    // Smooth horizon fade-in on planar note/ribbon geometry above BORDER_TOP.
+    if (globals.row2.w > 0.5 && (in.proj_bits & 256u) == 0u && (in.proj_bits & 0xffu) != 2u) {
+        let fade = smoothstep(globals.row1.w - globals.row2.w, globals.row1.w, in.logical_y);
+        if (fade <= 0.001) {
+            discard;
+        }
+        c.a *= fade;
+    }
     // Keep the destination colour for additive atlas parts (AFP blend 8).
     let alpha = select(c.a, 0.0, (in.flags & 8u) != 0u);
     return vec4<f32>(c.rgb * c.a, alpha);

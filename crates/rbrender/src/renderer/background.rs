@@ -97,6 +97,10 @@ pub(super) fn draw_judge_line(
 
 /// Procedural playfield decor: lane dividers, the outer border, the hit-zone tint and the
 /// entry lines. The base panel is not decor — hiding it would leave a hole.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Background inputs pass independent scene, skin and projection inputs explicitly."
+)]
 pub(super) fn build_background(
     out: &mut Vec<Instance>,
     show_opponent: crate::OpponentVisibility,
@@ -104,8 +108,166 @@ pub(super) fn build_background(
     surface_srgb: ColorSpace,
     skin_enabled: crate::FeatureState,
     decor: crate::FeatureState,
+    is_perspective: bool,
+    far_horizon_y: f32,
 ) {
-    // Every gameplay line comes from the scene's HI-SPEED geometry: the in-field lines are the
+    if !is_perspective {
+        build_background_2d(out, show_opponent, geo, surface_srgb, skin_enabled, decor);
+        return;
+    }
+
+    // 3D tilted track: extend from the far horizon down past the bottom deck so the
+    // homography maps the runway onto a seamless trapezoid that dissolves into the night sky.
+    let far_mode = super::PROJ_PLANAR | super::PROJ_NO_HORIZON_FADE;
+    let top_y = far_horizon_y.min(BORDER_TOP - 240.0);
+    let line_local = geo.line_local as f32;
+    let entry_local = geo.entry_local as f32;
+    let entry_opponent = geo.entry_opponent as f32;
+    let hit_zone_top = line_local - HIT_ZONE_INSET;
+    let panel_bottom = BORDER_BOTTOM + 140.0;
+    push_rect(
+        out,
+        PLAY_W * 0.5,
+        (top_y + panel_bottom) * 0.5,
+        PLAY_W,
+        panel_bottom - top_y,
+        0.0,
+        [0.055, 0.075, 0.148, 0.88],
+        surface_srgb,
+    );
+    out.last_mut().unwrap().proj_mode = far_mode;
+
+    if decor.is_enabled() {
+        // Seven lane dividers from the far horizon to the bottom border.
+        for k in 0..=7 {
+            let x = 96.0 + 96.0 * k as f32;
+            push_rect(
+                out,
+                x,
+                (top_y + BORDER_BOTTOM) * 0.5,
+                1.5,
+                BORDER_BOTTOM - top_y,
+                0.0,
+                [0.36, 0.42, 0.58, 0.14],
+                surface_srgb,
+            );
+            out.last_mut().unwrap().proj_mode = far_mode;
+        }
+
+        // Liquid Glass outer rails: layered additive halo plus champagne-gold core.
+        const GOLD_80: [f32; 3] = [0.910, 0.824, 0.608];
+        const GOLD_98: [f32; 3] = [1.000, 0.984, 0.941];
+        let rail_cy = (top_y + BORDER_BOTTOM) * 0.5;
+        let rail_h = BORDER_BOTTOM - top_y;
+        for x in [BORDER_X, PLAY_W - BORDER_X] {
+            for (w, r, rgb, a, additive) in [
+                (28.0, 14.0, GOLD_80, 0.06, true),
+                (10.0, 5.0, GOLD_80, 0.22, true),
+                (3.0, 1.5, GOLD_80, 0.85, false),
+                (1.2, 0.6, GOLD_98, 0.85, false),
+            ] {
+                push_rect(
+                    out,
+                    x,
+                    rail_cy,
+                    w,
+                    rail_h,
+                    r,
+                    [rgb[0], rgb[1], rgb[2], a],
+                    surface_srgb,
+                );
+                if let Some(inst) = out.last_mut() {
+                    inst.flags = if additive { 8 } else { 0 };
+                    inst.proj_mode = far_mode;
+                }
+            }
+        }
+
+        // Soft bottom closing line below the console rail.
+        for (h, r, a, additive) in [(14.0, 7.0, 0.10, true), (2.0, 0.0, 0.62, false)] {
+            push_rect(
+                out,
+                PLAY_W * 0.5,
+                BORDER_BOTTOM,
+                PLAY_W - 2.0 * BORDER_X,
+                h,
+                r,
+                [GOLD_80[0], GOLD_80[1], GOLD_80[2], a],
+                surface_srgb,
+            );
+            if let Some(inst) = out.last_mut() {
+                inst.flags = if additive { 8 } else { 0 };
+                inst.proj_mode = far_mode;
+            }
+        }
+    }
+
+    // In-field hit-zone tint and entry lines (same anchors as 2D).
+    if !skin_enabled.is_enabled() {
+        push_rect(
+            out,
+            PLAY_W / 2.0,
+            (hit_zone_top + line_local) / 2.0,
+            PLAY_W - 2.0 * BORDER_X,
+            line_local - hit_zone_top,
+            0.0,
+            [0.98, 0.35, 0.56, 0.045],
+            surface_srgb,
+        );
+    }
+    if decor.is_enabled() {
+        push_rect(
+            out,
+            PLAY_W / 2.0,
+            entry_local,
+            PLAY_W - 2.0 * BORDER_X,
+            1.0,
+            0.0,
+            [0.55, 0.62, 0.78, 0.12],
+            surface_srgb,
+        );
+    }
+    if decor.is_enabled() && show_opponent.is_shown() {
+        push_rect(
+            out,
+            PLAY_W / 2.0,
+            entry_opponent,
+            PLAY_W - 2.0 * BORDER_X,
+            1.0,
+            0.0,
+            [0.55, 0.62, 0.78, 0.10],
+            surface_srgb,
+        );
+    }
+
+    // Far-horizon dissolve mask: opaque NocturneDeep at top_y, clear at BORDER_TOP.
+    // With rotation = PI, `flags = 2` maps full alpha to the quad's top edge and 0 to its bottom.
+    push_rotated_rect(
+        out,
+        PLAY_W * 0.5,
+        (top_y + BORDER_TOP) * 0.5,
+        PLAY_W,
+        BORDER_TOP - top_y,
+        0.0,
+        [0.043, 0.059, 0.118, 1.0],
+        surface_srgb,
+        std::f32::consts::PI,
+    );
+    if let Some(inst) = out.last_mut() {
+        inst.flags = 2;
+        inst.proj_mode = far_mode;
+    }
+}
+
+/// Unchanged flat-2D playfield decor and base panel.
+fn build_background_2d(
+    out: &mut Vec<Instance>,
+    show_opponent: crate::OpponentVisibility,
+    geo: SceneGeo,
+    surface_srgb: ColorSpace,
+    skin_enabled: crate::FeatureState,
+    decor: crate::FeatureState,
+) {
     // fixed arcade constants at every factor, only the entry bands recede with the speed.
     let line_local = geo.line_local as f32;
     let entry_local = geo.entry_local as f32;
@@ -261,6 +423,108 @@ mod tests {
             assert_eq!(blue.len(), 3);
             assert_eq!((blue[0].flags, blue[0].color[3]), (1 | 8 | 32, glow));
             assert_eq!((blue[1].flags, blue[1].center[1]), (0, 200.0));
+        }
+    }
+
+    #[test]
+    fn flat_2d_background_is_unchanged_and_ignores_horizon() {
+        let geo = SceneGeo::default();
+        for opponent in [
+            crate::OpponentVisibility::Hidden,
+            crate::OpponentVisibility::Shown,
+        ] {
+            for decor in [crate::FeatureState::Enabled, crate::FeatureState::Disabled] {
+                let mut a = Vec::new();
+                let mut b = Vec::new();
+                build_background(
+                    &mut a,
+                    opponent,
+                    geo,
+                    ColorSpace::Linear,
+                    crate::FeatureState::Disabled,
+                    decor,
+                    false,
+                    BORDER_TOP,
+                );
+                build_background(
+                    &mut b,
+                    opponent,
+                    geo,
+                    ColorSpace::Linear,
+                    crate::FeatureState::Disabled,
+                    decor,
+                    false,
+                    -2000.0,
+                );
+                assert_eq!(a, b);
+                assert_eq!(a[0].center, [PLAY_W * 0.5, PLAY_H * 0.5]);
+                assert_eq!(a[0].half, [PLAY_W * 0.5, PLAY_H * 0.5]);
+                assert_eq!(a[0].color, [0.063, 0.082, 0.157, 1.0]);
+                assert!(a.iter().all(|i| i.proj_mode == super::super::PROJ_PLANAR));
+                if decor.is_enabled() {
+                    // 1 panel + 8 guides (0..=7) + 4 hairlines + 1 hit tint + 1 local entry (+ 1 rival).
+                    let expected = 15 + usize::from(opponent.is_shown());
+                    assert_eq!(a.len(), expected);
+                    assert_eq!(a[1].center, [96.0, (BORDER_TOP + BORDER_BOTTOM) * 0.5]);
+                    assert_eq!(a[1].half, [0.75, (BORDER_BOTTOM - BORDER_TOP) * 0.5]);
+                } else {
+                    assert_eq!(a.len(), 1);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn perspective_background_extends_track_rails_and_horizon_mask() {
+        let geo = SceneGeo::default();
+        for (far_y, expected_top) in [(-600.0, -600.0), (40.0, BORDER_TOP - 240.0)] {
+            let mut out = Vec::new();
+            build_background(
+                &mut out,
+                crate::OpponentVisibility::Shown,
+                geo,
+                ColorSpace::Linear,
+                crate::FeatureState::Disabled,
+                crate::FeatureState::Enabled,
+                true,
+                far_y,
+            );
+            let far_flag = super::super::PROJ_NO_HORIZON_FADE;
+            let panel = &out[0];
+            assert_eq!(panel.center[1] - panel.half[1], expected_top);
+            assert_eq!(panel.center[1] + panel.half[1], BORDER_BOTTOM + 140.0);
+            assert_eq!(panel.color, [0.055, 0.075, 0.148, 0.88]);
+            assert_eq!(panel.proj_mode & far_flag, far_flag);
+
+            // Seven lane dividers from top_y to BORDER_BOTTOM.
+            for (k, lane) in out.iter().skip(1).take(7).enumerate() {
+                assert_eq!(lane.center[0], 96.0 + 96.0 * k as f32);
+                assert_eq!(lane.center[1] - lane.half[1], expected_top);
+                assert_eq!(lane.center[1] + lane.half[1], BORDER_BOTTOM);
+                assert_eq!(lane.proj_mode & far_flag, far_flag);
+            }
+
+            // Liquid Glass outer rails on both BORDER_X sides with additive glow and bright core.
+            for rail_x in [BORDER_X, PLAY_W - BORDER_X] {
+                let rails: Vec<_> = out
+                    .iter()
+                    .filter(|i| {
+                        i.center[0] == rail_x
+                            && (i.center[1] - i.half[1] - expected_top).abs() < 1e-3
+                    })
+                    .collect();
+                assert!(rails.len() >= 4);
+                assert!(rails.iter().any(|i| i.flags & 8 != 0));
+                assert!(rails.iter().any(|i| i.flags & 8 == 0 && i.color[3] >= 0.8));
+            }
+
+            // Final overlay dissolves the far runway into NocturneDeep.
+            let mask = out.last().unwrap();
+            assert_eq!(mask.flags, 2);
+            assert_eq!(mask.proj_mode & far_flag, far_flag);
+            assert_eq!(mask.center[1] - mask.half[1], expected_top);
+            assert_eq!(mask.center[1] + mask.half[1], BORDER_TOP);
+            assert!(mask.rotation_cos < -0.99);
         }
     }
 }

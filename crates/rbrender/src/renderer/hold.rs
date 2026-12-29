@@ -142,8 +142,14 @@ pub(super) fn draw(
             additive,
             s.fallback,
         );
-        if luma_tint != 0 {
-            if let Some(instance) = out.last_mut() {
+        if let Some(instance) = out.last_mut() {
+            // Ribbon strips hug the track planar; caps, fills and heads are upright discs.
+            instance.proj_mode = if chord.is_some() {
+                super::PROJ_PLANAR
+            } else {
+                super::PROJ_UPRIGHT
+            };
+            if luma_tint != 0 {
                 instance.flags |= luma_tint;
             }
         }
@@ -196,6 +202,9 @@ pub(super) fn draw(
                 [1.0, 0.86, 0.42, intensity * alpha],
                 srgb,
             );
+            if let Some(inst) = out.last_mut() {
+                inst.proj_mode = super::PROJ_UPRIGHT;
+            }
         }
     }
 
@@ -229,6 +238,9 @@ pub(super) fn draw(
             srgb,
             note.tail_angle,
         );
+        if let Some(inst) = out.last_mut() {
+            inst.proj_mode = super::PROJ_UPRIGHT;
+        }
     }
     if !draw_sprite(out, parts.head, head, body_sin, body_cos, None, false) {
         let alt_drawn = parts
@@ -313,6 +325,9 @@ pub(super) fn contact_light(
         };
         draw(glow, size, 0.0);
     }
+    for inst in &mut out[start..] {
+        inst.proj_mode = super::PROJ_UPRIGHT;
+    }
     out.len() > start
 }
 
@@ -322,6 +337,38 @@ mod tests {
     use crate::renderer::ColorSpace;
     use crate::renderer::Sprite;
     use rbviewer_core::{time_at_frame, Mode, Options, Playback};
+
+    #[test]
+    fn hold_body_stays_planar_while_heads_and_caps_are_upright() {
+        let chart = include_str!("../../../../viewer/tests/fixtures/synthetic.json");
+        let mut play = Playback::from_json(chart, Options::default()).unwrap();
+        play.advance_to(time_at_frame(play.runtime().note(19).arrival() - 5))
+            .unwrap();
+        let scene = play.scene();
+        let note = scene.notes.iter().find(|n| n.index == 19).unwrap();
+        assert!(note.body_visible_px > 50.0);
+        let skin = Skin::builtin();
+        let mut out = Vec::new();
+        draw(
+            &mut out,
+            note,
+            Some(&skin),
+            NoteClips(None),
+            1.0,
+            ColorSpace::Linear,
+        );
+        let body_uv = skin.hot_uv(HotRole::LongBodyLocal).unwrap().1;
+        let is_body = |i: &Instance| (i.uv_min[0] - body_uv[0]).abs() < 1e-5;
+        assert!(out.iter().any(is_body));
+        assert!(out
+            .iter()
+            .filter(|i| is_body(i))
+            .all(|i| i.proj_mode == super::super::PROJ_PLANAR));
+        assert!(out
+            .iter()
+            .filter(|i| i.animation_id == 0 && !is_body(i))
+            .all(|i| i.proj_mode == super::super::PROJ_UPRIGHT));
+    }
 
     #[test]
     fn partial_atlas_preserves_hold_fill_through_retraction() {

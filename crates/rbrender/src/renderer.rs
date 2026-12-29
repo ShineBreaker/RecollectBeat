@@ -16,7 +16,8 @@ use std::mem::size_of;
 
 use bytemuck::{Pod, Zeroable};
 use rbviewer_core::layout::{
-    field_effect_rect_between_fit, playfield_rect_fit, view_transform_fit, Fit, PLAY_H, PLAY_W,
+    field_effect_rect_between_fit, view_transform_fit, Fit, PlayfieldPerspective,
+    PlayfieldProjection, PlayfieldView, BORDER_TOP, PLAY_H, PLAY_W,
 };
 use rbviewer_core::Scene;
 
@@ -74,9 +75,22 @@ const LUMA_TINT: u32 = 32768;
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, PartialEq, Zeroable)]
 struct Globals {
-    scale: [f32; 2],
-    offset: [f32; 2],
+    /// Homography row 0: [h00, h01, h02, upright_squash_y]
+    row0: [f32; 4],
+    /// Homography row 1: [h10, h11, h12, horizon_top_y]
+    row1: [f32; 4],
+    /// Homography row 2: [h20, h21, h22, horizon_fade_span]
+    row2: [f32; 4],
+    /// [aspect (W/H), is_perspective (0.0 or 1.0), 0.0, 0.0]
+    screen_info: [f32; 4],
 }
+
+pub(super) const PROJ_PLANAR: u32 = 0;
+pub(super) const PROJ_UPRIGHT: u32 = 1;
+pub(super) const PROJ_SCREEN_ORTHO: u32 = 2;
+pub(super) const PROJ_UPRIGHT_TEXT: u32 = 3;
+pub(super) const PROJ_NO_HORIZON_FADE: u32 = 1 << 8;
+pub(super) const PROJ_MODE_MASK: u32 = 0xff;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(super) enum ColorSpace {
@@ -124,10 +138,14 @@ struct Instance {
     perspective: [f32; 2],
     animation_id: u32,
     animation_tick: i32,
+    /// Projection mode and horizon-fade flags packed into `GpuInstance.radius_transform[3]`.
+    proj_mode: u32,
 }
 
+const _: () = assert!(PROJ_NO_HORIZON_FADE & PROJ_MODE_MASK == 0);
+
 const INSTANCE_ATTRS: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![
-    0 => Float32x4, 1 => Uint32x4, 2 => Uint32x3
+    0 => Float32x4, 1 => Uint32x4, 2 => Uint32x4
 ];
 
 const INITIAL_INSTANCE_CAPACITY: usize = 2048;
@@ -374,6 +392,8 @@ pub struct Renderer {
     /// `playfield_decor`: a player option in both clients ("判定区域显示"), default off.
     judge_area_overlay: bool,
     fit: Fit,
+    perspective: PlayfieldPerspective,
+    dual_play: bool,
     /// X positions of the judgement-point rings on the auxiliary line. BASIC/MEDIUM use the
     /// two outer slots, HARD/WHITE HARD all three (measured on the original, docs/ui-design.md);
     /// the caller derives the count from the difficulty key, since community charts carry no
@@ -408,6 +428,143 @@ fn create_instance_staging_buffer(device: &wgpu::Device, capacity: usize) -> wgp
 /// off or no local bigbang was hit yet, which `HudSwing::at` reads as the rest pose.
 fn shake_tick(enabled: FeatureState, hit_age: Option<i32>) -> i32 {
     hit_age.filter(|_| enabled.is_enabled()).unwrap_or(-1)
+}
+
+pub(super) fn resolve_effective_perspective(
+    perspective: PlayfieldPerspective,
+    dual_play: bool,
+) -> PlayfieldPerspective {
+    if dual_play {
+        PlayfieldPerspective {
+            enabled: false,
+            ..perspective
+        }
+    } else {
+        perspective
+    }
+}
+
+pub(super) fn projection_for(
+    width: u32,
+    height: u32,
+    fit: Fit,
+    perspective: PlayfieldPerspective,
+    dual_play: bool,
+) -> PlayfieldProjection {
+    PlayfieldView {
+        width,
+        height,
+        fit,
+        perspective: resolve_effective_perspective(perspective, dual_play),
+    }
+    .projection()
+}
+
+fn globals_for_projection(proj: &PlayfieldProjection, width: u32, height: u32) -> Globals {
+    let m = &proj.homography;
+    Globals {
+        row0: [m[0][0], m[0][1], m[0][2], proj.upright_squash_y],
+        row1: [
+            m[1][0],
+            m[1][1],
+            m[1][2],
+            if proj.is_perspective { BORDER_TOP } else { 0.0 },
+        ],
+        row2: [
+            m[2][0],
+            m[2][1],
+            m[2][2],
+            if proj.is_perspective { 84.0 } else { 0.0 },
+        ],
+        screen_info: [
+            width.max(1) as f32 / height.max(1) as f32,
+            if proj.is_perspective { 1.0 } else { 0.0 },
+            0.0,
+            0.0,
+        ],
+    }
+}
+
+#[cfg(test)]
+mod perspective_tests {
+    use super::*;
+    use rbviewer_core::layout::playfield_rect_fit;
+
+    #[test]
+    fn globals_layout_is_64_bytes() {
+        assert_eq!(size_of::<Globals>(), 64);
+        assert_eq!(std::mem::offset_of!(Globals, row0), 0);
+        assert_eq!(std::mem::offset_of!(Globals, row1), 16);
+        assert_eq!(std::mem::offset_of!(Globals, row2), 32);
+        assert_eq!(std::mem::offset_of!(Globals, screen_info), 48);
+    }
+
+    #[test]
+    fn default_perspective_keeps_ortho_globals_and_scissor_identical() {
+        for (w, h, fit) in [
+            (1080, 2400, Fit::WidthFirst),
+            (1080, 2400, Fit::Letterbox),
+            (1920, 1080, Fit::WidthFirst),
+            (1920, 1080, Fit::Letterbox),
+        ] {
+            let proj = projection_for(w, h, fit, PlayfieldPerspective::default(), false);
+            assert!(!proj.is_perspective);
+            let g = globals_for_projection(&proj, w, h);
+            let m = &proj.homography;
+            assert_eq!(g.row0, [m[0][0], 0.0, m[0][2], 1.0]);
+            assert_eq!(g.row1, [0.0, m[1][1], m[1][2], 0.0]);
+            assert_eq!(g.row2, [0.0, 0.0, 1.0, 0.0]);
+            assert_eq!(g.screen_info, [w as f32 / h as f32, 0.0, 0.0, 0.0]);
+            let expected_fit = if w > h { Fit::Letterbox } else { fit };
+            assert_eq!(proj.scissor_rect(), playfield_rect_fit(w, h, expected_fit));
+        }
+    }
+
+    #[test]
+    fn set_perspective_sanitizes_and_dual_play_falls_back_to_2d() {
+        let raw = PlayfieldPerspective {
+            enabled: true,
+            tilt_deg: 95.0,
+            lane_cover: 0.25,
+            scene_scale: 3.0,
+        };
+        // Renderer::set_perspective stores `perspective.sanitized()`.
+        let stored = raw.sanitized();
+        assert_eq!(stored.tilt_deg, 60.0);
+        assert_eq!(stored.scene_scale, 1.25);
+
+        let tilted = projection_for(1920, 1080, Fit::WidthFirst, stored, false);
+        assert!(tilted.is_perspective);
+        assert_eq!(tilted.scissor_rect(), (0, 0, 1920, 1080));
+        let g3d = globals_for_projection(&tilted, 1920, 1080);
+        assert_eq!(g3d.screen_info, [1920.0 / 1080.0, 1.0, 0.0, 0.0]);
+        assert_eq!(g3d.row1[3], BORDER_TOP);
+        assert_eq!(g3d.row2[3], 84.0);
+        assert_eq!(g3d.row0[3], tilted.upright_squash_y);
+
+        for player_side in [0u8, 1, 2, 3] {
+            // Same rule as Renderer::set_player_side.
+            let dual_play = player_side == 2;
+            let eff = resolve_effective_perspective(stored, dual_play);
+            assert_eq!(eff.enabled, !dual_play);
+            assert_eq!(eff.lane_cover, 0.25);
+            let proj = projection_for(1920, 1080, Fit::WidthFirst, stored, dual_play);
+            assert_eq!(proj.is_perspective, !dual_play);
+            if dual_play {
+                assert_eq!(
+                    proj,
+                    PlayfieldView {
+                        width: 1920,
+                        height: 1080,
+                        fit: Fit::WidthFirst,
+                        perspective: eff,
+                    }
+                    .projection()
+                );
+                assert!(!proj.is_perspective);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
