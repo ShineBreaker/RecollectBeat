@@ -3,6 +3,8 @@ package io.recollectbeat.player
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.os.CancellationSignal
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsProvider
@@ -84,6 +86,11 @@ class UserDataDocumentsProvider : DocumentsProvider() {
         if ('w' in mode) flags = flags or ParcelFileDescriptor.MODE_CREATE
         if ('t' in mode) flags = flags or ParcelFileDescriptor.MODE_TRUNCATE
         if ('a' in mode) flags = flags or ParcelFileDescriptor.MODE_APPEND
+        if (flags and ParcelFileDescriptor.MODE_WRITE_ONLY != 0 && isSongDocument(documentId)) {
+            return ParcelFileDescriptor.open(file, flags, Handler(Looper.getMainLooper())) {
+                songIndex.invalidate(file)
+            }
+        }
         return ParcelFileDescriptor.open(file, flags)
     }
 
@@ -94,14 +101,17 @@ class UserDataDocumentsProvider : DocumentsProvider() {
         if (file.exists()) throw FileNotFoundException("A document with that name already exists")
         val created = if (mimeType == DocumentsContract.Document.MIME_TYPE_DIR) file.mkdir() else file.createNewFile()
         if (!created) throw FileNotFoundException("Cannot create document")
+        if (isSongDocument(documentId(file))) songIndex.invalidate(file)
         notifyParent(parentDocumentId)
         return documentId(file)
     }
 
     override fun deleteDocument(documentId: String) {
-        if (documentId == ROOT_ID || !fileFor(documentId).deleteRecursively()) {
+        val file = fileFor(documentId)
+        if (documentId == ROOT_ID || !file.deleteRecursively()) {
             throw FileNotFoundException("Cannot delete document")
         }
+        if (isSongDocument(documentId)) songIndex.invalidate(file)
         notifyParent(documentId.substringBeforeLast('/'))
     }
 
@@ -113,9 +123,12 @@ class UserDataDocumentsProvider : DocumentsProvider() {
         if (!file.exists() || target.exists() || !file.renameTo(target)) {
             throw FileNotFoundException("Cannot rename document")
         }
+        if (isSongDocument(documentId) || isSongDocument(documentId(target))) songIndex.invalidate(target)
         notifyParent(documentId.substringBeforeLast('/'))
         return documentId(target)
     }
+
+    private fun isSongDocument(id: String) = id == "$ROOT_ID/songs" || id.startsWith("$ROOT_ID/songs/")
 
     override fun isChildDocument(parentDocumentId: String, documentId: String): Boolean =
         documentId != parentDocumentId && documentId.startsWith(parentDocumentId + "/")

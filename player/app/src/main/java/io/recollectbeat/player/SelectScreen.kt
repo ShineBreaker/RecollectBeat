@@ -327,6 +327,25 @@ internal fun uiFrameOverrides(archive: String, names: List<String>): List<ImageB
     }
 }
 
+private object CoverThumbnails : android.util.LruCache<Pair<File, Long>, ImageBitmap>(12 * 1024 * 1024) {
+    override fun sizeOf(key: Pair<File, Long>, value: ImageBitmap) = value.width * value.height * 4
+}
+
+@Composable
+private fun songThumbnail(song: SongEntry?): ImageBitmap? {
+    val file = song?.coverFile ?: return null
+    val key = file to song.coverRevision
+    var image by remember(key) { mutableStateOf(CoverThumbnails.get(key)) }
+    LaunchedEffect(key) {
+        if (image == null) {
+            image = withContext(Dispatchers.IO) {
+                CoverThumbnails.get(key) ?: decodeCover(file)?.also { CoverThumbnails.put(key, it) }
+            }
+        }
+    }
+    return image
+}
+
 /** Decodes a cover bitmap downsampled to ~256 px on the long edge. */
 internal fun decodeCover(file: File): ImageBitmap? = runCatching {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -769,7 +788,48 @@ private fun QuickScrollbar(
  * navigation (the select tree is disposed on the way out). The browse difficulty is not here:
  * it is a persisted setting ([PlayerSettings.currentDifficulty]).
  */
-class SelectUiState {
+class SelectUiState internal constructor(internal val index: LibraryIndex = songIndex) {
+    internal val library: Library? get() = index.library
+    internal val gridState by lazy { LazyGridState() }
+
+    private data class Query(
+        val folder: String?, val all: Boolean, val search: String, val sort: SongSortMode,
+        val filter: SongFilter, val diff: String, val records: Int?,
+    )
+
+    private var lastLibrary: Library? = null
+    private var lastQuery: Query? = null
+    private var result = emptyList<SongEntry>()
+    private var visiblePaths = emptySet<String>()
+    internal fun isVisible(path: String?) = path != null && path in visiblePaths
+
+    /** Keep one result across disposal. Only record-dependent queries need a full rates map. */
+    internal fun songs(lib: Library?, diff: String, records: Int, bestRate: (String) -> Int?): List<SongEntry> {
+        if (lib == null) return emptyList()
+        val needsRates = sortMode == SongSortMode.Record || filter.recordKind != RecordKind.Any
+        val key = Query(folder, allLibrary, query.trim().lowercase(), sortMode, filter, diff, records.takeIf { needsRates })
+        if (lib === lastLibrary && key == lastQuery) return result
+        val scoped = when {
+            key.all -> lib.allSongs
+            key.folder == null || key.folder == UNCLASSIFIED_FOLDER -> lib.rootSongs
+            else -> lib.folders.firstOrNull { it.name == key.folder }?.songs.orEmpty()
+        }
+        val rates = mutableMapOf<String, Int>()
+        val needle = key.search
+        result = scoped.asSequence().filter { diff in it.charts }.filter { song ->
+            needle.isEmpty() || song.title.lowercase().contains(needle) || song.artist.lowercase().contains(needle) ||
+                song.tags.any { it.lowercase().contains(needle) } || song.id.lowercase() == needle
+        }.filter { song ->
+            val rate = if (needsRates) bestRate(song.id) else null
+            if (rate != null) rates[song.dir.absolutePath] = rate
+            key.filter.matches(song, diff, rate) { RbPlayer.nativeRankIndex(it) }
+        }.sortedWith(songComparator(key.sort, diff, rates)).toList()
+        visiblePaths = result.mapTo(HashSet()) { it.dir.absolutePath }
+        lastLibrary = lib
+        lastQuery = key
+        return result
+    }
+
     /** Current classification folder; null = the library root (folder cards + root songs). */
     var folder by mutableStateOf<String?>(null)
     /** Selected package by directory path (ids repeat across folders). */
@@ -797,7 +857,6 @@ fun SelectScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var library by remember { mutableStateOf<Library?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var settingsInitialTab by remember { mutableStateOf(CustomizeTab.Display) }
     var showFilter by remember { mutableStateOf(false) }
@@ -815,24 +874,10 @@ fun SelectScreen(
     var replayTarget by remember { mutableStateOf<Triple<SongEntry, String, String>?>(null) }
     var confirmClearSong by remember { mutableStateOf<SongEntry?>(null) }
     var confirmDeleteSong by remember { mutableStateOf<SongEntry?>(null) }
-    var recordsVersion by remember { mutableIntStateOf(0) }
-
-    fun rescan() {
-        scope.launch {
-            library = withContext(Dispatchers.IO) {
-                scanLibrary(songsDir(context))
-            }
-        }
-    }
-
-    androidx.compose.runtime.LaunchedEffect(Unit) { rescan() }
-
-    val lib = library
+    var recordsVersion by remember { mutableIntStateOf(Records.revision) }
+    val lib = state.library
     val all = lib?.allSongs.orEmpty()
-    LaunchedEffect(lib) {
-        if (lib != null) ChartAnalysisCache.prewarm(context, all)
-    }
-    val browseSong = state.browsePath?.let { path -> all.firstOrNull { it.dir.absolutePath == path } }
+    val browseSong = state.browsePath?.let { lib?.byPath?.get(it) }
 
     // Audition playback: selecting a song plays its recorded preview point (the arcade
     // cut offset) for up to ten seconds, or the head of the audio when no offset is
@@ -855,44 +900,11 @@ fun SelectScreen(
     }
     // One browse difficulty for the whole grid, persisted in settings: every card shows it.
     val activeDiff = settings.currentDifficulty
-    // Folder of each package by path, for search-result badges outside their folder.
-    val folderOf = remember(lib) {
-        buildMap<String, String?> {
-            lib?.rootSongs?.forEach { put(it.dir.absolutePath, null) }
-            lib?.folders?.forEach { folder -> folder.songs.forEach { put(it.dir.absolutePath, folder.name) } }
-        }
-    }
-    val scoped = when {
-        state.allLibrary -> all
-        state.folder == UNCLASSIFIED_FOLDER -> lib?.rootSongs.orEmpty()
-        state.folder != null -> lib?.folders?.firstOrNull { it.name == state.folder }?.songs.orEmpty()
-        else -> lib?.rootSongs.orEmpty()
-    }
-    val searched = if (state.query.isBlank()) {
-        scoped
-    } else {
-        val needle = state.query.trim().lowercase()
-        scoped.filter { song ->
-            song.title.lowercase().contains(needle) ||
-                song.artist.lowercase().contains(needle) ||
-                song.tags.any { it.lowercase().contains(needle) } ||
-                song.id.lowercase() == needle
-        }
-    }
-    // Best-rate basis points per package at the browse difficulty, for the record sort and
-    // filter. Rebuilt when the library or the difficulty changes; reads are in-memory prefs.
-    val rates = remember(lib, activeDiff) {
-        lib?.allSongs?.mapNotNull { song ->
-            Records.bestRate(context, song.id, activeDiff)?.let { song.dir.absolutePath to it }
-        }?.toMap().orEmpty()
-    }
-    val list = searched
-        // Only songs carrying a chart at the browse difficulty are listed at all.
-        .filter { activeDiff in it.charts }
-        .filter { state.filter.matches(it, activeDiff, rates[it.dir.absolutePath]) { rate -> RbPlayer.nativeRankIndex(rate) } }
-        .sortedWith(songComparator(state.sortMode, activeDiff, rates))
-    LaunchedEffect(list, state.browsePath) {
-        if (list.isNotEmpty() && (state.browsePath == null || list.none { it.dir.absolutePath == state.browsePath })) {
+    val folderOf = lib?.folderOf.orEmpty()
+    val list = state.songs(lib, activeDiff, recordsVersion) { Records.bestRate(context, it, activeDiff) }
+    // Reconcile on a new result, not while a move's new path still awaits validation.
+    LaunchedEffect(list) {
+        if (list.isNotEmpty() && !state.isVisible(state.browsePath)) {
             state.browsePath = list.first().dir.absolutePath
         }
     }
@@ -922,7 +934,7 @@ fun SelectScreen(
     fun moveSongTo(song: SongEntry, folder: String?) {
         scope.launch {
             val problem = withContext(Dispatchers.IO) {
-                movePackage(songsDir(context), song, folder)
+                movePackage(songsDir(context), song, folder).also { state.index.invalidate() }
             }
             if (problem == null) {
                 val parent = folder?.let { File(songsDir(context), it) } ?: songsDir(context)
@@ -933,7 +945,6 @@ fun SelectScreen(
             } else {
                 libraryError = problem
             }
-            rescan()
         }
     }
 
@@ -1282,10 +1293,10 @@ fun SelectScreen(
             Spacer(Modifier.height(4.dp))
 
             when {
-                library == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                lib == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = GameTheme.GoldBright)
                 }
-                lib != null && lib.songCount == 0 -> EmptyLibrary(
+                lib.songCount == 0 -> EmptyLibrary(
                     onOpenImport = {
                         sfx?.play("open")
                         settingsInitialTab = CustomizeTab.Library
@@ -1297,9 +1308,9 @@ fun SelectScreen(
                     val shownFolders = if (state.query.isNotBlank()) {
                         matchingFolders
                     } else {
-                        lib?.folders.orEmpty()
+                        lib.folders
                     }
-                    val showRootChip = lib != null && lib.rootSongs.isNotEmpty()
+                    val showRootChip = lib.rootSongs.isNotEmpty()
                     if (shownFolders.isNotEmpty() || showRootChip) {
                         StudioNode("select", "folder_breadcrumb") {
                             Row(
@@ -1400,7 +1411,7 @@ fun SelectScreen(
                         )
                     }
                 }
-                val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+                val gridState = state.gridState
                 StudioNode("select", "song_grid", Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp)) {
                     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
                         val (columnPitch, rowPitch) = MenuMovies.cardPitch
@@ -1500,7 +1511,7 @@ fun SelectScreen(
             CustomizeScreen(
                 settings = settings,
                 onChange = onSettings,
-                onLibraryChanged = { rescan() },
+                onLibraryChanged = { state.index.invalidate() },
                 sfx = sfx,
                 initialTab = settingsInitialTab,
                 onDismiss = {
@@ -1697,10 +1708,9 @@ fun SelectScreen(
                     DIFFS.forEach { RunStore(context.filesDir, song.dir.absolutePath, it).clear() }
                     ChartAnalysisCache.clearSongAchievements(context, song.dir.absolutePath)
                 }
-                recordsVersion++
+                recordsVersion = Records.revision
                 confirmClearSong = null
                 sfx?.play("confirm")
-                rescan()
             },
             onDismiss = { confirmClearSong = null },
         )
@@ -1713,7 +1723,9 @@ fun SelectScreen(
             onConfirm = {
                 confirmDeleteSong = null
                 scope.launch {
-                    val deleted = withContext(Dispatchers.IO) { deletePackage(songsDir(context), song) }
+                    val deleted = withContext(Dispatchers.IO) {
+                        deletePackage(songsDir(context), song).also { state.index.invalidate() }
+                    }
                     if (deleted) {
                         withContext(Dispatchers.IO) { ChartAnalysisCache.removeSong(context, song.dir.absolutePath) }
                         if (state.browsePath == song.dir.absolutePath) state.browsePath = null
@@ -1722,7 +1734,6 @@ fun SelectScreen(
                     } else {
                         libraryError = UiText.Res(R.string.library_error_delete_failed, listOf(UiText.Raw(song.title)))
                     }
-                    rescan()
                 }
             },
             onDismiss = { confirmDeleteSong = null },
@@ -1924,7 +1935,7 @@ private fun DetailPanel(
                     )
                 }
             }
-            val cover = remember(song?.coverFile) { song?.coverFile?.let(::decodeCover) }
+            val cover = songThumbnail(song)
             val jacketModifier = Modifier
                 .fillMaxWidth(0.963f)
                 .fillMaxHeight(0.963f)
@@ -2466,7 +2477,7 @@ private fun LandscapeSelectConsole(
                         }
                     }
 
-                    val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+                    val gridState = state.gridState
                     StudioNode("select", "song_grid", Modifier.fillMaxWidth().weight(1f)) {
                         BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
                             val (columnPitch, rowPitch) = MenuMovies.cardPitch
@@ -2665,7 +2676,7 @@ private fun LandscapeDetailStage(
                                 )
                             }
                         }
-                        val cover = remember(song?.coverFile) { song?.coverFile?.let(::decodeCover) }
+                        val cover = songThumbnail(song)
                         val jacketModifier = Modifier
                             .fillMaxWidth(0.94f)
                             .fillMaxHeight(0.94f)
@@ -3068,7 +3079,7 @@ private fun SongCard(
                 .width(w * 0.362f)
                 .aspectRatio(1f),
         ) {
-            val cover = remember(song.coverFile) { song.coverFile?.let(::decodeCover) }
+            val cover = songThumbnail(song)
             when {
                 cover != null -> Image(
                     bitmap = cover,

@@ -1688,21 +1688,16 @@ private fun LibraryTabContent(
     var targetChoice by remember { mutableStateOf("auto") }
     var newFolderName by remember { mutableStateOf("") }
 
-    val existingFolders = produceState(
-        initialValue = emptyList<String>(),
-        ImportCenter.version,
-    ) {
-        value = withContext(Dispatchers.IO) {
-            scanLibrary(songsDir(context)).folders.map { it.name }
-        }
-    }.value
-
+    val library = songIndex.library
+    val existingFolders = remember(library) { library?.folders.orEmpty().map { it.name } }
     val inventory = produceState<Inventory?>(
         initialValue = null,
         ImportCenter.version,
+        library?.songCount,
+        SkinStudio.revision,
     ) {
         value = withContext(Dispatchers.IO) {
-            val songCount = scanLibrary(songsDir(context)).songCount
+            val songCount = library?.songCount ?: 0
             val skinCount = SkinStudio.atlasDir(context).walk().count { it.isFile }
             val hitRoot = File(sfxDir(context), "hit")
             val hitCount = hitRoot.listFiles()?.size ?: 0

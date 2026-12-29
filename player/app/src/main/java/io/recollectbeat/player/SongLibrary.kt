@@ -6,6 +6,9 @@ import androidx.annotation.StringRes
 import androidx.documentfile.provider.DocumentFile
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.util.zip.ZipInputStream
 
 /**
@@ -52,6 +55,7 @@ data class SongEntry(
     /** Unified browsing tags (`tags`: generation names, genres, and free-form labels in
      *  one list); empty when the package carries none. */
     val tags: List<String> = emptyList(),
+    val coverRevision: Long = 0,
 ) {
     /** Difficulties present on this song, in DIFFS order (viewer `availableDiffs`). */
     val availableDiffs: List<String>
@@ -80,11 +84,13 @@ data class SongFolder(val name: String, val songs: List<SongEntry>)
 
 /** Scan result: classification folders plus the packages of the root (the unclassified view). */
 data class Library(val folders: List<SongFolder>, val rootSongs: List<SongEntry>) {
-    val allSongs: List<SongEntry>
-        get() = rootSongs + folders.flatMap { it.songs }
-
-    val songCount: Int
-        get() = rootSongs.size + folders.sumOf { it.songs.size }
+    val allSongs = rootSongs + folders.flatMap { it.songs }
+    val songCount: Int get() = allSongs.size
+    internal val byPath = allSongs.associateBy { it.dir.absolutePath }
+    internal val folderOf = buildMap<String, String?> {
+        rootSongs.forEach { put(it.dir.absolutePath, null) }
+        folders.forEach { folder -> folder.songs.forEach { put(it.dir.absolutePath, folder.name) } }
+    }
 }
 
 /** What a package is filed by when it is imported or the library is organized. */
@@ -200,30 +206,34 @@ fun readStartBpm(file: File): Double? = runCatching {
     }
 }.getOrNull()
 
-private fun parseEntry(dir: File): SongEntry? {
+internal fun parseEntry(
+    dir: File,
+    stats: LibraryScanStats? = null,
+    isFile: (File) -> Boolean = File::isFile,
+): SongEntry? {
     val manifestFile = File(dir, "song.json")
-    if (!manifestFile.isFile) return null
+    if (!isFile(manifestFile)) return null
+    stats?.let { it.manifests++ }
     val json = runCatching { JSONObject(manifestFile.readText()) }.getOrNull() ?: return null
     val charts = json.stringMap("charts")
     if (charts.isEmpty()) return null
     // Format constraint: chart files must live inside the song directory itself.
-    if (charts.values.any { it.contains('/') || it.contains("..") || !File(dir, it).isFile }) {
-        return null
-    }
-    val coverName = if (json.isNull("cover")) null else json.optString("cover")
-    val coverFile = coverName
-        ?.takeIf { it.isNotBlank() && !it.contains('/') && !it.contains("..") }
-        ?.let { File(dir, it) }
-        ?.takeIf { it.isFile }
-    val audioName = if (json.isNull("audio")) null else json.optString("audio")
-    val audioFile = audioName
-        ?.takeIf { it.isNotBlank() && !it.contains('/') && !it.contains("..") }
-        ?.let { File(dir, it) }
-        ?.takeIf { it.isFile }
+    fun validName(name: String) = name.isNotBlank() && name != "." && '/' !in name &&
+        ".." !in name && '\u0000' !in name
+    if (charts.values.any { !validName(it) || !isFile(File(dir, it)) }) return null
+    fun media(key: String) = if (json.isNull(key)) null else json.optString(key)
+        .takeIf(::validName)?.let { File(dir, it) }?.takeIf(isFile)
+    val coverFile = media("cover")
+    val audioFile = media("audio")
     val bpm = if (json.isNull("bpm")) {
         // Older packages carry no BPM: read it from a chart head (HARD first, like the exporter).
         val ordered = listOf("h", "w", "m", "b", "s")
-        ordered.firstNotNullOfOrNull { diff -> charts[diff]?.let { readStartBpm(File(dir, it)) } }
+        ordered.firstNotNullOfOrNull { diff ->
+            charts[diff]?.let { name ->
+                stats?.let { it.heads++ }
+                readStartBpm(File(dir, name))
+            }
+        }
     } else {
         json.optDouble("bpm", Double.NaN).takeIf { it.isFinite() && it > 0.0 }
     }
@@ -256,27 +266,38 @@ private fun parseEntry(dir: File): SongEntry? {
  * folder literally named [UNCLASSIFIED_FOLDER] merges into the root view. Broken packages
  * are skipped. Exactly one folder level is recognized.
  */
-fun scanLibrary(root: File): Library {
-    val byTitle = compareBy(String.CASE_INSENSITIVE_ORDER, SongEntry::title)
-    val dirs = root.listFiles { file -> file.isDirectory } ?: return Library(emptyList(), emptyList())
-    val rootSongs = ArrayList<SongEntry>()
-    val folders = ArrayList<SongFolder>()
-    for (child in dirs) {
-        parseEntry(child)?.let {
-            rootSongs += it
-            continue
+fun scanLibrary(root: File): Library = buildLibrary(root, scanEntries(root, strict = false) { parseEntry(it) })
+
+internal fun scanEntries(root: File, strict: Boolean = true, read: (File) -> SongEntry?): List<SongEntry> {
+    fun directories(parent: File): List<File> {
+        val children = parent.listFiles()
+        if (children == null) {
+            if (strict && (parent.exists() || parent.parentFile?.isDirectory == false)) {
+                throw IOException("Unreadable songs directory")
+            }
+            return emptyList()
         }
-        val inside = child.listFiles { file -> file.isDirectory }
-            ?.mapNotNull { parseEntry(it) }
-            ?.sortedWith(byTitle)
-            .orEmpty()
-        if (inside.isEmpty()) continue
-        if (child.name == UNCLASSIFIED_FOLDER) rootSongs += inside
-        else folders += SongFolder(child.name, inside)
+        return children.filter { Files.isDirectory(it.toPath(), LinkOption.NOFOLLOW_LINKS) }
+    }
+
+    val songs = ArrayList<SongEntry>()
+    for (child in directories(root)) {
+        val song = read(child)
+        if (song != null) songs += song
+        else directories(child).mapNotNullTo(songs, read)
+    }
+    return songs
+}
+
+internal fun buildLibrary(root: File, songs: Collection<SongEntry>): Library {
+    val byTitle = compareBy(String.CASE_INSENSITIVE_ORDER, SongEntry::title)
+    val grouped = songs.groupBy { song ->
+        song.dir.parentFile?.takeUnless { it == root || it.name == UNCLASSIFIED_FOLDER }?.name
     }
     return Library(
-        folders = folders.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, SongFolder::name)),
-        rootSongs = rootSongs.sortedWith(byTitle),
+        folders = grouped.mapNotNull { (name, entries) -> name?.let { SongFolder(it, entries.sortedWith(byTitle)) } }
+            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, SongFolder::name)),
+        rootSongs = grouped[null].orEmpty().sortedWith(byTitle),
     )
 }
 
@@ -367,6 +388,11 @@ fun movePackage(root: File, entry: SongEntry, targetFolder: String?): UiText? {
         )
     }
     val folderDir = targetFolder?.let { File(root, it) } ?: root
+    // A cached selection may have been replaced or moved since it was displayed.
+    val source = entry.dir.canonicalFile
+    if (!source.toPath().startsWith(root.canonicalFile.toPath()) || source == root.canonicalFile ||
+        parseEntry(source)?.id != entry.id
+    ) return UiText.Res(R.string.library_error_move_failed, listOf(UiText.Raw(entry.dir.name)))
     if (entry.dir.parentFile?.canonicalFile == folderDir.canonicalFile) return null
     val target = File(folderDir, entry.dir.name)
     if (target.exists()) {

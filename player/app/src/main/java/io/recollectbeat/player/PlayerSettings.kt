@@ -510,6 +510,10 @@ fun applyHitSfxConfig(settings: PlayerSettings) {
 
 /** Best-result records per (song id, difficulty), persisted as JSON-ish flat keys. */
 object Records {
+    @Volatile
+    internal var revision = 0
+        private set
+
     /** Unified tag naming the Reflesia generation (the skill bucket's "current"). */
     private const val CURRENT_GENERATION_TAG = "悠久のリフレシア"
 
@@ -542,6 +546,7 @@ object Records {
         val recordKeys = recordPrefs.all.keys.filter { it.startsWith("$songId:") }
         if (recordKeys.isNotEmpty()) {
             recordPrefs.edit().apply { recordKeys.forEach { remove(it) } }.apply()
+            revision++
         }
         val skillPrefs = context.getSharedPreferences("skill_points", Context.MODE_PRIVATE)
         val skillKeys = skillPrefs.all.keys.filter {
@@ -627,6 +632,7 @@ object Records {
                 else edit.putInt(judgeKey, judgeAreaPercent)
             }
             edit.apply()
+            revision++
         }
         return score > maxOf(0, oldScore)
     }

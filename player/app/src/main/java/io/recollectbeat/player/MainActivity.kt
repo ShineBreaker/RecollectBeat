@@ -18,6 +18,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import io.recollectbeat.player.ui.RecollectBeatTheme
 import java.util.concurrent.CompletableFuture
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Two screens for now: song select owns the library, play is entered via DECIDE. */
 private sealed interface Screen {
@@ -44,6 +46,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var resumedOnce = false
+
+    override fun onResume() {
+        super.onResume()
+        // Catch out-of-process edits. Play → Select is not an Activity transition.
+        if (resumedOnce) songIndex.invalidate()
+        resumedOnce = true
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         applyImmersiveSystemBars()
@@ -68,6 +79,13 @@ fun RecollectBeatApp() {
     // Held here, above the screen switch, so the song-select browse state survives a round
     // trip through the play screen (the select tree itself is disposed on navigation).
     val selectState = remember { SelectUiState() }
+    LaunchedEffect(selectState) {
+        withContext(Dispatchers.IO) {
+            selectState.index.watch(songsDir(base), base.cacheDir) { verified ->
+                ChartAnalysisCache.prewarm(base, verified.allSongs)
+            }
+        }
+    }
     val sfx = remember(SkinStudio.revision) { SfxPlayer(base) { settings.uiSounds } }
     val systemTag = LocalConfiguration.current.locales.takeIf { !it.isEmpty }?.get(0)?.toLanguageTag()
     val languageTag = resolveLanguageTag(settings.language, systemTag)
