@@ -3,7 +3,7 @@
 use rbviewer_core::layout::{BORDER_BOTTOM, BORDER_TOP, BORDER_X, HIT_ZONE_INSET, PLAY_H, PLAY_W};
 use rbviewer_core::SceneGeo;
 
-use super::primitives::{push_bound_sprite, push_rect, push_rotated_rect};
+use super::primitives::{push_rect, push_rotated_rect, push_sprite_rotated_uv_atlas};
 use super::skin::HotRole;
 use super::{ColorSpace, Instance, Skin};
 
@@ -35,21 +35,34 @@ pub(super) fn draw_judge_line(
     // : D3D9 saturates the vertex colour before applying the texture alpha.
     // During a pre-roll slowdown the line layer itself can exceed 100 percent.
     let glow = glow.min(1.0);
-    // Both native layers span 798 pixels about x=384; the viewport crops the ends.
-    let width = 798.0;
+    // Span between the stage side rails so neither end protrudes past the track in 3D.
+    let width = PLAY_W - 2.0 * BORDER_X;
     let x = PLAY_W / 2.0;
     for (role, alpha, additive) in [(band, glow, true), (centre, line, false)] {
         let start = out.len();
         if let Some(part) = skin.and_then(|sk| sk.hot_bound(role)) {
-            push_bound_sprite(
+            let sprite_w = part.sprite.w as f32;
+            // Wider textures keep 1:1 scale on the centre and trim their ends symmetrically.
+            let uv = if sprite_w > width {
+                let full = part.uv();
+                let du = full[2] - full[0];
+                let crop = (1.0 - width / sprite_w) * 0.5;
+                [full[0] + du * crop, full[1], full[2] - du * crop, full[3]]
+            } else {
+                part.uv()
+            };
+            push_sprite_rotated_uv_atlas(
                 out,
                 x,
                 y,
-                part.sprite.w as f32,
+                width,
                 part.sprite.h as f32,
-                part,
+                uv,
                 [1.0, 1.0, 1.0, alpha],
                 surface_srgb,
+                0.0,
+                false,
+                part.fallback,
             );
             // : all four native line layers keep the texture's point filter.
             if let Some(sprite) = out.get_mut(start) {
@@ -389,9 +402,11 @@ mod tests {
             );
             assert_eq!(red.len(), 3);
             assert_eq!([red[0].center[1], red[1].center[1]], [473.0, 527.0]);
-            assert_eq!([red[0].half, red[1].half], [[399.0, 9.0]; 2]);
+            let half_stage_w = (PLAY_W - 2.0 * BORDER_X) * 0.5;
+            assert_eq!([red[0].half, red[1].half], [[half_stage_w, 9.0]; 2]);
             assert_eq!([red[0].color[3], red[1].color[3]], [glow * 0.48; 2]);
             assert_eq!((red[2].flags, red[2].color[3]), (1 | 32, 1.0));
+            assert_eq!(red[2].half[0], half_stage_w);
 
             let mut blue = Vec::new();
             draw_judge_line(
@@ -405,6 +420,64 @@ mod tests {
             assert_eq!(blue.len(), 3);
             assert_eq!((blue[0].flags, blue[0].color[3]), (1 | 8 | 32, glow));
             assert_eq!((blue[1].flags, blue[1].center[1]), (0, 200.0));
+            assert_eq!(blue[0].half[0], half_stage_w);
+        }
+    }
+
+    #[test]
+    fn wide_judge_line_textures_crop_uv_to_stage_rails() {
+        let band = Sprite {
+            x: 10,
+            y: 20,
+            w: 798,
+            h: 72,
+        };
+        let line = Sprite {
+            x: 10,
+            y: 100,
+            w: 798,
+            h: 16,
+        };
+        let skin = Skin {
+            score_panel: Default::default(),
+            has_counter_row: false,
+            atlas_w: 1024,
+            atlas_h: 256,
+            sprites: [("band".to_string(), band), ("line".to_string(), line)]
+                .into_iter()
+                .collect(),
+            roles: [
+                ("judge_bg_local".to_string(), band),
+                ("judge_line_local".to_string(), line),
+            ]
+            .into_iter()
+            .collect(),
+            fallback: None,
+            hot: Default::default(),
+        };
+        let mut out = Vec::new();
+        draw_judge_line(
+            &mut out,
+            Some(&skin),
+            1098.0,
+            Palette::Red,
+            [1.0, 1.0],
+            ColorSpace::Linear,
+        );
+        let half_stage_w = (PLAY_W - 2.0 * BORDER_X) * 0.5;
+        assert_eq!(out.len(), 2);
+        for (inst, sprite, flags) in [(&out[0], band, 1 | 8 | 32), (&out[1], line, 1 | 32)] {
+            assert_eq!(inst.half[0], half_stage_w);
+            assert!((inst.center[0] - inst.half[0] - BORDER_X).abs() < 1e-4);
+            assert!((inst.center[0] + inst.half[0] - (PLAY_W - BORDER_X)).abs() < 1e-4);
+            assert_eq!(inst.flags, flags);
+            let u0 = sprite.x as f32 / 1024.0;
+            let du = sprite.w as f32 / 1024.0;
+            let expected_crop = (1.0 - (PLAY_W - 2.0 * BORDER_X) / sprite.w as f32) * 0.5 * du;
+            assert!((inst.uv_min[0] - (u0 + expected_crop)).abs() < 1e-6);
+            assert!((inst.uv_max[0] - (u0 + du - expected_crop)).abs() < 1e-6);
+            assert_eq!(inst.uv_min[1], sprite.y as f32 / 256.0);
+            assert_eq!(inst.uv_max[1], (sprite.y + sprite.h) as f32 / 256.0);
         }
     }
 

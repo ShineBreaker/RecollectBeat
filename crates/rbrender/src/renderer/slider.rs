@@ -208,7 +208,7 @@ pub(super) fn draw(
             );
         }
         for inst in &mut out[start..] {
-            inst.proj_mode = super::PROJ_UPRIGHT;
+            inst.proj_mode = super::PROJ_PLANAR;
         }
     }
 
@@ -244,7 +244,7 @@ pub(super) fn draw(
                 );
             }
             for inst in &mut out[start..] {
-                inst.proj_mode = super::PROJ_UPRIGHT;
+                inst.proj_mode = super::PROJ_PLANAR;
             }
         }
     }
@@ -327,7 +327,7 @@ pub(super) fn draw(
             );
         }
         for inst in &mut out[start..] {
-            inst.proj_mode = super::PROJ_UPRIGHT;
+            inst.proj_mode = super::PROJ_PLANAR;
         }
     }
 }
@@ -458,7 +458,7 @@ mod tests {
     }
 
     #[test]
-    fn slider_body_stays_planar_while_caps_and_action_discs_are_upright() {
+    fn slider_body_caps_and_arrows_stay_planar() {
         let mut note = base_note(sample_chain());
         note.light_age = Some(3);
         let mut out = Vec::new();
@@ -485,7 +485,7 @@ mod tests {
         assert!(!discs.is_empty());
         assert!(discs
             .iter()
-            .all(|i| i.proj_mode == super::super::PROJ_UPRIGHT));
+            .all(|i| i.proj_mode == super::super::PROJ_PLANAR));
     }
 
     #[test]

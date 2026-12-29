@@ -246,7 +246,7 @@ pub(super) fn push_douji_rings(
             }
         }
         for instance in &mut out[start..] {
-            instance.proj_mode = super::PROJ_UPRIGHT;
+            instance.proj_mode = super::PROJ_PLANAR;
         }
     };
     // passes +0xc0 into. computes cosine.
@@ -346,7 +346,7 @@ pub(super) fn push_collection_marks(
             fallback,
         );
         if let Some(inst) = out.last_mut() {
-            inst.proj_mode = super::PROJ_UPRIGHT;
+            inst.proj_mode = super::PROJ_PLANAR;
         }
     };
     if let Some(age) = note.collection_head {
@@ -466,7 +466,8 @@ fn draw_slide(
             part.flags |= super::LUMA_TINT;
         }
         part.flags |= super::CLAMP_SPRITE_EDGES;
-        part.proj_mode = super::PROJ_UPRIGHT;
+        // Slide plates lie on the track so they foreshorten with perspective.
+        part.proj_mode = super::PROJ_PLANAR;
     }
     true
 }
@@ -509,8 +510,9 @@ pub(super) fn push_note(
     if !skin.is_some_and(|sk| push_textured_note(out, note, sk, surface_srgb, scale)) {
         fallback_head(out, note, scale, surface_srgb);
     }
+    // Note heads lie on the tilted track plane so perspective foreshortens them naturally.
     for inst in &mut out[start..] {
-        inst.proj_mode = super::PROJ_UPRIGHT;
+        inst.proj_mode = super::PROJ_PLANAR;
     }
 }
 
@@ -561,7 +563,7 @@ pub(super) fn fallback_head(
         surface_srgb,
     );
     for inst in &mut out[start..] {
-        inst.proj_mode = super::PROJ_UPRIGHT;
+        inst.proj_mode = super::PROJ_PLANAR;
     }
 }
 

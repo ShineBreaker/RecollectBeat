@@ -413,7 +413,6 @@ impl SwitchArt<'_> {
         fill: [f32; 2],
         opacity: f32,
     ) {
-        let start = out.len();
         let (bg, rim) = if note.top {
             (HotRole::SwitchTailBgTop, HotRole::SwitchTailTop)
         } else if note.red {
@@ -448,7 +447,6 @@ impl SwitchArt<'_> {
             self.disc(out, pos, color);
             apply_fill(out, first, fill);
         }
-        mark_upright(&mut out[start..]);
     }
 
     fn marker(
@@ -459,7 +457,6 @@ impl SwitchArt<'_> {
         tick: i32,
         opacity: f32,
     ) {
-        let start = out.len();
         if !self.tinted
             && self.clips.sprite(
                 out,
@@ -471,7 +468,6 @@ impl SwitchArt<'_> {
                 opacity,
             )
         {
-            mark_upright(&mut out[start..]);
             return;
         }
         let on = state.is_on();
@@ -537,7 +533,6 @@ impl SwitchArt<'_> {
         if !on {
             self.atlas_untinted(out, HotRole::SwitchHeadOffOverlay, pos, None, opacity);
         }
-        mark_upright(&mut out[start..]);
     }
 
     fn disc(&self, out: &mut Vec<Instance>, (x, y): (f32, f32), tint: [f32; 4]) {
@@ -553,12 +548,6 @@ impl SwitchArt<'_> {
             self.srgb,
             self.angle,
         );
-    }
-}
-
-fn mark_upright(instances: &mut [Instance]) {
-    for inst in instances {
-        inst.proj_mode = super::PROJ_UPRIGHT;
     }
 }
 
@@ -943,8 +932,8 @@ mod tests {
     }
 
     #[test]
-    fn switch_bodies_stay_planar_while_heads_markers_and_tail_are_upright() {
-        use crate::renderer::{PROJ_PLANAR, PROJ_UPRIGHT};
+    fn switch_bodies_heads_markers_and_tail_stay_planar() {
+        use crate::renderer::PROJ_PLANAR;
         let skin = switch_skin(312);
         let mut note = switch_note();
         note.switch_on = true;
@@ -971,8 +960,9 @@ mod tests {
                     .filter(|i| [650.0, 500.0, 350.0, 200.0].contains(&i.center[1]))
                     .collect();
                 assert!(!caps.is_empty());
-                assert!(caps.iter().all(|i| i.proj_mode == PROJ_UPRIGHT));
+                assert!(caps.iter().all(|i| i.proj_mode == PROJ_PLANAR));
                 assert_eq!(bodies.len() + caps.len(), out.len());
+                assert!(out.iter().all(|i| i.proj_mode == PROJ_PLANAR));
             }
         }
     }

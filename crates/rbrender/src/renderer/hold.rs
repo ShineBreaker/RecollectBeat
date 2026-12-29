@@ -143,12 +143,8 @@ pub(super) fn draw(
             s.fallback,
         );
         if let Some(instance) = out.last_mut() {
-            // Ribbon strips hug the track planar; caps, fills and heads are upright discs.
-            instance.proj_mode = if chord.is_some() {
-                super::PROJ_PLANAR
-            } else {
-                super::PROJ_UPRIGHT
-            };
+            // All hold elements lie on the tilted track so perspective foreshortens them.
+            instance.proj_mode = super::PROJ_PLANAR;
             if luma_tint != 0 {
                 instance.flags |= luma_tint;
             }
@@ -203,7 +199,7 @@ pub(super) fn draw(
                 srgb,
             );
             if let Some(inst) = out.last_mut() {
-                inst.proj_mode = super::PROJ_UPRIGHT;
+                inst.proj_mode = super::PROJ_PLANAR;
             }
         }
     }
@@ -239,7 +235,7 @@ pub(super) fn draw(
             note.tail_angle,
         );
         if let Some(inst) = out.last_mut() {
-            inst.proj_mode = super::PROJ_UPRIGHT;
+            inst.proj_mode = super::PROJ_PLANAR;
         }
     }
     if !draw_sprite(out, parts.head, head, body_sin, body_cos, None, false) {
@@ -326,7 +322,7 @@ pub(super) fn contact_light(
         draw(glow, size, 0.0);
     }
     for inst in &mut out[start..] {
-        inst.proj_mode = super::PROJ_UPRIGHT;
+        inst.proj_mode = super::PROJ_PLANAR;
     }
     out.len() > start
 }
@@ -339,7 +335,7 @@ mod tests {
     use rbviewer_core::{time_at_frame, Mode, Options, Playback};
 
     #[test]
-    fn hold_body_stays_planar_while_heads_and_caps_are_upright() {
+    fn hold_parts_lie_on_the_track_plane() {
         let chart = include_str!("../../../../viewer/tests/fixtures/synthetic.json");
         let mut play = Playback::from_json(chart, Options::default()).unwrap();
         play.advance_to(time_at_frame(play.runtime().note(19).arrival() - 5))
@@ -360,14 +356,22 @@ mod tests {
         let body_uv = skin.hot_uv(HotRole::LongBodyLocal).unwrap().1;
         let is_body = |i: &Instance| (i.uv_min[0] - body_uv[0]).abs() < 1e-5;
         assert!(out.iter().any(is_body));
-        assert!(out
+        assert!(out.iter().all(|i| i.proj_mode == super::super::PROJ_PLANAR));
+
+        // Fallback heads, tail caps and contact lights also stay on the track plane.
+        let mut fallback = Vec::new();
+        draw(
+            &mut fallback,
+            note,
+            None,
+            NoteClips(None),
+            1.0,
+            ColorSpace::Linear,
+        );
+        assert!(!fallback.is_empty());
+        assert!(fallback
             .iter()
-            .filter(|i| is_body(i))
             .all(|i| i.proj_mode == super::super::PROJ_PLANAR));
-        assert!(out
-            .iter()
-            .filter(|i| i.animation_id == 0 && !is_body(i))
-            .all(|i| i.proj_mode == super::super::PROJ_UPRIGHT));
     }
 
     #[test]
