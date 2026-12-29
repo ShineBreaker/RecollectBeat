@@ -205,14 +205,16 @@ Android 客户端（`CustomizeScreen.kt` + `CustomizePreview.kt`）采用**全�
   车道引导光柱与箭头、长条、滑条、同押金环/经典放射光、同押连线、打击火花、`hud_digits` 分数数字、
   `JUST` 判定字与 `judgeAreaPercent` 缩放角标；竖屏采用无边框色阶卡片与对称上下安全留白
   （`symmetricVerticalSafePadding`，下限 `48dp`，取 `systemBars | displayCutout` 上下最大值）；横屏改用四向
-  `screenSafePadding()`，「显示/判定」页分屏为左预览 + 右设置（见 H6）。
+  `screenSafePadding()`，采用全高左竖排页签栏（`112.dp`）+ 右内容布局（「显示/判定」页左 `0.47` 满高预览 + 右 `0.53` 独立滚动设置，见 H6）。
 - **页 1 显示（`Display`）**：音符大小 Android 手机 6 档圆点步进（`-3..+2`；0 档基准 96 px，刚好填满
   96 px 槽位间距，+1/+2 允许相邻音符小部分重叠）；Android 平板与网页端保持 5 档（`-3..+1`，
   0 档基准 72 px）；判定文字大小（`50%–200%`）与
   位置（`20%–80%`）、未达 JUST 标记；多押特效可视化双卡片、同押连线开关与四色宝石色块；
-  车道提示光柱、画面震动、上下半场备用击打特效；「横屏与倾斜轨道」卡（`settings_section_landscape_track`，位于
-  「音符」卡与「特效」卡之间，含屏幕方向三档、倾斜轨道开关、轨道斜度/挡板位置/场景缩放与默认值重置，见 H6）；
-  舞台背景/场地外框（导入皮肤动画样式）与**语言分段切换器**（跟随系统 / 简体中文 / English / 日本語，位于该页底部「舞台与语言」卡片）。
+  车道提示光柱、画面震动、上下半场备用击打特效；「横屏与倾斜轨道」卡（`settings_section_landscape_track`）为「显示」页
+  首卡，含屏幕方向三档、游玩界面布局（`PlayHudLayout`：侧翼清场 / 街机经典）、倾斜轨道开关、轨道斜度/挡板位置/场景缩放与
+  默认值重置，见 H6；底部「舞台与语言」卡含曲绘封面开关（默认开）、背景亮度（`0.0..=1.0`，默认 `1.0`）、背景模糊
+  （`0..25`，默认 `0`，关闭封面时禁用）、轨道不透明度（`0.0..=1.0`，默认 `0.5`）、舞台背景/场地外框（导入皮肤动画样式）与
+  **语言分段切换器**（跟随系统 / 简体中文 / English / 日本語）。
 - **页 2 音效（`Audio`）**：打击音色板（2 列网格，点按任一音色即刻试听并切换）；声音混音器
   （打击音/正解音开关、数值胶囊、滑块与试听按钮；界面音效开关）。
 - **页 3 判定（`Judgement`）**：`OffsetSyncDiagram` 拍点同步示意图（`-300..+300 ms`、中央 0 ms
@@ -235,8 +237,10 @@ Android 客户端（`CustomizeScreen.kt` + `CustomizePreview.kt`）采用**全�
 - 支持 `zh-CN` / `en` / `ja`，偏好值为 `system` 或三个 locale 值，默认回退 `zh-CN`。
 - Android：Customize Studio「显示」页底部「舞台与语言」卡片内的语言分段切换器，写
   `SharedPreferences` `player_settings` 的 `app_language` 键；通过 `createConfigurationContext` +
-  CompositionLocal 重组界面，不重建 Activity；对话框内容（`GameModalDialog`）内部再次包裹
-  `ProvideLocalized`。
+  CompositionLocal 重组界面，不重建 Activity。`ProvideLocalized`（`AppLocale.kt`）经 `localizedResourcesRememberKey` 把语言标签与
+  实时 `LocalConfiguration.current` 的 `orientation`、`screenWidthDp`、`screenHeightDp`、`smallestScreenWidthDp`、`densityDpi`、
+  `fontScale`、`screenLayout`、`uiMode` 一起作为 `remember` key，旋转、改窗口尺寸、字体/深色模式切换或语言变化都会重建本地化
+  `Context`/配置；对话框内容（`GameModalDialog`）内部再次包裹 `ProvideLocalized`。
 - Web：`index.html` 设置面板顶部与 `anim.html` 页头各有 `#language` 下拉，写 `localStorage`
   `recollectbeat.language`；切换时更新静态 DOM、`<html lang>` 并通过 `refreshLocalizedUi()` /
   `refreshAnimUi()` 刷新动态视图，不刷新页面。
@@ -260,12 +264,14 @@ Android 客户端（`CustomizeScreen.kt` + `CustomizePreview.kt`）采用**全�
   `screen_orientation` 键，默认与未知值经 `fromSaved` 均回退 `Portrait`，避免意外自动旋转）：
   | 模式 | 中文文案（`values/strings.xml`） | `ActivityInfo.requestedOrientation` 常量 |
   |---|---|---|
-  | `Auto`（`"auto"`） | 跟随系统 | `SCREEN_ORIENTATION_USER` |
+  | `Auto`（`"auto"`） | 跟随系统 | `SCREEN_ORIENTATION_USER`（尊重系统旋转锁） |
   | `Portrait`（`"portrait"`） | 竖屏 | `SCREEN_ORIENTATION_SENSOR_PORTRAIT` |
   | `Landscape`（`"landscape"`） | 横屏 | `SCREEN_ORIENTATION_SENSOR_LANDSCAPE` |
   `MainActivity` 的 `RecollectBeatApp()` 用 `LaunchedEffect(settings.screenOrientation)` 设 `Activity.requestedOrientation =
   settings.screenOrientation.activityOrientation()` 并保存到 `PlayerSettings`；切换入口在 Customize「显示」页顶部的「横屏与倾斜轨道」卡。
-  `AppLocale.kt` 的 `ProvideLocalized` 将实时 `LocalConfiguration.current` 的方向/尺寸/密度等窗口几何字段纳入 `remember` key 并拷贝给局部资源配置，确保横竖屏热切换后全树立即重组而不冻结启动配置。
+  `AppLocale.kt` 的 `ProvideLocalized` 经 `localizedResourcesRememberKey` 将实时 `LocalConfiguration.current` 的 `orientation`、
+  `screenWidthDp`、`screenHeightDp`、`smallestScreenWidthDp`、`densityDpi`、`fontScale`、`screenLayout`、`uiMode` 与语言标签
+  一起纳入 `remember` key 并拷贝配置给局部资源，确保横竖屏/尺寸/字体/深色模式热切换后全树立即重组而不冻结启动配置。
 - **横屏判定**：`GameUi.kt` 的 `isLandscapeScreen()` 优先读取 `LocalWindowInfo.current.containerSize`（宽高均 `> 0` 时返回 `width > height`），回退 `LocalConfiguration.current.screenWidthDp > screenHeightDp`（按实际容器宽高比判断，自由窗口/分屏同样适用）。
 - **四向安全区 `screenSafePadding()`**（`GameUi.kt`，返回 `ScreenSafePadding(top, bottom, start, end)`）：
   读取 `WindowInsets.displayCutout.asPaddingValues()`（Compose 挖孔边距）与 `LocalView.current.rootWindowInsets?.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())` 的物理边距逐边取 `maxOf`
@@ -312,9 +318,12 @@ Android 客户端（`CustomizeScreen.kt` + `CustomizePreview.kt`）采用**全�
   `scale *= scene_scale`，并重算 `ox = (w - 768*scale)/2`、`oy = (h - 1360*scale)/2` 绕屏幕中心缩放居中。**竖屏 2D 完全保持
   调用方 `fit`（Android 为 `WidthFirst`）并忽略 `scene_scale`**。Web 端 `fit` 为默认 `Letterbox`（横屏 2D 也乘 `scene_scale`）。
 - **Uniform `Globals`（64 字节，`shader.wgsl` / `animation.wgsl`）**：`row0 = [h00, h01, h02, upright_squash_y]`、`row1 = [h10, h11, h12, horizon_top_y]`
-  （3D 为 `BORDER_TOP`，2D 为 `0`）、`row2 = [h20, h21, h22, lane_cover_y]`（挡板开启时为 `cover_bottom_y`，否则 `0`）、
-  `screen_info = [w/h, is_perspective (0/1), runway_fade_top_y, lane_cover_active (0/1)]`（3D 时 `runway_fade_top_y = min(far_horizon_logical_y, BORDER_TOP - 240)`，2D 为 `0`）。
-- **投影模式分离**（`proj_mode = radius_transform[3] & 0xff`，常量在 `renderer.rs`）：
+  （3D 为 `BORDER_TOP`，2D 为 `0`）、`row2 = [h20, h21, h22, lane_cover_y]`（`lane_cover_y = cover_bottom_y()`，无挡板为 `0`）、
+  `screen_info = [w/h, is_perspective (0/1), runway_fade_top_y, lane_cover_active]`（3D 时 `runway_fade_top_y = min(far_horizon_logical_y, BORDER_TOP - 240)`，
+  2D 为 `0`；`lane_cover_active = 1.0` 当 `cover_bottom_y().is_some()`，否则 `0.0`）。
+- **投影模式与高位标志分离**（`proj_mode = radius_transform[3]`，常量在 `renderer.rs`）：低 8 位（`PROJ_MODE_MASK = 0xff`）为投影模式；
+  高位标志 `PROJ_NO_HORIZON_FADE = 1 << 8`、`PROJ_RUNWAY_FADE = 1 << 9`、`PROJ_LANE_COVER_CLIP = 1 << 10` 位于掩码外，可独立叠加
+  （编译期断言各位不与 `0xff` 及其他高位重叠）：
   - `PROJ_PLANAR = 0`（平面）：四角 `logical` 经 `row0..row2` 单应矩阵投影（`pos = (row0·p, row1·p, 0, row2·p)`）。用于贴合轨道的几何：
     轨道面板、车道分隔线、香槟金外轨与底线、判定线、长按带身（`hold.rs` 测试锁定身体 Planar）与 Switch 带身（`switch.rs` 测试锁定
     身体 Planar）等，**避免平面物件与轨道脱层**。例外：`slide_hit` 滑条击打环带 `flags & 128`（内部透视四边形），在顶点着色器里按
@@ -326,11 +335,11 @@ Android 客户端（`CustomizeScreen.kt` + `CustomizePreview.kt`）采用**全�
   - `PROJ_UPRIGHT_TEXT = 3`（直立文字）：与 `PROJ_UPRIGHT` 共用同一立牌分支，但 `squash` 固定 `1.0`（`select(row0.w, 1.0, mode == 3)`），
     不做 `upright_squash_y` 纵向压缩。用于 native 无对应 AFP 图时的回退判定字（`judgement.rs`）与 3D READY 字母（`ready.rs`）。
   - `PROJ_SCREEN_ORTHO = 2`（屏幕正交）：把归一化屏幕坐标 `logical ∈ [0..1]²` 直接映射 `ndc = (2x - 1, 1 - 2y)`，`w = 1` 且
-    `logical_y = 10000`——**完全绕开单应和远端地平线溶解**。用于横屏/3D 沉浸夜空底景与左右翼氛围渐变（`stage_frame.rs::push_immersive_background`）
-    以及 3D READY 的全屏压暗幕布（`ready.rs`），避免背景被拉成梯形、留下黑边或被远端渐隐吃掉。
-  - 导入动画精灵（`animation.wgsl`）同样使用 `Globals` 单应行向量投影到轨道平面，与几何实例共用同一套透视基准。
+    `logical_y = 10000`——**完全绕开单应和远端地平线溶解**。用于横屏/3D 沉浸夜空底景与左右翼氛围渐变（`stage_frame.rs::push_immersive_background`）、
+    3D READY 的全屏压暗幕布（`ready.rs`）与全屏曲绘封面（`background.rs::build_cover_quad`），避免背景被拉成梯形、留下黑边或被远端渐隐吃掉。
+  - 导入动画精灵（`animation.wgsl`）同样使用 `Globals` 单应行向量投影到轨道平面，与几何实例共用同一远场溶解与 `PROJ_LANE_COVER_CLIP` 裁剪规则。
 
-#### H3. 远端真 Alpha 溶解、香槟金外轨、遮挡板与暗区背景
+#### H3. 远场真 Alpha 溶解、香槟金外轨、线型挡板与封面/暗区背景
 
 - **3D 跑道延展与真 Alpha 溶解**（`background.rs`、`shader.wgsl fs_main`）：
   - 3D 轨道基底面板从 `top_y = min(far_horizon_logical_y, BORDER_TOP - 240)` 延伸到 `BORDER_BOTTOM + 140`（宽 `PLAY_W = 768`，
@@ -341,15 +350,16 @@ Android 客户端（`CustomizeScreen.kt` + `CustomizePreview.kt`）采用**全�
   - 上述跑道延展实例带 `far_mode = PROJ_PLANAR | PROJ_NO_HORIZON_FADE (1<<8) | PROJ_RUNWAY_FADE (1<<9)`（后两位在 `0xff` 掩码外，可叠加）。
     在 3D 透视下，片元着色器（`shader.wgsl` 与 `animation.wgsl`）对**整个 3D 场地统一使用同一条远端溶解曲线**：所有非 `PROJ_SCREEN_ORTHO` 且未豁免（`PROJ_NO_HORIZON_FADE == 0`，含全部音符/长条/滑条/开关音符/连接带/同时押环与导入动画）或带 `PROJ_RUNWAY_FADE` 的实例均执行 `fade = smoothstep(runway_fade_top_y, horizon_top_y(BORDER_TOP), logical_y)`（`fade <= 0.001` 时 `discard`，否则 `c.a *= fade`），不再单独在 `BORDER_TOP - 84` 硬裁音符，音符直接随轨道从最远端自然渐显滑下。
   - `background_cache.rs` 的背景逻辑实例缓存键 `BackgroundKey` 包含 `is_perspective`、`far_horizon_y` 与 `stage_panel_opacity`，透视或轨道不透明度变化时不会误用旧缓存几何。
-- **上方透视挡板 `lane_cover`（`push_lane_cover`，`scene_instances.rs`）**：
+- **线型挡板 `lane_cover`（`push_lane_cover`，`scene_instances.rs`）**：
   - 开启条件 `lane_cover > 0.001`（经 `cover_bottom_y()`）：逻辑下沿 `cover_bottom_y = BORDER_TOP + lane_cover * (LINE_1P - BORDER_TOP)`
     （即 `80 + lane_cover * 1018`；70% 时约 `792.6`）。**2D 与 3D 均生效**。
   - **纯线条指示 + 着色器裁切音符**：不再绘制不透明深色大遮罩块，仅在 `cover_bottom_y` 处绘制四层香槟金参考光轨（水平宽 `PLAY_W - 2*BORDER_X`，`PROJ_PLANAR | PROJ_NO_HORIZON_FADE`）：
     `20px` additive 外光晕（alpha `0.12`）、`8px` additive 光晕（alpha `0.28`）、`3.6px` `GOLD_80` 轨条（alpha `0.90`）、`1.6px` `GOLD_98` 亮芯（alpha `0.96`）。
-  - 所有音符玩法实例（音符、长条、滑条、开关音符、连线、同时押光束/环、收集标记、反射轨迹与粒子）以及对手侧（`upper`）击打火花与判定字统一打上 `PROJ_LANE_COVER_CLIP = 1 << 10`；当 `lane_cover_active > 0.5` 时，着色器对带该标记的片元执行 `smoothstep(lane_cover_y, lane_cover_y + 18.0, logical_y)`（`<= 0.001` discard），使挡板线上方完全不显示 note 与对手击打元素，而轨道护栏、车道线与封面背景保持通透完整；本地击打特效与本地判定字不受裁切。
+  - 所有音符玩法实例（音符、长条、滑条、开关音符、连线、同时押光束/环、收集标记、反射轨迹与粒子）以及对手侧（`upper`）击打火花与判定字统一打上 `PROJ_LANE_COVER_CLIP = 1 << 10`；当 `lane_cover_active > 0.5` 时，`shader.wgsl`/`animation.wgsl` 对带该标记的片元执行 `smoothstep(lane_cover_y, lane_cover_y + 18.0, logical_y)`（`<= 0.001` discard），使挡板线上方完全不显示 note 与对手击打元素，而轨道护栏、车道线与封面背景保持通透完整；本地击打特效与本地判定字不受裁切。
   - 绘制顺序：在打击特效 `impacts` 之后、`flashlight` 与判定字幕之前绘制。
 - **封面全屏背景与舞台暗区背景**（`frame.rs`、`background.rs`、`stage_frame.rs`、`CoverBackground.kt`）：
-  - Android 支持以曲目封面作全屏底景（哨兵样式 `COVER_BACKGROUND_STYLE = u32::MAX - 1`，Kotlin 侧为 `-2`，默认开启；配套 `bgBrightness` `0..1` 默认 `1.0`、`bgBlur` `0..25` 默认 `0`、`stageOpacity` `0..1` 默认 `0.5`）。封面生效（`cover_draw == true`）时，在 render pass 最底层以 `PROJ_SCREEN_ORTHO` 居中裁切铺满全屏封面并跳过 `outer_frame` 与 `gmbg`，舞台面板按 `stageOpacity` 呈黑色半透明叠加在封面上（3D 下远端仍自然渐隐融入封面）。
+  - Android 支持以曲目封面作全屏底景（哨兵样式 `COVER_BACKGROUND_STYLE = u32::MAX - 1`，Kotlin 侧 `COVER_BACKGROUND_STYLE_INT = -2`，默认开启；配套 `bgBrightness` `0..1` 默认 `1.0`、`bgBlur` `0..25` 默认 `0`、`stageOpacity` `0..1` 默认 `0.5`）。封面生效（`cover_draw == true`）时，在 render pass 最底层以 `PROJ_SCREEN_ORTHO` 居中裁切铺满全屏封面并跳过 `outer_frame` 与 `gmbg`，`set_background_brightness` 缩放封面 RGB，舞台面板按 `stageOpacity` 呈黑色半透明叠加在封面上（3D 下远端仍自然渐隐融入封面）。
+  - `CoverBackground.kt` 将曲绘解码到长边 ≤1024（RGBA8，alpha 置不透明），按 `bgBlur` 做两轮可分离滑动窗口 box blur（半径 `level * imageMaxDim / 512`，上限短边/8；缓存源图与至多 4 个模糊变体），RGBA 实例变化时才上传。Android 经 `nativeSetCoverBackground(pixels, width, height)`（清空传 `null, 0, 0`）、`nativeSetBackgroundBrightness(brightness)`、`nativeSetStageOpacity(opacity)` 下发，封面激活时 `nativeSetBackgroundStyle(-2)`，关闭或无封面时回退 `backgroundStyle`。控件位于 Customize「显示」页「舞台与语言」卡与游玩抽屉的 `DrawerBackgroundSection`。
   - 未启用封面背景或无封面时，当 `proj.is_perspective || surface 宽 > 高`，outer frame 仍以全屏 scissor 绘制 `push_immersive_background`（全部 `PROJ_SCREEN_ORTHO`）：
     1. `NocturneDeep` 全屏实底（`flags = 64` 无抗锯齿边缘接缝）；
     2. 纵向夜空渐变（`[0.075, 0.105, 0.225, 0.52]`）与跑道上方微弱冷色地平辉光（`OPPONENT_BLUE` alpha `0.035` additive）；
@@ -393,7 +403,7 @@ Android 客户端（`CustomizeScreen.kt` + `CustomizePreview.kt`）采用**全�
 
 #### H5. 游玩页横屏 HUD、暂停菜单与实时轨道设置抽屉（`PlayScreen.kt`）
 
-- **顶栏（`marquee` 行）**：该 `Row` 在 `PlayScreen` 顶层常显（`Alignment.TopCenter`，背景纵向渐变 `Color(0x880B0F1E)` → `Color(0x280D1224)`
+- **顶栏（`marquee` 行）**：该 `Row` 在 `PlayScreen` 顶层显示（`Alignment.TopCenter`；横屏单人 `PlayHudLayout.CleanWings` 且处于 `PLAYING`/`PAUSED` 时整行隐藏，改由 `CleanWingsHud` 承担曲名/难度与操作钮，其余状态常显；背景纵向渐变 `Color(0x880B0F1E)` → `Color(0x280D1224)`
   → `Transparent`，间距 `8.dp`）；横屏内边距收紧为 `top = safe.top`、`bottom = 4.dp`、`start = safe.start + 10.dp`、`end = safe.end + 10.dp`
   （竖屏为 `safeV`/`8.dp`/`18.dp`）。内容依次为：
   - 曲名（`titleMedium` 衬线粗体 `GoldBright`、带 `Shadow(0xCC0B0F1E, Offset(0f, 1.5f), 4f)` 阴影、`maxLines = 1` 省略、`weight(1f)`）；
@@ -405,17 +415,17 @@ Android 客户端（`CustomizeScreen.kt` + `CustomizePreview.kt`）采用**全�
     `landscape && (phase == Phase.PLAYING || phase == Phase.PAUSED)` 显示。`PLAYING` 中点击**先 `RbPlayer.nativePause()` 再置**
     `showTrackDrawer = true`；`PAUSED` 中直接置 `showTrackDrawer = true`。无障碍描述为 `play_track_drawer_open`（「轨道设置」）。
   - **暂停钮**（圆形 `34.dp`、底色 `Color(0xC20B0F1E)`、`Icons.Rounded.Pause`）：仅 `phase == Phase.PLAYING` 显示，点击 `nativePause()`。
-  因此横屏 `Phase.READY` 阶段顶栏仍显示曲名/难度等信息，只是不显示 Tune 与暂停按钮；下述左右翼 HUD 与 `JudgementLayer` 仅在
-  `PLAYING`/`PAUSED` 组合条件成立时绘制。
-- **游玩界面布局 `PlayHudLayout` 与左翼判定详细卡 `LandscapeCountsCard`**：
-  - `PlayHudLayout`（`PlayerSettings.kt`，持久化键 `play_hud_layout`）提供两档：`CleanWings`（默认，「侧翼清场」）与 `Classic`（「街机经典」），可在 Customize「显示」页顶部或游玩右侧抽屉内实时切换。
-  - **侧翼清场模式**（横屏单人且选择 `CleanWings` 时 `useCleanWingsHud == true`）：通过 `RbPlayer.nativeSetHideFieldHud(true)` 关闭原生场内分数/连击/对手分数/量表绘制，使 3D 轨道中央完全清场；外翼由 Compose 以无描边半透明暗玻璃卡片（`Color(0xA60B0F1E)`）承接全部游玩读数，确保在亮白或深色封面背景下均有高对比度：
+  因此横屏 `Phase.READY` 阶段顶栏仍显示曲名/难度等信息，只是不显示 Tune 与暂停按钮；下述 `PlayHudLayout` HUD、`LandscapeCountsCard`
+  与 `JudgementLayer` 仅在 `PLAYING`/`PAUSED` 组合条件成立时绘制。
+- **游玩界面布局 `PlayHudLayout` 与左翼判定计数卡 `LandscapeCountsCard`**：
+  - `PlayHudLayout`（`PlayerSettings.kt`，持久化键 `play_hud_layout`）提供两档：`CleanWings`（默认，「侧翼清场」）与 `Classic`（「街机经典」），可在 Customize「显示」页顶部或横屏单人游玩右侧抽屉内实时切换（双人抽屉不显示该开关）。
+  - **侧翼清场模式**（横屏单人且选择 `CleanWings` 时 `useCleanWingsHud == true`）：通过 `RbPlayer.nativeSetHideFieldHud(true)` 关闭原生场内分数/连击/对手分数/量表与判定计数绘制，使轨道中央清场；外翼由 Compose 以无描边半透明暗玻璃卡片（`Color(0xA60B0F1E)`）承接全部游玩读数，确保在亮白或深色封面背景下均有高对比度：
     - **左上**（`Alignment.TopStart`）：评级徽章（由实时 `achievement` `0..1` 乘 `10000` 查 `nativeRankIndex`）+ `SCORE` 进度条（刻度对齐真实段位门槛 `55/65/80/90/95/98%`）+ `%07d` 等宽分数 + 单行曲名，下方内嵌 `TimingHud`；
     - **左翼中部**（`Alignment.CenterStart`，避让左上集群）：定宽 `112.dp` 纵向五行 `LandscapeCountsCard`；
     - **右上**（`Alignment.TopEnd`）：`LIFE`（HARD）或 `CLEAR`（标准，含 `70%` 门槛线）量表胶囊 + 难度徽章 + Mod/AT/Replay 徽章 + `34.dp` 圆形 Tune 与暂停钮；
     - **右翼中部**（`Alignment.CenterEnd`，`combo > 0 && !showTrackDrawer`）：独立暗玻璃大号 `COMBO` 卡片（连击递增带缩放脉冲）。
-  - **左翼判定计数卡 `LandscapeCountsCard`（横屏两档布局通用）**：横屏下固定位于**左侧翼**（`Alignment.CenterStart`，`start = safe.start + 12.dp`），绝不放在判定线下方也不随右侧抽屉隐藏；宽固定 `112.dp`、圆角 `12.dp`、无描边暗玻璃底 `Color(0x8C0B0F1E)`，两列等宽对齐显示 `JUST`（`GoldBright`）、`GREAT`（`InkLight`）、`GOOD`（`InkMuted`）、`KEEP`（`Color(0xFFB8E36B)`）、`MISS`（`Color(0xFFFF6E7E)`）。仅竖屏保留底部 `Hud(...)` 条。
-  - 街机经典模式（`Classic`）下 `nativeSetHideFieldHud(false)` 保留原生场内分数/连击/量表，顶栏与左翼 `TimingHud`/`ScoreBlock` 回退、`DebugOverlay` 均照旧渲染。
+  - **左翼判定计数卡 `LandscapeCountsCard`（横屏两档布局通用）**：横屏 `PLAYING`/`PAUSED` 下 `!countsInField` 即显示，固定位于**左侧翼**（`Alignment.CenterStart`，`padding(start = safe.start + 12.dp, top = if (useCleanWingsHud) 56.dp else 0.dp)`），绝不放在判定线下方也不随右侧抽屉隐藏；宽固定 `112.dp`、圆角 `12.dp`、无描边暗玻璃底 `Color(0x8C0B0F1E)`，两列等宽对齐显示 `JUST`（`GoldBright`）、`GREAT`（`InkLight`）、`GOOD`（`InkMuted`）、`KEEP`（`Color(0xFFB8E36B)`）、`MISS`（`Color(0xFFFF6E7E)`）。仅竖屏保留底部 `Hud(...)` 条。
+  - 街机经典模式（`Classic`）下 `nativeSetHideFieldHud(false)` 保留原生场内分数/连击/对手分数/量表/判定计数，顶栏与左翼 `TimingHud`/`ScoreBlock` 回退、`DebugOverlay` 均照旧渲染。
 - **暂停菜单 `PauseMenu` 横屏**：显示条件为 `hud?.phase == Phase.PAUSED && !showTrackDrawer`（抽屉打开期间隐藏暂停菜单，关闭抽屉且仍暂停时露出）。
   外层全屏遮罩为 `Color(0xB8060812)`（点击遮罩不关闭、不穿透），按横屏 `screenSafePadding()` 四向内缩；面板宽
   `fillMaxWidth(0.58f).widthIn(max = 460.dp)`（竖屏 `0.84f`/上限 `360.dp`）配 `goldFrame(corner = 20.dp)`，内部 `Column` 可纵向滚动
@@ -441,9 +451,9 @@ Android 客户端（`CustomizeScreen.kt` + `CustomizePreview.kt`）采用**全�
     （调 `settings.resetTrackPerspective()`，仅恢复 `tiltTrack=true`、`trackTiltDeg=45`、`laneCoverPercent=0`、`sceneScale=1.0`，不改屏幕方向）。
     下方 `OrnamentDivider` 分隔。顶栏内边距横屏收紧为 `start = 12.dp, end = 10.dp, top = safe.top + 4.dp, bottom = 4.dp`（竖屏 `end = 12.dp`、
     `top = safe.top + 8.dp`、`bottom = 6.dp`）。
-  - 中部 4 项设置区（`Modifier.weight(1f).verticalScroll(...)` 独立滚动；横屏内边距横 `12.dp` 纵 `4.dp`、纵向间距 `4.dp`，竖屏纵内边距 `8.dp`
-    间距 `8.dp`；**仅此 4 项，没有 Hold 调整或其他项目**）。在 `4ea9710` 起 `DrawerBody` 按 `landscape` 分横屏紧凑控件与竖屏原大控件两套排布，
-    参数范围、步进与持久化键完全相同：
+  - 中部独立滚动设置区（`Modifier.weight(1f).verticalScroll(...)` 独立滚动；横屏内边距横 `12.dp` 纵 `4.dp`、纵向间距 `4.dp`，竖屏纵内边距 `8.dp`
+    间距 `8.dp`；无 Hold 调整或其他项目）。横屏单人（`!dualPlay`）顶部另有「游玩界面布局」（`PlayHudLayout.entries`）`GameSegmentedControl`
+    实时切换；`4ea9710` 起 `DrawerBody` 按 `landscape` 分横屏紧凑控件与竖屏原大控件两套排布，参数范围、步进与持久化键完全相同：
 
     | 项目 | 横屏紧凑控件（`landscape == true`） | 竖屏分支控件 | 范围/步进与 `onValueChange` | 启用条件与提示 |
     |---|---|---|---|---|
@@ -454,21 +464,30 @@ Android 客户端（`CustomizeScreen.kt` + `CustomizePreview.kt`）采用**全�
 
     其中 `DrawerCompactSliderRow` 为圆角 `10.dp`（`Color(0x4413172A)` 底、内边距横 `8.dp` 纵 `2.dp`）小卡：上行 `Row(spacedBy(6.dp))` 放
     `15.dp` 图标（`GoldBright`）与标题（`labelMedium` SemiBold `InkLight`）和右侧 `GameValuePill`（`GoldBright` accent），下行
-    `GameSlider(modifier = Modifier.height(26.dp))`。抽屉中部在横屏单人还包含「游玩界面布局」（`CleanWings` / `Classic`）实时分段开关，以及 `DrawerBackgroundSection`（封面背景开关、背景亮度/背景模糊/轨道不透明度三条实时滑条）；顶部「重置」调 `resetTrackPerspective()` 仅重置 4 项轨道透视字段，不改屏幕方向、HUD 布局与封面背景设置。
+    `GameSlider(modifier = Modifier.height(26.dp))`。抽屉中部在横屏单人还包含「游玩界面布局」（`CleanWings` / `Classic`）实时分段开关（双人不显示），
+    以及 `DrawerBackgroundSection`：「曲绘封面」开关（`settings_cover_background`，默认开）+ 背景亮度（`0..1`，默认 `1.0`，值胶囊百分比）、
+    背景模糊（`0..25`，默认 `0`，`steps = 24`，`enabled = settings.coverBackgroundEnabled`）、轨道不透明度（`0..1`，默认 `0.5`，值胶囊百分比）
+    三条 `DrawerCompactSliderRow` 实时滑条；顶部「重置」调 `resetTrackPerspective()` 仅重置 4 项轨道透视字段，不改屏幕方向、HUD 布局与封面背景设置。
   - 底部固定双键（不随中部滚动）：「暂停菜单」（`play_track_pause_menu`，`GlassTone.GoldOutline`，只调 `onClose` 关闭抽屉，
     会话保持 `PAUSED` 并露出底层 `PauseMenu`）与「继续游玩」（`play_track_resume_play`，`GlassTone.Amethyst` 带 `PlayArrow` 图标，
     调 `onResumePlay` 关闭抽屉并 `RbPlayer.nativeResume()`），两键均 `weight(1f)` 等宽，高度 `if (landscape) 34.dp else 38.dp`、
     圆角 `if (landscape) 17.dp else 19.dp`，行内边距横屏 `top = 5.dp, bottom = safe.bottom + 5.dp`（竖屏 `top = 8.dp, bottom = safe.bottom + 8.dp`）。
-  - **实时变轨链路**：拖动滑块时 `GameSlider` 每次 `onValueChange` 立即回调 `onSettings` → 更新 Compose 顶层 `settings` 状态并
-    `settings.save(...)` 写入 `SharedPreferences` → 触发 `PlayScreen` 的 `LaunchedEffect(songReady, settings.tiltTrack, settings.trackTiltDeg,
-    settings.laneCoverPercent, settings.sceneScale)` 调用 `RbPlayer.nativeSetPerspective(settings.tiltTrack, trackTiltDeg.toFloat(),
-    laneCoverPercent.toFloat(), sceneScale)`。原生 `Command::SetPerspective` 同步写 `VISUAL_CONFIG.perspective`、当前 `renderer`
-    与活跃 `session` 并置 `perspective_dirty` 立即安排出帧（无 vsync 时间戳时用 `monotonic.now_ns()`）。因此**暂停中和 READY 阶段
-    拖动都能立即看到轨道变化**（重绘随设备显示 vsync，不承诺固定 60fps，也不改变判定 60Hz 模拟步长）；无须 `nativeResume()`。
+  - **实时变轨与背景链路**：拖动滑块/切换开关时每次 `onValueChange` 立即回调 `onSettings` → 更新 Compose 顶层 `settings` 状态并
+    `settings.save(...)` 写入 `SharedPreferences` → 触发 `PlayScreen` 的 `LaunchedEffect`：轨道 4 项（`settings.tiltTrack`、`trackTiltDeg`、
+    `laneCoverPercent`、`sceneScale`）调用 `RbPlayer.nativeSetPerspective(settings.tiltTrack, trackTiltDeg.toFloat(),
+    laneCoverPercent.toFloat(), sceneScale)`；`settings.playHudLayout` 经 `useCleanWingsHud` 调用 `nativeSetHideFieldHud`；
+    `coverBackgroundEnabled`/`entry.coverFile`/`bgBlur` 触发后台解码并经 `nativeSetCoverBackground(pixels, width, height)` 上传、随后
+    `nativeSetBackgroundStyle(-2)`（关闭、无封面或失败时 `nativeSetCoverBackground(null, 0, 0)` 并恢复 `backgroundStyle`）；
+    `bgBrightness`、`stageOpacity` 分别调用 `nativeSetBackgroundBrightness`、`nativeSetStageOpacity`。原生 `Command::SetPerspective`
+    同步写 `VISUAL_CONFIG.perspective`、当前 `renderer` 与活跃 `session` 并置 `perspective_dirty` 立即安排出帧（无 vsync 时间戳时用
+    `monotonic.now_ns()`）；`Command::SetHideFieldHud`、`SetBackgroundBrightness`、`SetStageOpacity` 同样写入 `VISUAL_CONFIG` 并实时应用到当前
+    presenter；`SetCoverBackground` 更新渲染线程纹理并在 surface 重建时重传。因此**暂停中和 READY 阶段调整轨道设置与 HUD 隐藏开关也会
+    立即出帧**（`perspective_dirty` / `visual_dirty` 触发唤醒重绘，无 vsync 时间戳时用 `monotonic.now_ns()`）；背景亮度/舞台不透明度/封面
+    参数随下一次渲染帧生效（重绘随设备显示 vsync，不承诺固定 60fps，也不改变判定 60Hz 模拟步长）；无须 `nativeResume()`。
 
 #### H6. 全页面横屏适配（选曲 / READY / Customize / 结算 / 宽屏弹窗）
 
-各页分支统一以 `isLandscapeScreen()`（`screenWidthDp > screenHeightDp`）切换，竖屏原有布局与交互保持不变。
+各页分支统一以 `isLandscapeScreen()`（优先 `LocalWindowInfo.current.containerSize` 宽高均为正时 `width > height`，否则回退 `LocalConfiguration.current` 的 `screenWidthDp > screenHeightDp`）切换，竖屏原有布局与交互保持不变。
 
 - **选曲页横屏 `LandscapeSelectConsole`**（`SelectScreen.kt`，外层 `screenSafePadding()` 四向内缩后再加横 `10.dp`、纵 `5.dp` 内边距，
   纵向 `spacedBy(6.dp)`）：
@@ -539,11 +558,11 @@ Android 客户端（`CustomizeScreen.kt` + `CustomizePreview.kt`）采用**全�
        不传 `steps` 连续拖动，`onValueChange` 内 `raw.roundToInt().coerceIn(0, 60)`）。滑块与该行 `alpha` 由 `tiltAngleEnabled = tiltTrack && !dualPlay`
        控制（禁用时行 `alpha = 0.5`）；单项默认胶囊另有自己的启用条件 `tiltResettable = tiltAngleEnabled && trackTiltDeg != 45`
        ——已是默认值或倾斜不可用时 `enabled = false` 且胶囊 `alpha = 0.45`，可重置时 `alpha = 1f`；
-    4. **挡板位置**：行首标签 + `${laneCoverPercent}%` 值胶囊 + 同款 `mod_rate_reset` 小胶囊 + `GameSlider`（`0f..70f` 连续拖动取整到
+    5. **挡板位置**：行首标签 + `${laneCoverPercent}%` 值胶囊 + 同款 `mod_rate_reset` 小胶囊 + `GameSlider`（`0f..70f` 连续拖动取整到
        `0..70` Int）。`GameSlider` 始终可用；默认胶囊在 `laneCoverPercent == 0`（`DEFAULT_LANE_COVER_PERCENT`）时禁用并呈 `alpha = 0.45`，否则点击恢复 `0`；
-    5. **场景缩放**：行首标签 + `%.2f×` 值胶囊 + 同款 `mod_rate_reset` 小胶囊 + `GameSlider`（`0.50..1.25`，连续 `raw.coerceIn(...)`
+    6. **场景缩放**：行首标签 + `%.2f×` 值胶囊 + 同款 `mod_rate_reset` 小胶囊 + `GameSlider`（`0.50..1.25`，连续 `raw.coerceIn(...)`
        保留浮点，显示两位小数）。`GameSlider` 始终可用；默认胶囊在 `sceneScale == 1.0f`（`DEFAULT_SCENE_SCALE`）时禁用并呈 `alpha = 0.45`，否则点击恢复 `1.00×`（核心只在横屏乘 `sceneScale`）；
-    6. 右下角对齐的「重置」按钮（`GameGlassButton`，`GlassTone.Sapphire`，高 `32.dp`）：调 `resetTrackPerspective()`，只把上述 4 个轨道字段
+    7. 右下角对齐的「重置」按钮（`GameGlassButton`，`GlassTone.Sapphire`，高 `32.dp`）：调 `resetTrackPerspective()`，只把上述 4 个轨道字段
        恢复默认（`true / 45 / 0 / 1.0`），**保留当前 `screenOrientation`**。
 - **结算页横屏（`ResultBoard.kt`）**：
   - 横屏不画竖屏 `ResultFramingTrim` 上下框饰（`if (!landscape && slackV > 16.dp)` 条件），内容区按 `screenSafePadding()` 四向内缩；
@@ -649,8 +668,9 @@ Android 客户端（`CustomizeScreen.kt` + `CustomizePreview.kt`）采用**全�
   打击音色试听板与 `OffsetSyncDiagram` 偏移同步图。滚动卡片背景在边缘渐隐，溢出内容淡出视口。
   实时预览场景边缘也以渐透明和夜幕背景衔接。判定页校准分组为 ±300 ms / 1 ms 双极性离散滑块 +
   `−10`/`−1`/重置/`+1`/`+10` 微调 + `showTiming` 开关；暂停页与加载页同步采用星穹夜幕玻璃与鎏金卷草。
-  横屏「显示/判定」页切换为左 44% 满高预览 + 右 56% 独立滚动分屏，「显示」页新增「横屏与倾斜轨道」卡（预览由 `withFrameNanos`
-  随显示帧推进，规格见 H6）。
+  横屏改为全高左竖排页签栏（`112.dp`）+ 右内容布局（「显示/判定」页左 47% 满高预览 + 右 53% 独立滚动设置；「音效/导入」页居中最大 `760.dp` 滚动列）；
+  「显示」页首卡「横屏与倾斜轨道」新增游玩界面布局（`PlayHudLayout`），底部「舞台与语言」卡新增曲绘封面与背景亮度/模糊/轨道不透明度控制；
+  预览由 `withFrameNanos` 随显示帧推进，规格见 H6。
 - **延迟与校准：已实施（主机/Web 已验证；真机待确认）**。全局音频偏移 ±300 ms/1 ms/默认 0
   （旧 `audio_offset_ms` 兼容）；共享 Rust `timing` 核心（`deviation_steps = 1 - c0`、60 Hz
   量化、50 样本中位数、四态校准资格优先级）；Android 游玩 HUD 最新/平均摘要、结算延迟卡
@@ -696,7 +716,7 @@ Android 客户端（`CustomizeScreen.kt` + `CustomizePreview.kt`）采用**全�
     `index.html` 控件 DOM、`playfield-input.mjs` 物理像素换算、`i18n.mjs` 三语 8 键）。
   - **已验证覆盖面**（含 `4ea9710`）：
     - 主机 / JVM / Node / WebGL2：`just check`（fmt、clippy、主机测试）与 `rbviewer-web` 的 `wasm32-unknown-unknown` clippy 通过。主机测试覆盖透视布局与逆投影（`rbviewer-core`）、3D 与横屏 Letterbox 触摸命中及双人 2D 回退（`rbandroid`）、透视/挡板/滑条渲染（`rbrender`）。Android JVM 单测覆盖横屏基础、投影镜像与横屏布局数学（`LandscapeFoundationTest` 8 项、`PlayfieldProjectionTest` 7 项、`LandscapeLayoutMathTest` 6 项，共 21 项、0 失败）。Web Node 测试（`viewer.mjs`、`visual-settings-view.mjs`、`i18n.mjs`、`playfield-input.mjs`）与 WebGL2 浏览器端到端（`RB_ANGLE=gl`，`viewer/tests/browser.mjs`）通过：验证 4 项透视控件默认值与 DOM 同步、开启 3D 像素变化、关闭倾斜逐像素恢复原 2D、挡板/缩放单独生效及 1600×720 截图无 `page`/`console` 错误。
-    - Waydroid x86_64 Vulkan：在 `1600×720` 横屏下实测选曲、Customize 横屏分屏 3D 预览、READY 双栏、45° 3D 轨道游玩（AutoPlay）、实时轨道设置抽屉（4 项同屏显示与磨砂挡板金色下沿）与横屏结算页；logcat 确认 `presenter ready: Vulkan ... on 1600x720`，无崩溃与 `UnsatisfiedLinkError`。
+    - Waydroid x86_64 Vulkan：在 `1600×720` 横屏下实测选曲、Customize 横屏分屏 3D 预览、READY 双栏、45° 3D 轨道游玩（AutoPlay）、实时轨道设置抽屉（4 项同屏显示与磨砂挡板金色下沿）与横屏结算页；logcat 确认 `presenter ready: Vulkan ... on 1600x720`，无崩溃与 `UnsatisfiedLinkError`。（该次实测对应当时 UI：44%/56% Customize 分屏与磨砂挡板；后续默认竖屏锁、左竖排设置栏、统一远场溶解/线型挡板、曲绘封面背景与 Clean Wings HUD 未在 Waydroid/真机重测。）
   - **待测项**：arm64 Android 真机（横竖屏切换、挖孔安全区、surface 旋转重建后触摸命中与 3D 手感）与双人真机并排冒烟尚未实测（双人 3D 回退目前由 Rust/JVM 单测覆盖）。`crates/rbandroid/tests/jni_contract.rs` 的显式签名表尚未列入 `nativeSetPerspective`（Kotlin 声明与 `jni_bridge.rs` 导出一致）。
 
 ### 不做清单（明确排除）

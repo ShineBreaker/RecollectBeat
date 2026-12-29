@@ -80,7 +80,7 @@ release 的升级覆盖，要先卸载旧版。
 | `nativeSetBigbangShake(enabled)` | 画面震动开关（原版自定义页 4 的「ビッグバンオブジェクト演出」）：本地击中 bigbang（slide）对象时 HUD 横向摆动一次；只改渲染，重载谱面与 surface 重建后保留 |
 | `nativeSetPerspective(enabled, tiltDeg, laneCoverPercent, sceneScale)` | 设置倾斜轨道开关、斜度、挡板百分比与场景缩放（只改渲染与触摸反投影，不改判定几何、时间窗或 60Hz 定步长）。`laneCoverPercent` 单位为百分比（`0..70`），JNI 除以 `100` 转比例后与三项一起经 `PlayfieldPerspective::sanitized()` 清洗：斜度钳制 `0..60°`（非有限回退 `45°`）、挡板 `0..70%`（非有限回退 `0%`）、缩放 `0.50..1.25×`（非有限回退 `1.0×`）。3D 仅在 `enabled && 宽 > 高 && tiltDeg > 0.5` 且非双人（`player_side == 2`）时成立；双人强制回退平面 2D（不改存储值）。同时写入进程内静态 `VISUAL_CONFIG.perspective`、当前 `Renderer` 与活跃 `Session`：surface 旋转/重建创建新 `Presenter` 时由 `install_visual_config` 恢复，新 `Session` 装载与 `attach_session` 也同步恢复；并置 `perspective_dirty`，暂停或 READY（无 vsync 时间戳）在本次唤醒用 `monotonic.now_ns()` 立即重绘，不抢占尚未完成的 `AChoreographer` 回调（`posted` 语义不变） |
 | `nativeSetHideFieldHud(hide: Boolean)` | 隐藏/恢复 native 游玩场内分数、连击、量表与判定计数 HUD（横屏 Clean Wings 布局传 `true`）；经 `VISUAL_CONFIG.hide_field_hud` 在当前与后续 presenter 生效，`config.rs::visible_score_rows`/`visible_judge_counts` 相应使 `state_json` 的 `score_in_field`/`combo_in_field`/`counts_in_field` 为 false |
-| `nativeSetCoverBackground(pixels: ByteArray?, width, height)` | 上传全屏曲绘背景（RGBA8，`width*height*4` 字节）；`null` 或非正尺寸清空回退默认夜空与 `backgroundStyle`，像素长度不符或超出设备纹理上限时在渲染线程记错并保留原背景；surface 重建后按缓存的 RGBA 数据重新上传 |
+| `nativeSetCoverBackground(pixels: ByteArray?, width, height)` | 上传全屏曲绘背景（RGBA8，`width*height*4` 字节）；`null` 或非正尺寸清空回退默认夜空与 `backgroundStyle`，像素长度不符或超出设备纹理上限时在渲染线程记错，当前渲染器保留原背景；surface 重建后按缓存的 RGBA 数据重新上传 |
 | `nativeSetBackgroundBrightness(brightness: Float)` | 背景亮度乘子（钳制 `0.0..=1.0`，默认 `1.0`）：乘到全屏曲绘或暗区背景 RGB，不影响音符、判定线与 HUD；写入 `VISUAL_CONFIG.background_brightness` 并即时应用到当前 presenter |
 | `nativeSetStageOpacity(opacity: Float)` | 舞台面板半透明黑 alpha（钳制 `0.0..=1.0`，非有限回退 `0.5`）；只重染舞台面板，经 `BackgroundKey.stage_panel_opacity` 失效缓存，写入 `VISUAL_CONFIG.stage_opacity` 并在新 presenter 恢复 |
 
@@ -191,10 +191,16 @@ Import 走 SAF：目录导入在所选树下 3 层内找曲包，zip 按 `song.j
   入口仅设置页与结算建议。结算 `ResultBoard` 叠加 `ResultTimingOverlay`（逻辑槽位 `570,1145,376,248`，在 JUST COLLECTION
   右侧），Apply 经 `pendingTarget` 弹 `GameModalDialog`（非原生 `AlertDialog`）三语确认后保存设置并在下一局/重试生效
   （取消/忽略不改值）；不包含真机不可达的逐条 caption 偏差文本（renderer `draws_caption` 对五级恒 true）。
-- **横屏与轨道视角设置入口**：Customize「显示」页有「横屏与倾斜轨道」卡（屏幕方向三档、`tiltTrack`、`trackTiltDeg`、
-  `laneCoverPercent`、`sceneScale` 与单项默认/整体重置；单项重置胶囊文案统一 `mod_rate_reset`「默认」，已在默认值或斜度不可调时置灰禁用）；
-  横屏 Studio 左栏 `PlayfieldPreviewStage(fillHeight = true)` 固定展开并隐藏折叠箭头。游玩中横屏顶栏 Tune 按钮（`PLAYING` 下先暂停）或暂停菜单
-  「轨道设置」打开右侧 `PlayTrackSettingsDrawer` 实时调 4 项轨道参数（无 Hold 调整，暂停态也即时重绘），详见下文契约。
+- **横屏与轨道视角设置入口**：Customize「显示」页首卡「横屏与倾斜轨道」含屏幕方向三档（默认 `Portrait`，未知回退 `Portrait`；`Auto` →
+  `SCREEN_ORIENTATION_USER`）、`PlayHudLayout`（侧翼清场/街机经典）、`tiltTrack`、`trackTiltDeg`、`laneCoverPercent`、`sceneScale` 与单项默认/整体重置；
+  单项重置胶囊文案统一 `mod_rate_reset`「默认」，已在默认值或斜度不可调时置灰禁用。横屏 Studio 改为宽 `112.dp` 左竖排页签栏
+  （`CustomizeVerticalTabRail`）+ 右内容区：显示/判定页为左 `0.47` 满高预览 + 右 `0.53` 独立滚动设置，音效/导入页居中 `max 760.dp` 滚动列；
+  预览 `fillHeight = true` 恒展开并隐藏折叠箭头，窄高预览（`sw <= sh`）开启 3D 时按 `projH = (sw * 0.68f).coerceAtMost(sh)` 保持横屏 3D 比例，
+  `CleanWings` 下 3D 预览隐藏演示分数 `012450`。底部「舞台与语言」卡含曲绘封面（默认开）、背景亮度（`0..1`，默认 `1.0`）、背景模糊
+  （`0..25`，默认 `0`，封面关闭时禁用）、轨道不透明度（`0..1`，默认 `0.5`）及场地背景/语言切换。游玩中横屏（含 Clean Wings 外置顶栏或常规顶栏）
+  Tune 按钮（`PLAYING` 下先暂停）或暂停菜单「轨道设置」打开右侧 `PlayTrackSettingsDrawer`：横屏单人顶部可切 HUD 布局，随后 4 项轨道参数
+  （横屏 `tiltTrack` 开关 `enabled = !dualPlay`，竖屏保持可切）与 `DrawerBackgroundSection`（曲绘封面开关 + 背景亮度/模糊/轨道不透明度），
+  不包含 Hold 调整，详见下文契约。
 - **音效**（`SfxPlayer`）：SoundPool 播 Kenney UI 音（`assets/sfx/ui/`）与合成提示音
  （`assets/sfx/game/`，`synth.py` 确定性合成：hit_just/great/good、long_hold、countdown、
  result_in、decide）。aapt 会压缩 ogg，SoundPool 不能 openFd 直读——首次解压到 cacheDir 再 load。
@@ -332,8 +338,8 @@ player/
   `fit_guard`（`θ >= 35°` 时为 `1.0`，否则取 `min(exact, at_zero + (1 - at_zero)*smoothstep(0, 35°, θ), 1)` 限制远端宽度包络）
   与 `scene_scale`；`far_horizon_logical_y`（屏幕顶边对应的逻辑 y）
   夹在 `-3000..BORDER_TOP(80)`。`rbrender` 实例经 `proj_mode`（`radius_transform[3]`）分离绘制（`shader.wgsl`）：低 8 位为投影模式，
-  高位标志 `PROJ_NO_HORIZON_FADE = 1<<8`、`PROJ_RUNWAY_FADE = 1<<9`、`PROJ_LANE_COVER_CLIP = 1<<10`（`renderer.rs` 断言它们不与
-  低 8 位冲突且彼此互斥）：`PROJ_PLANAR(0)` 四角走单应（轨道面、车道线、外轨、判定线、长按/Switch 带身等贴轨道几何；`slide_hit` 滑条击打环另用
+  高位标志 `PROJ_NO_HORIZON_FADE = 1<<8`、`PROJ_RUNWAY_FADE = 1<<9`、`PROJ_LANE_COVER_CLIP = 1<<10`（位于 `0xff` 模式掩码外，
+  可与低 8 位及其他高位叠加；`renderer.rs` 编译期断言各位不重叠）：`PROJ_PLANAR(0)` 四角走单应（轨道面、车道线、外轨、判定线、长按/Switch 带身等贴轨道几何；`slide_hit` 滑条击打环另用
   `flags & 128` 的内部透视四边形按顶点 `w_local` 变形贴合轨道平面）；`PROJ_UPRIGHT(1)` 仅透视投中心、局部轴不斜切
   （`sx = h00/cw`、`sy = -sx*aspect*upright_squash_y`，`upright_squash_y = 1 - 0.20*(1 - cos θ)`），用于音符立牌/圆盘、
   长条头与端盖、Switch 头/尾标记等，消除左右斜切；`PROJ_UPRIGHT_TEXT(3)` 同走立牌分支但 `squash = 1.0`（native 回退判定字与
@@ -397,7 +403,7 @@ player/
   - **Clean Wings 外置 HUD**（横屏单人 `PLAYING`/`PAUSED`）：四角无边框暗玻璃卡：Top-Left 为 Rank 徽章（按
     `achievementBasisPoints()` 调 `nativeRankIndex`、26sp 斜体）+ `SCORE` 标题与 `140×7dp` 进度条（按 `achievement` 填充，刻度线
     55/65/80/90/95/98%，对应 `ResultRate::THRESHOLDS`）+ `%07d` 当前分数 + 曲名单行（宽上限 `220dp`）+ 可选 `TimingHud`；
-    Left-Wing 为 `LandscapeCountsCard`（`top = safe.top + 56.dp`）；Top-Right 为 `CleanWingsGaugeBar`（宽 `132dp`：
+    Left-Wing 为 `LandscapeCountsCard`（`top = 56.dp`）；Top-Right 为 `CleanWingsGaugeBar`（宽 `132dp`：
     `gaugeMode == "hard"` 或 `gaugeRule == Hard` 显示 `LIFE` 与 `life/lifeMax` 比例，否则显示 `CLEAR`、`gauge/gaugeMax` 百分比与
     70% 刻度线；HARD 分段色 >40% 绿、≥20% 黄、否则红，标准 ≥70% 或 `normalClear` 为 `GoldBright`，否则 `LocalPinkLight`）+
     难度徽章 + Mod/速率 + AutoPlay/Replay 标签 + Tune/Pause 按钮；Right-Wing 为 `COMBO` 卡（`Alignment.CenterEnd`、
@@ -422,8 +428,8 @@ player/
     底部固定双键「暂停菜单」（只关抽屉保持暂停）/「继续游玩」（关抽屉并 `nativeResume()`），高 `if (landscape) 34.dp else 38.dp`、
     圆角 `if (landscape) 17.dp else 19.dp`。滑块与开关 `onValueChange` 立即 `onSettings` 保存 `SharedPreferences`，经
     `LaunchedEffect` 推送 `nativeSetPerspective` / `nativeSetCoverBackground` / `nativeSetBackgroundStyle` /
-    `nativeSetBackgroundBrightness` / `nativeSetStageOpacity` / `nativeSetHideFieldHud`；原生即时改轨重绘（随屏幕 vsync 出帧，
-    非固定 60Hz 重绘承诺；暂停态同样实时生效）。详细 UI 尺寸、配色与 Web 对应控件见 `docs/ui-design.md` 二节 H。
+    `nativeSetBackgroundBrightness` / `nativeSetStageOpacity` / `nativeSetHideFieldHud`；轨道 `SetPerspective` 与 `SetHideFieldHud` 置 `visual_dirty`，暂停/READY 无 vsync 时也立即唤醒重绘；
+    背景/封面参数随下一次渲染帧生效（不承诺固定 60Hz 重绘，也不改变判定 60Hz 步长）。详细 UI 尺寸、配色与 Web 对应控件见 `docs/ui-design.md` 二节 H。
 - **note 颜色**：按原版头部材质表选择谱面侧配色（side 0 为红/粉，side 1 为蓝，），渲染键
  `SceneNote.red`。role 名 `local`=红侧外观、`opponent`=蓝侧外观是历史命名，语义已重映射。
 - **游玩侧（カラーセレクト）**：`PlayColor` 按玩家选定的颜色读写历史偏好，载入歌曲时转换为谱面侧。随机在每次载入时抽取。双人使用独立的请求值 2。
