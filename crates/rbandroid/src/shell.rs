@@ -71,6 +71,15 @@ pub enum Command {
     SetMultiFxClassic(bool),
     SetHitStyles([bool; 2]),
     SetBackgroundStyle(u32),
+    SetCoverBackground {
+        width: u32,
+        height: u32,
+        pixels: Arc<[u8]>,
+    },
+    SetBackgroundBrightness(f32),
+    SetStageOpacity(f32),
+    /// Suppress the renderer's in-field score/combo/gauge HUD; the client draws its own HUD.
+    SetHideFieldHud(bool),
     SetFrameStyle(u32),
     /// Lane-guide beams announcing incoming objects per judgement slot.
     SetLaneGuide(bool),
@@ -210,6 +219,9 @@ impl Default for VisualConfig {
             beam_enabled: true,
             beam_color: [1.0, 0.78, 0.20],
             perspective: PlayfieldPerspective::default(),
+            background_brightness: 1.0,
+            stage_opacity: None,
+            hide_field_hud: false,
         }
     }
 }
@@ -230,6 +242,9 @@ pub struct VisualConfig {
     pub beam_enabled: bool,
     pub beam_color: [f32; 3],
     pub perspective: PlayfieldPerspective,
+    pub background_brightness: f32,
+    pub stage_opacity: Option<f32>,
+    pub hide_field_hud: bool,
 }
 
 static VISUAL_CONFIG: Mutex<VisualConfig> = Mutex::new(VisualConfig {
@@ -251,8 +266,15 @@ static VISUAL_CONFIG: Mutex<VisualConfig> = Mutex::new(VisualConfig {
         lane_cover: MIN_LANE_COVER,
         scene_scale: DEFAULT_SCENE_SCALE,
     },
+    background_brightness: 1.0,
+    stage_opacity: None,
+    hide_field_hud: false,
 });
 // Note: field order above matches the struct declaration; both mirror `VisualConfig::default`.
+/// Latest decoded cover texture (`width`, `height`, RGBA8 pixels). Kept as `Arc` so surface
+/// recreation re-uploads it to the fresh `wgpu` device without copying the buffer.
+type CoverPixelBuffer = (u32, u32, Arc<[u8]>);
+static COVER_BACKGROUND: Mutex<Option<CoverPixelBuffer>> = Mutex::new(None);
 
 fn install_visual_config(presenter: &mut Presenter) {
     let config = VISUAL_CONFIG.lock().map(|guard| *guard).unwrap_or_default();
@@ -312,6 +334,22 @@ fn install_visual_config(presenter: &mut Presenter) {
     presenter
         .renderer
         .set_beam_color(config.beam_enabled.then_some(config.beam_color));
+    presenter
+        .renderer
+        .set_background_brightness(config.background_brightness);
+    if let Some(opacity) = config.stage_opacity {
+        presenter.renderer.set_stage_opacity(opacity);
+    }
+    presenter.renderer.set_hide_field_hud(config.hide_field_hud);
+    let cover = COVER_BACKGROUND.lock().ok().and_then(|guard| guard.clone());
+    if let Some((width, height, pixels)) = cover {
+        if let Err(message) = presenter
+            .renderer
+            .set_cover_background(width, height, &pixels)
+        {
+            error!("cover background upload failed on install: {message}");
+        }
+    }
 }
 
 /// Live-applies tilted-track perspective settings on the render thread.

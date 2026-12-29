@@ -688,6 +688,62 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetBackgroundStyl
     shell::send(Command::SetBackgroundStyle(style as u32));
 }
 
+/// Uploads fullscreen cover art in RGBA8; `null` or non-positive dimensions clear it back to
+/// the default night-sky backdrop. Decoding and blurring run on the Android side.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetCoverBackground<'local>(
+    mut env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    pixels: jni::objects::JByteArray<'local>,
+    width: jint,
+    height: jint,
+) {
+    let data = if width <= 0 || height <= 0 || pixels.as_raw().is_null() {
+        None
+    } else {
+        java_bytes(&mut env, &pixels)
+    };
+    let (width, height, pixels) = match data {
+        Some(bytes) if !bytes.is_empty() => (width as u32, height as u32, bytes),
+        _ => (0, 0, Vec::new()),
+    };
+    shell::send(Command::SetCoverBackground {
+        width,
+        height,
+        pixels: Arc::from(pixels),
+    });
+}
+
+/// Background brightness multiplier (`0.0..=1.0`); notes, judge lines and HUD are unaffected.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetBackgroundBrightness<'local>(
+    _env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    brightness: jfloat,
+) {
+    shell::send(Command::SetBackgroundBrightness(brightness));
+}
+
+/// Suppresses the renderer's in-field score/combo/gauge HUD so the client can draw its own.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetHideFieldHud<'local>(
+    _env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    hide: jboolean,
+) {
+    shell::send(Command::SetHideFieldHud(hide));
+}
+
+/// Black alpha of the semi-transparent stage panel (`0.0..=1.0`).
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetStageOpacity<'local>(
+    _env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    opacity: jfloat,
+) {
+    shell::send(Command::SetStageOpacity(opacity));
+}
+
 /// Selects a stage frame package by index (gmframe_00..05); -1 = no frame overlay.
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetFrameStyle<'local>(

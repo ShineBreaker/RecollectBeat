@@ -41,7 +41,7 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
         }
 
         let mut touched = false;
-        let mut perspective_dirty = false;
+        let mut visual_dirty = false;
         loop {
             match rx.try_recv() {
                 Ok(Command::SetSurface(Some(window))) => {
@@ -393,6 +393,57 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                         current.renderer.set_background_style(style);
                     }
                 }
+                Ok(Command::SetCoverBackground {
+                    width,
+                    height,
+                    pixels,
+                }) => {
+                    if let Ok(mut guard) = COVER_BACKGROUND.lock() {
+                        *guard = if width == 0 || height == 0 || pixels.is_empty() {
+                            None
+                        } else {
+                            Some((width, height, pixels.clone()))
+                        };
+                    }
+                    if let Some(current) = presenter.as_mut() {
+                        let result = if width == 0 || height == 0 || pixels.is_empty() {
+                            current.renderer.clear_cover_background();
+                            Ok(())
+                        } else {
+                            current
+                                .renderer
+                                .set_cover_background(width, height, &pixels)
+                        };
+                        if let Err(message) = result {
+                            error!("cover background rejected: {message}");
+                        }
+                    }
+                }
+                Ok(Command::SetBackgroundBrightness(brightness)) => {
+                    if let Ok(mut guard) = VISUAL_CONFIG.lock() {
+                        guard.background_brightness = brightness;
+                    }
+                    if let Some(current) = presenter.as_mut() {
+                        current.renderer.set_background_brightness(brightness);
+                    }
+                }
+                Ok(Command::SetStageOpacity(opacity)) => {
+                    if let Ok(mut guard) = VISUAL_CONFIG.lock() {
+                        guard.stage_opacity = Some(opacity);
+                    }
+                    if let Some(current) = presenter.as_mut() {
+                        current.renderer.set_stage_opacity(opacity);
+                    }
+                }
+                Ok(Command::SetHideFieldHud(hide)) => {
+                    if let Ok(mut guard) = VISUAL_CONFIG.lock() {
+                        guard.hide_field_hud = hide;
+                    }
+                    if let Some(current) = presenter.as_mut() {
+                        current.renderer.set_hide_field_hud(hide);
+                    }
+                    visual_dirty = true;
+                }
                 Ok(Command::SetFrameStyle(style)) => {
                     if let Ok(mut guard) = VISUAL_CONFIG.lock() {
                         guard.frame_style = style;
@@ -458,7 +509,7 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                     if let Some(active) = session.as_mut() {
                         active.set_perspective(perspective);
                     }
-                    perspective_dirty = true;
+                    visual_dirty = true;
                 }
                 Ok(Command::SetSfxConfig(config)) => {
                     if let Ok(mut guard) = SFX_CONFIG.lock() {
@@ -652,12 +703,10 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
             }
         }
 
-        // A perspective change redraws on this wake-up even without a vsync timestamp (e.g.
+        // Visual option changes redraw on this wake-up even without a vsync timestamp (e.g.
         // while paused or in Ready); an in-flight choreographer callback still owns `posted`.
         let vsync_time = u128::try_from(FRAME_TIME_NS.swap(-1, Ordering::Relaxed)).ok();
-        if let Some(frame_time) =
-            vsync_time.or_else(|| perspective_dirty.then(|| monotonic.now_ns()))
-        {
+        if let Some(frame_time) = vsync_time.or_else(|| visual_dirty.then(|| monotonic.now_ns())) {
             if let Some((_, p)) = card.as_mut() {
                 if vsync_time.is_some() {
                     p.posted = false;

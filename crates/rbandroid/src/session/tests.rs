@@ -1010,3 +1010,34 @@ fn dual_play_perspective_stays_flat_2d_for_inverse_touch() {
     session.advance(now).unwrap();
     assert_eq!(state_hits(&session), (2, 0));
 }
+
+#[test]
+fn state_json_reports_live_life_life_max_and_gauge_mode() {
+    let mut options = setup(0, AutoPlay::Off);
+    options.gauge_mode = rbsim::GaugeMode::Hard;
+    let mut session =
+        Session::with_setup(loaded(chart_with(120.0, note_json(0, 3))), options, |_| {
+            Box::new(SilentSink::new(48_000))
+        })
+        .unwrap();
+    session.set_surface(768, 1360);
+    session.play(0).unwrap();
+    let index = session.first_local_note().expect("a local object");
+    let arrival = session.arrival_time_s(index);
+    let before = state_value(&session);
+    assert_eq!(before["life"], 1300);
+    assert_eq!(before["life_max"], 1300);
+    assert_eq!(before["gauge_mode"], "hard");
+
+    let miss_ns = ((session.lead_s + arrival + 1.0) * 1e9).round() as u128;
+    session.advance(miss_ns).unwrap();
+    let after = state_value(&session);
+    let life = session.scene().life[0];
+    assert!(
+        life.current < life.max,
+        "the unplayed note drains HARD life"
+    );
+    assert_eq!(after["life"], life.current);
+    assert_eq!(after["life_max"], life.max);
+    assert_eq!(after["gauge_mode"], "hard");
+}

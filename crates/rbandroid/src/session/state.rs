@@ -132,6 +132,9 @@ impl Session {
         rendered: impl Fn(Grade) -> bool,
     ) -> Result<String, String> {
         let state = self.playback.game_state();
+        let (life, life_max) = state
+            .as_ref()
+            .map_or((0, 0), |s| (s.life[0].current, s.life[0].max));
         let counters = state.as_ref().map(|s| s.counters[0]).unwrap_or([0; 5]);
         // One head judgement per object; KEEP counts long-note ticks, not objects.
         let judged = counters[Grade::Just.index()]
@@ -249,7 +252,10 @@ impl Session {
         });
         state["session"] = session.into();
         state["judge_area_percent"] = self.judge_area_percent.into();
+        state["life"] = life.into();
+        state["life_max"] = life_max.into();
         let options = self.playback.options();
+        state["gauge_mode"] = options.gauge_mode.as_str().into();
         state["unranked"] = (options.mode == Mode::Auto
             || options.mods.unranked()
             || self.playback.infinite_just_reflec())
