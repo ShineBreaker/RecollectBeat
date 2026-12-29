@@ -1,11 +1,13 @@
 //! Original DESIGN.md v2 full-screen-adaptive stage frame and outer extension.
 //!
-//! Draws clean Nocturne top canopy and bottom console rails with subtle champagne-gold
-//! trim and beat-reactive Liquid Glass accent bars. There are no left/right side pillars,
-//! leaving the full playfield width (`0..PLAY_W`) open between `BORDER_TOP` and
-//! `BORDER_BOTTOM`. When an imported `gmframe` layer is active, the default canopy/deck
-//! frame yields to it and only the full-screen outer extension continues seamlessly past
-//! `y = 0` and `y = 1360`.
+//! Draws transparent border trim and rails with subtle champagne-gold accents and
+//! beat-reactive Liquid Glass aura bars. The default in-field stage frame emits no
+//! opaque canopy/deck slabs, so the fullscreen cover background or NocturneDeep clear
+//! sky shows through the top (`0..BORDER_TOP`) and bottom (`BORDER_BOTTOM..PLAY_H`)
+//! border zones. There are no left/right side pillars, leaving the full playfield width
+//! (`0..PLAY_W`) open between `BORDER_TOP` and `BORDER_BOTTOM`. When an imported
+//! `gmframe` layer is active, the default frame yields to it and only the full-screen
+//! outer extension continues seamlessly past `y = 0` and `y = 1360`.
 
 use rbviewer_core::layout::{BORDER_BOTTOM, BORDER_TOP, PLAY_H, PLAY_W};
 
@@ -259,9 +261,11 @@ pub(super) fn push_immersive_background(
     }
 }
 
-/// Emits the built-in top canopy and bottom console deck inside the 768x1360 logical
-/// playfield. Leaves the full playfield width (`0..PLAY_W`) open between `BORDER_TOP` and
-/// `BORDER_BOTTOM` so there are no left/right side borders.
+/// Emits only transparent border trim for the built-in top and bottom border zones inside the
+/// 768x1360 logical playfield: champagne-gold rails, wing accents, crest diamonds and
+/// beat-reactive aura bars, with no opaque canopy/deck slabs. Leaves the full playfield width
+/// (`0..PLAY_W`) open between `BORDER_TOP` and `BORDER_BOTTOM` so there are no left/right
+/// side borders.
 pub(super) fn push_default_stage_frame(
     out: &mut Vec<Instance>,
     half_red: (bool, bool),
@@ -273,32 +277,6 @@ pub(super) fn push_default_stage_frame(
     let local_rgb = side_rgb(half_red.1);
     let rival_rgb = side_rgb(half_red.0);
 
-    // 1. Top architectural canopy (y = 0 .. BORDER_TOP).
-    push_rect(
-        out,
-        PLAY_W * 0.5,
-        BORDER_TOP * 0.5,
-        PLAY_W,
-        BORDER_TOP,
-        0.0,
-        NOCTURNE_CANOPY,
-        surface_srgb,
-    );
-    // Subtle downward bevel shadow inside the canopy edge.
-    push_rotated_rect(
-        out,
-        PLAY_W * 0.5,
-        BORDER_TOP - 10.0,
-        PLAY_W,
-        20.0,
-        0.0,
-        rgba(GOLD_60, 0.09),
-        surface_srgb,
-        0.0,
-    );
-    if let Some(inst) = out.last_mut() {
-        inst.flags = 2;
-    }
     if show_opponent.is_shown() {
         // Subtle rival-side breathing aura bar strictly above BORDER_TOP.
         push_rect(
@@ -373,34 +351,6 @@ pub(super) fn push_default_stage_frame(
         std::f32::consts::FRAC_PI_4,
     );
 
-    // 2. Bottom arcade console deck (y = BORDER_BOTTOM .. PLAY_H).
-    let deck_h = PLAY_H - BORDER_BOTTOM;
-    let deck_cy = BORDER_BOTTOM + deck_h * 0.5;
-    push_rect(
-        out,
-        PLAY_W * 0.5,
-        deck_cy,
-        PLAY_W,
-        deck_h,
-        0.0,
-        NOCTURNE_DECK,
-        surface_srgb,
-    );
-    // Subtle upward bevel glow along the lower ledge.
-    push_rotated_rect(
-        out,
-        PLAY_W * 0.5,
-        BORDER_BOTTOM + 12.0,
-        PLAY_W,
-        24.0,
-        0.0,
-        rgba(GOLD_80, 0.11),
-        surface_srgb,
-        std::f32::consts::PI,
-    );
-    if let Some(inst) = out.last_mut() {
-        inst.flags = 2;
-    }
     // Player-side breathing Liquid Glass console aura bar strictly below BORDER_BOTTOM.
     push_rect(
         out,
@@ -491,23 +441,28 @@ mod tests {
 
     #[test]
     fn default_stage_frame_leaves_the_playable_interior_clear() {
-        let mut out = Vec::new();
-        push_default_stage_frame(
-            &mut out,
-            (false, true),
-            OpponentVisibility::Shown,
-            0.8,
-            ColorSpace::Linear,
-        );
-        assert!(!out.is_empty());
-        for inst in &out {
-            let (x0, x1, y0, y1) = bounds(inst);
-            let in_top_canopy = y1 <= BORDER_TOP + 0.5;
-            let in_bottom_deck = y0 >= BORDER_BOTTOM - 0.5;
-            assert!(
-                in_top_canopy || in_bottom_deck,
-                "frame quad intrudes into playfield band: ({x0}..{x1}, {y0}..{y1})"
-            );
+        for opponent in [OpponentVisibility::Shown, OpponentVisibility::Hidden] {
+            let mut out = Vec::new();
+            push_default_stage_frame(&mut out, (false, true), opponent, 0.8, ColorSpace::Linear);
+            assert!(!out.is_empty());
+            for inst in &out {
+                let (x0, x1, y0, y1) = bounds(inst);
+                let in_top_border = y1 <= BORDER_TOP + 0.5;
+                let in_bottom_border = y0 >= BORDER_BOTTOM - 0.5;
+                assert!(
+                    in_top_border || in_bottom_border,
+                    "frame quad intrudes into playfield band: ({x0}..{x1}, {y0}..{y1})"
+                );
+                assert!(
+                    (y1 - y0) <= 16.0 || (x1 - x0) < PLAY_W * 0.8,
+                    "frame quad is a full-width slab: ({x0}..{x1}, {y0}..{y1})"
+                );
+                assert!(
+                    inst.color[3] <= 0.85,
+                    "frame quad alpha exceeds trim range: {}",
+                    inst.color[3]
+                );
+            }
         }
     }
 

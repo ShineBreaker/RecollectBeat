@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::animation::Role::{self, *};
+use rbviewer_core::layout::{PLAY_H, PLAY_W};
 use rbviewer_core::{Scene, SceneGeo};
 
 use super::animation::AnimationLayer;
@@ -162,8 +163,12 @@ impl BackgroundCache {
                 far_horizon_y,
             );
             if movie.is_some() {
-                // draws a black field behind the translucent movie.
-                let panel = self.instances[0];
+                // draws a black full-field backdrop behind the translucent movie; the imported
+                // panel keeps its authored dimensions at the field centre.
+                let mut panel = self.instances[0];
+                panel.center = [PLAY_W * 0.5, PLAY_H * 0.5];
+                panel.half = [PLAY_W * 0.5, PLAY_H * 0.5];
+                self.instances[0] = panel;
                 self.instances[0].color = [0.0, 0.0, 0.0, 1.0];
                 self.instances.insert(1, panel);
             } else if let Some(alpha) = stage_panel_opacity {
@@ -230,7 +235,7 @@ impl BackgroundCache {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rbviewer_core::layout::BORDER_TOP;
+    use rbviewer_core::layout::{BORDER_BOTTOM, BORDER_TOP};
 
     #[test]
     fn perspective_and_far_horizon_are_part_of_the_cache_key() {
@@ -301,5 +306,34 @@ mod tests {
             None,
         );
         assert_eq!(cache.instances()[0].color, [0.063, 0.082, 0.157, 1.0]);
+    }
+
+    #[test]
+    fn stage_panel_covers_only_the_playable_interior() {
+        let mut cache = BackgroundCache::new();
+        let geo = SceneGeo::default();
+        cache.prepare(
+            crate::OpponentVisibility::Hidden,
+            geo,
+            ColorSpace::Linear,
+            crate::FeatureState::Disabled,
+            crate::FeatureState::Enabled,
+            None,
+            false,
+            BORDER_TOP,
+            Some(0.55),
+        );
+        let panel = &cache.instances()[0];
+        assert_eq!(
+            panel.center,
+            [PLAY_W * 0.5, (BORDER_TOP + BORDER_BOTTOM) * 0.5]
+        );
+        assert_eq!(
+            panel.half,
+            [PLAY_W * 0.5, (BORDER_BOTTOM - BORDER_TOP) * 0.5]
+        );
+        assert_eq!(panel.center[1] - panel.half[1], BORDER_TOP);
+        assert_eq!(panel.center[1] + panel.half[1], BORDER_BOTTOM);
+        assert_eq!(panel.color, [0.0, 0.0, 0.0, 0.55]);
     }
 }

@@ -1,6 +1,6 @@
 //! Background and judgement-line instance construction.
 
-use rbviewer_core::layout::{BORDER_BOTTOM, BORDER_TOP, BORDER_X, HIT_ZONE_INSET, PLAY_H, PLAY_W};
+use rbviewer_core::layout::{BORDER_BOTTOM, BORDER_TOP, BORDER_X, HIT_ZONE_INSET, PLAY_W};
 use rbviewer_core::SceneGeo;
 
 use super::primitives::{push_rect, push_rotated_rect, push_sprite_rotated_uv_atlas};
@@ -254,7 +254,7 @@ pub(super) fn build_background(
     }
 }
 
-/// Unchanged flat-2D playfield decor and base panel.
+/// Flat-2D playfield decor and base panel covering only the playable interior.
 fn build_background_2d(
     out: &mut Vec<Instance>,
     show_opponent: crate::OpponentVisibility,
@@ -273,9 +273,9 @@ fn build_background_2d(
     push_rect(
         out,
         PLAY_W / 2.0,
-        PLAY_H / 2.0,
+        (BORDER_TOP + BORDER_BOTTOM) * 0.5,
         PLAY_W,
-        PLAY_H,
+        BORDER_BOTTOM - BORDER_TOP,
         0.0,
         panel,
         surface_srgb,
@@ -300,10 +300,15 @@ fn build_background_2d(
         for (x, y, w, h) in [
             (PLAY_W / 2.0, BORDER_TOP, PLAY_W - 2.0 * BORDER_X, 2.0),
             (PLAY_W / 2.0, BORDER_BOTTOM, PLAY_W - 2.0 * BORDER_X, 2.0),
-            (BORDER_X, PLAY_H / 2.0, 2.0, BORDER_BOTTOM - BORDER_TOP),
+            (
+                BORDER_X,
+                (BORDER_TOP + BORDER_BOTTOM) * 0.5,
+                2.0,
+                BORDER_BOTTOM - BORDER_TOP,
+            ),
             (
                 PLAY_W - BORDER_X,
-                PLAY_H / 2.0,
+                (BORDER_TOP + BORDER_BOTTOM) * 0.5,
                 2.0,
                 BORDER_BOTTOM - BORDER_TOP,
             ),
@@ -546,8 +551,14 @@ mod tests {
                     -2000.0,
                 );
                 assert_eq!(a, b);
-                assert_eq!(a[0].center, [PLAY_W * 0.5, PLAY_H * 0.5]);
-                assert_eq!(a[0].half, [PLAY_W * 0.5, PLAY_H * 0.5]);
+                assert_eq!(
+                    a[0].center,
+                    [PLAY_W * 0.5, (BORDER_TOP + BORDER_BOTTOM) * 0.5]
+                );
+                assert_eq!(
+                    a[0].half,
+                    [PLAY_W * 0.5, (BORDER_BOTTOM - BORDER_TOP) * 0.5]
+                );
                 assert_eq!(a[0].color, [0.063, 0.082, 0.157, 1.0]);
                 assert!(a.iter().all(|i| i.proj_mode == super::super::PROJ_PLANAR));
                 if decor.is_enabled() {
