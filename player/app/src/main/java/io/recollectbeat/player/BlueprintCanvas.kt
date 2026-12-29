@@ -25,13 +25,38 @@ import kotlin.math.sin
 internal class Blueprint(val scene: StudioScene) {
     val initial = scene.plan
     val history = StudioHistory()
-    var selected by mutableStateOf<String?>(null)
+    var selection by mutableStateOf(emptySet<String>())
+        private set
+    val selected get() = selection.lastOrNull()
+    var multi by mutableStateOf(false)
+        private set
     var snap by mutableStateOf(true)
     var preview by mutableStateOf(false)
     var top by mutableStateOf(false)
     var expanded by mutableStateOf(false)
     var step by mutableIntStateOf(1)
     var failed by mutableStateOf(false)
+
+    fun toggleMulti() {
+        multi = !multi
+        selectOnly(selected)
+    }
+
+    fun selectOnly(id: String?) {
+        selection = if (id == null || (multi && !selectable(id))) emptySet() else setOf(id)
+    }
+
+    fun selectable(id: String) = id in scene.bases && scene.plan[id].visible && !scene.plan[id].locked
+
+    fun select(id: String?) {
+        if (!multi || id == null) selectOnly(id)
+        else if (selectable(id)) selection = if (id in selection) selection - id else selection + id
+    }
+
+    fun restore(plan: StudioPlan) {
+        scene.plan = plan
+        selection = selection.filterTo(linkedSetOf()) { if (multi) selectable(it) else it in scene.bases }
+    }
 
     fun apply(plan: StudioPlan) {
         history.record(scene.plan, plan)
@@ -47,9 +72,75 @@ internal class Blueprint(val scene: StudioScene) {
     fun space(spec: StudioSpec) = if (spec.field) scene.field else scene.safe
 
     fun nudge(x: Int, y: Int) {
+        if (multi) {
+            apply(batch(scene.plan, scene.placements, delta = Offset((x * step).toFloat(), (y * step).toFloat())))
+            return
+        }
         val rect = scene.placements[selected]?.rect ?: return
         edit { it.at(rect.copy(x = rect.x + x * step, y = rect.y + y * step), space(it)) }
     }
+
+    /** Commit the solver's constrained positions, never the raw pointer offsets. */
+    fun finishDrag(before: StudioPlan, solved: Map<String, StudioPlacement>, turning: Boolean = false) {
+        val draft = scene.plan
+        if (!turning) scene.plan = draft.copy(entries = draft.entries.mapValues { (id, spec) ->
+            val rect = solved[id]?.rect
+            if (rect == null || spec.locked || spec == before.entries[id]) spec else spec.at(rect, space(spec))
+        })
+        history.record(before, scene.plan)
+    }
+
+    fun batch(
+        before: StudioPlan, placements: Map<String, StudioPlacement>,
+        action: StudioAlignment? = null, delta: Offset = Offset.Zero,
+    ): StudioPlan = before.arrange(selection, placements, scene.safe, scene.field, action, delta)
+}
+
+internal enum class StudioAlignment(val horizontal: Boolean, val fraction: Float?) {
+    Left(true, 0f), CenterX(true, 0.5f), Right(true, 1f),
+    Top(false, 0f), CenterY(false, 0.5f), Bottom(false, 1f),
+    DistributeX(true, null), DistributeY(false, null);
+
+    val minimum get() = if (fraction == null) 3 else 2
+}
+
+/** Work in solved dp, then convert each target back through its own anchor space. */
+internal fun StudioPlan.arrange(
+    selection: Set<String>, placements: Map<String, StudioPlacement>, safe: StudioRect, field: StudioRect,
+    action: StudioAlignment? = null, delta: Offset = Offset.Zero,
+): StudioPlan {
+    val nodes = selection.mapNotNull { id ->
+        val p = placements[id] ?: return@mapNotNull null
+        if (!p.visible || !this[id].visible || this[id].locked) null else id to p.rect
+    }
+    if (nodes.size < (action?.minimum ?: 1)) return this
+    val updated = entries.toMutableMap()
+    fun move(id: String, from: StudioRect, to: StudioRect) {
+        val spec = this[id]
+        if (from != to) updated[id] = spec.at(to, if (spec.field) field else safe)
+    }
+    if (action == null) {
+        for ((id, r) in nodes) move(id, r, r.copy(x = r.x + delta.x, y = r.y + delta.y))
+    } else {
+        fun start(r: StudioRect) = if (action.horizontal) r.x else r.y
+        fun size(r: StudioRect) = if (action.horizontal) r.w else r.h
+        val sorted = nodes.sortedBy { start(it.second) }
+        val low = start(sorted.first().second)
+        val high = sorted.maxOf { start(it.second) + size(it.second) }
+        // Distribution fixes the outer two widgets and equalizes the gaps, not the centers.
+        val last = sorted.last().second
+        val occupied = sorted.sumOf { size(it.second).toDouble() }.toFloat()
+        val gap = (start(last) + size(last) - low - occupied) / (sorted.size - 1)
+        var cursor = low
+        for ((i, node) in sorted.withIndex()) {
+            val (id, r) = node
+            val pos = action.fraction?.let { low + (high - low - size(r)) * it } ?: cursor
+            cursor += size(r) + gap
+            if (action.fraction == null && (i == 0 || i == sorted.lastIndex)) continue
+            move(id, r, if (action.horizontal) r.copy(x = pos) else r.copy(y = pos))
+        }
+    }
+    return if (updated.size > 128) this else copy(entries = updated)
 }
 
 private val handles = listOf(0, 1, 2, 3, 5, 6, 7, 8)
@@ -111,16 +202,20 @@ internal fun BlueprintCanvas(editor: Blueprint) {
             down.consume()
             val start = down.position / density
             val before = scene.plan
+            val placements = scene.placements
+            val multi = editor.multi
+            val alreadySelected = editor.selection
             val selected = editor.selected
-            val handle = scene.placements[selected]?.takeIf { it.visible }?.handle(start)
-            val id = if (handle != null) selected else scene.placements.entries
+            val handle = placements[selected]?.takeIf { !multi && it.visible }?.handle(start)
+            val id = if (handle != null) selected else placements.entries
                 .filter { (_, p) -> p.visible && p.contains(start) }
                 .sortedByDescending { it.value.z }
                 .minByOrNull { (_, p) -> p.rect.w * p.rect.h }?.key
-            editor.selected = id
+            // Defer deselecting a member until up: a drag moves the whole selection.
+            if (!multi || id !in alreadySelected) editor.select(id)
             if (id == null || before[id].locked) return@awaitEachGesture
             val spec = before[id]
-            val rect = scene.placements[id]?.rect ?: return@awaitEachGesture
+            val rect = placements[id]?.rect ?: return@awaitEachGesture
             val space = editor.space(spec)
             var aligned = false
             var changed = false
@@ -134,6 +229,11 @@ internal fun BlueprintCanvas(editor: Blueprint) {
                     val delta = now - start
                     if (changed || delta.getDistance() > 2f) {
                         changed = true
+                        if (multi) {
+                            scene.plan = editor.batch(before, placements, delta = delta)
+                            finished = !touch.pressed
+                            continue
+                        }
                         scene.moving = id.takeIf { editor.snap && handle == null }
                         val next = when (handle ?: MOVE) {
                             MOVE -> spec.at(rect.copy(x = rect.x + delta.x, y = rect.y + delta.y), space)
@@ -150,13 +250,8 @@ internal fun BlueprintCanvas(editor: Blueprint) {
                 } while (!finished)
             } finally {
                 if (!finished) scene.plan = before
-                if (changed && finished) {
-                    val rectAfter = scene.placements[id]?.rect
-                    if (rectAfter != null && handle != TURN) {
-                        scene.plan = before.changed(id, scene.plan[id].at(rectAfter, space))
-                    }
-                    editor.history.record(before, scene.plan)
-                }
+                if (multi && finished && !changed && id in alreadySelected) editor.select(id)
+                if (changed && finished) editor.finishDrag(before, scene.placements, handle == TURN)
                 scene.moving = null
             }
         }
@@ -177,11 +272,11 @@ internal fun BlueprintCanvas(editor: Blueprint) {
             for ((id, p) in scene.placements) {
                 if (!p.visible) continue
                 val r = p.rect
-                val active = editor.selected == id
+                val active = id in editor.selection
                 val spec = scene.plan[id]
                 rotate(p.angle, r.center) {
                     drawRect(if (active) gold else Color.White.copy(alpha = 0.38f), Offset(r.x, r.y), Size(r.w, r.h), style = Stroke(if (active) 1.5f else 0.8f))
-                    if (active && !spec.locked) {
+                    if (active && !editor.multi && !spec.locked) {
                         drawLine(gold, r.point(1), r.point(TURN), 1.5f)
                         for (i in handles + TURN) {
                             drawCircle(gold, if (i == TURN) 6f else 4f, r.point(i))
@@ -189,7 +284,7 @@ internal fun BlueprintCanvas(editor: Blueprint) {
                         }
                     }
                 }
-                if (!active) continue
+                if (!active || editor.multi) continue
                 val anchor = editor.space(spec).point(spec.anchor ?: 0)
                 val origin = r.center + (r.point(spec.origin) - r.center).turned(p.angle)
                 drawLine(guide, anchor, origin, 1f, pathEffect = trace)

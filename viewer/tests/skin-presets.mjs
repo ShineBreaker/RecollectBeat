@@ -2,9 +2,16 @@ import assert from 'node:assert/strict';
 import { classifyEntries } from '../www/importer.mjs';
 import { ImportStore } from '../www/import-store.mjs';
 import { atlasRequest, compile, describePack, PresetCatalog, preparePreset } from '../www/skin-packs.mjs';
-import { GameplayHud } from '../www/gameplay-hud.mjs';
+import { GameplayHud, hudLayout } from '../www/gameplay-hud.mjs';
 import { paintGauge } from '../www/hud-gauge.mjs';
 import { ViewerBridge } from '../www/viewer.mjs';
+
+const stickers = hudLayout({ widgets: [
+  { type: 'custom_widget', instance_id: 'custom_widget:art', props: { image: 'mint#disc.png' } },
+  { type: 'custom_widget', instance_id: 'custom_widget:label', props: { text: 'LIVE' } },
+] }, 640, 360, input => input);
+assert.deepEqual(stickers[0].base, [260, 120, 120, 120], 'Android image sticker bounds');
+assert.deepEqual(stickers[1].base, [260, 164, 120, 32], 'Android text sticker bounds');
 
 const blob = value => new Blob([value]);
 const entries = ['a', 'b'].flatMap(id => [

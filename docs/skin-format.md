@@ -73,7 +73,7 @@
 ```
 
 - 可在组件 `animations` 中按语义角色声明 `{"JudgeJust":{"archive":"mint","scene":"letter","proj_mode":"upright_text"}}`。同一包提供 `anim/mint.anim.json` 与 `anim/textures/mint/*.png`，详见[动画格式](anim-format.md)。只引用自己创作或有权使用的素材。场地平面用 `planar`，直立特效用 `upright`，文字用 `upright_text`，屏幕空间用 `screen`。支持的角色对应 `rbrender::animation::Role`，不是任意脚本入口。
-- 双态场地：在 `stage.backdrop` 组件中声明 `"backdrop":{"engine":"layered_image","normal":"sky.png","clear":"morning.png","clear_overlay":{"src":"glow.png","blend":"add"},"hide_procedural_decor":true}`。状态来自现有玩法场景，皮肤不能重定义通关规则。
+- 双态场地：歌曲封面可以作为全屏底图，显式选择的场地背景画在其上方。在 `stage.backdrop` 组件中声明 `"backdrop":{"engine":"layered_image","normal":"sky.png","clear":"morning.png","clear_overlay":{"src":"glow.png","blend":"add"},"hide_procedural_decor":true}`。状态来自现有玩法场景，皮肤不能重定义通关规则。
 - `audio` 按声音事件映射。打击键 `hit_just`、`hit_great`、`hit_good`、`rival`；特殊事件 `long_on`、`long_loop`、`long_end`、`bigbang`、`bigbang_rival`、`damage`、`hit_correct`。循环缺失时不使用普通敲击声替代。语音示例 `"audio":{"countdown":{"src":"sfx/start.ogg","align":"end_at_song_start","offset_ms":0,"gain":0.8}}`，对齐的是歌曲起播，不是第一颗音符。建议使用 Ogg Vorbis / WAV。
 - `ui.chrome` 的 `ui` 将不含扩展名的键映射到文件，如 `{"bg_select":"ui/night.png"}`。预设的 `theme` 直接指定 `theme.json`，其中 `colors` 为颜色键值，`font_serif` / `font_numeric` 为包内字体路径，`nine_slice` 按图名给出 `[左,上,右,下]` 源像素边距。保留系统字体回退和安全区，不能通过皮肤替换应用行为。
 
@@ -95,6 +95,8 @@
 
 `anchor` 是宿主矩形的锚点，`origin` 是组件自身的对齐点。支持 `top_left` 到 `bottom_right` 九宫格，中心为 `center`。偏移默认以 dp（网页为 CSS px）计，`size_unit` / `offset_unit` 可为 `fraction_of_safe`。`playfield` 使用 768×1360 场地参考坐标。关键操作节点强制保留，旋转后检查可用区域。每屏有 `portrait` 与 `landscape`，游玩另有 `gameplay.dual`。局内判定字的编辑框控制投影锚点，不会移动实际判定线。布局变更不参与计分或回放输入。
 
+自定义贴片的 `type` 为 `custom_widget`，`instance_id` 使用唯一的 `custom_widget:名称`。`props` 可包含 `text` 和 `image`，例如 `{"image":"mint#disc.png","text":"LIVE"}`。图片仅引用本地包，不会请求网络地址。Android 可以从已安装包或本地文档添加贴片。选中多个节点可一起移动、对齐或分布；锁定项不参与批量移动。
+
 Android 的 `skins/<id>/` 存原包，`active_profile.json` 为当前引用，`previous_profile.json` 用于恢复，`presets/`、`layouts/` 存自定义数据；旧 `skin/` 留作恢复。`.rbpreset.zip` 的根文件是 `preset.json`，含 `schema_version: 1`、`name`、`profile`；附带的依赖包放在 `skins/<id>/`。这是预设格式版本，与 `skin.json` 的版本独立。
 
 ## 校验与资源边界
@@ -107,7 +109,7 @@ cargo run -p rbtools -- skin validate assets/skin
 cargo test -p rbskin
 ```
 
-仅合成当前方案使用的资源。相同文件的相同裁剪区域共用像素，角色保留各自的度量。合图四边各外扩 2 像素，宿主缓存键包含内容指纹；合图超出设备尺寸或总像素预算时不发布残缺结果。内置回退图集仍单独保留。不要把用户包、缓存、字体或第三方游戏素材提交到仓库。
+仅合成当前方案使用的资源。相同文件的相同裁剪区域共用像素，角色保留各自的度量。合图四边各外扩 2 像素，宿主缓存键包含内容指纹。若超出设备尺寸或 16 MP 总预算，编译器优先按比例缩小场地背景，保留原始逻辑尺寸，警告写在编译清单 `warnings`。不会缩小 HUD 数字或帧表；仍放不下时拒绝发布，保留前一份可用方案。内置回退图集仍单独保留。不要把用户包、缓存、字体或第三方游戏素材提交到仓库。
 
 ## 修订记录
 

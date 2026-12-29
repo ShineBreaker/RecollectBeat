@@ -35,7 +35,8 @@ export function hudLayout(layout, width, height, solve, dual = false) {
   const overrides = source.widgets ?? (Array.isArray(source) ? source : []);
   if (!Array.isArray(overrides)) throw new Error('Invalid gameplay widgets');
   const items = overrides.map(item => {
-    const sticker = item.type === 'custom_widget' ? [width / 2 - 60, height / 2 - 16, 120, 32] : undefined;
+    const stickerHeight = item.props?.image ? 120 : 32;
+    const sticker = item.type === 'custom_widget' ? [width / 2 - 60, (height - stickerHeight) / 2, 120, stickerHeight] : undefined;
     return { ...item, base: Object.hasOwn(base, item.type) ? base[item.type] : item.base ?? sticker };
   });
   for (const [type, box] of Object.entries(base)) {

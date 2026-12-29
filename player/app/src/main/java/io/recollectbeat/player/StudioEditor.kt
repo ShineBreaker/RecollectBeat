@@ -119,6 +119,32 @@ private fun NineGrid(name: String, index: Int, choose: (Int) -> Unit) {
 }
 
 @Composable
+private fun NudgeTools(editor: Blueprint) {
+    Tool("±${editor.step} dp") { editor.step = if (editor.step == 1) 5 else 1 }
+    Tool("←") { editor.nudge(-1, 0) }
+    Tool("↑") { editor.nudge(0, -1) }
+    Tool("↓") { editor.nudge(0, 1) }
+    Tool("→") { editor.nudge(1, 0) }
+}
+
+@Composable
+private fun BatchInspector(editor: Blueprint) {
+    val count = editor.selection.size
+    val labels = androidx.compose.ui.res.stringArrayResource(R.array.bp_alignments)
+    Strip {
+        NudgeTools(editor)
+        Tool(stringResource(R.string.bp_clear_selection)) { editor.select(null) }
+    }
+    Strip {
+        for (action in StudioAlignment.entries) {
+            Tool(labels[action.ordinal], enabled = count >= action.minimum) {
+                editor.apply(editor.batch(editor.scene.plan, editor.scene.placements, action))
+            }
+        }
+    }
+}
+
+@Composable
 private fun Inspector(editor: Blueprint, id: String) {
     val scene = editor.scene
     val spec = scene.plan[id]
@@ -160,11 +186,7 @@ private fun Inspector(editor: Blueprint, id: String) {
     }
     if (spec.locked) return
     Strip {
-        Tool("±${editor.step} dp") { editor.step = if (editor.step == 1) 5 else 1 }
-        Tool("←") { editor.nudge(-1, 0) }
-        Tool("↑") { editor.nudge(0, -1) }
-        Tool("↓") { editor.nudge(0, 1) }
-        Tool("→") { editor.nudge(1, 0) }
+        NudgeTools(editor)
         Tool("−15°") { editor.edit { it.copy(angle = (it.angle - 15) % 360) } }
         Tool("${spec.angle.roundToInt()}° +15°") { editor.edit { it.copy(angle = (it.angle + 15) % 360) } }
         if (scene.screen == "gameplay" && rect != null) {
@@ -209,8 +231,20 @@ private fun Controls(editor: Blueprint, modifier: Modifier, switch: ((String) ->
     val presets = studioPresetNames(scene.screen)
     val selected = editor.selected?.takeIf { it in ids }
     val labels = widgetLabels()
-    fun name(id: String): String = labels[id] ?: JSONObject(plan[id].props).optString("text").take(20)
-        .ifBlank { labels["custom_widget"] ?: id }
+    fun name(id: String): String {
+        labels[id]?.let { return it }
+        val props = JSONObject(plan[id].props)
+        return props.optString("text").take(20).ifBlank { props.stickerRef()?.takeLast(28) ?: labels["custom_widget"] ?: id }
+    }
+    fun addSticker(props: JSONObject) {
+        val id = "custom_widget:${System.nanoTime()}"
+        if (editor.multi) editor.toggleMulti()
+        editor.apply(scene.plan.changed(id, StudioSpec(anchor = 4, origin = 4, props = props.toString())))
+        editor.selectOnly(id)
+        editor.expanded = true
+    }
+    var pickingImage by remember(editor) { mutableStateOf(false) }
+    if (pickingImage) StickerPicker({ pickingImage = false }) { addSticker(JSONObject().put("image", it)) }
     val preview = stringResource(R.string.bp_preview)
     Column(
         modifier.fillMaxWidth().background(if (editor.preview) Color.Transparent else panel, shape)
@@ -235,8 +269,8 @@ private fun Controls(editor: Blueprint, modifier: Modifier, switch: ((String) ->
             ) { if (!editor.preview) Text("◉", color = gold, fontSize = 20.sp) }
             if (editor.preview) return@Row
             Tool(if (editor.expanded) "−" else "+", editor.expanded) { editor.expanded = !editor.expanded }
-            Tool("↶", enabled = editor.history.canUndo) { scene.plan = editor.history.undo(plan) }
-            Tool("↷", enabled = editor.history.canRedo) { scene.plan = editor.history.redo(plan) }
+            Tool("↶", enabled = editor.history.canUndo) { editor.restore(editor.history.undo(plan)) }
+            Tool("↷", enabled = editor.history.canRedo) { editor.restore(editor.history.redo(plan)) }
             Spacer(Modifier.weight(1f))
             Tool("⇅") { editor.top = !editor.top }
             Tool(stringResource(R.string.bp_save), true) { if (scene.save()) close() else editor.failed = true }
@@ -244,11 +278,26 @@ private fun Controls(editor: Blueprint, modifier: Modifier, switch: ((String) ->
         if (editor.preview) return@Column
         if (editor.failed) Text(stringResource(R.string.bp_failed), color = gold)
         Strip {
-            Picker(selected?.let(::name) ?: stringResource(R.string.bp_nodes), ids.map { if (plan[it].visible) name(it) else "○ ${name(it)}" }) {
-                editor.selected = ids[it]
+            val multiLabel = stringResource(R.string.bp_multi) + if (editor.multi) " · ${editor.selection.size}" else ""
+            Tool(multiLabel, editor.multi) {
+                editor.toggleMulti()
                 editor.expanded = true
             }
-            Picker(presets.getOrElse(plan.preset) { presets.first() }, presets) { editor.apply(studioPreset(scene.profile, it)) }
+            val choices = if (editor.multi) ids.filter(editor::selectable) else ids
+            Picker(selected?.let(::name) ?: stringResource(R.string.bp_nodes), choices.map {
+                when {
+                    it in editor.selection -> "✓ " + name(it)
+                    !plan[it].visible -> "○ " + name(it)
+                    else -> name(it)
+                }
+            }) {
+                editor.select(choices[it])
+                editor.expanded = true
+            }
+            Picker(presets.getOrElse(plan.preset) { presets.first() }, presets) {
+                editor.apply(studioPreset(scene.profile, it))
+                editor.select(null)
+            }
             if (switch != null) {
                 val profiles = studioProfiles(scene.screen)
                 Picker(profileLabel(scene.profile), profiles.map { profileLabel(it) }) { index ->
@@ -257,23 +306,23 @@ private fun Controls(editor: Blueprint, modifier: Modifier, switch: ((String) ->
                     }
                 }
             } else Text(profileLabel(scene.profile), color = gold, fontSize = 12.sp)
-            Tool(stringResource(R.string.bp_snap), editor.snap) { editor.snap = !editor.snap }
+            Tool(stringResource(R.string.bp_snap), editor.snap && !editor.multi, enabled = !editor.multi) { editor.snap = !editor.snap }
             Tool("${stringResource(R.string.bp_grid)} ${scene.grid}", scene.grid > 0) {
                 scene.grid = (scene.grid + 8) % 24
                 if (scene.grid > 0) editor.snap = true
             }
             Tool(stringResource(R.string.bp_text), enabled = plan.entries.size < 128) {
-                val id = "custom_widget:${System.nanoTime()}"
-                editor.apply(plan.changed(id, StudioSpec(anchor = 4, origin = 4, props = """{"text":"RecollectBeat"}""")))
-                editor.selected = id
-                editor.expanded = true
+                addSticker(JSONObject().put("text", "RecollectBeat"))
             }
-            Tool(stringResource(R.string.bp_reset)) { editor.apply(StudioPlan()); editor.selected = null }
+            Tool(stringResource(R.string.bp_image), enabled = plan.entries.size < 128) {
+                pickingImage = true
+            }
+            Tool(stringResource(R.string.bp_reset)) { editor.apply(StudioPlan()); editor.select(null) }
             Tool(stringResource(R.string.bp_cancel)) { scene.plan = editor.initial; close() }
         }
         if (editor.expanded && selected != null) {
             Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Inspector(editor, selected)
+                if (editor.multi) BatchInspector(editor) else Inspector(editor, selected)
             }
         }
     }
@@ -329,6 +378,10 @@ private fun WorkshopCanvas(editor: Blueprint) {
                 val placements = scene.placements.entries.sortedByDescending { it.value.rect.w * it.value.rect.h }
                 for ((id, p) in placements) {
                     val base = scene.bases[id] ?: continue
+                    if (id.startsWith("custom_widget:")) {
+                        key(id) { StudioPlaced(id, p, base) { StudioSticker(scene.plan[id].props) } }
+                        continue
+                    }
                     StudioPlaced(id, p, base) {
                         Box(Modifier.fillMaxSize().background(tile).border(1.dp, gold.copy(alpha = 0.3f)), contentAlignment = Alignment.Center) {
                             val label = when (id) {

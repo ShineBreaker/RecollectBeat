@@ -33,6 +33,19 @@ internal fun referencedPacks(profile: JSONObject): Set<String> = buildSet {
     addRef(profile.optString("base", ""))
     addRef(profile.optString("theme", ""))
     addRef(profile.skinMap("params").skinMap("fx.hit").optString("opponent_ref", ""))
+    // Snapshot layouts have builtin refs, but their stickers can come from independent packs.
+    val snapshots = profile.skinMap("layout_snapshots")
+    for (screen in skinScreens) {
+        val layout = snapshots.optJSONObject(screen) ?: continue
+        val variants = layout.optJSONObject("profiles")
+        for (variant in variants?.skinKeys()?.mapNotNull { variants.optJSONObject(it) } ?: listOf(layout)) {
+            val widgets = variant.optJSONArray("widgets") ?: continue
+            for (i in 0 until minOf(widgets.length(), 128)) {
+                val widget = widgets.optJSONObject(i) ?: continue
+                if (widget.optString("type") == "custom_widget") widget.skinMap("props").stickerRef()?.let(::addRef)
+            }
+        }
+    }
     for (field in listOf("slots", "layouts")) {
         val values = profile.skinMap(field)
         values.skinKeys().forEach { addRef(values.getString(it)) }

@@ -26,6 +26,22 @@
     <string name="bp_enabled">Enable</string>
     <string name="bp_compact">Compact</string>
     <string name="bp_sample">Sample layout</string>
+    <string name="bp_multi">Multi-select</string>
+    <string name="bp_clear_selection">Clear selection</string>
+    <string name="bp_image">Add image</string>
+    <string name="bp_image_local">Local PNG / WebP</string>
+    <string name="bp_images_empty">No images available in installed packs.</string>
+    <string name="bp_image_failed">Cannot read image. Choose a PNG or WebP up to 32 MiB, 8192 pixels per side and 16,777,216 pixels total.</string>
+    <string-array name="bp_alignments">
+        <item>Align left</item>
+        <item>Center horizontally</item>
+        <item>Align right</item>
+        <item>Align top</item>
+        <item>Center vertically</item>
+        <item>Align bottom</item>
+        <item>Space horizontally</item>
+        <item>Space vertically</item>
+    </string-array>
     <string-array name="bp_widget_names">
         <item>Score</item>
         <item>Rival score</item>

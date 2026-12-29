@@ -26,6 +26,22 @@
     <string name="bp_enabled">有効</string>
     <string name="bp_compact">コンパクト</string>
     <string name="bp_sample">見本レイアウト</string>
+    <string name="bp_multi">複数選択</string>
+    <string name="bp_clear_selection">選択を解除</string>
+    <string name="bp_image">画像を追加</string>
+    <string name="bp_image_local">端末の PNG / WebP</string>
+    <string name="bp_images_empty">インストール済みのパックに選択できる画像がありません。</string>
+    <string name="bp_image_failed">画像を読み込めません。32 MiB 以内、各辺 8192 ピクセル以下、合計 16,777,216 画素以下の PNG または WebP を選んでください。</string>
+    <string-array name="bp_alignments">
+        <item>左揃え</item>
+        <item>左右中央揃え</item>
+        <item>右揃え</item>
+        <item>上揃え</item>
+        <item>上下中央揃え</item>
+        <item>下揃え</item>
+        <item>横に等間隔</item>
+        <item>縦に等間隔</item>
+    </string-array>
     <string-array name="bp_widget_names">
         <item>スコア</item>
         <item>相手スコア</item>

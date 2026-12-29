@@ -127,6 +127,79 @@ class StudioLayoutTest {
         }
     }
 
+    @Test fun batchAlignmentAndDistributionUseSolvedBoundsAndIndividualAnchorSpaces() {
+        val boxes = mapOf(
+            "combo" to StudioRect(240f, 260f, 20f, 50f),
+            "score" to StudioRect(20f, 40f, 40f, 30f),
+            "song_info" to StudioRect(90f, 110f, 60f, 20f),
+            "controls_bar" to StudioRect(0f, 0f, 360f, 680f),
+            "debug_perf" to widget,
+        )
+        val field = screen.field()
+        val middle = StudioSpec(anchor = 4, origin = 8, field = true, angle = 30f, alpha = 0.6f)
+        val before = StudioPlan(mapOf(
+            "controls_bar" to StudioSpec(locked = true), "debug_perf" to StudioSpec(visible = false),
+            "song_info" to middle.at(boxes.getValue("song_info"), field),
+        ))
+        val scene = StudioScene("gameplay.portrait", File("unused"), before)
+        scene.safe = screen
+        scene.field = field
+        scene.samples = boxes
+        val editor = Blueprint(scene)
+        editor.toggleMulti()
+        boxes.keys.forEach(editor::select)
+        assertEquals(setOf("combo", "score", "song_info"), editor.selection)
+        val placements = boxes.mapValues { StudioPlacement(it.value) }
+        val expected = mapOf(
+            StudioAlignment.Left to (20f to 110f), StudioAlignment.CenterX to (110f to 110f),
+            StudioAlignment.Right to (200f to 110f), StudioAlignment.Top to (90f to 40f),
+            StudioAlignment.CenterY to (90f to 165f), StudioAlignment.Bottom to (90f to 290f),
+            StudioAlignment.DistributeX to (120f to 110f), StudioAlignment.DistributeY to (90f to 155f),
+        )
+        for ((action, pos) in expected) {
+            editor.apply(editor.batch(before, placements, action))
+            val after = scene.plan
+            assertEquals(middle.at(StudioRect(pos.first, pos.second, 60f, 20f), field), after["song_info"])
+            assertEquals(before["controls_bar"], after["controls_bar"])
+            if (action.minimum == 3) assertEquals(before.entries.keys, after.entries.keys)
+            editor.restore(editor.history.undo(after))
+            assertEquals(before, scene.plan)
+            assertFalse(editor.history.canUndo)
+        }
+        editor.select("score")
+        assertEquals(before, editor.batch(before, placements, StudioAlignment.DistributeY))
+        editor.toggleMulti()
+        assertEquals(setOf("song_info"), editor.selection)
+    }
+
+    @Test fun groupDragUsesOriginalPlacementsAndNeverMovesHiddenOrLockedWidgets() {
+        val before = StudioPlan(mapOf("score" to StudioSpec(locked = true), "debug_perf" to StudioSpec(visible = false)))
+        val placements = mapOf(
+            "score" to StudioPlacement(widget), "debug_perf" to StudioPlacement(widget),
+            "combo" to StudioPlacement(widget), "song_info" to StudioPlacement(widget.copy(x = 150f)),
+        )
+        val scene = StudioScene("gameplay.portrait", File("unused"), before)
+        scene.safe = screen
+        val editor = Blueprint(scene)
+        repeat(5) { i ->
+            scene.plan = before.arrange(placements.keys, placements, screen, screen.field(), delta = Offset(5f * i, -3f * i))
+        }
+        assertEquals(158f, scene.plan["song_info"].dx)
+        // Simulate the shared solver constraining just one of the requested positions.
+        editor.finishDrag(before, mapOf(
+            "combo" to StudioPlacement(widget.copy(x = 120f, y = 148f)),
+            "song_info" to StudioPlacement(widget.copy(x = 165f, y = 148f)),
+        ))
+        val after = scene.plan
+        assertEquals(before["score"], after["score"])
+        assertEquals(before["debug_perf"], after["debug_perf"])
+        assertEquals(StudioSpec(anchor = 0, dx = 108f, dy = 128f), after["combo"])
+        assertEquals(StudioSpec(anchor = 0, dx = 153f, dy = 128f), after["song_info"])
+        assertEquals(before, editor.history.undo(after))
+        assertFalse(editor.history.canUndo)
+        assertEquals(after, editor.history.redo(before))
+    }
+
     @Test fun historyBoundsAndBranchesWholePlans() {
         val h = StudioHistory()
         var plan = StudioPlan()

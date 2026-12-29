@@ -26,6 +26,22 @@
     <string name="bp_enabled">启用</string>
     <string name="bp_compact">紧凑</string>
     <string name="bp_sample">模拟画面</string>
+    <string name="bp_multi">多选</string>
+    <string name="bp_clear_selection">清空选择</string>
+    <string name="bp_image">添加图片</string>
+    <string name="bp_image_local">本地 PNG / WebP</string>
+    <string name="bp_images_empty">已安装的皮肤包中没有可选图片。</string>
+    <string name="bp_image_failed">无法读取图片。请选择不超过 32 MiB、单边不超过 8192 像素且总像素不超过 16,777,216 的 PNG 或 WebP。</string>
+    <string-array name="bp_alignments">
+        <item>左对齐</item>
+        <item>水平居中</item>
+        <item>右对齐</item>
+        <item>顶部对齐</item>
+        <item>垂直居中</item>
+        <item>底部对齐</item>
+        <item>水平等间距</item>
+        <item>垂直等间距</item>
+    </string-array>
     <string-array name="bp_widget_names">
         <item>得分</item>
         <item>对手得分</item>

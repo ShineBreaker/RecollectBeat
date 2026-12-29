@@ -179,7 +179,7 @@ export async function layoutImages(packs, layout, decode = globalThis.createImag
     for (const node of items) {
       const ref = node?.props?.image;
       if (node?.type !== 'custom_widget' || typeof ref !== 'string' || images.has(ref)) continue;
-      if (!/^[\w.-]+#[^#:]+\.(?:png|webp|jpe?g)$/i.test(ref) || ref.includes('\\') || ref.split('/').includes('..')) {
+      if (!/^[\w.-]+#[^#:]+\.(?:png|webp)$/i.test(ref) || ref.includes('\\') || ref.split('#')[1].split('/').some(s => !s || s === '.' || s === '..')) {
         throw new Error('Invalid layout image reference');
       }
       const [pack, path] = ref.split('#');

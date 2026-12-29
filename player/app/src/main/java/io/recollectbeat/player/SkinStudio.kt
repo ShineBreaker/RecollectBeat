@@ -203,6 +203,44 @@ object SkinStudio {
     @Synchronized
     internal fun rollback(context: Context) = switch(context, files(context).previous.skinJson())
 
+    /** Stickers use the same bounded decoder for selection and playback, never a URI in the layout. */
+    private fun decodeSticker(file: File, bounds: BitmapFactory.Options? = null): Bitmap {
+        require(file.length() in 1L..SKIN_IMAGE_LIMIT.toLong())
+        val options = bounds ?: imageBounds(file)
+        require(options.outMimeType == "image/png" || options.outMimeType == "image/webp")
+        options.inJustDecodeBounds = false
+        options.inSampleSize = 1
+        while (maxOf(options.outWidth, options.outHeight) > 384 * options.inSampleSize) options.inSampleSize *= 2
+        return requireNotNull(BitmapFactory.decodeFile(file.path, options))
+    }
+
+    internal fun sticker(context: Context, ref: String): Bitmap =
+        decodeSticker(requireNotNull(skinAsset(files(context).packs, ref)))
+
+    @Synchronized
+    internal fun importSticker(context: Context, uri: Uri): String {
+        require(uri.scheme == "content")
+        val store = files(context)
+        return requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
+            // Install a normal micro-pack without selecting its UI slot or resetting the live editor.
+            store.importImage(input, "ui.chrome", { file ->
+                val bounds = imageBounds(file)
+                decodeSticker(file, bounds).recycle()
+                bounds.outMimeType.substringAfter('/')
+            }) { component ->
+                val id = component.substringBefore('#')
+                val state = installed ?: return@importImage
+                if (state.resolved.skinItems("catalog").none { it.getString("id") == id }) {
+                    val source = store.descriptor(File(store.packs, id))
+                    val pack = resolve(listOf(source), JSONObject()).skinItems("catalog").single()
+                    val resolved = state.resolved.skinCopy()
+                    resolved.getJSONArray("catalog").put(pack)
+                    installed = state.copy(resolved = resolved)
+                }
+            }
+        }
+    }
+
     @Synchronized
     internal fun importImage(context: Context, uri: Uri, slot: String) {
         requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
@@ -289,6 +327,7 @@ object SkinStudio {
     internal fun enablePack(context: Context, id: String, enable: Boolean) {
         val store = files(context)
         require(validPackId(id) && id !in referencedPacks(profile()))
+        if (!enable) require(id !in referencedPacks(snapshot(context)))
         val live = File(store.packs, id)
         val parked = File(store.root, "disabled-skins/$id")
         val (src, dest) = if (enable) parked to live else live to parked

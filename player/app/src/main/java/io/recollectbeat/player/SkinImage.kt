@@ -19,13 +19,30 @@ internal val looseSkinRoles = linkedMapOf(
     "ui.chrome" to listOf("bg_select"),
 )
 
+internal const val SKIN_IMAGE_LIMIT = 32 * 1024 * 1024
+
+internal fun JSONObject.stickerRef(): String? = (opt("image") as? String)?.takeIf { ref ->
+    val path = ref.substringAfter('#', "")
+    validPackId(ref.substringBefore('#')) && safeSkinPath(path) &&
+        (path.endsWith(".png", true) || path.endsWith(".webp", true))
+}
+
+internal fun SkinFiles.stickerChoices(): List<String> = packs.listFiles().orEmpty()
+    .filter { it.isDirectory && validPackId(it.name) }.sortedBy { it.name }.flatMap { pack ->
+        runCatching { pack.skinFiles() }.getOrDefault(emptyList()).mapNotNull { file ->
+            val path = file.relativeTo(pack).path
+            if (file.extension.lowercase() !in setOf("png", "webp") || !safeSkinPath(path) ||
+                file.length() !in 1L..SKIN_IMAGE_LIMIT.toLong()) null else "${pack.name}#$path"
+        }
+    }
+
 /** An individual image is a regular, exportable one-component v2 pack. */
 internal fun SkinFiles.importImage(
     input: InputStream,
     slot: String,
     extension: (File) -> String,
     activate: (String) -> Unit,
-) {
+): String {
     val roles = looseSkinRoles.getValue(slot)
     val stage = File(root, ".image-${UUID.randomUUID()}")
     try {
@@ -38,7 +55,7 @@ internal fun SkinFiles.importImage(
                 val n = input.read(buffer)
                 if (n < 0) break
                 size += n
-                require(size <= 32 * 1024 * 1024)
+                require(size <= SKIN_IMAGE_LIMIT)
                 out.write(buffer, 0, n)
             }
         }
@@ -65,6 +82,7 @@ internal fun SkinFiles.importImage(
         if (fresh) check(stage.renameTo(target)) else require(target.treeKey() == stage.treeKey())
         try {
             activate("$id#image")
+            return "$id#$path"
         } catch (error: Throwable) {
             if (fresh) target.deleteRecursively()
             throw error

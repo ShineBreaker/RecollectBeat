@@ -2,7 +2,6 @@ package io.recollectbeat.player
 
 import android.content.Context
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,8 +38,9 @@ internal class StudioScene(val profile: String, val file: File, initial: StudioP
         buildMap {
             putAll(samples)
             for ((id, slot) in slots) slot.base?.let { put(id, it) }
-            for (id in plan.entries.keys) if (id.startsWith("custom_widget:")) {
-                put(id, StudioRect(safe.cx - 60, safe.cy - 16, 120f, 32f))
+            for ((id, spec) in plan.entries) if (id.startsWith("custom_widget:")) {
+                val height = if (JSONObject(spec.props).stickerRef() == null) 32f else 120f
+                put(id, StudioRect(safe.cx - 60, safe.cy - height / 2, 120f, height))
             }
         }
     }
@@ -224,8 +224,7 @@ internal fun StudioLayoutHost(screen: String, modifier: Modifier = Modifier, con
                 val base = scene.bases[id] ?: continue
                 key(id) {
                     if (id.startsWith("custom_widget:")) {
-                        val text = JSONObject(scene.plan[id].props).optString("text")
-                        StudioPlaced(id, p, base) { Text(text, color = GameTheme.GoldBright, maxLines = 1) }
+                        StudioPlaced(id, p, base) { StudioSticker(scene.plan[id].props) }
                     } else {
                         val slot = scene.slots[id]
                         if (slot != null) StudioPlaced(id, p, base, slot.body)

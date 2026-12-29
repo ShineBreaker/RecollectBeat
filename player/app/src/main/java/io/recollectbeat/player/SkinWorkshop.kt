@@ -38,7 +38,7 @@ internal fun SkinWorkshop(settings: PlayerSettings, onClose: () -> Unit) {
     var status by remember { mutableStateOf("") }
     var refresh by remember { mutableIntStateOf(0) }
     val revision = SkinStudio.revision
-    val active = remember(revision) { SkinStudio.active(context) }
+    val active = remember(revision, edit) { SkinStudio.active(context) }
     val profile = remember(revision) { SkinStudio.profile() }
     val packs = remember(active) { active.skinItems("catalog") }
     val presets = remember(packs) { packs.flatMap { pack -> pack.skinItems("presets").map { packPreset(pack, it) } } }
@@ -101,7 +101,11 @@ internal fun SkinWorkshop(settings: PlayerSettings, onClose: () -> Unit) {
                                 }
                                 GameGlassButton("PNG · WebP", { imagePicker.launch(arrayOf("image/png", "image/webp")) }, Modifier.fillMaxWidth())
                             }
-                            val used = referencedPacks(profile)
+                            val used by produceState(referencedPacks(profile), profile) {
+                                value = referencedPacks(profile) + withContext(Dispatchers.IO) {
+                                    runCatching { referencedPacks(SkinStudio.snapshot(context)) }.getOrDefault(emptySet())
+                                }
+                            }
                             packs.forEach { pack ->
                                 val id = pack.getString("id")
                                 GameSectionCard(pack.getString("name")) {

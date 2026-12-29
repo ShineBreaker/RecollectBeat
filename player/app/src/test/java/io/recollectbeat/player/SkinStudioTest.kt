@@ -235,6 +235,63 @@ class SkinStudioTest {
         assertEquals(1, store.packs.list()!!.size)
     }
 
+    @Test fun stickerPackAndTextSurviveSaveAndPresetExportAcrossOrientations() {
+        val png = ByteArrayOutputStream().also {
+            val image = java.awt.image.BufferedImage(2, 2, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+            image.setRGB(1, 0, 0xff225588.toInt())
+            javax.imageio.ImageIO.write(image, "png", it)
+        }.toByteArray()
+        val local = store.importImage(png.inputStream(), "ui.chrome", { "png" }) {}
+        assertTrue(local.endsWith("#image.png"))
+        file("skins/pack/ui/stamp.png", "").writeBytes(png)
+        file("skins/unrelated/ui/other.jpg", "unused")
+        val installed = "pack#ui/stamp.png"
+        assertEquals(setOf(local, installed), store.stickerChoices().toSet())
+        val text = StudioSpec(props = """{"text":"RB"}""")
+        val variants = JSONObject()
+        for ((orientation, ref) in studioProfiles("select").zip(listOf(local, installed))) {
+            val props = JSONObject().put("image", ref).put("text", "overlay")
+            val plan = StudioPlan(mapOf("custom_widget:1" to text, "custom_widget:2" to StudioSpec(props = props.toString())))
+            val scene = StudioScene(orientation, studioLayoutFile(folder.root, orientation, ""), plan)
+            assertTrue(scene.save())
+            val restored = StudioPlan.read(scene.file.readText(), orientation)
+            assertEquals(text, restored["custom_widget:1"])
+            val sticker = JSONObject(restored["custom_widget:2"].props)
+            assertEquals(ref, sticker.stickerRef())
+            assertEquals("overlay", sticker.getString("text"))
+            variants.put(orientation, restored.json())
+        }
+        val bundle = JSONObject().put("profiles", variants)
+        val profile = JSONObject().put("layout_snapshots", JSONObject().put("select", bundle))
+            .put("layouts", JSONObject().put("select", "builtin#snapshot-test"))
+        val ids = setOf(local.substringBefore('#'), "pack")
+        assertEquals(ids, referencedPacks(profile))
+        assertEquals(emptySet<String>(), referencedPacks(applySkinScope(profile, JSONObject(), setOf("hud.layout"))))
+        for (include in listOf(false, true)) {
+            val bytes = ByteArrayOutputStream()
+            store.export(bytes, skinPreset("stickers", profile), include)
+            val target = SkinFiles(folder.newFolder())
+            val result = target.importZip(bytes.toByteArray().inputStream(), {}, {})
+            assertEquals(if (include) ids else emptySet(), result.ids.toSet())
+            assertEquals(ids, referencedPacks(result.preset!!.getJSONObject("profile")))
+            if (include) for (ref in listOf(local, installed)) assertArrayEquals(png, skinAsset(target.packs, ref)!!.readBytes())
+        }
+    }
+
+    @Test fun stickerReferencesRejectLinksTraversalAndOversizedOrUnsupportedFiles() {
+        for (ref in listOf("https://host/x.png", "content://image", "p#../x.png", "p#x.png#more", "p#https://x.png", "p#x.jpg")) {
+            assertNull(ref, JSONObject().put("image", ref).stickerRef())
+        }
+        file("skins/art/valid.WEBP", "sample")
+        val large = file("skins/art/large.png", "")
+        java.io.RandomAccessFile(large, "rw").use { it.setLength(SKIN_IMAGE_LIMIT + 1L) }
+        assertEquals(listOf("art#valid.WEBP"), store.stickerChoices())
+        assertTrue(runCatching {
+            large.inputStream().use { store.importImage(it, "ui.chrome", { "png" }) {} }
+        }.exceptionOrNull() is IllegalArgumentException)
+        assertEquals(listOf("art"), store.packs.list()!!.toList())
+    }
+
     @Test fun tokenDefaultsAndAsymmetricNineSlice() {
         val tokens = SkinTokens(JSONObject("""{"colors":{"surface_deep":"#112233"},"card_corner_dp":13,"panel_alpha":4,"nine_slice":{"ui/x.png":[5,7,3,2],"bad":[1,-1,3,4]}}"""))
         assertEquals(Color(0xff112233), tokens.color("surface_deep", Color.Black))
