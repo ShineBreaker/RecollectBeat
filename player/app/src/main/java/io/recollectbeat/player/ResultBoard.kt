@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
@@ -48,6 +49,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -195,7 +197,9 @@ internal fun ResultBoard(
             val safe = screenSafePadding()
             val availW = (maxWidth - safe.start - safe.end).coerceAtLeast(1.dp)
             val availH = (maxHeight - safe.top - safe.bottom).coerceAtLeast(1.dp)
-            val unitL = minOf((availW * 0.48f) / 768, availH / 1360)
+            val hasLowerPanel = state.collection != null || (timing != null && panel != TimingPanelState.Hidden)
+            val logicalBoardH = if (hasLowerPanel) 1360f else 1055f
+            val unitL = minOf((availW * 0.48f) / 768, availH / logicalBoardH)
             Row(
                 Modifier
                     .fillMaxSize()
@@ -207,6 +211,7 @@ internal fun ResultBoard(
                     unit = unitL,
                     showScrollHint = false,
                     modifier = Modifier.weight(0.48f).fillMaxHeight(),
+                    logicalBoardH = logicalBoardH,
                     state = state,
                     entry = entry,
                     song = song,
@@ -227,13 +232,14 @@ internal fun ResultBoard(
                         .fadingVerticalScroll(),
                 ) {
         ResultDetailPage(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+            modifier = Modifier,
             report = report,
             failed = reportFailed,
             title = song.title,
             difficulty = song.difficulty,
             history = runHistory,
             historyFailed = historyFailed,
+            compact = true,
         )
                 }
             }
@@ -326,6 +332,7 @@ private fun ResultBoardCanvas(
     panel: TimingPanelState,
     onPendingTarget: (Int?) -> Unit,
     onDismissPanel: () -> Unit,
+    logicalBoardH: Float = 1360f,
 ) {
     val context = LocalContext.current
     val skill = remember(entry.id, song.difficulty, state.resultStartNs) {
@@ -352,111 +359,118 @@ private fun ResultBoardCanvas(
     val buttons = rememberResultButtons(layout, pose, back, retry)
     val boardH = unit * 1360
     Box(modifier, contentAlignment = Alignment.Center) {
-        Box(Modifier.size(unit * 768, boardH).then(buttons)) {
-            BoardText(stringResource(R.string.result_title), unit * 28, GameTheme.GoldBright, frame(unit, 116, 35, 162, 46))
-            if (state.autoplay) {
-                BoardText(
-                    stringResource(R.string.result_autoplay_note),
-                    unit * 18,
-                    GameTheme.Gold,
-                    frame(unit, 384, 35, 260, 46),
-                    true,
-                )
-            }
-            if (state.unranked && !state.autoplay) {
-                BoardText(
-                    stringResource(R.string.result_unranked_note),
-                    unit * 18,
-                    GameTheme.Gold,
-                    frame(unit, 384, 35, 280, 46),
-                    true,
-                )
-            }
-            if (state.judgeAreaPercent != 100) {
-                BoardText(
-                    stringResource(R.string.result_judge_area, state.judgeAreaPercent),
-                    unit * 18,
-                    GameTheme.Gold,
-                    frame(unit, 650, 35, 220, 46),
-                    true,
-                )
-            }
-            if (activeMods.isNotEmpty() || state.failureReason != null) {
-                ResultBoardModRow(
-                    activeMods = activeMods,
-                    rateLabel = state.modsRateLabel,
-                    mods = settings.mods,
-                    failureReason = state.failureReason,
-                    unit = unit,
-                )
-            }
-            if (showScrollHint) {
-                BoardText(
-                    stringResource(R.string.result_scroll_hint),
-                    unit * 12,
-                    GameTheme.Gold,
-                    frame(unit, 384, 97, 600, 22),
-                    true,
-                )
-            }
-            ResultPlacement(layout, pose, "music", unit, 384, 247, 752, 270) {
-                @Composable fun At(key: String, x: Int, y: Int, w: Int, h: Int, body: @Composable () -> Unit) =
-                    ResultPlacement(music, details, key, unit, x, y, w, h, body)
-                ResultImage("main_base", Modifier.fillMaxSize())
-                val family = difficultyFamily(song.difficulty)
-                At("main_mj_base", 145, 135, 218, 218) {
-                    if (song.difficulty == "s") SpecialJacketPlate(Modifier.fillMaxSize())
-                    else ResultImage("main_mj_base_$family", Modifier.fillMaxSize())
+        Box(
+            Modifier
+                .size(unit * 768, unit * logicalBoardH)
+                .clipToBounds(),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Box(Modifier.size(unit * 768, boardH).then(buttons)) {
+                BoardText(stringResource(R.string.result_title), unit * 28, GameTheme.GoldBright, frame(unit, 116, 35, 162, 46))
+                if (state.autoplay) {
+                    BoardText(
+                        stringResource(R.string.result_autoplay_note),
+                        unit * 18,
+                        GameTheme.Gold,
+                        frame(unit, 384, 35, 260, 46),
+                        true,
+                    )
                 }
-                val cover = remember(entry.coverFile) { entry.coverFile?.let(::decodeCover) } ?: uiBitmap("mj_none")
-                if (cover != null) At("mj", 145, 135, 212, 212) {
-                    Image(cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                if (state.unranked && !state.autoplay) {
+                    BoardText(
+                        stringResource(R.string.result_unranked_note),
+                        unit * 18,
+                        GameTheme.Gold,
+                        frame(unit, 384, 35, 280, 46),
+                        true,
+                    )
                 }
-                At("bpm", 364, 36, 172, 20) { BoardText(song.bpm, unit * 16, GameTheme.ArcadeInk, Modifier.fillMaxSize(), true) }
-                At("main_music_name", 375, 80, 204, 27) { BoardText(song.title, unit * 19, GameTheme.ArcadeInk, Modifier.fillMaxSize()) }
-                At("main_art_name", 375, 128, 204, 23) { BoardText(song.artist, unit * 16, GameTheme.ArcadeInk, Modifier.fillMaxSize()) }
-                val difficultyX = when (song.difficulty) { "b" -> 306; "m" -> 375; "h" -> 444; else -> 453 }
-                At("main_dif_$family", difficultyX, 215, 80, 80) {
-                    DifficultySlot(entry, song.difficulty, true, state.resultStartNs, "result", unit)
+                if (state.judgeAreaPercent != 100) {
+                    BoardText(
+                        stringResource(R.string.result_judge_area, state.judgeAreaPercent),
+                        unit * 18,
+                        GameTheme.Gold,
+                        frame(unit, 650, 35, 220, 46),
+                        true,
+                    )
                 }
-                val title = if (state.normalClear) "CLEAR" else "FAILED"
-                // Status, retry and back share one right-hand column with equal gaps and
-                // equal top/bottom panel margins (10 units each inside the 270-unit panel).
-                Box(frame(unit, 616, 47, 181, 74)) {
-                    if (state.resultTitleArt) ResultMovieSurface(ResultSlot.Title, Modifier.fillMaxSize(), title)
-                    else ResultTitle(state.normalClear, title, state.resultStartNs, Modifier.fillMaxSize())
+                if (activeMods.isNotEmpty() || state.failureReason != null) {
+                    ResultBoardModRow(
+                        activeMods = activeMods,
+                        rateLabel = state.modsRateLabel,
+                        mods = settings.mods,
+                        failureReason = state.failureReason,
+                        unit = unit,
+                    )
                 }
-                Box(frame(unit, 616, 133, 224, 78)) {
-                    GameSkinButton(stringResource(R.string.common_retry), retry, Modifier.fillMaxSize(), base = button)
+                if (showScrollHint) {
+                    BoardText(
+                        stringResource(R.string.result_scroll_hint),
+                        unit * 12,
+                        GameTheme.Gold,
+                        frame(unit, 384, 97, 600, 22),
+                        true,
+                    )
                 }
-                Box(frame(unit, 616, 221, 224, 78)) {
-                    GameSkinButton(stringResource(R.string.common_back), back, Modifier.fillMaxSize(), base = backButton)
+                ResultPlacement(layout, pose, "music", unit, 384, 247, 752, 270) {
+                    @Composable fun At(key: String, x: Int, y: Int, w: Int, h: Int, body: @Composable () -> Unit) =
+                        ResultPlacement(music, details, key, unit, x, y, w, h, body)
+                    ResultImage("main_base", Modifier.fillMaxSize())
+                    val family = difficultyFamily(song.difficulty)
+                    At("main_mj_base", 145, 135, 218, 218) {
+                        if (song.difficulty == "s") SpecialJacketPlate(Modifier.fillMaxSize())
+                        else ResultImage("main_mj_base_$family", Modifier.fillMaxSize())
+                    }
+                    val cover = remember(entry.coverFile) { entry.coverFile?.let(::decodeCover) } ?: uiBitmap("mj_none")
+                    if (cover != null) At("mj", 145, 135, 212, 212) {
+                        Image(cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    }
+                    At("bpm", 364, 36, 172, 20) { BoardText(song.bpm, unit * 16, GameTheme.ArcadeInk, Modifier.fillMaxSize(), true) }
+                    At("main_music_name", 375, 80, 204, 27) { BoardText(song.title, unit * 19, GameTheme.ArcadeInk, Modifier.fillMaxSize()) }
+                    At("main_art_name", 375, 128, 204, 23) { BoardText(song.artist, unit * 16, GameTheme.ArcadeInk, Modifier.fillMaxSize()) }
+                    val difficultyX = when (song.difficulty) { "b" -> 306; "m" -> 375; "h" -> 444; else -> 453 }
+                    At("main_dif_$family", difficultyX, 215, 80, 80) {
+                        DifficultySlot(entry, song.difficulty, true, state.resultStartNs, "result", unit)
+                    }
+                    val title = if (state.normalClear) "CLEAR" else "FAILED"
+                    // Status, retry and back share one right-hand column with equal gaps and
+                    // equal top/bottom panel margins (10 units each inside the 270-unit panel).
+                    Box(frame(unit, 616, 47, 181, 74)) {
+                        if (state.resultTitleArt) ResultMovieSurface(ResultSlot.Title, Modifier.fillMaxSize(), title)
+                        else ResultTitle(state.normalClear, title, state.resultStartNs, Modifier.fillMaxSize())
+                    }
+                    Box(frame(unit, 616, 133, 224, 78)) {
+                        GameSkinButton(stringResource(R.string.common_retry), retry, Modifier.fillMaxSize(), base = button)
+                    }
+                    Box(frame(unit, 616, 221, 224, 78)) {
+                        GameSkinButton(stringResource(R.string.common_back), back, Modifier.fillMaxSize(), base = backButton)
+                    }
                 }
-            }
-            ResultPlacement(layout, pose, "score_you_00", unit, 198, 717, 376, 636) {
-                ScoreBoard(local, state.resultStartNs, numberTick, state.resultSide != 1, false,
-                    newRecord, state.resultRecordArt, unit)
-            }
-            state.rival?.let { rival ->
-                ResultPlacement(layout, pose, "score_rival", unit, 570, 717, 376, 636) {
-                    ScoreBoard(rival, state.resultStartNs, numberTick, state.resultSide == 1, true,
-                        false, false, unit)
+                ResultPlacement(layout, pose, "score_you_00", unit, 198, 717, 376, 636) {
+                    ScoreBoard(local, state.resultStartNs, numberTick, state.resultSide != 1, false,
+                        newRecord, state.resultRecordArt, unit)
                 }
-            }
-            state.collection?.let { totals ->
-                ResultPlacement(layout, pose, "score_you_01", unit, 198, 1145, 376, 248) {
-                    CollectionNumbers(totals, state.resultSide, skill, state.resultStartNs, numberTick)
+                state.rival?.let { rival ->
+                    ResultPlacement(layout, pose, "score_rival", unit, 570, 717, 376, 636) {
+                        ScoreBoard(rival, state.resultStartNs, numberTick, state.resultSide == 1, true,
+                            false, false, unit)
+                    }
                 }
-            }
-            if (timing != null && panel != TimingPanelState.Hidden) {
-                ResultTimingOverlay(
-                    timing = timing,
-                    panel = panel,
-                    unit = unit,
-                    currentOffsetMs = settings.audioOffsetMs,
-                    onApply = { target -> onPendingTarget(target) },
-                    onDismiss = { onDismissPanel() },
-                )
+                state.collection?.let { totals ->
+                    ResultPlacement(layout, pose, "score_you_01", unit, 198, 1145, 376, 248) {
+                        CollectionNumbers(totals, state.resultSide, skill, state.resultStartNs, numberTick)
+                    }
+                }
+                if (timing != null && panel != TimingPanelState.Hidden) {
+                    ResultTimingOverlay(
+                        timing = timing,
+                        panel = panel,
+                        unit = unit,
+                        currentOffsetMs = settings.audioOffsetMs,
+                        onApply = { target -> onPendingTarget(target) },
+                        onDismiss = { onDismissPanel() },
+                    )
+                }
             }
         }
     }
@@ -704,6 +718,7 @@ private fun ResultDetailPage(
     chartPath: String? = null,
     onReplay: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -726,22 +741,69 @@ private fun ResultDetailPage(
         }
     }
     Column(
-        modifier
+        modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 18.dp)
-            .goldFrame(18.dp)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .then(
+                if (compact) Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                else Modifier.padding(horizontal = 18.dp, vertical = 18.dp),
+            )
+            .goldFrame(if (compact) 16.dp else 18.dp)
+            .padding(if (compact) 10.dp else 16.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp),
     ) {
-        Text(
-            stringResource(R.string.analysis_title),
-            color = GameTheme.GoldBright,
-            style = MaterialTheme.typography.titleLarge,
-            fontFamily = GameSerif,
-        )
-        Text("$title · $difficulty", color = GameTheme.InkMuted, fontFamily = GameSerif)
-        if (report != null) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (compact) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        stringResource(R.string.analysis_title),
+                        color = GameTheme.GoldBright,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontFamily = GameSerif,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        "$title · $difficulty",
+                        color = GameTheme.InkMuted,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = GameSerif,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (report != null) {
+                    GameGlassButton(
+                        stringResource(R.string.analysis_share_png),
+                        { share(true) },
+                        enabled = !sharing,
+                        height = 30.dp,
+                        corner = 15.dp,
+                        iconSize = 14.dp,
+                    )
+                    GameGlassButton(
+                        stringResource(R.string.analysis_share_json),
+                        { share(false) },
+                        enabled = !sharing,
+                        height = 30.dp,
+                        corner = 15.dp,
+                        iconSize = 14.dp,
+                    )
+                }
+            }
+        } else {
+            Text(
+                stringResource(R.string.analysis_title),
+                color = GameTheme.GoldBright,
+                style = MaterialTheme.typography.titleLarge,
+                fontFamily = GameSerif,
+            )
+            Text("$title · $difficulty", color = GameTheme.InkMuted, fontFamily = GameSerif)
+            if (report != null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GameGlassButton(
                     stringResource(R.string.analysis_share_png),
                     { share(true) },
@@ -757,6 +819,9 @@ private fun ResultDetailPage(
                     height = 38.dp,
                 )
             }
+            }
+        }
+        if (report != null) {
             if (chartPath != null && trace != null) {
                 GameGlassButton(
                     stringResource(R.string.analysis_verify_replay),
@@ -811,12 +876,13 @@ private fun ResultDetailPage(
                 Text(stringResource(R.string.analysis_replay_unavailable), color = GameTheme.InkMuted)
             }
         }
-        OrnamentDivider()
+        if (!compact) OrnamentDivider()
         ResultAnalysisBody(
             report = report,
             failed = failed,
             history = history,
             historyFailed = historyFailed,
+            compact = compact,
         )
     }
 }
@@ -889,12 +955,13 @@ private fun ResultAnalysisBody(
     failed: Boolean,
     history: RunHistory?,
     historyFailed: Boolean,
+    compact: Boolean = false,
 ) {
     val context = LocalContext.current
     Column(
         Modifier.fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = if (compact) 0.dp else 18.dp, vertical = if (compact) 0.dp else 8.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 12.dp),
     ) {
         if (report == null) {
             Text(
@@ -903,21 +970,57 @@ private fun ResultAnalysisBody(
                 fontFamily = GameSerif,
             )
         } else {
-            Column(Modifier.fillMaxWidth().goldFrame(14.dp).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    stringResource(R.string.analysis_rank_summary, report.rank, formatDecimal(report.achievement / 100.0)),
-                    color = GameTheme.GoldBright,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontFamily = GameSerif,
-                )
-                Text(
-                    stringResource(if (report.clear) R.string.analysis_clear else R.string.analysis_failed),
-                    color = GameTheme.InkLight,
-                )
-                if (report.mods.isNotEmpty() || report.failureReason != null || report.unranked) {
-                    ResultAnalysisModStrip(report)
+            Column(
+                Modifier.fillMaxWidth().goldFrame(if (compact) 12.dp else 14.dp).padding(if (compact) 10.dp else 14.dp),
+                verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
+            ) {
+                if (compact) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            stringResource(R.string.analysis_rank_summary, report.rank, formatDecimal(report.achievement / 100.0)),
+                            color = GameTheme.GoldBright,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontFamily = GameSerif,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        GameValuePill(
+                            text = stringResource(if (report.clear) R.string.analysis_clear else R.string.analysis_failed),
+                            accent = if (report.clear) GameTheme.GoldBright else GameTheme.DangerRed,
+                        )
+                    }
+                    Text(
+                        "SCORE  ${report.score}",
+                        color = GameTheme.InkLight,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontFamily = GameSerif,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                    if (report.mods.isNotEmpty() || report.failureReason != null || report.unranked) {
+                        ResultAnalysisModStrip(report, compact = true)
+                    }
+                } else {
+                    Text(
+                        stringResource(R.string.analysis_rank_summary, report.rank, formatDecimal(report.achievement / 100.0)),
+                        color = GameTheme.GoldBright,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontFamily = GameSerif,
+                    )
+                    Text(
+                        stringResource(if (report.clear) R.string.analysis_clear else R.string.analysis_failed),
+                        color = GameTheme.InkLight,
+                    )
+                    if (report.mods.isNotEmpty() || report.failureReason != null || report.unranked) {
+                        ResultAnalysisModStrip(report)
+                    }
+                    Text("SCORE  "+report.score, color = GameTheme.InkLight)
                 }
-                Text("SCORE  "+report.score, color = GameTheme.InkLight)
                 report.gapRank?.let { target ->
                     var expanded by remember { mutableStateOf(false) }
                     Canvas(Modifier.fillMaxWidth().height(6.dp)) {
@@ -927,7 +1030,7 @@ private fun ResultAnalysisBody(
                     val gap = ((report.gapBasisPoints ?: 0) - report.achievement) / 100.0
                     Text(
                         stringResource(R.string.analysis_rank_gap, target, report.gapWeight ?: 0) + " · +${formatDecimal(gap)}%  " + if (expanded) "▴" else "▾",
-                        modifier = Modifier.clickable { expanded = !expanded }.padding(vertical = 6.dp),
+                        modifier = Modifier.clickable { expanded = !expanded }.padding(vertical = if (compact) 2.dp else 6.dp),
                         color = GameTheme.GoldBright,
                     )
                     if (expanded) {
@@ -938,8 +1041,8 @@ private fun ResultAnalysisBody(
                     }
                 }
             }
-            AnalysisSectionTitle(stringResource(R.string.analysis_distribution))
-            ReportCounterBars(report.counters)
+            AnalysisSectionTitle(stringResource(R.string.analysis_distribution), compact = compact)
+            ReportCounterBars(report.counters, compact = compact)
             AnalysisSectionTitle(stringResource(R.string.analysis_timing))
             if (report.timingSamples > 0) ReportTimingBars(report.buckets)
             else Text(stringResource(R.string.analysis_timing_none), color = GameTheme.InkMuted)
@@ -1029,9 +1132,9 @@ private fun ResultAnalysisBody(
 }
 
 @Composable
-private fun AnalysisSectionTitle(label: String) {
-    Text(label, color = GameTheme.GoldBright, style = MaterialTheme.typography.titleMedium, fontFamily = GameSerif)
-    OrnamentDivider()
+private fun AnalysisSectionTitle(label: String, compact: Boolean = false) {
+    Text(label, color = GameTheme.GoldBright, style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium, fontFamily = GameSerif)
+    if (!compact) OrnamentDivider()
 }
 
 internal fun chartAxisLabel(axis: String) = when (axis) {
@@ -1060,15 +1163,15 @@ private fun formatDecimal(value: Double) = String.format(Locale.ROOT, "%.2f", va
 private fun formatSignedDecimal(value: Double) = String.format(Locale.ROOT, "%+.2f", value)
 
 @Composable
-private fun ReportCounterBars(summary: ReportCounter) {
+private fun ReportCounterBars(summary: ReportCounter, compact: Boolean = false) {
     val counts = listOf(summary.just, summary.great, summary.good, summary.keep, summary.miss)
     val names = listOf(R.string.analysis_just, R.string.analysis_great, R.string.analysis_good, R.string.analysis_keep, R.string.analysis_miss)
     val colors = listOf(Color(0xFF70D6A4), Color(0xFF67B9ED), Color(0xFFE8C55A), Color(0xFFA899DB), Color(0xFFEF7886))
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 5.dp)) {
         counts.forEachIndexed { index, count ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(names[index]), color = GameTheme.InkLight, modifier = Modifier.width(72.dp))
-                Canvas(Modifier.weight(1f).height(15.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(names[index]), color = GameTheme.InkLight, modifier = Modifier.width(if (compact) 64.dp else 72.dp), style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.bodyMedium)
+                Canvas(Modifier.weight(1f).height(if (compact) 12.dp else 15.dp)) {
                     val max = summary.total.coerceAtLeast(1)
                     drawRoundRect(Color(0xFF354052), cornerRadius = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()))
                     drawRoundRect(colors[index], size = size.copy(width = size.width * count / max), cornerRadius = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()))
@@ -1322,12 +1425,49 @@ private fun BoardPill(text: String, accent: Color, font: TextUnit, unit: Dp, dan
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ResultAnalysisModStrip(report: RunReport) {
+private fun ResultAnalysisModStrip(report: RunReport, compact: Boolean = false) {
     val activeMods = report.mods.mapNotNull { ModId.fromWireId(it) }
     val failureLabel = when (report.failureReason) {
         "sudden_death" -> stringResource(R.string.mod_failure_sudden_death)
         "perfect" -> stringResource(R.string.mod_failure_perfect)
         else -> null
+    }
+    if (compact) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0x33E8D29B))
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            activeMods.forEach { mod ->
+                val label = if (mod.isRate && report.modsRateLabel != null) {
+                    "${mod.code} ${report.modsRateLabel}"
+                } else {
+                    mod.code
+                }
+                GameValuePill(text = label, accent = mod.category.accentColor())
+            }
+            report.modsRateLabel?.let { label ->
+                GameValuePill(
+                    text = stringResource(R.string.mod_rate_value, label.removeSuffix("×")),
+                    accent = GameTheme.DoujiGoldLight,
+                )
+            }
+            if (failureLabel != null) {
+                GameValuePill(text = failureLabel, accent = GameTheme.DangerRed)
+            }
+            if (report.unranked) {
+                GameValuePill(
+                    text = stringResource(R.string.play_ready_unranked_tag),
+                    accent = GameTheme.LocalPinkLight,
+                )
+            }
+        }
+        return
     }
     Column(
         Modifier

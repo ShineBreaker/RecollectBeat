@@ -1815,7 +1815,7 @@ private fun DrawerBody(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 12.dp, end = 12.dp, top = safe.top + 8.dp, bottom = 6.dp),
+                .padding(start = 12.dp, end = if (landscape) 10.dp else 12.dp, top = safe.top + if (landscape) 4.dp else 8.dp, bottom = if (landscape) 4.dp else 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -1856,91 +1856,168 @@ private fun DrawerBody(
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 12.dp, vertical = if (landscape) 4.dp else 8.dp),
+            verticalArrangement = Arrangement.spacedBy(if (landscape) 4.dp else 8.dp),
         ) {
-            GameSettingToggleRow(
-                title = stringResource(R.string.play_track_tilt_toggle),
-                checked = settings.tiltTrack,
-                onCheckedChange = { next -> onSettings(settings.copy(tiltTrack = next)) },
-                hint = tiltHint,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0x4413172A))
-                    .padding(horizontal = 9.dp, vertical = 7.dp),
-            )
-            GameSettingRow(
-                icon = Icons.AutoMirrored.Rounded.TrendingUp,
-                accent = GameTheme.Gold,
-                title = stringResource(R.string.play_track_tilt_angle),
-                trailing = {
-                    GameValuePill(text = "${settings.trackTiltDeg}°", accent = GameTheme.GoldBright)
-                },
-                bottomContent = {
-                    GameSlider(
-                        value = settings.trackTiltDeg.toFloat(),
-                        onValueChange = { raw ->
-                            val next = raw.roundToInt().coerceIn(PlayerSettings.TRACK_TILT_MIN, PlayerSettings.TRACK_TILT_MAX)
-                            onSettings(settings.copy(trackTiltDeg = next))
-                        },
-                        valueRange = PlayerSettings.TRACK_TILT_MIN.toFloat()..PlayerSettings.TRACK_TILT_MAX.toFloat(),
-                        steps = PlayerSettings.TRACK_TILT_MAX - PlayerSettings.TRACK_TILT_MIN - 1,
+            if (landscape) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0x4413172A))
+                        .clickable(enabled = tiltEnabled, role = Role.Switch) { onSettings(settings.copy(tiltTrack = !settings.tiltTrack)) }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.play_track_tilt_toggle),
+                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = GameSerif, fontWeight = FontWeight.SemiBold),
+                        color = GameTheme.InkLight,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    tiltHint?.let { hint ->
+                        Text(
+                            text = hint,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif),
+                            color = GameTheme.OpponentBlueLight,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    GameToggleSwitch(
+                        checked = settings.tiltTrack,
+                        onCheckedChange = { next -> onSettings(settings.copy(tiltTrack = next)) },
                         enabled = tiltEnabled,
                     )
-                },
-            )
-            GameSettingRow(
-                icon = Icons.Rounded.ClearAll,
-                accent = GameTheme.Gold,
-                title = stringResource(R.string.play_track_lane_cover),
-                trailing = {
-                    GameValuePill(text = "${settings.laneCoverPercent}%", accent = GameTheme.GoldBright)
-                },
-                bottomContent = {
-                    GameSlider(
-                        value = settings.laneCoverPercent.toFloat(),
-                        onValueChange = { raw ->
-                            val next = raw.roundToInt().coerceIn(PlayerSettings.LANE_COVER_MIN, PlayerSettings.LANE_COVER_MAX)
-                            onSettings(settings.copy(laneCoverPercent = next))
-                        },
-                        valueRange = PlayerSettings.LANE_COVER_MIN.toFloat()..PlayerSettings.LANE_COVER_MAX.toFloat(),
-                        steps = PlayerSettings.LANE_COVER_MAX - PlayerSettings.LANE_COVER_MIN - 1,
-                    )
-                },
-            )
-            GameSettingRow(
-                icon = Icons.Rounded.AspectRatio,
-                accent = GameTheme.Gold,
-                title = stringResource(R.string.play_track_scene_scale),
-                trailing = {
-                    GameValuePill(
-                        text = String.format(Locale.ROOT, "%.2f×", settings.sceneScale),
-                        accent = GameTheme.GoldBright,
-                    )
-                },
-                bottomContent = {
-                    GameSlider(
-                        value = settings.sceneScale,
-                        onValueChange = { raw ->
-                            val next = (raw * 100f).roundToInt() / 100f
-                            onSettings(
-                                settings.copy(
-                                    sceneScale = next.coerceIn(PlayerSettings.SCENE_SCALE_MIN, PlayerSettings.SCENE_SCALE_MAX),
-                                ),
-                            )
-                        },
-                        valueRange = PlayerSettings.SCENE_SCALE_MIN..PlayerSettings.SCENE_SCALE_MAX,
-                        steps = 74,
-                    )
-                },
-            )
+                }
+                DrawerCompactSliderRow(
+                    icon = Icons.AutoMirrored.Rounded.TrendingUp,
+                    title = stringResource(R.string.play_track_tilt_angle),
+                    valueText = "${settings.trackTiltDeg}°",
+                    value = settings.trackTiltDeg.toFloat(),
+                    onValueChange = { raw ->
+                        val next = raw.roundToInt().coerceIn(PlayerSettings.TRACK_TILT_MIN, PlayerSettings.TRACK_TILT_MAX)
+                        onSettings(settings.copy(trackTiltDeg = next))
+                    },
+                    valueRange = PlayerSettings.TRACK_TILT_MIN.toFloat()..PlayerSettings.TRACK_TILT_MAX.toFloat(),
+                    steps = PlayerSettings.TRACK_TILT_MAX - PlayerSettings.TRACK_TILT_MIN - 1,
+                    enabled = tiltEnabled,
+                )
+                DrawerCompactSliderRow(
+                    icon = Icons.Rounded.ClearAll,
+                    title = stringResource(R.string.play_track_lane_cover),
+                    valueText = "${settings.laneCoverPercent}%",
+                    value = settings.laneCoverPercent.toFloat(),
+                    onValueChange = { raw ->
+                        val next = raw.roundToInt().coerceIn(PlayerSettings.LANE_COVER_MIN, PlayerSettings.LANE_COVER_MAX)
+                        onSettings(settings.copy(laneCoverPercent = next))
+                    },
+                    valueRange = PlayerSettings.LANE_COVER_MIN.toFloat()..PlayerSettings.LANE_COVER_MAX.toFloat(),
+                    steps = PlayerSettings.LANE_COVER_MAX - PlayerSettings.LANE_COVER_MIN - 1,
+                )
+                DrawerCompactSliderRow(
+                    icon = Icons.Rounded.AspectRatio,
+                    title = stringResource(R.string.play_track_scene_scale),
+                    valueText = String.format(Locale.ROOT, "%.2f×", settings.sceneScale),
+                    value = settings.sceneScale,
+                    onValueChange = { raw ->
+                        val next = (raw * 100f).roundToInt() / 100f
+                        onSettings(
+                            settings.copy(
+                                sceneScale = next.coerceIn(PlayerSettings.SCENE_SCALE_MIN, PlayerSettings.SCENE_SCALE_MAX),
+                            ),
+                        )
+                    },
+                    valueRange = PlayerSettings.SCENE_SCALE_MIN..PlayerSettings.SCENE_SCALE_MAX,
+                    steps = 74,
+                )
+            } else {
+                GameSettingToggleRow(
+                    title = stringResource(R.string.play_track_tilt_toggle),
+                    checked = settings.tiltTrack,
+                    onCheckedChange = { next -> onSettings(settings.copy(tiltTrack = next)) },
+                    hint = tiltHint,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0x4413172A))
+                        .padding(horizontal = 9.dp, vertical = 7.dp),
+                )
+                GameSettingRow(
+                    icon = Icons.AutoMirrored.Rounded.TrendingUp,
+                    accent = GameTheme.Gold,
+                    title = stringResource(R.string.play_track_tilt_angle),
+                    trailing = {
+                        GameValuePill(text = "${settings.trackTiltDeg}°", accent = GameTheme.GoldBright)
+                    },
+                    bottomContent = {
+                        GameSlider(
+                            value = settings.trackTiltDeg.toFloat(),
+                            onValueChange = { raw ->
+                                val next = raw.roundToInt().coerceIn(PlayerSettings.TRACK_TILT_MIN, PlayerSettings.TRACK_TILT_MAX)
+                                onSettings(settings.copy(trackTiltDeg = next))
+                            },
+                            valueRange = PlayerSettings.TRACK_TILT_MIN.toFloat()..PlayerSettings.TRACK_TILT_MAX.toFloat(),
+                            steps = PlayerSettings.TRACK_TILT_MAX - PlayerSettings.TRACK_TILT_MIN - 1,
+                            enabled = tiltEnabled,
+                        )
+                    },
+                )
+                GameSettingRow(
+                    icon = Icons.Rounded.ClearAll,
+                    accent = GameTheme.Gold,
+                    title = stringResource(R.string.play_track_lane_cover),
+                    trailing = {
+                        GameValuePill(text = "${settings.laneCoverPercent}%", accent = GameTheme.GoldBright)
+                    },
+                    bottomContent = {
+                        GameSlider(
+                            value = settings.laneCoverPercent.toFloat(),
+                            onValueChange = { raw ->
+                                val next = raw.roundToInt().coerceIn(PlayerSettings.LANE_COVER_MIN, PlayerSettings.LANE_COVER_MAX)
+                                onSettings(settings.copy(laneCoverPercent = next))
+                            },
+                            valueRange = PlayerSettings.LANE_COVER_MIN.toFloat()..PlayerSettings.LANE_COVER_MAX.toFloat(),
+                            steps = PlayerSettings.LANE_COVER_MAX - PlayerSettings.LANE_COVER_MIN - 1,
+                        )
+                    },
+                )
+                GameSettingRow(
+                    icon = Icons.Rounded.AspectRatio,
+                    accent = GameTheme.Gold,
+                    title = stringResource(R.string.play_track_scene_scale),
+                    trailing = {
+                        GameValuePill(
+                            text = String.format(Locale.ROOT, "%.2f×", settings.sceneScale),
+                            accent = GameTheme.GoldBright,
+                        )
+                    },
+                    bottomContent = {
+                        GameSlider(
+                            value = settings.sceneScale,
+                            onValueChange = { raw ->
+                                val next = (raw * 100f).roundToInt() / 100f
+                                onSettings(
+                                    settings.copy(
+                                        sceneScale = next.coerceIn(PlayerSettings.SCENE_SCALE_MIN, PlayerSettings.SCENE_SCALE_MAX),
+                                    ),
+                                )
+                            },
+                            valueRange = PlayerSettings.SCENE_SCALE_MIN..PlayerSettings.SCENE_SCALE_MAX,
+                            steps = 74,
+                        )
+                    },
+                )
+            }
         }
 
         OrnamentDivider(Modifier.padding(horizontal = 12.dp))
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = safe.bottom + 8.dp),
+                .padding(start = 12.dp, end = 12.dp, top = if (landscape) 5.dp else 8.dp, bottom = safe.bottom + if (landscape) 5.dp else 8.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             GameGlassButton(
@@ -1948,8 +2025,8 @@ private fun DrawerBody(
                 onClick = onClose,
                 modifier = Modifier.weight(1f),
                 tone = GlassTone.GoldOutline,
-                height = 38.dp,
-                corner = 19.dp,
+                height = if (landscape) 34.dp else 38.dp,
+                corner = if (landscape) 17.dp else 19.dp,
             )
             GameGlassButton(
                 label = stringResource(R.string.play_track_resume_play),
@@ -1957,10 +2034,60 @@ private fun DrawerBody(
                 modifier = Modifier.weight(1f),
                 tone = GlassTone.Amethyst,
                 icon = Icons.Rounded.PlayArrow,
-                height = 38.dp,
-                corner = 19.dp,
+                height = if (landscape) 34.dp else 38.dp,
+                corner = if (landscape) 17.dp else 19.dp,
             )
         }
+    }
+}
+
+@Composable
+private fun DrawerCompactSliderRow(
+    icon: ImageVector,
+    title: String,
+    valueText: String,
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    valueRange: ClosedFloatingPointRange<Float>,
+    steps: Int = 0,
+    enabled: Boolean = true,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0x4413172A))
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = GameTheme.GoldBright,
+                modifier = Modifier.size(15.dp),
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium.copy(fontFamily = GameSerif, fontWeight = FontWeight.SemiBold),
+                color = GameTheme.InkLight,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(start = 6.dp),
+            )
+            GameValuePill(text = valueText, accent = GameTheme.GoldBright)
+        }
+        GameSlider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            steps = steps,
+            enabled = enabled,
+            modifier = Modifier.height(26.dp),
+        )
     }
 }
 

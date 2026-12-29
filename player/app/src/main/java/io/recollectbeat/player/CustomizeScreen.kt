@@ -786,18 +786,20 @@ private fun DisplayTabContent(
                 modifier = Modifier.weight(1f),
             )
             GameValuePill(text = "${settings.trackTiltDeg}°")
+            val tiltResettable = tiltAngleEnabled && settings.trackTiltDeg != PlayerSettings.DEFAULT_TRACK_TILT_DEG
             Box(
                 modifier = Modifier
+                    .alpha(if (tiltResettable) 1f else 0.45f)
                     .clip(RoundedCornerShape(10.dp))
                     .background(GameTheme.AmethystCore.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
-                    .clickable(enabled = tiltAngleEnabled) {
+                    .clickable(enabled = tiltResettable) {
                         sfx?.play("cycle")
                         onChange(settings.copy(trackTiltDeg = PlayerSettings.DEFAULT_TRACK_TILT_DEG))
                     }
                     .padding(horizontal = 8.dp, vertical = 3.dp),
             ) {
                 Text(
-                    text = "${PlayerSettings.DEFAULT_TRACK_TILT_DEG}°",
+                    text = stringResource(R.string.mod_rate_reset),
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif, fontWeight = FontWeight.Bold),
                     color = GameTheme.Gold98,
                 )
@@ -824,18 +826,20 @@ private fun DisplayTabContent(
                 modifier = Modifier.weight(1f),
             )
             GameValuePill(text = "${settings.laneCoverPercent}%")
+            val coverResettable = settings.laneCoverPercent != PlayerSettings.DEFAULT_LANE_COVER_PERCENT
             Box(
                 modifier = Modifier
+                    .alpha(if (coverResettable) 1f else 0.45f)
                     .clip(RoundedCornerShape(10.dp))
                     .background(GameTheme.AmethystCore.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
-                    .clickable {
+                    .clickable(enabled = coverResettable) {
                         sfx?.play("cycle")
                         onChange(settings.copy(laneCoverPercent = PlayerSettings.DEFAULT_LANE_COVER_PERCENT))
                     }
                     .padding(horizontal = 8.dp, vertical = 3.dp),
             ) {
                 Text(
-                    text = "${PlayerSettings.DEFAULT_LANE_COVER_PERCENT}%",
+                    text = stringResource(R.string.mod_rate_reset),
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif, fontWeight = FontWeight.Bold),
                     color = GameTheme.Gold98,
                 )
@@ -861,18 +865,20 @@ private fun DisplayTabContent(
                 modifier = Modifier.weight(1f),
             )
             GameValuePill(text = java.lang.String.format(java.util.Locale.ROOT, "%.2f×", settings.sceneScale))
+            val scaleResettable = settings.sceneScale != PlayerSettings.DEFAULT_SCENE_SCALE
             Box(
                 modifier = Modifier
+                    .alpha(if (scaleResettable) 1f else 0.45f)
                     .clip(RoundedCornerShape(10.dp))
                     .background(GameTheme.AmethystCore.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
-                    .clickable {
+                    .clickable(enabled = scaleResettable) {
                         sfx?.play("cycle")
                         onChange(settings.copy(sceneScale = PlayerSettings.DEFAULT_SCENE_SCALE))
                     }
                     .padding(horizontal = 8.dp, vertical = 3.dp),
             ) {
                 Text(
-                    text = java.lang.String.format(java.util.Locale.ROOT, "%.2f×", PlayerSettings.DEFAULT_SCENE_SCALE),
+                    text = stringResource(R.string.mod_rate_reset),
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif, fontWeight = FontWeight.Bold),
                     color = GameTheme.Gold98,
                 )

@@ -879,6 +879,12 @@ fun SelectScreen(
         .filter { activeDiff in it.charts }
         .filter { state.filter.matches(it, activeDiff, rates[it.dir.absolutePath]) { rate -> RbPlayer.nativeRankIndex(rate) } }
         .sortedWith(songComparator(state.sortMode, activeDiff, rates))
+    LaunchedEffect(list, state.browsePath) {
+        if (list.isNotEmpty() && (state.browsePath == null || list.none { it.dir.absolutePath == state.browsePath })) {
+            state.browsePath = list.first().dir.absolutePath
+        }
+    }
+    val effectiveBrowseSong = browseSong ?: list.firstOrNull()
     // Folder cards matching a root-view search (the songs themselves come from `list`).
     val matchingFolders = if (state.folder == null && !state.allLibrary && state.query.isNotBlank()) {
         val needle = state.query.trim().lowercase()
@@ -891,7 +897,7 @@ fun SelectScreen(
     var skillRateMode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     // The main_base bitmap prints its own "BPM" label, so the slot carries the value only.
     // The scan already resolved each package's BPM (package field or chart head).
-    val bpmText = browseSong?.bpm?.let { bpm ->
+    val bpmText = effectiveBrowseSong?.bpm?.let { bpm ->
         if (bpm == bpm.toInt().toDouble()) bpm.toInt().toString()
         else String.format(java.util.Locale.ROOT, "%.1f", bpm)
     } ?: "—"
@@ -958,14 +964,14 @@ fun SelectScreen(
                 list = list,
                 folderOf = folderOf,
                 matchingFolders = matchingFolders,
-                browseSong = browseSong,
+                browseSong = effectiveBrowseSong,
                 activeDiff = activeDiff,
                 bpmText = bpmText,
                 skillRateMode = skillRateMode,
                 onToggleSkillRate = { sfx?.play("cycle"); skillRateMode = !skillRateMode },
                 onCycle = ::cycleDifficulty,
                 onDecide = {
-                    val song = browseSong
+                    val song = effectiveBrowseSong
                     if (song != null && activeDiff in song.charts) {
                         if (settings.skipReadyPanel) {
                             sfx?.play("decide")
@@ -978,7 +984,7 @@ fun SelectScreen(
                     }
                 },
                 onPlaySettings = {
-                    val song = browseSong
+                    val song = effectiveBrowseSong
                     if (song != null && activeDiff in song.charts) {
                         sfx?.play("open")
                         readySettingsTab = ReadyTab.Basics
@@ -1297,8 +1303,8 @@ fun SelectScreen(
                     }
                 }
                 DetailPanel(
-                    song = browseSong,
-                    diff = browseSong?.takeIf { activeDiff in it.charts }?.let { activeDiff },
+                    song = effectiveBrowseSong,
+                    diff = effectiveBrowseSong?.takeIf { activeDiff in it.charts }?.let { activeDiff },
                     bpmText = bpmText,
                     settings = settings,
                     skillRateMode = skillRateMode,
@@ -1316,7 +1322,7 @@ fun SelectScreen(
                         cycleDifficulty()
                     },
                     onDecide = {
-                        val song = browseSong
+                        val song = effectiveBrowseSong
                         if (song != null && activeDiff in song.charts) {
                             if (settings.skipReadyPanel) {
                                 sfx?.play("decide")
@@ -1333,7 +1339,7 @@ fun SelectScreen(
                         }
                     },
                     onPlaySettings = {
-                        val song = browseSong
+                        val song = effectiveBrowseSong
                         if (song != null && activeDiff in song.charts) {
                             sfx?.play("open")
                             readySettingsTab = ReadyTab.Basics
@@ -1341,7 +1347,7 @@ fun SelectScreen(
                         }
                     },
                     onDetails = {
-                        browseSong?.let { song ->
+                        effectiveBrowseSong?.let { song ->
                             sfx?.play("open")
                             menuSong = song
                         }
@@ -2979,8 +2985,8 @@ private fun SongCard(
         val h = maxHeight
         // Text is sized from the box, not from a fixed sp: the card keeps the bitmap aspect, so
         // a fixed size overflows the dashed frames on high-density phones (and looked tiny on
-        // the 3K tablet). 9.8% of the card height is the frame height's comfortable fill.
-        val titleSize = with(androidx.compose.ui.platform.LocalDensity.current) { (h * 0.118f).toSp() }
+        // the 3K tablet). 10.6% of the card height keeps the title inside its dashed frame.
+        val titleSize = with(androidx.compose.ui.platform.LocalDensity.current) { (h * 0.106f).toSp() }
         val artistSize = with(androidx.compose.ui.platform.LocalDensity.current) { (h * 0.104f).toSp() }
         val bpmSize = with(androidx.compose.ui.platform.LocalDensity.current) { (h * 0.048f).toSp() }
         CardBase(song, orbDiff, family, dual, cardOrigin, w, h)
@@ -3048,10 +3054,10 @@ private fun SongCard(
                 style = frameText(titleSize, FontWeight.Bold),
                 color = GameTheme.ArcadeInk,
                 maxLines = 1,
-                overflow = TextOverflow.Clip,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .padding(horizontal = 2.dp)
-                    .fadingMarquee(),
+                    .then(if (selected) Modifier.fadingMarquee() else Modifier),
             )
         }
         Box(
@@ -3066,10 +3072,10 @@ private fun SongCard(
                 style = frameText(artistSize),
                 color = GameTheme.ArcadeInk,
                 maxLines = 1,
-                overflow = TextOverflow.Clip,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .padding(horizontal = 2.dp)
-                    .fadingMarquee(),
+                    .then(if (selected) Modifier.fadingMarquee() else Modifier),
             )
         }
         if (rank != null) {

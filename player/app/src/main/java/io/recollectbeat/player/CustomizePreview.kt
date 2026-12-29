@@ -120,9 +120,10 @@ fun PlayfieldPreviewStage(
     val stageFrame = rememberStageAnimTexture("gmframe", settings.frameStyle)
     val judgeJustTex = rememberJudgeJustTexture()
 
+    val isExpanded = if (fillHeight) true else expanded
     var phase by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(expanded) {
-        if (!expanded) return@LaunchedEffect
+    LaunchedEffect(isExpanded) {
+        if (!isExpanded) return@LaunchedEffect
         var lastNs = 0L
         while (true) {
             withFrameNanos { ns ->
@@ -159,7 +160,7 @@ fun PlayfieldPreviewStage(
                 .fillMaxWidth()
                 .height(36.dp)
                 .background(Color(0xB3141C34))
-                .clickable(onClick = onToggleExpanded)
+                .clickable(enabled = !fillHeight, onClick = onToggleExpanded)
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -167,7 +168,7 @@ fun PlayfieldPreviewStage(
             Box(
                 Modifier
                     .size(6.dp)
-                    .background(if (expanded) GameTheme.TopEmeraldLight else GameTheme.GoldDim, CircleShape),
+                    .background(if (isExpanded) GameTheme.TopEmeraldLight else GameTheme.GoldDim, CircleShape),
             )
             Icon(
                 imageVector = Icons.Rounded.Visibility,
@@ -218,16 +219,18 @@ fun PlayfieldPreviewStage(
                     )
                 }
             }
-            Icon(
-                imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                contentDescription = stringResource(R.string.settings_preview_toggle),
-                tint = GameTheme.Gold,
-                modifier = Modifier.size(18.dp),
-            )
+            if (!fillHeight) {
+                Icon(
+                    imageVector = if (isExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = stringResource(R.string.settings_preview_toggle),
+                    tint = GameTheme.Gold,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
 
         AnimatedVisibility(
-            visible = expanded,
+            visible = isExpanded,
             enter = expandVertically() + fadeIn(),
             exit = shrinkVertically() + fadeOut(),
             modifier = if (fillHeight) Modifier.weight(1f, fill = true) else Modifier,
