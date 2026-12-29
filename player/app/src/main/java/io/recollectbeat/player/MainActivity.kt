@@ -1,5 +1,7 @@
 package io.recollectbeat.player
 
+import android.app.Activity
+import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -7,6 +9,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,14 +35,23 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         // Arcade cabinet behaviour: no status or navigation bar, swipe from an edge peeks them in
         // temporarily. The playfields rely on the full screen, so no layout pads for the bars.
-        WindowInsetsControllerCompat(window, window.decorView).apply {
-            hide(WindowInsetsCompat.Type.systemBars())
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
+        applyImmersiveSystemBars()
         setContent {
             RecollectBeatTheme {
                 RecollectBeatApp()
             }
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyImmersiveSystemBars()
+    }
+
+    private fun applyImmersiveSystemBars() {
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
     }
 }
@@ -49,6 +61,9 @@ fun RecollectBeatApp() {
     val base = LocalContext.current
     var screen by remember { mutableStateOf<Screen>(Screen.Select) }
     var settings by remember { mutableStateOf(PlayerSettings.load(base)) }
+    LaunchedEffect(settings.screenOrientation) {
+        (base as? Activity)?.requestedOrientation = settings.screenOrientation.activityOrientation()
+    }
     // Held here, above the screen switch, so the song-select browse state survives a round
     // trip through the play screen (the select tree itself is disposed on navigation).
     val selectState = remember { SelectUiState() }

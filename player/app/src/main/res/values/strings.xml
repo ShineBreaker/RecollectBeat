@@ -455,4 +455,19 @@
     <string name="mod_failure_perfect">Perfect 失败</string>
     <string name="play_ready_tab_mods_count">特殊玩法（%1$d）</string>
     <string name="play_ready_mods_group_tweaks">演出与对手微调</string>
+    <string name="settings_orientation_label">屏幕方向</string>
+    <string name="settings_orientation_auto">跟随系统</string>
+    <string name="settings_orientation_portrait">竖屏</string>
+    <string name="settings_orientation_landscape">横屏</string>
+    <string name="play_track_drawer_title">轨道与视角设置</string>
+    <string name="play_track_drawer_open">轨道设置</string>
+    <string name="play_track_tilt_toggle">使用倾斜轨道</string>
+    <string name="play_track_tilt_hint_dual">双人模式固定使用平面 2D 轨道</string>
+    <string name="play_track_tilt_hint_portrait">仅在横屏时生效，竖屏保持平面 2D 轨道</string>
+    <string name="play_track_tilt_angle">轨道斜度</string>
+    <string name="play_track_lane_cover">挡板位置</string>
+    <string name="play_track_scene_scale">场景缩放</string>
+    <string name="play_track_reset">重置</string>
+    <string name="play_track_pause_menu">暂停菜单</string>
+    <string name="play_track_resume_play">继续游玩</string>
 </resources>

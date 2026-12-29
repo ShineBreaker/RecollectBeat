@@ -1,10 +1,16 @@
 package io.recollectbeat.player
 
 import android.util.Log
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -15,6 +21,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,9 +40,11 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AllInclusive
 import androidx.compose.material.icons.rounded.AutoMode
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -53,6 +62,7 @@ import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.material.icons.rounded.SlowMotionVideo
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Warning
@@ -105,6 +115,7 @@ import org.json.JSONObject
 import java.util.Locale
 import java.util.concurrent.CompletableFuture
 import kotlin.math.roundToLong
+import kotlin.math.roundToInt
 
 private const val TAG = "RecollectBeat"
 private const val DUAL_PLAYER_SIDE = 2
@@ -550,6 +561,7 @@ fun PlayScreen(
     var installedHitSound by remember { mutableStateOf<String?>(null) }
     var hitSfxFailure by remember { mutableStateOf<UiText?>(null) }
     var hitSfxReloadId by remember { mutableIntStateOf(0) }
+    var showTrackDrawer by remember { mutableStateOf(false) }
 
     var reloadId by remember { mutableIntStateOf(0) }
     var loadingSong by remember { mutableStateOf(false) }
@@ -679,6 +691,16 @@ fun PlayScreen(
     LaunchedEffect(songReady, settings.judgeTextSize, settings.judgeTextPos) {
         if (songReady) RbPlayer.nativeSetCaptionLayout(settings.judgeTextSize / 100f, settings.judgeTextPos / 100f)
     }
+    LaunchedEffect(songReady, settings.tiltTrack, settings.trackTiltDeg, settings.laneCoverPercent, settings.sceneScale) {
+        if (songReady) {
+            RbPlayer.nativeSetPerspective(
+                settings.tiltTrack,
+                settings.trackTiltDeg.toFloat(),
+                settings.laneCoverPercent.toFloat(),
+                settings.sceneScale,
+            )
+        }
+    }
     LaunchedEffect(songReady, settings.multiFxClassic) {
         if (songReady) RbPlayer.nativeSetMultiFxClassic(settings.multiFxClassic)
     }
@@ -794,15 +816,23 @@ fun PlayScreen(
     // The pause menu is the same in debug and normal mode: the back key pauses mid-song (or
     // resumes when the menu is already up) instead of dropping the run.
     val phase = hud?.phase
-    androidx.activity.compose.BackHandler(enabled = phase == Phase.PLAYING) {
+    androidx.activity.compose.BackHandler(enabled = phase == Phase.PLAYING && !showTrackDrawer) {
         RbPlayer.nativePause()
     }
-    androidx.activity.compose.BackHandler(enabled = phase == Phase.PAUSED) {
+    androidx.activity.compose.BackHandler(enabled = phase == Phase.PAUSED && !showTrackDrawer) {
         RbPlayer.nativeResume()
     }
-    androidx.activity.compose.BackHandler(enabled = phase != Phase.PLAYING && phase != Phase.PAUSED) {
+    androidx.activity.compose.BackHandler(enabled = phase != Phase.PLAYING && phase != Phase.PAUSED && !showTrackDrawer) {
         RbPlayer.nativeStop()
         onExit()
+    }
+    androidx.activity.compose.BackHandler(enabled = showTrackDrawer) {
+        showTrackDrawer = false
+    }
+    LaunchedEffect(phase) {
+        if (phase != Phase.PLAYING && phase != Phase.PAUSED) {
+            showTrackDrawer = false
+        }
     }
 
     val song = (load as? LoadState.Ready)?.song
@@ -813,6 +843,8 @@ fun PlayScreen(
     // vertical overflow clips — the judgement line keeps the maximum size either way because
     // width is what sizes a 768-wide field.
     val safeV = symmetricVerticalSafePadding()
+    val landscape = isLandscapeScreen()
+    val safe = screenSafePadding()
     val marqueeMods = if (hud == null) {
         settings.mods.orderedEnabled()
     } else {
@@ -834,7 +866,12 @@ fun PlayScreen(
                         listOf(Color(0x880B0F1E), Color(0x280D1224), Color.Transparent),
                     ),
                 )
-                .padding(top = safeV, start = 18.dp, end = 18.dp, bottom = 8.dp),
+                .padding(
+                    top = if (landscape) safe.top else safeV,
+                    bottom = if (landscape) 4.dp else 8.dp,
+                    start = if (landscape) safe.start + 10.dp else 18.dp,
+                    end = if (landscape) safe.end + 10.dp else 18.dp,
+                ),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -916,6 +953,27 @@ fun PlayScreen(
                     )
                 }
             }
+            if (landscape && (hud?.phase == Phase.PLAYING || hud?.phase == Phase.PAUSED)) {
+                Surface(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clickable {
+                            if (hud?.phase == Phase.PLAYING) RbPlayer.nativePause()
+                            showTrackDrawer = true
+                        },
+                    shape = CircleShape,
+                    color = Color(0xC20B0F1E),
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = stringResource(R.string.play_track_drawer_open),
+                            tint = GameTheme.GoldBright,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
             if (hud?.phase == Phase.PLAYING) {
                 Surface(
                     modifier = Modifier
@@ -938,7 +996,11 @@ fun PlayScreen(
         if (settings.showTiming && (hud?.phase == Phase.PLAYING || hud?.phase == Phase.PAUSED)) {
             TimingHud(
                 timingState = hudTiming,
-                modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = safeV + 40.dp),
+                modifier = if (landscape) {
+                    Modifier.align(Alignment.TopStart).padding(start = safe.start + 12.dp, top = safe.top + 42.dp)
+                } else {
+                    Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = safeV + 40.dp)
+                },
             )
         }
         if (hud?.phase == Phase.PLAYING || hud?.phase == Phase.PAUSED) {
@@ -948,13 +1010,22 @@ fun PlayScreen(
                 keepsState = keepCaptions,
                 sizePercent = settings.judgeTextSize,
                 posPercent = settings.judgeTextPos,
+                tiltTrack = settings.tiltTrack,
+                trackTiltDeg = settings.trackTiltDeg,
+                laneCoverPercent = settings.laneCoverPercent,
+                sceneScale = settings.sceneScale,
+                dualPlay = settings.dualPlay,
             )
         }
         if (settings.debugMode && phase != null) {
             DebugOverlay(
                 phase = phase,
                 clockState = hudClock,
-                modifier = Modifier.align(Alignment.TopEnd).padding(top = safeV),
+                modifier = if (landscape) {
+                    Modifier.align(Alignment.TopEnd).padding(top = safe.top + 42.dp, end = safe.end + 12.dp)
+                } else {
+                    Modifier.align(Alignment.TopEnd).padding(top = safeV)
+                },
             )
         }
         // Centre score block in the original's position (upper-middle of the field), plus the
@@ -967,21 +1038,45 @@ fun PlayScreen(
                         combo = it.combo,
                         scoreInField = it.scoreInField,
                         comboInField = it.comboInField,
-                        modifier = Modifier.align(Alignment.Center).padding(bottom = 260.dp),
+                        compact = landscape,
+                        horizontalAlignment = if (landscape) Alignment.Start else Alignment.CenterHorizontally,
+                        modifier = if (landscape) {
+                            Modifier
+                                .align(Alignment.TopStart)
+                                .padding(
+                                    start = safe.start + 14.dp,
+                                    top = safe.top + if (settings.showTiming) 72.dp else 44.dp,
+                                )
+                        } else {
+                            Modifier.align(Alignment.Center).padding(bottom = 260.dp)
+                        },
                     )
                 }
-                if (!it.countsInField) {
-                    Hud(
-                        just = it.just,
-                        great = it.great,
-                        good = it.good,
-                        keep = it.keep,
-                        miss = it.miss,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(horizontal = 20.dp)
-                            .padding(bottom = safeV + 4.dp),
-                    )
+                if (!it.countsInField && (!landscape || !showTrackDrawer)) {
+                    if (landscape) {
+                        LandscapeCountsCard(
+                            just = it.just,
+                            great = it.great,
+                            good = it.good,
+                            keep = it.keep,
+                            miss = it.miss,
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .padding(end = safe.end + 12.dp),
+                        )
+                    } else {
+                        Hud(
+                            just = it.just,
+                            great = it.great,
+                            good = it.good,
+                            keep = it.keep,
+                            miss = it.miss,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(horizontal = 20.dp)
+                                .padding(bottom = safeV + 4.dp),
+                        )
+                    }
                 }
             }
         }
@@ -1040,7 +1135,7 @@ fun PlayScreen(
         if (load !is LoadState.Failed && hud == null) {
             ChartLoadingSplash(entry = entry, difficulty = difficulty, mods = settings.mods)
         }
-        if (hud?.phase == Phase.PAUSED) {
+        if (hud?.phase == Phase.PAUSED && !showTrackDrawer) {
             PauseMenu(
                 song = song ?: SongInfo(
                     title = entry.title,
@@ -1065,8 +1160,19 @@ fun PlayScreen(
                     RbPlayer.nativeStop()
                     onExit()
                 },
+                onTrackSettings = { showTrackDrawer = true },
             )
         }
+        PlayTrackSettingsDrawer(
+            visible = showTrackDrawer && (hud?.phase == Phase.PAUSED || hud?.phase == Phase.PLAYING),
+            settings = settings,
+            onSettings = onSettings,
+            onClose = { showTrackDrawer = false },
+            onResumePlay = {
+                showTrackDrawer = false
+                RbPlayer.nativeResume()
+            },
+        )
     }
 }
 
@@ -1232,8 +1338,11 @@ private fun PauseMenu(
     onResume: () -> Unit,
     onRetry: () -> Unit,
     onExit: () -> Unit,
+    onTrackSettings: () -> Unit = {},
 ) {
     val dv = difficultyVisual(song.difficulty)
+    val landscape = isLandscapeScreen()
+    val safe = screenSafePadding()
     val safeV = symmetricVerticalSafePadding()
     Box(
         Modifier
@@ -1244,26 +1353,39 @@ private fun PauseMenu(
                 indication = null,
                 onClick = {},
             )
-            .padding(top = safeV, bottom = safeV),
+            .padding(
+                top = if (landscape) safe.top else safeV,
+                bottom = if (landscape) safe.bottom else safeV,
+                start = if (landscape) safe.start else 0.dp,
+                end = if (landscape) safe.end else 0.dp,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Box(
             Modifier
-                .fillMaxWidth(0.84f)
-                .widthIn(max = 360.dp)
+                .then(
+                    if (landscape) {
+                        Modifier.fillMaxWidth(0.58f).widthIn(max = 460.dp)
+                    } else {
+                        Modifier.fillMaxWidth(0.84f).widthIn(max = 360.dp)
+                    },
+                )
                 .goldFrame(corner = 20.dp),
         ) {
             Column(
                 Modifier
                     .fillMaxWidth()
                     .fadingVerticalScroll()
-                    .padding(horizontal = 24.dp, vertical = 22.dp),
+                    .padding(
+                        horizontal = if (landscape) 18.dp else 24.dp,
+                        vertical = if (landscape) 10.dp else 22.dp,
+                    ),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(if (landscape) 6.dp else 10.dp),
             ) {
                 Text(
                     stringResource(R.string.play_paused_title),
-                    style = MaterialTheme.typography.headlineSmall.copy(
+                    style = (if (landscape) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall).copy(
                         fontFamily = GameSerif,
                         fontWeight = FontWeight.Bold,
                     ),
@@ -1271,7 +1393,7 @@ private fun PauseMenu(
                 )
                 Text(
                     song.title,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
+                    style = (if (landscape) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodyMedium).copy(fontFamily = GameSerif),
                     color = GameTheme.InkLight,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1305,7 +1427,7 @@ private fun PauseMenu(
                             .clip(RoundedCornerShape(12.dp))
                             .background(Color(0x66131A2B))
                             .border(0.75.dp, GameTheme.GoldDim.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                            .padding(horizontal = if (landscape) 8.dp else 10.dp, vertical = if (landscape) 4.dp else 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
@@ -1314,7 +1436,7 @@ private fun PauseMenu(
                                 mods = mods,
                                 config = null,
                                 rateLabel = rateLabel,
-                                maxVisible = 5,
+                                maxVisible = if (landscape) 4 else 5,
                                 compact = true,
                             )
                         }
@@ -1326,27 +1448,82 @@ private fun PauseMenu(
                         }
                     }
                 }
-                OrnamentDivider(Modifier.padding(vertical = 2.dp))
-                GameGlassButton(
-                    label = stringResource(R.string.common_resume),
-                    tone = GlassTone.Amethyst,
-                    icon = Icons.Rounded.PlayArrow,
-                    onClick = onResume,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                GameGlassButton(
-                    label = stringResource(R.string.common_retry),
-                    tone = GlassTone.GoldOutline,
-                    icon = Icons.Rounded.Refresh,
-                    onClick = onRetry,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                GameGlassButton(
-                    label = stringResource(R.string.common_back),
-                    tone = GlassTone.Sapphire,
-                    onClick = onExit,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                OrnamentDivider(Modifier.padding(vertical = if (landscape) 0.dp else 2.dp))
+                if (landscape) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        GameGlassButton(
+                            label = stringResource(R.string.common_resume),
+                            tone = GlassTone.Amethyst,
+                            icon = Icons.Rounded.PlayArrow,
+                            onClick = onResume,
+                            modifier = Modifier.weight(1f),
+                            height = 38.dp,
+                            corner = 19.dp,
+                        )
+                        GameGlassButton(
+                            label = stringResource(R.string.play_track_drawer_open),
+                            tone = GlassTone.GoldOutline,
+                            icon = Icons.Rounded.Tune,
+                            onClick = onTrackSettings,
+                            modifier = Modifier.weight(1f),
+                            height = 38.dp,
+                            corner = 19.dp,
+                        )
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        GameGlassButton(
+                            label = stringResource(R.string.common_retry),
+                            tone = GlassTone.GoldOutline,
+                            icon = Icons.Rounded.Refresh,
+                            onClick = onRetry,
+                            modifier = Modifier.weight(1f),
+                            height = 38.dp,
+                            corner = 19.dp,
+                        )
+                        GameGlassButton(
+                            label = stringResource(R.string.common_back),
+                            tone = GlassTone.Sapphire,
+                            onClick = onExit,
+                            modifier = Modifier.weight(1f),
+                            height = 38.dp,
+                            corner = 19.dp,
+                        )
+                    }
+                } else {
+                    GameGlassButton(
+                        label = stringResource(R.string.common_resume),
+                        tone = GlassTone.Amethyst,
+                        icon = Icons.Rounded.PlayArrow,
+                        onClick = onResume,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    GameGlassButton(
+                        label = stringResource(R.string.play_track_drawer_open),
+                        tone = GlassTone.GoldOutline,
+                        icon = Icons.Rounded.Tune,
+                        onClick = onTrackSettings,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    GameGlassButton(
+                        label = stringResource(R.string.common_retry),
+                        tone = GlassTone.GoldOutline,
+                        icon = Icons.Rounded.Refresh,
+                        onClick = onRetry,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    GameGlassButton(
+                        label = stringResource(R.string.common_back),
+                        tone = GlassTone.Sapphire,
+                        onClick = onExit,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
     }
@@ -1448,12 +1625,14 @@ private fun ScoreBlock(
     scoreInField: Boolean,
     comboInField: Boolean,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    horizontalAlignment: Alignment.Horizontal = Alignment.CenterHorizontally,
 ) {
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier = modifier, horizontalAlignment = horizontalAlignment) {
         if (!scoreInField) {
             Text(
                 displayScore.toString(),
-                style = MaterialTheme.typography.displayMedium,
+                style = if (compact) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.displayMedium,
                 fontFamily = GameSerif,
                 color = GameTheme.LocalPinkLight,
             )
@@ -1467,7 +1646,7 @@ private fun ScoreBlock(
         if (!comboInField) {
             Text(
                 combo.toString(),
-                style = MaterialTheme.typography.headlineMedium,
+                style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
                 fontFamily = GameSerif,
                 color = GameTheme.InkLight,
             )
@@ -1476,6 +1655,307 @@ private fun ScoreBlock(
                 style = MaterialTheme.typography.labelSmall,
                 fontFamily = GameSerif,
                 color = GameTheme.InkMuted,
+            )
+        }
+    }
+}
+
+/** Slim right-wing judgement readout for landscape dark zones (kept clear of the judge line). */
+@Composable
+private fun LandscapeCountsCard(
+    just: Int,
+    great: Int,
+    good: Int,
+    keep: Int,
+    miss: Int,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    val itemStyle = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(Color(0xB30B0F1E), shape)
+            .border(0.75.dp, GameTheme.GoldDim.copy(alpha = 0.35f), shape)
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Text("JUST $just", fontFamily = GameSerif, color = GameTheme.GoldBright, style = itemStyle.copy(fontWeight = FontWeight.Bold), maxLines = 1)
+        Text("GREAT $great", fontFamily = GameSerif, color = GameTheme.InkLight, style = itemStyle, maxLines = 1)
+        Text("GOOD $good", fontFamily = GameSerif, color = GameTheme.InkMuted, style = itemStyle, maxLines = 1)
+        Text("KEEP $keep", fontFamily = GameSerif, color = Color(0xFFB8E36B), style = itemStyle, maxLines = 1)
+        Text("MISS $miss", fontFamily = GameSerif, color = GameTheme.DangerRed, style = itemStyle, maxLines = 1)
+    }
+}
+
+/**
+ * Live track-perspective drawer (Starlit Nocturne + champagne gold). Dragging sliders pushes
+ * nativeSetPerspective immediately so the track behind the translucent scrim re-renders in real time.
+ */
+@Composable
+private fun PlayTrackSettingsDrawer(
+    visible: Boolean,
+    settings: PlayerSettings,
+    onSettings: (PlayerSettings) -> Unit,
+    onClose: () -> Unit,
+    onResumePlay: () -> Unit,
+) {
+    val landscape = isLandscapeScreen()
+    val safe = screenSafePadding()
+    Box(Modifier.fillMaxSize()) {
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color(0x14060812))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onClose,
+                    ),
+            )
+        }
+        AnimatedVisibility(
+            visible = visible,
+            enter = slideInHorizontally { it } + fadeIn(),
+            exit = slideOutHorizontally { it } + fadeOut(),
+            modifier = Modifier.align(Alignment.CenterEnd),
+        ) {
+            val panelModifier = if (landscape) {
+                Modifier.fillMaxWidth(0.42f).widthIn(min = 300.dp, max = 440.dp)
+            } else {
+                Modifier.fillMaxWidth(0.86f).widthIn(max = 380.dp)
+            }
+            Box(modifier = panelModifier.fillMaxHeight()) {
+                val panelShape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = 16.dp)
+                        .clip(panelShape)
+                        .background(Brush.verticalGradient(listOf(Color(0xF5141B30), Color(0xFA0B0F1E))))
+                        .border(0.75.dp, GameTheme.GoldDim.copy(alpha = 0.35f), panelShape),
+                ) {
+                    // Left champagne-gold vertical glow rail
+                    Box(
+                        Modifier
+                            .fillMaxHeight()
+                            .width(1.5.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        GameTheme.Gold.copy(alpha = 0.15f),
+                                        GameTheme.GoldBright,
+                                        GameTheme.Gold,
+                                        GameTheme.GoldBright,
+                                        GameTheme.Gold.copy(alpha = 0.15f),
+                                    ),
+                                ),
+                            ),
+                    )
+                    DrawerBody(
+                        settings = settings,
+                        onSettings = onSettings,
+                        onClose = onClose,
+                        onResumePlay = onResumePlay,
+                        landscape = landscape,
+                        safe = safe,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    )
+                }
+                // Rounded pull handle on the left edge (mirrors a side grip).
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .width(24.dp)
+                        .height(68.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFA141B30))
+                        .border(1.dp, GameTheme.Gold, RoundedCornerShape(10.dp))
+                        .clickable(onClick = onClose),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = stringResource(R.string.common_close),
+                        tint = GameTheme.GoldBright,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DrawerBody(
+    settings: PlayerSettings,
+    onSettings: (PlayerSettings) -> Unit,
+    onClose: () -> Unit,
+    onResumePlay: () -> Unit,
+    landscape: Boolean,
+    safe: ScreenSafePadding,
+    modifier: Modifier = Modifier,
+) {
+    val is3d = landscape && settings.tiltTrack && !settings.dualPlay && settings.trackTiltDeg > 0
+    val tiltEnabled = settings.tiltTrack && !settings.dualPlay
+    val tiltHint = when {
+        settings.dualPlay -> stringResource(R.string.play_track_tilt_hint_dual)
+        !landscape -> stringResource(R.string.play_track_tilt_hint_portrait)
+        else -> null
+    }
+    Column(modifier = modifier.padding(end = safe.end)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 12.dp, top = safe.top + 8.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.play_track_drawer_title),
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleSmall.copy(fontFamily = GameSerif, fontWeight = FontWeight.Bold),
+                color = GameTheme.GoldBright,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            GameValuePill(
+                text = if (is3d) "3D · ${settings.trackTiltDeg}°" else "2D",
+                accent = GameTheme.GoldBright,
+            )
+            val resetShape = RoundedCornerShape(10.dp)
+            Box(
+                modifier = Modifier
+                    .clip(resetShape)
+                    .background(GameTheme.Gold.copy(alpha = 0.16f))
+                    .border(0.75.dp, GameTheme.GoldDim.copy(alpha = 0.55f), resetShape)
+                    .clickable { onSettings(settings.resetTrackPerspective()) }
+                    .padding(horizontal = 9.dp, vertical = 5.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(R.string.play_track_reset),
+                    color = GameTheme.GoldBright,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif, fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                )
+            }
+        }
+        OrnamentDivider(Modifier.padding(horizontal = 12.dp))
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            GameSettingToggleRow(
+                title = stringResource(R.string.play_track_tilt_toggle),
+                checked = settings.tiltTrack,
+                onCheckedChange = { next -> onSettings(settings.copy(tiltTrack = next)) },
+                hint = tiltHint,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0x4413172A))
+                    .padding(horizontal = 9.dp, vertical = 7.dp),
+            )
+            GameSettingRow(
+                icon = Icons.AutoMirrored.Rounded.TrendingUp,
+                accent = GameTheme.Gold,
+                title = stringResource(R.string.play_track_tilt_angle),
+                trailing = {
+                    GameValuePill(text = "${settings.trackTiltDeg}°", accent = GameTheme.GoldBright)
+                },
+                bottomContent = {
+                    GameSlider(
+                        value = settings.trackTiltDeg.toFloat(),
+                        onValueChange = { raw ->
+                            val next = raw.roundToInt().coerceIn(PlayerSettings.TRACK_TILT_MIN, PlayerSettings.TRACK_TILT_MAX)
+                            onSettings(settings.copy(trackTiltDeg = next))
+                        },
+                        valueRange = PlayerSettings.TRACK_TILT_MIN.toFloat()..PlayerSettings.TRACK_TILT_MAX.toFloat(),
+                        steps = PlayerSettings.TRACK_TILT_MAX - PlayerSettings.TRACK_TILT_MIN - 1,
+                        enabled = tiltEnabled,
+                    )
+                },
+            )
+            GameSettingRow(
+                icon = Icons.Rounded.ClearAll,
+                accent = GameTheme.Gold,
+                title = stringResource(R.string.play_track_lane_cover),
+                trailing = {
+                    GameValuePill(text = "${settings.laneCoverPercent}%", accent = GameTheme.GoldBright)
+                },
+                bottomContent = {
+                    GameSlider(
+                        value = settings.laneCoverPercent.toFloat(),
+                        onValueChange = { raw ->
+                            val next = raw.roundToInt().coerceIn(PlayerSettings.LANE_COVER_MIN, PlayerSettings.LANE_COVER_MAX)
+                            onSettings(settings.copy(laneCoverPercent = next))
+                        },
+                        valueRange = PlayerSettings.LANE_COVER_MIN.toFloat()..PlayerSettings.LANE_COVER_MAX.toFloat(),
+                        steps = PlayerSettings.LANE_COVER_MAX - PlayerSettings.LANE_COVER_MIN - 1,
+                    )
+                },
+            )
+            GameSettingRow(
+                icon = Icons.Rounded.AspectRatio,
+                accent = GameTheme.Gold,
+                title = stringResource(R.string.play_track_scene_scale),
+                trailing = {
+                    GameValuePill(
+                        text = String.format(Locale.ROOT, "%.2f×", settings.sceneScale),
+                        accent = GameTheme.GoldBright,
+                    )
+                },
+                bottomContent = {
+                    GameSlider(
+                        value = settings.sceneScale,
+                        onValueChange = { raw ->
+                            val next = (raw * 100f).roundToInt() / 100f
+                            onSettings(
+                                settings.copy(
+                                    sceneScale = next.coerceIn(PlayerSettings.SCENE_SCALE_MIN, PlayerSettings.SCENE_SCALE_MAX),
+                                ),
+                            )
+                        },
+                        valueRange = PlayerSettings.SCENE_SCALE_MIN..PlayerSettings.SCENE_SCALE_MAX,
+                        steps = 74,
+                    )
+                },
+            )
+        }
+
+        OrnamentDivider(Modifier.padding(horizontal = 12.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = safe.bottom + 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            GameGlassButton(
+                label = stringResource(R.string.play_track_pause_menu),
+                onClick = onClose,
+                modifier = Modifier.weight(1f),
+                tone = GlassTone.GoldOutline,
+                height = 38.dp,
+                corner = 19.dp,
+            )
+            GameGlassButton(
+                label = stringResource(R.string.play_track_resume_play),
+                onClick = onResumePlay,
+                modifier = Modifier.weight(1f),
+                tone = GlassTone.Amethyst,
+                icon = Icons.Rounded.PlayArrow,
+                height = 38.dp,
+                corner = 19.dp,
             )
         }
     }
@@ -2853,9 +3333,7 @@ private fun ColorOrb(
 
 // ---- judgement text overlay ----
 
-// The overlay uses the width-first playfield transform from rbviewer-core/layout.rs.
-private const val PLAY_W = 768f
-private const val PLAY_H = 1360f
+// Judgement text overlay positioned with PlayfieldProjection (crates/rbviewer-core/src/layout.rs).
 
 @Composable
 private fun JudgementLayer(
@@ -2864,6 +3342,11 @@ private fun JudgementLayer(
     keepsState: State<List<KeepCaption>>,
     sizePercent: Int,
     posPercent: Int,
+    tiltTrack: Boolean = true,
+    trackTiltDeg: Int = 45,
+    laneCoverPercent: Int = 0,
+    sceneScale: Float = 1.0f,
+    dualPlay: Boolean = false,
 ) {
     val flashes = flashesState.value
     val keeps = keepsState.value
@@ -2875,16 +3358,18 @@ private fun JudgementLayer(
         sizePercent = sizePercent,
         posPercent = posPercent,
         frame = if (flashes.isEmpty()) 0 else frameState.value,
+        tiltTrack = tiltTrack,
+        trackTiltDeg = trackTiltDeg,
+        laneCoverPercent = laneCoverPercent,
+        sceneScale = sceneScale,
+        dualPlay = dualPlay,
     )
 }
 
 /**
  * Draws the text fallback for grades missing from the imported animation pack, plus the
- * persistent KEEP captions of active holds. The native snapshot supplies the live slots.
- *
- * User-tuned geometry: captions sit inside the zone between the judgement line and the
- * judgement-point rings, centred at `posPercent` of the way from the line toward the ring line
- * (50 = equal margins, the default) and scaled by `sizePercent` of the hand-authored base size.
+ * persistent KEEP captions of active holds. Positions come from the shared perspective
+ * homography (`logicalToPixel`) and glyph size follows `logicalScaleAt` on that row.
  */
 @Composable
 private fun JudgementOverlay(
@@ -2893,36 +3378,34 @@ private fun JudgementOverlay(
     sizePercent: Int,
     posPercent: Int,
     frame: Int,
+    tiltTrack: Boolean,
+    trackTiltDeg: Int,
+    laneCoverPercent: Int,
+    sceneScale: Float,
+    dualPlay: Boolean,
 ) {
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         val w = constraints.maxWidth.toFloat()
         val h = constraints.maxHeight.toFloat()
         if (w <= 0f || h <= 0f) return@BoxWithConstraints
-        // Must mirror the renderer's Fit::WidthFirst (crates/rbviewer-core/src/layout.rs):
-        // width fills exactly; vertical slack centres (tall portrait surfaces) while an
-        // overflowing field stays flush with the bottom. Any drift here makes captions float
-        // away from the judgement line — e.g. stale bottom-flush math pushes them below it.
-        val scale = w / PLAY_W
-        val ox = 0f
-        val panelH = PLAY_H * scale
-        val oy = if (panelH <= h) (h - panelH) * 0.5f else h - panelH
+        val projection = remember(w, h, tiltTrack, trackTiltDeg, laneCoverPercent, sceneScale, dualPlay) {
+            PlayfieldProjection.fromView(
+                width = w,
+                height = h,
+                tiltEnabled = tiltTrack,
+                tiltDeg = trackTiltDeg.toFloat(),
+                laneCoverPercent = laneCoverPercent.toFloat(),
+                sceneScale = sceneScale,
+                dualPlay = dualPlay,
+                widthFirstInPortrait = true,
+            )
+        }
         val density = androidx.compose.ui.platform.LocalDensity.current
-        // Base 26 logical px: measured on device, 14 logical renders as ~15px of ink height
-        // and reads tiny against the ~370px-tall caption zone (user feedback). The original's
-        // captions are far chunkier. `logicalPx * scale` is already in PHYSICAL pixels —
-        // feeding it to `.sp` would multiply by the display density a second time, which is
-        // exactly why the earlier version ballooned on high-density phones. Convert physical
-        // px → dp → sp instead.
-        val captionPx = 26f * scale * sizePercent / 100f
-        val captionSp = with(density) { captionPx.toDp().toSp() }
-        val captionStyle = androidx.compose.ui.text.TextStyle(
+        val captionTemplate = androidx.compose.ui.text.TextStyle(
             fontFamily = GameSerif,
             fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-            fontSize = captionSp,
-            // CJK fonts pad ascent/descent far beyond the ink; without trimming, centring the
-            // line box leaves the visible glyphs pressed against the zone bottom (same lesson
-            // as the select-screen frame text, f25807f).
-            lineHeight = captionSp,
+            fontSize = 16.sp,
+            lineHeight = 16.sp,
             lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
                 alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
                 trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both,
@@ -2943,13 +3426,17 @@ private fun JudgementOverlay(
             lineY: Int,
             auxY: Int,
         ) {
-            val cx = ox + xLogical * scale
             // Centre of the zone slot; the box below is re-centred on it, so top and bottom
             // margins inside the zone are equal at posFrac 0.5 by construction.
             val zoneMid = lineY + (auxY - lineY) * posFrac
-            val cy = oy + zoneMid * scale
-            // Box height in physical px: 1.6× the caption size gives the trim enough slack
-            // while staying inside the zone at posFrac 0.5 for any reasonable size setting.
+            val projected = projection.logicalToPixel(xLogical.toFloat(), zoneMid) ?: return
+            val cx = projected.first
+            val cy = projected.second
+            // `logicalPx * scale` is physical px; convert physical px -> dp -> sp without
+            // applying display density twice. Skip degenerate captions far past the horizon.
+            val captionPx = 26f * projection.logicalScaleAt(zoneMid) * sizePercent / 100f
+            if (captionPx <= 1f) return
+            val captionSp = with(density) { captionPx.toDp().toSp() }
             val boxHeight = captionPx * 1.6f
             Box(
                 modifier = Modifier
@@ -2964,7 +3451,7 @@ private fun JudgementOverlay(
             ) {
                 Text(
                     text = text,
-                    style = captionStyle,
+                    style = captionTemplate.copy(fontSize = captionSp, lineHeight = captionSp),
                     color = color.copy(alpha = alpha),
                     maxLines = 1,
                     softWrap = false,

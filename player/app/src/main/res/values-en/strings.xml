@@ -458,4 +458,19 @@
     <string name="mod_failure_perfect">Failed · Perfect</string>
     <string name="play_ready_tab_mods_count">Mods (%1$d)</string>
     <string name="play_ready_mods_group_tweaks">Stage &amp; Rival Tweaks</string>
+    <string name="settings_orientation_label">Screen Orientation</string>
+    <string name="settings_orientation_auto">Auto</string>
+    <string name="settings_orientation_portrait">Portrait</string>
+    <string name="settings_orientation_landscape">Landscape</string>
+    <string name="play_track_drawer_title">Track &amp; View Settings</string>
+    <string name="play_track_drawer_open">Track Settings</string>
+    <string name="play_track_tilt_toggle">Tilted Track</string>
+    <string name="play_track_tilt_hint_dual">Dual Play uses a fixed flat 2D track</string>
+    <string name="play_track_tilt_hint_portrait">Applies in landscape only; portrait stays flat 2D</string>
+    <string name="play_track_tilt_angle">Track Tilt</string>
+    <string name="play_track_lane_cover">Lane Cover</string>
+    <string name="play_track_scene_scale">Scene Scale</string>
+    <string name="play_track_reset">Reset</string>
+    <string name="play_track_pause_menu">Pause Menu</string>
+    <string name="play_track_resume_play">Resume Play</string>
 </resources>

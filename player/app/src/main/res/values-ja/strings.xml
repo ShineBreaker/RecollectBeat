@@ -455,4 +455,19 @@
     <string name="mod_failure_perfect">Perfect失敗</string>
     <string name="play_ready_tab_mods_count">特殊プレー（%1$d）</string>
     <string name="play_ready_mods_group_tweaks">演出・ライバル調整</string>
+    <string name="settings_orientation_label">画面の向き</string>
+    <string name="settings_orientation_auto">自動</string>
+    <string name="settings_orientation_portrait">縦画面</string>
+    <string name="settings_orientation_landscape">横画面</string>
+    <string name="play_track_drawer_title">トラックと視点設定</string>
+    <string name="play_track_drawer_open">トラック設定</string>
+    <string name="play_track_tilt_toggle">傾斜トラック</string>
+    <string name="play_track_tilt_hint_dual">2人プレイでは平面2Dトラック固定です</string>
+    <string name="play_track_tilt_hint_portrait">横画面でのみ有効です。縦画面では2D平面を維持します</string>
+    <string name="play_track_tilt_angle">トラックの傾き</string>
+    <string name="play_track_lane_cover">レーンカバー</string>
+    <string name="play_track_scene_scale">シーン拡大率</string>
+    <string name="play_track_reset">リセット</string>
+    <string name="play_track_pause_menu">ポーズメニュー</string>
+    <string name="play_track_resume_play">プレイを再開</string>
 </resources>

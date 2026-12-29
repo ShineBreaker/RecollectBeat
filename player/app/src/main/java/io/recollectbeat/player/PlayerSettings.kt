@@ -2,6 +2,7 @@ package io.recollectbeat.player
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.pm.ActivityInfo
 import android.util.Log
 import androidx.annotation.StringRes
 import java.io.File
@@ -35,6 +36,23 @@ enum class GaugeRule(val savedValue: Int, @get:StringRes val labelRes: Int, val 
 
     companion object {
         fun fromSaved(value: Int): GaugeRule = entries.firstOrNull { it.savedValue == value } ?: Standard
+    }
+}
+
+enum class ScreenOrientationMode(val savedValue: String, @get:StringRes val labelRes: Int) {
+    Auto("auto", R.string.settings_orientation_auto),
+    Portrait("portrait", R.string.settings_orientation_portrait),
+    Landscape("landscape", R.string.settings_orientation_landscape);
+
+    fun activityOrientation(): Int = when (this) {
+        Auto -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+        Portrait -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        Landscape -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    }
+
+    companion object {
+        fun fromSaved(value: String?): ScreenOrientationMode =
+            entries.firstOrNull { it.savedValue == value } ?: Auto
     }
 }
 
@@ -118,6 +136,13 @@ data class PlayerSettings(
     val currentDifficulty: String = "h",
     /** UI language preference; [AppLanguage.System] follows the system locale. */
     val language: AppLanguage = AppLanguage.System,
+    /** Screen orientation lock; [ScreenOrientationMode.Auto] follows the device sensor. */
+    val screenOrientation: ScreenOrientationMode = ScreenOrientationMode.Auto,
+    /** Tilted-track presentation; only takes effect on landscape single-play surfaces. */
+    val tiltTrack: Boolean = true,
+    val trackTiltDeg: Int = DEFAULT_TRACK_TILT_DEG,
+    val laneCoverPercent: Int = DEFAULT_LANE_COVER_PERCENT,
+    val sceneScale: Float = DEFAULT_SCENE_SCALE,
 ) {
     /** Renderer scale for [noteSizeSteps] under the phone or legacy tablet/web size profile. */
     fun noteScale(isPhone: Boolean): Float =
@@ -127,6 +152,14 @@ data class PlayerSettings(
     fun withMods(next: ModConfig): PlayerSettings = copy(mods = next, autoplay = next.autoplay)
 
     fun withAutoplay(enabled: Boolean): PlayerSettings = withMods(mods.withAutoplay(enabled))
+
+    /** Reset the four track-perspective controls to their reference defaults. */
+    fun resetTrackPerspective(): PlayerSettings = copy(
+        tiltTrack = true,
+        trackTiltDeg = DEFAULT_TRACK_TILT_DEG,
+        laneCoverPercent = DEFAULT_LANE_COVER_PERCENT,
+        sceneScale = DEFAULT_SCENE_SCALE,
+    )
 
     companion object {
         internal const val KEY_APP_LANGUAGE = "app_language"
@@ -142,6 +175,15 @@ data class PlayerSettings(
         const val JUDGE_AREA_MIN = 50
         const val JUDGE_AREA_MAX = 150
         val DIFFICULTY_KEYS = setOf("b", "m", "h", "s", "w")
+        const val TRACK_TILT_MIN = 0
+        const val TRACK_TILT_MAX = 60
+        const val DEFAULT_TRACK_TILT_DEG = 45
+        const val LANE_COVER_MIN = 0
+        const val LANE_COVER_MAX = 70
+        const val DEFAULT_LANE_COVER_PERCENT = 0
+        const val SCENE_SCALE_MIN = 0.50f
+        const val SCENE_SCALE_MAX = 1.25f
+        const val DEFAULT_SCENE_SCALE = 1.0f
         const val NOTE_SIZE_MIN = -3
         /** Tablets and the web viewer keep the original 5-step profile. */
         const val NOTE_SIZE_LEGACY_MAX = 1
@@ -238,6 +280,15 @@ data class PlayerSettings(
             language = AppLanguage.fromSaved(
                 prefs.getString(KEY_APP_LANGUAGE, AppLanguage.System.savedValue),
             ),
+            screenOrientation = ScreenOrientationMode.fromSaved(
+                prefs.getString("screen_orientation", ScreenOrientationMode.Auto.savedValue),
+            ),
+            tiltTrack = prefs.getBoolean("tilt_track", true),
+            trackTiltDeg = prefs.getInt("track_tilt_deg", DEFAULT_TRACK_TILT_DEG)
+                .coerceIn(TRACK_TILT_MIN, TRACK_TILT_MAX),
+            laneCoverPercent = prefs.getInt("lane_cover_percent", DEFAULT_LANE_COVER_PERCENT)
+                .coerceIn(LANE_COVER_MIN, LANE_COVER_MAX),
+            sceneScale = sanitizeSceneScale(prefs.getFloat("scene_scale", DEFAULT_SCENE_SCALE)),
         )
         }
 
@@ -290,9 +341,18 @@ data class PlayerSettings(
             .putInt("judge_area_percent", judgeAreaPercent)
             .putString("current_difficulty", currentDifficulty)
             .putString(KEY_APP_LANGUAGE, language.savedValue)
+            .putString("screen_orientation", screenOrientation.savedValue)
+            .putBoolean("tilt_track", tiltTrack)
+            .putInt("track_tilt_deg", trackTiltDeg.coerceIn(TRACK_TILT_MIN, TRACK_TILT_MAX))
+            .putInt("lane_cover_percent", laneCoverPercent.coerceIn(LANE_COVER_MIN, LANE_COVER_MAX))
+            .putFloat("scene_scale", sanitizeSceneScale(sceneScale))
             .apply()
     }
 }
+
+private fun sanitizeSceneScale(value: Float): Float =
+    if (value.isFinite()) value.coerceIn(PlayerSettings.SCENE_SCALE_MIN, PlayerSettings.SCENE_SCALE_MAX)
+    else PlayerSettings.DEFAULT_SCENE_SCALE
 
 internal fun migratedOpponentOpacity(
     hasStoredPercent: Boolean,

@@ -90,6 +90,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -264,6 +265,88 @@ fun symmetricVerticalSafePadding(minReserve: Dp = 48.dp): Dp {
         bottomInsetDp = maxOf(cutoutBottom, sysBottom),
         minReserveDp = minReserve.value,
     ).dp
+}
+
+/** True when the current window is wider than it is tall (landscape / wide freeform window). */
+@Composable
+fun isLandscapeScreen(): Boolean {
+    val cfg = LocalConfiguration.current
+    return cfg.screenWidthDp > cfg.screenHeightDp
+}
+
+/** Safe-area margins for screen chrome: horizontal-aware in landscape, symmetric in portrait. */
+data class ScreenSafePadding(
+    val top: Dp,
+    val bottom: Dp,
+    val start: Dp,
+    val end: Dp,
+)
+
+/** Pure safe-margin calculation for portrait vs landscape (unit-tested on JVM). */
+internal fun computeScreenSafePaddingDp(
+    landscape: Boolean,
+    topInsetDp: Float,
+    bottomInsetDp: Float,
+    leftInsetDp: Float,
+    rightInsetDp: Float,
+    portraitMinReserveDp: Float = 48f,
+    landscapeMinVerticalDp: Float = 10f,
+    landscapeMinHorizontalDp: Float = 12f,
+): ScreenSafePadding {
+    val left = leftInsetDp.coerceAtLeast(0f)
+    val right = rightInsetDp.coerceAtLeast(0f)
+    return if (landscape) {
+        val horizontal = maxOf(landscapeMinHorizontalDp, left, right).dp
+        ScreenSafePadding(
+            top = maxOf(landscapeMinVerticalDp, topInsetDp).dp,
+            bottom = maxOf(landscapeMinVerticalDp, bottomInsetDp).dp,
+            start = horizontal,
+            end = horizontal,
+        )
+    } else {
+        val vertical = maxOf(portraitMinReserveDp, topInsetDp, bottomInsetDp).dp
+        ScreenSafePadding(
+            top = vertical,
+            bottom = vertical,
+            start = left.dp,
+            end = right.dp,
+        )
+    }
+}
+
+/**
+ * Safe margins that read `displayCutout` and `rootWindowInsets` (`systemBars | displayCutout`)
+ * ignoring visibility. In landscape, cutout on one side protects both left and right edges
+ * symmetrically so neither edge slides under a camera cutout.
+ */
+@Composable
+fun screenSafePadding(): ScreenSafePadding {
+    val density = LocalDensity.current
+    val view = LocalView.current
+    val layoutDirection = LocalLayoutDirection.current
+    val cutout = WindowInsets.displayCutout.asPaddingValues()
+    val cutoutTop = cutout.calculateTopPadding().value
+    val cutoutBottom = cutout.calculateBottomPadding().value
+    val cutoutLeft = cutout.calculateLeftPadding(LayoutDirection.Ltr).value
+    val cutoutRight = cutout.calculateRightPadding(LayoutDirection.Ltr).value
+    val rootInsets = view.rootWindowInsets?.getInsetsIgnoringVisibility(
+        android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout(),
+    )
+    val sysTop = rootInsets?.let { with(density) { it.top.toDp().value } } ?: 0f
+    val sysBottom = rootInsets?.let { with(density) { it.bottom.toDp().value } } ?: 0f
+    val sysLeft = rootInsets?.let { with(density) { it.left.toDp().value } } ?: 0f
+    val sysRight = rootInsets?.let { with(density) { it.right.toDp().value } } ?: 0f
+    val physicalLeft = maxOf(cutoutLeft, sysLeft)
+    val physicalRight = maxOf(cutoutRight, sysRight)
+    val startInset = if (layoutDirection == LayoutDirection.Rtl) physicalRight else physicalLeft
+    val endInset = if (layoutDirection == LayoutDirection.Rtl) physicalLeft else physicalRight
+    return computeScreenSafePaddingDp(
+        landscape = isLandscapeScreen(),
+        topInsetDp = maxOf(cutoutTop, sysTop),
+        bottomInsetDp = maxOf(cutoutBottom, sysBottom),
+        leftInsetDp = startInset,
+        rightInsetDp = endInset,
+    )
 }
 
 private fun edgeGradient(
@@ -1614,13 +1697,20 @@ fun GameModalDialog(
     headerExtra: (@Composable () -> Unit)? = null,
     contentScrollState: ScrollState? = null,
     actions: @Composable RowScope.() -> Unit = {},
+    landscapeMaxWidth: Dp = 680.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val languageTag = LocalAppLocale.current
     val defaultScrollState = rememberScrollState()
     val scrollState = contentScrollState ?: defaultScrollState
+    val landscape = isLandscapeScreen()
     val safeV = symmetricVerticalSafePadding()
-    val maxDialogHeight = (LocalConfiguration.current.screenHeightDp.dp - safeV * 2).coerceAtLeast(240.dp)
+    val safe = screenSafePadding()
+    val maxDialogHeight = if (landscape) {
+        (LocalConfiguration.current.screenHeightDp.dp - safe.top - safe.bottom - 16.dp).coerceAtLeast(240.dp)
+    } else {
+        (LocalConfiguration.current.screenHeightDp.dp - safeV * 2).coerceAtLeast(240.dp)
+    }
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -1628,8 +1718,16 @@ fun GameModalDialog(
         ProvideLocalized(languageTag) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(0.92f)
-                    .widthIn(max = 440.dp)
+                    .then(
+                        if (landscape) {
+                            Modifier
+                                .padding(start = safe.start, end = safe.end)
+                                .fillMaxWidth(0.86f)
+                                .widthIn(max = landscapeMaxWidth)
+                        } else {
+                            Modifier.fillMaxWidth(0.92f).widthIn(max = 440.dp)
+                        },
+                    )
                     .heightIn(max = maxDialogHeight)
                     .shadow(20.dp, RoundedCornerShape(20.dp), ambientColor = Color.Black, spotColor = Color.Black)
                     .goldFrame(corner = 20.dp)
