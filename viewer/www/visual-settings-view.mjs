@@ -47,6 +47,38 @@ export function objectScaleFromSteps(value) {
   return { steps, scale: 1 + steps * 0.1 };
 }
 
+export const PERSPECTIVE_DEFAULTS = Object.freeze({
+  enabled: false,
+  tiltDeg: 45,
+  laneCoverPercent: 0,
+  sceneScale: 1,
+});
+
+function finiteOr(value, fallback) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : fallback;
+}
+
+/** Clamp track tilt, lane cover and scene scale to the ranges shared with PlayfieldPerspective. */
+export function normalizePerspective({
+  enabled = PERSPECTIVE_DEFAULTS.enabled,
+  tiltDeg = PERSPECTIVE_DEFAULTS.tiltDeg,
+  laneCoverPercent = PERSPECTIVE_DEFAULTS.laneCoverPercent,
+  sceneScale = PERSPECTIVE_DEFAULTS.sceneScale,
+} = {}) {
+  return {
+    enabled: Boolean(enabled),
+    tiltDeg: clamp(finiteOr(tiltDeg, PERSPECTIVE_DEFAULTS.tiltDeg), 0, 60),
+    laneCoverPercent: clamp(finiteOr(laneCoverPercent, PERSPECTIVE_DEFAULTS.laneCoverPercent), 0, 70),
+    sceneScale: clamp(finiteOr(sceneScale, PERSPECTIVE_DEFAULTS.sceneScale), 0.5, 1.25),
+  };
+}
+
+function hasPerspectiveControls(controls) {
+  return Boolean(controls.tiltTrack && controls.trackTiltDeg
+    && controls.laneCoverPercent && controls.sceneScale);
+}
+
 export class VisualSettingsView {
   constructor({ controls, getViewer, documentRef = globalThis.document }) {
     this.controls = controls;
@@ -82,6 +114,7 @@ export class VisualSettingsView {
     for (const button of this.document.querySelectorAll('.cseg-btn[data-fx]')) {
       button.addEventListener('click', () => this.applyMultiFx(button));
     }
+    this.bindPerspective();
   }
 
   // Stage movies are imported skin animations (gmbg_*/gmframe_*), not bundled:
@@ -106,6 +139,58 @@ export class VisualSettingsView {
     this.controls.objectSizeValue.textContent = String(steps);
     this.getViewer()?.setObjectScale(scale);
     return steps;
+  }
+
+  bindPerspective() {
+    if (!hasPerspectiveControls(this.controls)) return;
+    const { tiltTrack, trackTiltDeg, laneCoverPercent, sceneScale } = this.controls;
+    for (const element of [tiltTrack, trackTiltDeg, laneCoverPercent, sceneScale]) {
+      element.addEventListener('input', () => this.applyPerspective());
+      element.addEventListener('change', () => this.applyPerspective());
+    }
+    this.applyPerspective();
+  }
+
+  applyPerspective() {
+    if (!hasPerspectiveControls(this.controls)) return null;
+    const {
+      tiltTrack, trackTiltDeg, trackTiltDegValue,
+      laneCoverPercent, laneCoverPercentValue,
+      sceneScale, sceneScaleValue,
+    } = this.controls;
+    const values = normalizePerspective({
+      enabled: tiltTrack.checked,
+      tiltDeg: trackTiltDeg.value,
+      laneCoverPercent: laneCoverPercent.value,
+      sceneScale: sceneScale.value,
+    });
+    trackTiltDeg.disabled = !values.enabled;
+    trackTiltDeg.value = String(values.tiltDeg);
+    laneCoverPercent.value = String(values.laneCoverPercent);
+    sceneScale.value = values.sceneScale.toFixed(2);
+    if (trackTiltDegValue) trackTiltDegValue.textContent = `${values.tiltDeg}°`;
+    if (laneCoverPercentValue) laneCoverPercentValue.textContent = `${values.laneCoverPercent}%`;
+    if (sceneScaleValue) sceneScaleValue.textContent = values.sceneScale.toFixed(2);
+    this.getViewer()?.setPerspective?.(
+      values.enabled, values.tiltDeg, values.laneCoverPercent, values.sceneScale,
+    );
+    return values;
+  }
+
+  setPerspective(enabled, tiltDeg, laneCoverPercent, sceneScale) {
+    const values = normalizePerspective({ enabled, tiltDeg, laneCoverPercent, sceneScale });
+    if (!hasPerspectiveControls(this.controls)) {
+      this.getViewer()?.setPerspective?.(
+        values.enabled, values.tiltDeg, values.laneCoverPercent, values.sceneScale,
+      );
+      return values;
+    }
+    const { tiltTrack, trackTiltDeg, laneCoverPercent: cover, sceneScale: scale } = this.controls;
+    tiltTrack.checked = values.enabled;
+    trackTiltDeg.value = String(values.tiltDeg);
+    cover.value = String(values.laneCoverPercent);
+    scale.value = values.sceneScale.toFixed(2);
+    return this.applyPerspective();
   }
 
   applyMultiFx(button) {

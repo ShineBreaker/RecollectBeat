@@ -319,6 +319,10 @@ export class ViewerBridge {
     this.raw.set_object_scale(scale);
   }
 
+  setPerspective(enabled, tiltDeg, laneCoverPercent, sceneScale) {
+    this.raw.set_perspective(Boolean(enabled), tiltDeg, laneCoverPercent, sceneScale);
+  }
+
   setMultiFxClassic(classic) {
     this.raw.set_multi_fx_classic(
       classic ? this.enums.MultiFxChoice.Classic : this.enums.MultiFxChoice.Standard,

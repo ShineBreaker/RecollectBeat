@@ -187,8 +187,22 @@ function legacyEventFallback() {
   assert.equal(requested, 1);
 }
 
+function perspectiveBinding() {
+  const calls = [];
+  const viewer = new ViewerBridge({
+    set_perspective(...args) { calls.push(args); },
+  });
+  viewer.setPerspective(true, 50, 30, 1.1);
+  viewer.setPerspective(false, 45, 0, 1);
+  assert.deepEqual(calls, [
+    [true, 50, 30, 1.1],
+    [false, 45, 0, 1],
+  ]);
+}
+
 adapterContract();
 audioBeforeDraw();
 optionalExports();
 legacyEventFallback();
+perspectiveBinding();
 console.log('viewer bridge tests passed');

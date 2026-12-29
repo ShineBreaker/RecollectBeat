@@ -224,6 +224,28 @@
               <span class="cnote" data-i18n="settings.object_size_note">-3 最小至 +1 最大，不影响判定</span>
             </div>
             <div class="crow">
+              <label class="ccheck"><input type="checkbox" id="tiltTrack"> <span data-i18n="settings.tilt_track">使用倾斜轨道</span></label>
+              <span class="cnote" data-i18n="settings.tilt_track_note">横屏下启用 3D 倾斜轨道，不影响判定</span>
+            </div>
+            <div class="crow">
+              <label class="cname" for="trackTiltDeg" data-i18n="settings.track_tilt_deg">轨道倾斜角</label>
+              <input id="trackTiltDeg" type="range" min="0" max="60" step="1" value="45" disabled aria-label="轨道倾斜角" data-i18n-attr="aria-label:settings.track_tilt_deg">
+              <span class="cvalue mono" id="trackTiltDegValue">45°</span>
+              <span class="cnote" data-i18n="settings.track_tilt_deg_note">0°–60°，勾选倾斜轨道后生效</span>
+            </div>
+            <div class="crow">
+              <label class="cname" for="laneCoverPercent" data-i18n="settings.lane_cover">挡板位置</label>
+              <input id="laneCoverPercent" type="range" min="0" max="70" step="1" value="0" aria-label="挡板位置" data-i18n-attr="aria-label:settings.lane_cover">
+              <span class="cvalue mono" id="laneCoverPercentValue">0%</span>
+              <span class="cnote" data-i18n="settings.lane_cover_note">0%–70%，从上方遮盖轨道</span>
+            </div>
+            <div class="crow">
+              <label class="cname" for="sceneScale" data-i18n="settings.scene_scale">场景缩放</label>
+              <input id="sceneScale" type="range" min="0.50" max="1.25" step="0.01" value="1.00" aria-label="场景缩放" data-i18n-attr="aria-label:settings.scene_scale">
+              <span class="cvalue mono" id="sceneScaleValue">1.00</span>
+              <span class="cnote" data-i18n="settings.scene_scale_note">0.50–1.25，横屏下缩放游玩画面</span>
+            </div>
+            <div class="crow">
               <span class="cname" data-i18n="settings.chord_fx">多押特效</span>
               <div class="cseg" role="group" aria-label="多押特效" data-i18n-attr="aria-label:settings.chord_fx">
                 <button type="button" class="cseg-btn on" data-fx="standard" data-i18n="settings.chord_fx_standard">标准</button>

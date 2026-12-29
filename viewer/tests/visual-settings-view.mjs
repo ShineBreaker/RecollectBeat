@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { t } from '../www/i18n.mjs';
-import { VisualSettingsView, objectScaleFromSteps } from '../www/visual-settings-view.mjs';
+import { VisualSettingsView, normalizePerspective, objectScaleFromSteps } from '../www/visual-settings-view.mjs';
 
 function control() {
   return {
@@ -131,5 +131,122 @@ standard.dispatch('click');
 assert.equal(standard.classList.values.has('on'), true);
 assert.equal(classic.classList.values.has('on'), false);
 assert.deepEqual(viewerCalls.at(-1), ['fx', false]);
+
+// Perspective settings clamp to the shared PlayfieldPerspective ranges and fall back on non-finite input.
+assert.deepEqual(normalizePerspective(), {
+  enabled: false, tiltDeg: 45, laneCoverPercent: 0, sceneScale: 1,
+});
+assert.deepEqual(normalizePerspective({}), {
+  enabled: false, tiltDeg: 45, laneCoverPercent: 0, sceneScale: 1,
+});
+assert.deepEqual(
+  normalizePerspective({ enabled: true, tiltDeg: 30, laneCoverPercent: 25, sceneScale: 1.2 }),
+  { enabled: true, tiltDeg: 30, laneCoverPercent: 25, sceneScale: 1.2 },
+);
+assert.deepEqual(
+  normalizePerspective({ enabled: 1, tiltDeg: -10, laneCoverPercent: -5, sceneScale: 0.2 }),
+  { enabled: true, tiltDeg: 0, laneCoverPercent: 0, sceneScale: 0.5 },
+);
+assert.deepEqual(
+  normalizePerspective({ enabled: false, tiltDeg: 90, laneCoverPercent: 85, sceneScale: 2 }),
+  { enabled: false, tiltDeg: 60, laneCoverPercent: 70, sceneScale: 1.25 },
+);
+assert.deepEqual(
+  normalizePerspective({ tiltDeg: NaN, laneCoverPercent: 'bad', sceneScale: Infinity }),
+  { enabled: false, tiltDeg: 45, laneCoverPercent: 0, sceneScale: 1 },
+);
+
+// Legacy stubs without the four optional perspective controls skip binding and applying cleanly.
+assert.equal(view.applyPerspective(), null);
+assert.deepEqual(view.setPerspective(true, 40, 10, 1.1), {
+  enabled: true, tiltDeg: 40, laneCoverPercent: 10, sceneScale: 1.1,
+});
+assert.deepEqual(viewerCalls.at(-1), ['fx', false], 'skipped perspective controls do not emit viewer calls');
+
+const tiltTrack = control();
+tiltTrack.checked = false;
+const trackTiltDeg = control();
+trackTiltDeg.value = '45';
+trackTiltDeg.disabled = false;
+const trackTiltDegValue = { textContent: '' };
+const laneCoverPercent = control();
+laneCoverPercent.value = '0';
+const laneCoverPercentValue = { textContent: '' };
+const sceneScale = control();
+sceneScale.value = '1.00';
+const sceneScaleValue = { textContent: '' };
+const perspectiveCalls = [];
+const perspectiveView = new VisualSettingsView({
+  controls: {
+    ...controls,
+    tiltTrack, trackTiltDeg, trackTiltDegValue,
+    laneCoverPercent, laneCoverPercentValue,
+    sceneScale, sceneScaleValue,
+  },
+  getViewer: () => ({
+    setObjectScale: (scale) => viewerCalls.push(['scale', scale]),
+    setMultiFxClassic: (enabled) => viewerCalls.push(['fx', enabled]),
+    setHitStyles: (lower, upper) => viewerCalls.push(['hits', lower, upper]),
+    setBackgroundStyle: (style) => viewerCalls.push(['background', style]),
+    setFrameStyle: (style) => viewerCalls.push(['frame', style]),
+    setJudgeAreaOverlay: (enabled) => viewerCalls.push(['judge', enabled]),
+    setPerspective: (...args) => perspectiveCalls.push(args),
+  }),
+  documentRef: { querySelectorAll: () => [] },
+});
+perspectiveView.bind();
+
+assert.equal(trackTiltDeg.disabled, true);
+assert.equal(trackTiltDegValue.textContent, '45°');
+assert.equal(laneCoverPercentValue.textContent, '0%');
+assert.equal(sceneScaleValue.textContent, '1.00');
+assert.deepEqual(perspectiveCalls[0], [false, 45, 0, 1]);
+
+tiltTrack.checked = true;
+tiltTrack.dispatch('change');
+assert.equal(trackTiltDeg.disabled, false);
+assert.deepEqual(perspectiveCalls.at(-1), [true, 45, 0, 1]);
+
+trackTiltDeg.value = '52';
+trackTiltDeg.dispatch('input');
+assert.equal(trackTiltDegValue.textContent, '52°');
+assert.deepEqual(perspectiveCalls.at(-1), [true, 52, 0, 1]);
+
+laneCoverPercent.value = '30';
+laneCoverPercent.dispatch('input');
+assert.equal(laneCoverPercentValue.textContent, '30%');
+assert.deepEqual(perspectiveCalls.at(-1), [true, 52, 30, 1]);
+
+sceneScale.value = '1.15';
+sceneScale.dispatch('change');
+assert.equal(sceneScaleValue.textContent, '1.15');
+assert.deepEqual(perspectiveCalls.at(-1), [true, 52, 30, 1.15]);
+
+// Unchecking tiltTrack disables only the angle slider; cover and scale stay editable.
+tiltTrack.checked = false;
+tiltTrack.dispatch('change');
+assert.equal(trackTiltDeg.disabled, true);
+assert.equal(Boolean(laneCoverPercent.disabled), false);
+assert.equal(Boolean(sceneScale.disabled), false);
+assert.deepEqual(perspectiveCalls.at(-1), [false, 52, 30, 1.15]);
+
+laneCoverPercent.value = '20';
+laneCoverPercent.dispatch('change');
+assert.deepEqual(perspectiveCalls.at(-1), [false, 52, 20, 1.15]);
+sceneScale.value = '0.85';
+sceneScale.dispatch('input');
+assert.deepEqual(perspectiveCalls.at(-1), [false, 52, 20, 0.85]);
+
+const apiResult = perspectiveView.setPerspective(true, 35, 40, 1.1);
+assert.deepEqual(apiResult, { enabled: true, tiltDeg: 35, laneCoverPercent: 40, sceneScale: 1.1 });
+assert.equal(tiltTrack.checked, true);
+assert.equal(trackTiltDeg.disabled, false);
+assert.equal(trackTiltDeg.value, '35');
+assert.equal(trackTiltDegValue.textContent, '35°');
+assert.equal(laneCoverPercent.value, '40');
+assert.equal(laneCoverPercentValue.textContent, '40%');
+assert.equal(sceneScale.value, '1.10');
+assert.equal(sceneScaleValue.textContent, '1.10');
+assert.deepEqual(perspectiveCalls.at(-1), [true, 35, 40, 1.1]);
 
 console.log('viewer visual settings view tests passed');

@@ -14,7 +14,7 @@ viewer 不是正式游戏，唯一的目的是把正式游戏的**核心技术�
 | 皮肤/贴图 | `SkinCatalog`（`/skin/*` 导入覆盖 + 内置 SVG 图集） | 同一 atlas/manifest 格式，Vulkan/GLES 纹理 | atlas 格式、角色映射、采样管线原样；素材由玩家导入或用内置自绘图集 |
 | 时间 | 浏览器 WebAudio 时钟 / `performance.now` | AAudio 锚点 + `AChoreographer`，音频为权威时钟 | `rbtime::ClockModel` 已实现（锚点→谱面时间，平滑/重定基），壳只喂锚点与 monotonic 时刻 |
 | 音频 | WebAudio `AudioBuffer` 播放、`AudioContext.currentTime` | 解码、混音、AAudio 输出 | `rbaudio`：`decode_file`/`Mixer`/`Output`（DAC 锚点）；打击音按 `rbsim` 判定日志触发 |
-| 输入 | 鼠标/多点触摸（Game 模式） | 触摸硬件时间戳 → `PointerEvent` → 应生效的逻辑步 → 每步触点集 | `rbviewer-core::PointerTracker` 已实现，`Playback::advance_to_with_input` 原样复用；壳只负责取时间戳与像素→逻辑坐标（`layout::playfield_to_logical`） |
+| 输入 | 鼠标/多点触摸（Game 模式） | 触摸硬件时间戳 → `PointerEvent` → 应生效的逻辑步 → 每步触点集 | `rbviewer-core::PointerTracker` 已实现，`Playback::advance_to_with_input` 原样复用；壳只负责取时间戳与像素→逻辑坐标（`PlayfieldProjection::pixel_to_logical`，2D Letterbox 与 `layout::playfield_to_logical` 等价，倾斜轨道下为 3D 逆投影） |
 | UI | DOM（曲库、播放条、设置面板） | 原生/自绘 UI | 不复用 |
 | 曲包导入 | `viewer/www/importer.mjs` + IndexedDB | `SongLibrary.kt`（SAF/ZIP） | 同一 `song.json` 包契约（见 `docs/assets.md` §2.1）；两端均为本机导入不上传 |
 | 开发服务器 | `scripts/serve.py` | 无 | 不复用；只服务用户自备的本地数据根（可选） |

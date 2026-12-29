@@ -453,6 +453,13 @@ const visualSettingsView = new VisualSettingsView({
     judgeAreaOverlay: $('judgeAreaOverlay'),
     hitStyleLower: $('hitStyleLower'),
     hitStyleUpper: $('hitStyleUpper'),
+    tiltTrack: $('tiltTrack'),
+    trackTiltDeg: $('trackTiltDeg'),
+    trackTiltDegValue: $('trackTiltDegValue'),
+    laneCoverPercent: $('laneCoverPercent'),
+    laneCoverPercentValue: $('laneCoverPercentValue'),
+    sceneScale: $('sceneScale'),
+    sceneScaleValue: $('sceneScaleValue'),
   },
   getViewer: () => state.viewer,
 });
@@ -692,6 +699,9 @@ async function main() {
     setSpeed(value) {
       setSpeed(value);
       return state.speed;
+    },
+    setPerspective(enabled, tiltDeg, laneCoverPercent, sceneScale) {
+      return visualSettingsView.setPerspective(enabled, tiltDeg, laneCoverPercent, sceneScale);
     },
     setAbLoop(a, b) {
       setAbLoop(a, b);

@@ -6,7 +6,7 @@
 
 use log::{Level, LevelFilter, Metadata, Record};
 use rbrender::{FeatureState, HitStyle, MultiFx, OpponentVisibility, Renderer};
-use rbviewer_core::layout::playfield_to_logical;
+use rbviewer_core::layout::PlayfieldPerspective;
 use rbviewer_core::{
     CaptionRows, CollectionDisplay, FallMode, Mode, Options, Playback, PointerAction, PointerEvent,
     PointerTracker, Scene, SfxGate,
@@ -488,7 +488,7 @@ impl Viewer {
         self.render_dirty
     }
 
-    /// Accept a canvas sample only inside the same letterbox used for drawing.
+    /// Accept a canvas sample inside the same projected playfield used for drawing.
     pub fn pointer(&mut self, id: u32, kind: &str, px: f32, py: f32, time_s: f64) -> bool {
         if self.options.mode != Mode::Game
             || !time_s.is_finite()
@@ -499,8 +499,11 @@ impl Viewer {
         {
             return false;
         }
-        let (width, height) = self.renderer.surface_size();
-        let Some((x, y)) = playfield_to_logical(px, py, width, height) else {
+        let Some((x, y)) = self
+            .renderer
+            .playfield_projection()
+            .pixel_to_logical(px, py)
+        else {
             return false;
         };
         let action = match kind {
@@ -612,6 +615,26 @@ impl Viewer {
     /// original 1.0 step-0 baseline. Rendering-only, the judgement model never sees it.
     pub fn set_object_scale(&mut self, scale: f32) {
         self.renderer.set_object_scale(scale, 1.0);
+        self.render();
+    }
+
+    /// Track perspective, lane cover and scene scale (倾斜轨道 / 挡板位置 / 场景缩放).
+    /// Rendering-only; redraws immediately even while paused or before a chart is loaded.
+    pub fn set_perspective(
+        &mut self,
+        enabled: bool,
+        tilt_deg: f32,
+        lane_cover_percent: f32,
+        scene_scale: f32,
+    ) {
+        let perspective = PlayfieldPerspective {
+            enabled,
+            tilt_deg,
+            lane_cover: lane_cover_percent / 100.0,
+            scene_scale,
+        }
+        .sanitized();
+        self.renderer.set_perspective(perspective);
         self.render();
     }
 

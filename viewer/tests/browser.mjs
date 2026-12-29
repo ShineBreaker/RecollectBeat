@@ -727,6 +727,249 @@ async function main() {
  `window.__rbViewer.setOptions('', 0, true, 'auto', 1)`,
     );
 
+    // ---- track perspective, lane cover and scene scale (WebGL pixels + DOM controls) ------------
+    const tiltInit = await evaluate(
+      cdp,
+      sessionId,
+      `(() => {
+        const $ = (id) => document.getElementById(id);
+        const initial = {
+          checked: $('tiltTrack').checked,
+          tiltDisabled: $('trackTiltDeg').disabled,
+          tiltLabel: $('trackTiltDegValue').textContent,
+          coverLabel: $('laneCoverPercentValue').textContent,
+          scaleLabel: $('sceneScaleValue').textContent,
+          hasMethod: typeof window.__rbViewer.setPerspective === 'function',
+        };
+        window.__rbViewer.openSettings(true);
+        window.__rbViewer.setTime(1.2);
+        const src = $('canvas');
+        const probe = document.createElement('canvas');
+        probe.width = src.width;
+        probe.height = src.height;
+        const ctx = probe.getContext('2d', { willReadFrequently: true });
+        const grab = () => {
+          ctx.drawImage(src, 0, 0);
+          return new Uint8ClampedArray(ctx.getImageData(0, 0, probe.width, probe.height).data);
+        };
+        const diffCount = (a, b) => {
+          let diff = 0;
+          for (let i = 0; i < a.length; i += 4) {
+            if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2]) diff++;
+          }
+          return diff;
+        };
+        const baseline = grab();
+        window.__rbPerspectiveProbe = { grab, diffCount, baseline };
+        const returned = window.__rbViewer.setPerspective(true, 45, 0, 1);
+        const tilted = grab();
+        return {
+          initial,
+          landscape: src.width > src.height,
+          tiltDiffPixels: diffCount(baseline, tilted),
+          returned,
+          ui: {
+            checked: $('tiltTrack').checked,
+            disabled: $('trackTiltDeg').disabled,
+            tiltLabel: $('trackTiltDegValue').textContent,
+          },
+        };
+      })()`,
+    );
+    assert.deepEqual(tiltInit.initial, {
+      checked: false,
+      tiltDisabled: true,
+      tiltLabel: '45°',
+      coverLabel: '0%',
+      scaleLabel: '1.00',
+      hasMethod: true,
+    }, 'perspective controls keep 2D defaults');
+    assert.equal(tiltInit.landscape, true, 'test viewport is landscape so tilt applies');
+    assert.deepEqual(tiltInit.returned, {
+      enabled: true, tiltDeg: 45, laneCoverPercent: 0, sceneScale: 1,
+    });
+    assert.deepEqual(tiltInit.ui, { checked: true, disabled: false, tiltLabel: '45°' });
+    assert.ok(tiltInit.tiltDiffPixels > 5000, `3D tilt changes the rendered playfield (${tiltInit.tiltDiffPixels} px)`);
+
+    const perspectiveRest = await evaluate(
+      cdp,
+      sessionId,
+      `(() => {
+        const $ = (id) => document.getElementById(id);
+        const { grab, diffCount, baseline } = window.__rbPerspectiveProbe;
+        const fireInput = (el, value) => {
+          el.value = value;
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+        };
+        $('tiltTrack').click();
+        const afterUncheckDiff = diffCount(baseline, grab());
+        const uncheckDisabled = $('trackTiltDeg').disabled;
+
+        fireInput($('laneCoverPercent'), '30');
+        const coverDiff = diffCount(baseline, grab());
+        const coverLabel = $('laneCoverPercentValue').textContent;
+        const coverEnabledWhileTiltOff = !$('laneCoverPercent').disabled;
+
+        fireInput($('laneCoverPercent'), '0');
+        fireInput($('sceneScale'), '1.20');
+        const scaleDiff = diffCount(baseline, grab());
+        const scaleLabel = $('sceneScaleValue').textContent;
+        const scaleEnabledWhileTiltOff = !$('sceneScale').disabled;
+
+        window.__rbViewer.setPerspective(true, 52, 25, 1.1);
+        const comboLabels = [
+          $('trackTiltDegValue').textContent,
+          $('laneCoverPercentValue').textContent,
+          $('sceneScaleValue').textContent,
+        ];
+        window.__rbViewer.setPerspective(false, 45, 0, 1);
+        const restoredDiff = diffCount(baseline, grab());
+        window.__rbViewer.openSettings(false);
+        delete window.__rbPerspectiveProbe;
+        return {
+          afterUncheckDiff, uncheckDisabled,
+          coverDiff, coverLabel, coverEnabledWhileTiltOff,
+          scaleDiff, scaleLabel, scaleEnabledWhileTiltOff,
+          comboLabels, restoredDiff,
+        };
+      })()`,
+    );
+    assert.equal(perspectiveRest.afterUncheckDiff, 0, 'unchecking tilt restores exact 2D pixels');
+    assert.equal(perspectiveRest.uncheckDisabled, true);
+    assert.ok(perspectiveRest.coverDiff > 5000, 'lane cover renders without tiltTrack');
+    assert.equal(perspectiveRest.coverLabel, '30%');
+    assert.equal(perspectiveRest.coverEnabledWhileTiltOff, true);
+    assert.ok(perspectiveRest.scaleDiff > 5000, 'scene scale renders without tiltTrack');
+    assert.equal(perspectiveRest.scaleLabel, '1.20');
+    assert.equal(perspectiveRest.scaleEnabledWhileTiltOff, true);
+    assert.deepEqual(perspectiveRest.comboLabels, ['52°', '25%', '1.10']);
+    assert.equal(perspectiveRest.restoredDiff, 0, 'resetting perspective restores exact 2D pixels');
+    // Unobstructed 3D shots: settings closed, and only temporary library/viewport changes that
+    // are restored in `finally` before the next test section runs.
+    const baseShotInfo = await evaluate(
+      cdp,
+      sessionId,
+      `(async () => {
+        const nextFrame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        window.__rbViewer.openSettings(false);
+        window.__rbViewer.setTime(1.2);
+        window.__rbViewer.setPerspective(true, 45, 0, 1);
+        await nextFrame();
+        return {
+          settingsHidden: document.getElementById('settingsOverlay').classList.contains('hidden'),
+          libraryCollapsed: document.body.classList.contains('library-collapsed'),
+          clientWidth: document.getElementById('canvas').clientWidth,
+        };
+      })()`,
+    );
+    assert.equal(baseShotInfo.settingsHidden, true, 'settings closed for unobstructed screenshot');
+    const basePerspectiveShot = await cdp.send('Page.captureScreenshot', { format: 'png' }, sessionId);
+    fs.writeFileSync(
+      path.join(OUT, 'browser-perspective.png'),
+      Buffer.from(basePerspectiveShot.data, 'base64'),
+    );
+
+    const takePerspectiveShot = async (filename, setupJs) => {
+      const info = await evaluate(
+        cdp,
+        sessionId,
+        `(async () => {
+          const nextFrame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          window.__rbViewer.openSettings(false);
+          await new Promise((r) => setTimeout(r, 320));
+          await nextFrame();
+          ${setupJs}
+          await nextFrame();
+          const canvas = document.getElementById('canvas');
+          return {
+            settingsHidden: document.getElementById('settingsOverlay').classList.contains('hidden'),
+            libraryCollapsed: document.body.classList.contains('library-collapsed'),
+            clientWidth: canvas.clientWidth,
+            clientHeight: canvas.clientHeight,
+            time: window.__rbViewer.state().time,
+            mode: window.__rbViewer.state().options.mode,
+          };
+        })()`,
+      );
+      assert.equal(info.settingsHidden, true, `${filename}: settings must be closed`);
+      assert.equal(info.libraryCollapsed, true, `${filename}: library drawer must be collapsed`);
+      assert.equal(info.clientWidth, 1600, `${filename}: canvas spans full 1600px viewport width`);
+      const shot = await cdp.send('Page.captureScreenshot', { format: 'png' }, sessionId);
+      const filePath = path.join(OUT, filename);
+      fs.writeFileSync(filePath, Buffer.from(shot.data, 'base64'));
+      return info;
+    };
+
+    const landscapeShots = {};
+    await cdp.send(
+      'Emulation.setDeviceMetricsOverride',
+      { width: 1600, height: 720, deviceScaleFactor: 1, mobile: false },
+      sessionId,
+    );
+    try {
+      await evaluate(
+        cdp,
+        sessionId,
+        `(() => {
+          if (!document.body.classList.contains('library-collapsed')) {
+            document.getElementById('libraryToggle').click();
+          }
+        })()`,
+      );
+      landscapeShots.tilt45 = await takePerspectiveShot(
+        'browser-perspective-1600x720-tilt45.png',
+        'window.__rbViewer.setTime(1.2); window.__rbViewer.setPerspective(true, 45, 0, 1);',
+      );
+      landscapeShots.cover35 = await takePerspectiveShot(
+        'browser-perspective-1600x720-cover35.png',
+        'window.__rbViewer.setTime(1.2); window.__rbViewer.setPerspective(true, 45, 35, 1.04);',
+      );
+      landscapeShots.autoplay = await takePerspectiveShot(
+        'browser-perspective-1600x720-autoplay.png',
+        "window.__rbViewer.setOptions('', 0, true, 'auto', 1); window.__rbViewer.setTime(0.4); window.__rbViewer.setTime(2.0); window.__rbViewer.setPerspective(true, 45, 0, 1);",
+      );
+      assert.equal(landscapeShots.autoplay.mode, 'auto');
+      assert.ok(Math.abs(landscapeShots.autoplay.time - 2) < 1e-6, 'autoplay shot stays at t=2.0');
+    } finally {
+      await cdp.send(
+        'Emulation.setDeviceMetricsOverride',
+        { width: 1400, height: 1000, deviceScaleFactor: 1, mobile: false },
+        sessionId,
+      );
+      const restoredLayout = await evaluate(
+        cdp,
+        sessionId,
+        `(async () => {
+          const wantCollapsed = ${JSON.stringify(baseShotInfo.libraryCollapsed)};
+          if (document.body.classList.contains('library-collapsed') !== wantCollapsed) {
+            document.getElementById('libraryToggle').click();
+          }
+          await new Promise((r) => setTimeout(r, 350));
+          window.__rbViewer.setPerspective(false, 45, 0, 1);
+          window.__rbViewer.openSettings(false);
+          return {
+            libraryCollapsed: document.body.classList.contains('library-collapsed'),
+            clientWidth: document.getElementById('canvas').clientWidth,
+          };
+        })()`,
+      );
+      assert.equal(restoredLayout.libraryCollapsed, baseShotInfo.libraryCollapsed);
+      assert.equal(restoredLayout.clientWidth, baseShotInfo.clientWidth, 'viewport width restored');
+    }
+
+    results.perspective = {
+      tiltDiffPixels: tiltInit.tiltDiffPixels,
+      coverDiffPixels: perspectiveRest.coverDiff,
+      scaleDiffPixels: perspectiveRest.scaleDiff,
+      screenshot: path.join(OUT, 'browser-perspective.png'),
+      landscapeScreenshots: {
+        tilt45: path.join(OUT, 'browser-perspective-1600x720-tilt45.png'),
+        cover35: path.join(OUT, 'browser-perspective-1600x720-cover35.png'),
+        autoplay: path.join(OUT, 'browser-perspective-1600x720-autoplay.png'),
+      },
+      landscapeInfo: landscapeShots,
+    };
+
     // ---- preview mode: every object, and a reflected object at its target pixel -----------------
     await cdp.send(
       'Page.navigate',
