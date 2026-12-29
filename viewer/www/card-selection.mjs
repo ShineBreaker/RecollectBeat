@@ -61,11 +61,16 @@ export class CardSelection {
         return catalog.readUi('card_base_sdw');
       })().catch(() => null),
     ]);
+    this.viewer?.raw.free();
+    this.viewer = this.importedPitch = this.importedTouch = null;
+    this.frame.querySelector('canvas')?.remove();
+    this.frame.style.removeProperty('--external-plate');
+    if (this.shadowUrl) URL.revokeObjectURL(this.shadowUrl);
+    if (this.plateUrl) URL.revokeObjectURL(this.plateUrl);
+    this.shadowUrl = shadow ? URL.createObjectURL(shadow) : null;
+    this.plateUrl = plate ? URL.createObjectURL(plate) : null;
     this.hasStatic = Boolean(plate || shadow);
-    if (shadow) this.shadowUrl = URL.createObjectURL(shadow);
-    if (plate) {
-      this.frame.style.setProperty('--external-plate', `url("${URL.createObjectURL(plate)}")`);
-    }
+    if (plate) this.frame.style.setProperty('--external-plate', `url("${this.plateUrl}")`);
     if (!archives.includes('music')) return 0;
     const canvas = document.createElement('canvas');
     const viewer = new ViewerBridge(await this.createViewer(canvas));

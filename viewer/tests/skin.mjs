@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import './skin-presets.mjs';
 import { SkinCatalog, uiUrl } from '../www/skin.mjs';
 
 function response({ text = '', blob = null } = {}, ok = true) {

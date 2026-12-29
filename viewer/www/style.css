@@ -736,6 +736,8 @@ button:disabled { cursor: default; }
 }
 #canvas { display: block; width: 100%; height: 100%; }
 #canvas.game-input { touch-action: none; }
+#gameplayHud { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#skinPreset { min-width: 0; max-width: 66%; }
 
 .hud {
   position: absolute;

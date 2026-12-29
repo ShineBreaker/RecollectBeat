@@ -4,8 +4,7 @@
 // - song packages are directories (or ZIP entries) whose root holds song.json plus the
 //   flat chart/audio/cover files it references; every path must be safe (no leading '/',
 //   no backslashes, no '..' segments);
-// - skin packs contribute atlas.png/atlas.json/assets-manifest.json, ui/<name>.png and
-//   anim/** entries only;
+// - skin.json scopes a v2 pack; v1 uses the legacy atlas/ui/animation tails;
 // - sound packs contribute the hit/ and ui/ trees (one wrapping directory tolerated).
 // Everything stays in the browser: entries become Blobs, persistence lives in
 // import-store.mjs, and catalogs consume the classified result.
@@ -64,15 +63,21 @@ export function sfxRelativePath(name) {
   return tail;
 }
 
-async function streamToBlob(stream, type = '') {
+async function streamToBlob(stream, expected, name) {
   const reader = stream.getReader();
   const chunks = [];
+  let actual = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
+    actual += value.byteLength;
+    if (actual > expected) {
+      await reader.cancel();
+      throw localizedError('import_error.size_mismatch', { name, actual, expected });
+    }
     chunks.push(value);
   }
-  return new Blob(chunks, { type });
+  return new Blob(chunks);
 }
 
 function findEndOfCentralDirectory(view, bytes) {
@@ -173,7 +178,7 @@ export async function parseZip(blob) {
         throw localizedError('import_error.deflate_unsupported');
       }
       const stream = new Blob([data.slice()]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-      fileBlob = await streamToBlob(stream);
+      fileBlob = await streamToBlob(stream, uncompressed, name);
     } else {
       throw localizedError('import_error.unsupported_compression', { method, name });
     }
@@ -255,11 +260,59 @@ async function packageFromManifest(root, manifest, filesByName, errors) {
   };
 }
 
+// Keep wrapped packs and separate ZIPs isolated even if they contain the same paths.
+// A manifest owns its subtree; v1 files infer their root from the legacy tail rules.
+function collectSkins(entries, errors) {
+  const roots = new Set(entries.filter(e => /(^|\/)skin\.json$/.test(e.path))
+    .map(e => `${e.archive ?? ''}:${e.path.slice(0, -9)}`));
+  const packs = new Map();
+  const rejected = new Set();
+  const remaining = [];
+  for (const entry of entries) {
+    const { path, blob } = entry;
+    const scope = `${entry.archive ?? ''}:`;
+    let prefix = path.slice(0, path.lastIndexOf('/') + 1);
+    while (prefix && !roots.has(scope + prefix)) {
+      prefix = prefix.slice(0, prefix.lastIndexOf('/', prefix.length - 2) + 1);
+    }
+    const v2 = roots.has(scope + prefix);
+    const rel = v2 ? path.slice(prefix.length) : skinRelativePath(path);
+    if (!rel) {
+      remaining.push(entry);
+      continue;
+    }
+    if (v2 && !/\.(json|png|webp|wav|ogg|ttf|otf)$/i.test(rel)) continue;
+    const key = scope + path.slice(0, -rel.length);
+    const files = packs.get(key) ?? new Map();
+    if (files.has(rel) || rel.split('/').some(part => !part || part === '.') || /[\x00-\x1f]/.test(rel)) {
+      errors.push(importError('import_error.unsafe_path', { path }));
+      rejected.add(key);
+      continue;
+    }
+    files.set(rel, blob);
+    packs.set(key, files);
+  }
+  for (const key of rejected) packs.delete(key);
+  return { skinPacks: [...packs.values()], remaining };
+}
+
 // Classify loose files / folder trees / ZIP contents into packages, skin and sfx.
 export async function classifyEntries(entries) {
   const errors = [];
   const usable = [];
   for (const entry of entries ?? []) {
+    if (entry?.archive == null && entry?.blob && /^[^/\\]+\.zip$/i.test(entry.path)) {
+      try {
+        const archive = usable.length;
+        for (const item of await parseZip(entry.blob)) {
+          if (isUnsafePath(item.path)) errors.push(importError('import_error.unsafe_path', { path: item.path }));
+          else usable.push({ ...item, archive });
+        }
+      } catch (error) {
+        errors.push(importError('import_error.zip_file', { file: entry.path, reason: errorDescriptor(error) }));
+      }
+      continue;
+    }
     if (!entry?.path || !entry.blob) continue;
     if (isUnsafePath(entry.path)) {
       errors.push(importError('import_error.unsafe_path', { path: entry.path }));
@@ -269,11 +322,38 @@ export async function classifyEntries(entries) {
   }
 
   const roots = new Map(); // root -> Map(fileName -> blob)
-  const skin = new Map();
-  const sfx = new Map();
+  // Android shares a root preset.json plus optional skins/<id>/ trees. Preserve the
+  // directory id for embedded v1 packs, which have no skin.json of their own.
+  const bundles = new Map();
+  for (const { path, archive, blob } of usable) {
+    if (path !== 'preset.json') continue;
+    if (bundles.has(archive)) throw localizedError('import_error.unsafe_path', { path });
+    bundles.set(archive, { profile: new Map([['preset.json', blob]]), packs: new Map() });
+  }
+  const ordinary = [];
   for (const entry of usable) {
-    const rel = skinRelativePath(entry.path);
-    if (rel) skin.set(rel, entry.blob);
+    const bundle = bundles.get(entry.archive);
+    if (!bundle) { ordinary.push(entry); continue; }
+    if (entry.path === 'preset.json') continue;
+    const match = /^skins\/([^/]+)\/(.+)$/.exec(entry.path);
+    if (!match) continue;
+    const [, id, path] = match;
+    const files = bundle.packs.get(id) ?? new Map();
+    if (files.has(path)) throw localizedError('import_error.unsafe_path', { path });
+    files.set(path, entry.blob);
+    bundle.packs.set(id, files);
+  }
+  const { skinPacks, remaining } = collectSkins(ordinary, errors);
+  const embeddedIds = new Map();
+  for (const { profile, packs } of bundles.values()) {
+    skinPacks.unshift(profile);
+    for (const [id, files] of packs) {
+      embeddedIds.set(files, id);
+      skinPacks.push(files);
+    }
+  }
+  const sfx = new Map();
+  for (const entry of remaining) {
     const sfxRel = sfxRelativePath(entry.path);
     if (sfxRel) sfx.set(sfxRel, entry.blob);
     const slash = entry.path.lastIndexOf('/');
@@ -298,7 +378,7 @@ export async function classifyEntries(entries) {
     const pkg = await packageFromManifest(root, manifest, filesByName, errors);
     if (pkg) packages.push(pkg);
   }
-  return { packages, skin, sfx, errors };
+  return { packages, skinPacks, embeddedIds, skin: skinPacks.length === 1 ? skinPacks[0] : new Map(), sfx, errors };
 }
 
 export async function importFromFiles(files) {
@@ -307,7 +387,8 @@ export async function importFromFiles(files) {
   for (const file of files ?? []) {
     if (isZipFile(file)) {
       try {
-        entries.push(...(await parseZip(file)));
+        const archive = entries.length;
+        for (const entry of await parseZip(file)) entries.push({ ...entry, archive });
       } catch (error) {
         errors.push(importError('import_error.zip_file', { file: file.name, reason: errorDescriptor(error) }));
       }

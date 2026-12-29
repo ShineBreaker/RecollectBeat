@@ -27,6 +27,8 @@ export class AudioEngine {
     this.volume = 0.8;
     this.sfxBuffers = new Map();
     this.sfxToken = 0;
+    this.skinCues = new Map();
+    this.firstTime = 0;
     this.sfxLoading = null;
     this.sfxSet = 'default1';
     this.sfxPlayed = 0;
@@ -483,6 +485,45 @@ export class AudioEngine {
     });
   }
 
+  // Decode before committing the preset. The selected hit family remains a per-key fallback.
+  async decodeCues(cues) {
+    const decoded = new Map();
+    if (!cues.size) return decoded;
+    const context = this.ensureContext();
+    if (!context) return decoded;
+    for (const [name, cue] of cues) {
+      const key = name.replace(/^hit_(just|great|good|rival)$/, '$1');
+      const buffer = await context.decodeAudioData(await cue.blob.arrayBuffer());
+      decoded.set(key, { buffer, gain: cue.gain ?? 1, align: cue.align, offset: (cue.offset_ms ?? 0) / 1000 });
+    }
+    return decoded;
+  }
+
+  playCue(key, chartTime = 0, speed = 1) {
+    const cue = this.skinCues.get(key);
+    if (!cue || !this.sfxEnabled || !this.context || !cue.gain) return;
+    let delay = cue.offset;
+    if (key === 'countdown') {
+      // Voice playback is real-time, independent of song rate. On seek/resume start
+      // inside the decoded clip instead of replaying the beginning or shifting the song.
+      if (cue.align === 'end_at_song_start') {
+        delay += this.tempo.realTimeFrom(chartTime + this.userOffset, 0) / speed - cue.buffer.duration;
+      } else delay += this.tempo.realTimeFrom(chartTime, this.firstTime) / speed;
+    }
+    if (delay <= -cue.buffer.duration) return;
+    const source = this.context.createBufferSource();
+    source.buffer = cue.buffer;
+    const gain = this.context.createGain();
+    gain.gain.value = cue.gain;
+    source.connect(gain);
+    gain.connect(this.masterGain);
+    if (key !== 'decide') {
+      this.scheduledSources.add(source);
+      source.onended = () => this.scheduledSources.delete(source);
+    }
+    source.start(this.context.currentTime + Math.max(0, delay), Math.max(0, -delay));
+  }
+
   async loadSfxSet(set, manifest) {
     this.sfxSet = String(set);
     const token = ++this.sfxToken;
@@ -521,7 +562,7 @@ export class AudioEngine {
   }
 
   playEvent(row, enabled) {
-    if (!enabled || !this.context || this.sfxBuffers.size === 0) return;
+    if (!enabled || !this.context || (this.sfxBuffers.size === 0 && this.skinCues.size === 0)) return;
     if (row[7] === 0) return;
     const [, player, , kind, grade] = row;
     if (!this.loggedPlayerAudible()) return;
@@ -535,7 +576,7 @@ export class AudioEngine {
   /// `(frame, player, key)` group. Sources start immediately; the return value is the log total.
   playEvents(packed, enabled) {
     const total = packed.length >= PACKED_EVENTS_HEADER ? packed[0] : 0;
-    if (!enabled || !this.context || this.sfxBuffers.size === 0) return total;
+    if (!enabled || !this.context || (this.sfxBuffers.size === 0 && this.skinCues.size === 0)) return total;
     const count = packed[1];
     if (
       !Number.isInteger(count) ||
@@ -616,6 +657,7 @@ export class AudioEngine {
   resetSfxSchedule(chartTime, playing = false, speed = 1) {
     this.stopScheduledSfx();
     this.resetNightcoreSchedule(chartTime, playing, speed);
+    if (playing) this.playCue('countdown', chartTime, speed);
     if (!this.scheduleTimes) return;
     const time = Number.isFinite(chartTime) ? chartTime : 0;
     let lo = 0;
@@ -749,7 +791,7 @@ export class AudioEngine {
       !this.sfxEnabled ||
       !this.context ||
       !this.scheduleRows ||
-      this.sfxBuffers.size === 0 ||
+      (this.sfxBuffers.size === 0 && this.skinCues.size === 0) ||
       !Number.isFinite(chartNow) ||
       !Number.isFinite(speed) ||
       speed <= 0 ||
@@ -803,10 +845,13 @@ export class AudioEngine {
   }
 
   startSfx(player, isHit, key, when = null) {
-    let buffer = this.sfxBuffers.get(SFX_KEYS[key]) || null;
-    if (!buffer && key === SFX_KEY_LONG_END) buffer = this.sfxBuffers.get('just') || null;
-    if (!buffer) return;
-    if (player === 1 && isHit) buffer = this.sfxBuffers.get('rival') || buffer;
+    let name = SFX_KEYS[key];
+    const has = key => this.skinCues.has(key) || this.sfxBuffers.has(key);
+    if (player === 1 && isHit && has('rival')) name = 'rival';
+    else if (!has(name) && key === SFX_KEY_LONG_END) name = 'just';
+    const cue = this.skinCues.get(name);
+    const buffer = cue?.buffer ?? this.sfxBuffers.get(name);
+    if (!buffer || cue?.gain === 0) return;
     const source = this.context.createBufferSource();
     source.buffer = buffer;
     const side = player === 0 ? 0 : 1;
@@ -816,7 +861,12 @@ export class AudioEngine {
       gain.connect(this.masterGain);
       this.sfxGains[side] = gain;
     }
-    source.connect(this.sfxGains[side]);
+    if (cue && cue.gain !== 1) {
+      const gain = this.context.createGain();
+      gain.gain.value = cue.gain;
+      source.connect(gain);
+      gain.connect(this.sfxGains[side]);
+    } else source.connect(this.sfxGains[side]);
     if (when == null) {
       source.start();
     } else {

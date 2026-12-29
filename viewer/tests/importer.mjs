@@ -142,4 +142,25 @@ assert.equal(badZip.errors[0].i18nKey, 'import_error.zip_file');
 assert.equal(badZip.errors[0].i18nParams.file, 'bad.zip');
 assert.equal(badZip.errors[0].i18nParams.reason.i18nKey, 'import_error.not_zip');
 
+// The same Android profile supports a self-contained export and a configuration-only ZIP.
+for (const includeAssets of [true, false]) {
+  const profile = { slots: { 'note.tap': 'demo#blue' }, params: { 'note.tap': { scale: 1.2 } },
+    layouts: { gameplay: 'builtin#snapshot-123' }, layout_snapshots: { gameplay: { profiles: { 'gameplay.landscape': { widgets: [] } } } } };
+  const files = [['preset.json', { schema_version: 1, name: 'Test', profile }]];
+  if (includeAssets) files.push(['skins/demo/skin.json', { schema_version: 2, id: 'demo' }]);
+  const zip = makeZip(files.map(([name, value]) => {
+    const raw = encoder.encode(JSON.stringify(value));
+    return { name, raw, data: raw, method: 0 };
+  }));
+  const imported = await importFromFiles([new File([zip], 'test.rbpreset.zip')]);
+  assert.equal(imported.skinPacks.length, includeAssets ? 2 : 1);
+  if (includeAssets) assert.equal(imported.embeddedIds.get(imported.skinPacks[1]), 'demo');
+  const { describePack } = await import('../www/skin-packs.mjs');
+  const virtual = await describePack(imported.skinPacks[0]);
+  const preset = virtual.source.manifest.presets[0];
+  assert.deepEqual(preset.slots, profile.slots);
+  assert.deepEqual(preset.params, profile.params);
+  assert.equal(preset.layouts.gameplay, '@self#layouts/gameplay.json');
+  assert.deepEqual(JSON.parse(await virtual.files.get('layouts/gameplay.json').text()), profile.layout_snapshots.gameplay);
+}
 console.log('viewer importer tests passed');

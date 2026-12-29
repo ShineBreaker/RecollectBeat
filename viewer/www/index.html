@@ -94,6 +94,7 @@
     <main id="stage" class="stage">
       <section id="viewport" class="viewport">
         <canvas id="canvas" aria-label="谱面播放画面" data-i18n-attr="aria-label:canvas.aria"></canvas>
+        <canvas id="gameplayHud" aria-hidden="true" hidden></canvas>
 
         <button id="libraryTab" class="tab-handle tab-library" type="button" title="展开曲库（L）" aria-label="展开曲库" data-i18n-attr="title:library.expand_title;aria-label:library.expand_aria">‹ <span data-i18n="nav.song_select">选曲</span></button>
         <button id="transportTab" class="tab-handle tab-transport" type="button" title="展开播放条" aria-label="展开播放条" data-i18n-attr="title:transport.expand_title;aria-label:transport.expand_title">▴</button>
@@ -292,6 +293,10 @@
             <div class="crow">
               <label class="ccheck"><input id="showOpponent" type="checkbox"> <span data-i18n="settings.show_opponent">显示对手半场</span></label>
               <label class="ccheck"><input id="useSkin" type="checkbox" disabled> <span data-i18n="settings.use_skin">使用外部皮肤</span></label>
+            </div>
+            <div class="crow">
+              <label for="skinPreset" class="cname" data-i18n="settings.skin_preset">皮肤预设</label>
+              <select id="skinPreset" class="cinput" disabled></select>
             </div>
             <div class="crow">
               <label for="playerSide" class="cname" data-i18n="settings.player_side">游玩侧</label>

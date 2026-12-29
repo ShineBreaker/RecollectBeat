@@ -119,6 +119,11 @@ pub struct Viewer {
     card_touch: Option<rbrender::animation::CardTouch>,
     card_pitch: Option<[f32; 2]>,
     playback: Option<Playback>,
+    session: u64,
+    hud_words: [i32; 64],
+    builtin_swings: super::animations::Swings,
+    swings: Option<super::animations::Swings>,
+    animations_enabled: bool,
     sfx_gate: Option<SfxGate>,
     sfx_schedule: Option<Vec<f64>>,
     input: PointerTracker,
@@ -149,6 +154,11 @@ pub async fn create_viewer(canvas: HtmlCanvasElement) -> Result<Viewer, JsValue>
         card_touch: None,
         card_pitch: None,
         playback: None,
+        session: 0,
+        hud_words: [0; 64],
+        builtin_swings: Default::default(),
+        swings: None,
+        animations_enabled: true,
         sfx_gate: None,
         sfx_schedule: None,
         input: PointerTracker::new(),
@@ -164,7 +174,21 @@ pub async fn create_viewer(canvas: HtmlCanvasElement) -> Result<Viewer, JsValue>
 #[wasm_bindgen]
 impl Viewer {
     pub fn animation_archive(&mut self, archive: &str, json: &str) -> Result<String, JsValue> {
-        self.animation_import.archive(archive, json)
+        self.animation_import.archive(archive, json, None)
+    }
+    pub fn selected_archive(
+        &mut self,
+        archive: &str,
+        json: &str,
+        bindings: &str,
+    ) -> Result<String, JsValue> {
+        self.animation_import.archive(archive, json, Some(bindings))
+    }
+    pub fn pending_gauges(&self) -> Result<String, JsValue> {
+        self.animation_import.gauges()
+    }
+    pub fn bake_gauge(&self, role: &str) -> Result<Vec<f32>, JsValue> {
+        self.animation_import.bake_gauge(role)
     }
     pub fn animation_image(
         &mut self,
@@ -194,7 +218,9 @@ impl Viewer {
         let mut import = std::mem::take(&mut self.animation_import);
         let touch = import.card_touch.take();
         let pitch = import.card_pitch;
+        let swings = std::mem::take(&mut import.swings);
         let count = import.finish(&mut self.renderer)?;
+        self.swings = Some(swings);
         self.card_touch = touch;
         self.card_pitch = pitch;
         self.sync_ready_duration()?;
@@ -246,6 +272,7 @@ impl Viewer {
         self.renderer.render_card_selection(tick).map_err(js_error)
     }
     pub fn enable_animations(&mut self, enabled: FeatureToggle) -> Result<(), JsValue> {
+        self.animations_enabled = matches!(enabled, FeatureToggle::Enabled);
         self.renderer
             .set_animations_enabled(if matches!(enabled, FeatureToggle::Enabled) {
                 FeatureState::Enabled
@@ -281,6 +308,7 @@ impl Viewer {
         self.input.reset();
         self.sfx_gate = SfxGate::from_playback(&playback).map_err(js_error)?;
         self.sfx_schedule = None;
+        self.session = self.session.wrapping_add(1);
         self.playback = Some(playback);
         self.chart_name = name.to_owned();
         self.render();
@@ -599,6 +627,43 @@ impl Viewer {
             .map_err(js_error)?;
         self.render();
         Ok(report)
+    }
+
+    pub fn set_fallback_skin(
+        &mut self,
+        manifest: &str,
+        pixels: &[u8],
+        width: u32,
+        height: u32,
+    ) -> Result<(), JsValue> {
+        self.renderer
+            .set_fallback_skin(manifest, pixels, width, height)
+            .map_err(js_error)?;
+        Ok(())
+    }
+
+    /// 0 = no milestone, 1 = FC, 2 = EXC. Use the same trigger as the field movie.
+    pub fn milestone(&self) -> u8 {
+        self.last_scene
+            .as_ref()
+            .and_then(|scene| scene.no_miss[0])
+            .map_or(0, |event| 1 + u8::from(event.excellent))
+    }
+
+    /// Borrowed for this presentation only. JS rebinds the view after memory growth.
+    pub fn hud_frame(&mut self, rate: f32) -> *const i32 {
+        let Some(playback) = &self.playback else {
+            return std::ptr::null();
+        };
+        let frame = rbviewer_core::hud::HudFrame::capture(playback, self.session)
+            .with_transport(playback.time_s(), rate.into());
+        let swings = self
+            .swings
+            .as_ref()
+            .filter(|_| self.animations_enabled)
+            .unwrap_or(&self.builtin_swings);
+        self.hud_words = swings.sample(frame).words();
+        self.hud_words.as_ptr()
     }
 
     pub fn set_skin_enabled(&mut self, enabled: FeatureToggle) {

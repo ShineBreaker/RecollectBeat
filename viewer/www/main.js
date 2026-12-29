@@ -16,7 +16,12 @@ import init, {
   HitStyleChoice,
   MultiFxChoice,
   OpponentVisibilityChoice,
+  resolve_skin,
+  SkinCompiler,
+  solve_layout,
 } from './pkg/rbviewer.js';
+import { SkinSelector } from './skin-selector.mjs';
+import { GameplayHud } from './gameplay-hud.mjs';
 import {
   cycleBrowseDiff,
   DIFF_NAMES,
@@ -279,19 +284,7 @@ const optionsView = new OptionsView({
   },
   onOptionsChange: () => applyOptions(),
   onFallModeChange: () => applyFallMode(),
-  onSkinChange: (enabled) => {
-    skinView.select(enabled);
-    const loaded = state.viewer?.loaded();
-    if (loaded?.loaded && loaded.first_time !== state.first) {
-      // The selected READY movie can change the negative transport span. A seek
-      // is only needed if the old playhead moved (at the start or outside it).
-      const moved = loaded.time !== state.time;
-      applyLoaded(loaded);
-      if (moved) seekTo(loaded.time);
-    } else {
-      timelineView.draw();
-    }
-  },
+  onSkinChange: enabled => skins.run(() => skins.enable(enabled)).catch(skinError),
 });
 const modsView = new ModsView({
   controls: {
@@ -320,6 +313,27 @@ const skinView = new SkinView({
   onSkinReady: () => {},
   onStatus: setStatus,
 });
+const gameplayHud = new GameplayHud($('gameplayHud'), solve_layout);
+const skins = new SkinSelector({
+  store: importStore, view: skinView, audio, hud: gameplayHud,
+  select: $('skinPreset'), toggle: $('useSkin'),
+  resolve: resolve_skin, solve: solve_layout, Compiler: SkinCompiler,
+  changed() {
+    optionsView.refreshSkinTooltip(skinView.hasArcade());
+    visualSettingsView.syncAnimStyles(skinView.animationArchiveNames());
+    const loaded = state.viewer?.loaded();
+    if (loaded?.loaded && loaded.first_time !== state.first) {
+      // A selected READY movie can change the negative transport span.
+      const moved = loaded.time !== state.time;
+      applyLoaded(loaded);
+      if (moved) seekTo(loaded.time);
+    } else timelineView.draw();
+    audio.resetSfxSchedule(state.time, state.playing, state.speed);
+  },
+});
+function skinError(error) {
+  setStatus('error.import_failed', { reason: errorDescriptor(error) }, true, true);
+}
 const layoutView = new LayoutView({
   controls: {
     settingsToggle: $('settingsToggle'),
@@ -537,6 +551,7 @@ function refreshLocalizedUi() {
   optionsView.refreshSkinTooltip(skinView.hasArcade());
   visualSettingsView.syncAnimStyles(skinView.animationArchiveNames());
   skinView.refreshLabels();
+  skins.refresh();
   refreshStatus();
   layoutView.measure();
 }
@@ -572,8 +587,9 @@ async function main() {
     showBootError(new Error(t('boot.webgl2_unsupported')));
     return;
   }
+  let wasm;
   try {
-    await init();
+    wasm = await init();
   } catch (error) {
     showBootError(new Error(t('boot.wasm_failed', { reason: errorDescriptor(error) })));
     return;
@@ -593,6 +609,8 @@ async function main() {
     MultiFxChoice,
     OpponentVisibilityChoice,
   });
+  viewer.memory = wasm.memory;
+  skins.edge = Math.min(4096, context.getParameter(context.MAX_TEXTURE_SIZE));
   state.viewer = viewer;
   analysisFinished = bindAnalysis({
     viewer,
@@ -628,18 +646,9 @@ async function main() {
   updateModeUi();
   detailView.render();
   storedImports = await importStore.load().catch(() => null);
-  if (storedImports) {
-    catalog.setImportedSfx(storedImports.sfx);
-    skinCatalog.setImportedSkin(storedImports.skin);
-  }
-  await skinView.load();
-  // One-time setup: with an arcade export the checkbox starts checked and toggles between
-  // the two atlases; without it there is nothing to switch, so it stays disabled. This must
-  // not run on later uploads — the checkbox state is user intent, not a mirror of whatever
-  // atlas was uploaded most recently.
-  optionsView.reflectSkinAvailability(skinView.hasArcade());
-  visualSettingsView.syncAnimStyles(skinView.animationArchiveNames());
-  cardSelection.select(skinView.hasArcade());
+  if (storedImports) catalog.setImportedSfx(storedImports.sfx);
+  await skins.run(() => skins.restore(storedImports)).catch(skinError);
+  cardSelection.select(skins.enabled);
   await initLibrary();
   await applyOptions();
 
@@ -778,6 +787,7 @@ async function main() {
     options: () => (state.loaded ? state.loaded.options : null),
     status: () => playbackView.status(),
     skin: () => skinView.report(),
+    hudFrame: () => state.viewer.hudFrame(state.speed)?.slice(),
     openSettings: (open = true) => layoutView.setSettingsOpen(Boolean(open)),
   };
 
@@ -901,9 +911,14 @@ function stepFrame(now) {
     state.viewer.advance(state.time, pollJudgements);
     state.lastRenderedTime = state.time;
   }
+  gameplayHud.draw(state.viewer, state);
+  const milestone = state.viewer.raw.milestone();
+  if (state.playing && milestone && milestone !== state.milestone) audio.playCue(milestone === 2 ? 'exc' : 'fc');
+  state.milestone = milestone;
   if (state.playing) audio.syncPlaybackRate(state.time, state.speed);
   audio.pumpSfxSchedule(state.time, state.speed, state.playing);
   if (finished) {
+    audio.playCue('result_in');
     state.viewer.finishCollection();
     analysisFinished(replaying ? null : state.viewer.runReport(0), inputOverflow ? [] : recordedInputs);
     recordedInputs = [];
@@ -1227,6 +1242,7 @@ function syncOptionsBeforeLoad() {
 function applyLoaded(loaded, keepTime = false) {
   state.loaded = loaded;
   state.first = loaded.first_time;
+  audio.firstTime = state.first;
   state.end = loaded.end_time;
   if (!keepTime) state.time = loaded.time;
   state.time = clamp(state.time, state.first, state.end);
@@ -1307,7 +1323,7 @@ async function handleImportInput({ files, entries }) {
 }
 
 async function applyImported(result) {
-  await importStore.save(result);
+  await importStore.save({ packages: result.packages, sfx: result.sfx });
   catalog.addImportedPackages(result.packages);
   if (result.sfx?.size > 0) {
     catalog.setImportedSfx(new Map([...catalog.importedSfx, ...result.sfx]));
@@ -1317,17 +1333,12 @@ async function applyImported(result) {
       audio.ensureSfxLoaded(true, audio.sfxSetName(), catalog.sfxManifest?.sets?.[audio.sfxSetName()]);
     }
   }
-  if (result.skin?.size > 0) {
-    skinCatalog.setImportedSkin(new Map([...skinCatalog.importedSkin, ...result.skin]));
-    await skinView.load();
-    optionsView.reflectSkinAvailability(skinView.hasArcade());
-    visualSettingsView.syncAnimStyles(skinView.animationArchiveNames());
-  }
+  if (result.skinPacks.length) await skins.run(() => skins.add(result.skinPacks, undefined, result.embeddedIds));
   libraryView.updateCatalogSummary(catalog.snapshot());
   libraryView.render();
   const counts = {
     packages: result.packages?.length ?? 0,
-    skin: result.skin?.size ?? 0,
+    skin: result.skinPacks.reduce((sum, pack) => sum + pack.size, 0),
     sfx: result.sfx?.size ?? 0,
   };
   const errors = result.errors ?? [];
@@ -1350,10 +1361,7 @@ async function clearImportedResources() {
   catalog.clearImportedSfx();
   audioView.populateSfxSets();
   audio.clearSfx();
-  skinCatalog.setImportedSkin(null);
-  await skinView.load();
-  optionsView.reflectSkinAvailability(skinView.hasArcade());
-  visualSettingsView.syncAnimStyles(skinView.animationArchiveNames());
+  await skins.restore(null);
   libraryView.updateCatalogSummary(catalog.snapshot());
   libraryView.render();
   setStatus('status.import_cleared');
@@ -1379,7 +1387,10 @@ function decidePlay() {
   const song = state.browse ? catalog.findSong(state.browse.id) : null;
   if (!song) return;
   loadSong(song, state.browse.diff).then((loaded) => {
-    if (loaded) startClock();
+    if (loaded) {
+      audio.playCue('decide');
+      startClock();
+    }
   });
 }
 
@@ -1771,7 +1782,11 @@ function bindUi() {
   modsView.bind();
   layoutView.bind();
   fileInputView.bind();
-  $('clearImports')?.addEventListener('click', () => clearImportedResources());
+  $('clearImports')?.addEventListener('click', () => skins.run(clearImportedResources).catch(skinError));
+  $('skinPreset').addEventListener('change', event => {
+    const preset = event.target.value;
+    skins.run(() => skins.apply(skins.packs, preset)).catch(skinError);
+  });
   playbackControlsView.bind();
   visualSettingsView.bind();
 

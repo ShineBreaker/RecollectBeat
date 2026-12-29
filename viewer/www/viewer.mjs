@@ -164,26 +164,58 @@ export class ViewerBridge {
     }
   }
 
+  hudFrame(rate = 1) {
+    const ptr = this.raw.hud_frame(rate);
+    if (!ptr) return null;
+    if (this.words?.buffer !== this.memory.buffer || this.words?.byteOffset !== ptr) {
+      this.words = new Int32Array(this.memory.buffer, ptr, 64);
+    }
+    return this.words;
+  }
+
+  setFallbackSkin(manifest, pixels, width, height) {
+    this.raw.set_fallback_skin(manifest, pixels, width, height);
+  }
+
   setSkin(manifest, pixels, width, height) {
     return parseJson(this.raw.set_skin(manifest, pixels, width, height));
   }
 
   async loadAnimations(catalog, decode, archives) {
+    const install = await this.stageAnimations(catalog, decode, archives);
+    return install();
+  }
+
+  async stageAnimations(catalog, decode, archives) {
+    const gauges = new Map();
     try {
       for (const archive of archives ?? await catalog.animationArchives()) {
         const json = await catalog.animationScene(archive);
-        const textures = parseJson(this.raw.animation_archive(archive, json));
+        const binding = catalog.bindings?.get(archive);
+        const textures = parseJson(binding
+          ? this.raw.selected_archive(binding.archive, json, JSON.stringify(binding))
+          : this.raw.animation_archive(archive, json));
+        const names = Object.entries(parseJson(this.raw.pending_gauges?.() ?? '{}'));
+        const images = new Map();
         for (const name of textures) {
           const blob = await catalog.animationTexture(archive, name);
           if (!blob) continue; // The archive compiler checks required images at finish.
           const image = await decode(blob);
           if (!image) throw localizedError('viewer.animation_image_decode_failed', { name });
           this.raw.animation_image(name, image.width, image.height, new Uint8Array(image.data.data.buffer));
+          if (names.some(([, list]) => list.includes(name))) images.set(name, image.canvas);
           image.bitmap.close?.();
+        }
+        for (const [role, list] of names) {
+          gauges.set(role, { data: this.raw.bake_gauge(role), images: list.map(name => images.get(name)) });
         }
         this.raw.finish_animation_archive();
       }
-      return this.raw.install_animations();
+      return () => {
+        const count = this.raw.install_animations();
+        this.gauges = gauges;
+        return count + gauges.size;
+      };
     } catch (error) {
       this.raw.cancel_animation_import();
       throw error;

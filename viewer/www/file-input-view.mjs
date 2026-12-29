@@ -58,6 +58,7 @@ export class FileInputView {
       if (this.onImportFiles) {
         const entries = await entriesFromDrop(event.dataTransfer);
         const looksImported = entries.some((entry) => /\.zip$/i.test(entry.path))
+          || entries.some(entry => ['skin.json', 'atlas.json'].includes(entry.path))
           || entries.length > 2
           || entries.some((entry) => entry.path.includes('/'));
         if (looksImported && entries.length > 0) {

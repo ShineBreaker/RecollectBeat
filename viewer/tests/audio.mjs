@@ -89,6 +89,23 @@ class FakeContext {
   }
 }
 
+{
+  const engine = new AudioEngine({}, () => FakeContext);
+  engine.skinCues = await engine.decodeCues(new Map([
+    ['countdown', { blob: new Blob(['ab']), align: 'end_at_song_start', offset_ms: 125, gain: 0.6 }],
+    ['hit_just', { blob: new Blob(['x']), gain: 0.25 }],
+  ]));
+  engine.resetSfxSchedule(-6, true, 2);
+  const [voice] = engine.context.sources;
+  assert.deepEqual(voice.startCalls, [[11.125, 0]]);
+  assert.equal(voice.connections[0].gain.value, 0.6);
+  engine.resetSfxSchedule(-1, true, 1);
+  assert.equal(voice.stopCalls, 1);
+  assert.deepEqual(engine.context.sources[1].startCalls, [[10, 0.875]]);
+  engine.playEvents(packedSfx([[0, 0, 0, EVENT_KIND.hit, 0, 0, 0, 1]]), true);
+  assert.equal(engine.context.sources[2].connections[0].gain.value, 0.25);
+}
+
 class FakeBuffer {
   constructor(channels, sampleRate) {
     this.channels = channels;

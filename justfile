@@ -96,6 +96,7 @@ viewer-tests:
 # machines whose SwiftShader lacks a WebGL2 context).
 viewer-browser-test:
     node viewer/tests/browser.mjs
+    node viewer/tests/skin-browser.mjs
 
 # Release precheck: the gate above plus changelog extraction for the tag.
 #   just release-check v1.3.0

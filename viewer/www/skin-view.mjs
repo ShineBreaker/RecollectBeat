@@ -36,19 +36,27 @@ export class SkinView {
 
   async load() {
     let report = null;
-    for (const kind of ['arcade', 'builtin']) {
+    this.cache = {};
+    for (const kind of ['builtin', 'arcade']) {
       try {
         const asset = kind === 'arcade'
           ? await this.catalog.readArcadeAtlas()
           : await this.catalog.readBuiltinAtlas();
-        await this.decodeIntoCache(asset, kind);
-        report ??= this.upload(kind);
+        const entry = await this.decode(asset, kind);
+        if (!entry) continue;
+        this.cache[kind] = entry;
+        if (kind === 'builtin') {
+          this.getViewer()?.setFallbackSkin?.(entry.manifest, entry.pixels, entry.width, entry.height);
+        } else report = this.upload(kind);
       } catch (error) {
         if (this.cache) delete this.cache[kind];
         this.console.warn(`Cannot load ${kind} atlas`, error);
       }
     }
+    report ??= this.upload('builtin');
     if (!report) {
+      this.getViewer()?.setSkinEnabled?.(false);
+      this.loaded = null;
       this.labelState = { kind: 'geometry' };
       this.applyLabels();
     }
@@ -75,12 +83,42 @@ export class SkinView {
     return report;
   }
 
-  async decodeIntoCache(asset, kind) {
+  async install(asset, catalog) {
+    const entry = await this.decode(asset, 'arcade');
+    const viewer = this.getViewer();
+    const keys = [...catalog.bindings.keys()];
+    const decode = blob => this.readImage(blob);
+    const install = await viewer.stageAnimations(catalog, decode, keys.filter(key => key !== 'music'));
+    const previous = this.cache.arcade;
+    const wasBuiltin = this.loaded?.builtin;
+    try {
+      this.cache.arcade = entry;
+      this.upload('arcade');
+      this.animationCount = install();
+    } catch (error) {
+      viewer.raw.cancel_animation_import();
+      this.cache.arcade = previous;
+      this.upload(wasBuiltin || !previous ? 'builtin' : 'arcade');
+      throw error;
+    }
+    this.animationArchiveNamesList = [...catalog.bindings.values()].map(item => item.archive);
+    viewer.enableAnimations(true);
+    try {
+      this.animationCount += await this.cardSelection.load(catalog, decode, keys);
+    } catch (error) {
+      this.onStatus('skin.animation_load_failed', { reason: errorDescriptor(error) });
+    }
+    this.cardSelection.select(true);
+  }
+
+  async decode(asset, kind) {
     if (!asset) return;
     const image = await this.readImage(asset.blob);
     if (!image) throw new Error(`${kind} atlas failed to decode`);
     image.bitmap.close?.();
-    (this.cache ??= {})[kind] = {
+    return {
+      canvas: image.canvas,
+      atlas: JSON.parse(asset.manifest),
       manifest: asset.manifest,
       width: image.width,
       height: image.height,
@@ -98,6 +136,7 @@ export class SkinView {
     const viewer = this.getViewer();
     if (!viewer) throw new Error('renderer not ready');
     const report = viewer.setSkin(entry.manifest, entry.pixels, entry.width, entry.height);
+    viewer.setSkinEnabled?.(true);
     const arcade = kind === 'arcade';
     this.loaded = { ...report, builtin: !arcade };
     this.labelState = {
