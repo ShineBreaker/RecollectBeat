@@ -66,6 +66,8 @@ impl Default for TimingSummary {
 pub struct TimingTracker {
     samples: usize,
     sum_steps: i64,
+    sum_squared_steps: f64,
+    recent_steps: [i32; 16],
     distribution: BTreeMap<i32, u32>,
     last_steps: Option<i32>,
     early: u32,
@@ -85,6 +87,8 @@ impl TimingTracker {
             return;
         }
         let steps = 1 - event.c0;
+        self.recent_steps[self.samples % self.recent_steps.len()] = steps;
+        self.sum_squared_steps += f64::from(steps).powi(2);
         self.samples += 1;
         self.sum_steps += i64::from(steps);
         *self.distribution.entry(steps).or_insert(0) += 1;
@@ -99,6 +103,22 @@ impl TimingTracker {
 
     pub fn summary(&self) -> TimingSummary {
         self.summary.clone()
+    }
+
+    /// Unstable rate is ten times the population standard deviation in milliseconds.
+    pub(crate) fn unstable_rate(&self) -> f64 {
+        if self.samples == 0 {
+            return 0.0;
+        }
+        let n = self.samples as f64;
+        let variance = self.sum_squared_steps / n - (self.sum_steps as f64 / n).powi(2);
+        variance.max(0.0).sqrt() * MS_PER_STEP * 10.0
+    }
+
+    pub(crate) fn recent_ms(&self) -> impl ExactSizeIterator<Item = f64> + '_ {
+        let cap = self.recent_steps.len();
+        (self.samples.saturating_sub(cap)..self.samples)
+            .map(move |i| f64::from(self.recent_steps[i % cap]) * MS_PER_STEP)
     }
 
     pub fn reset(&mut self) {
@@ -220,6 +240,25 @@ mod tests {
             &c0s.iter().map(|&c0| hit(c0)).collect::<Vec<_>>(),
             Mode::Game,
         )
+    }
+
+    #[test]
+    fn error_window_wraps_but_ur_uses_the_whole_run() {
+        let mut tracker = TimingTracker::new();
+        for step in -9..=9 {
+            tracker.push(&hit(1 - step), Mode::Game);
+        }
+        tracker.push(&hit(0), Mode::Auto);
+        tracker.push(&event(1, EventKind::Hit, 0), Mode::Game);
+        let recent: Vec<_> = tracker
+            .recent_ms()
+            .map(|ms| (ms / MS_PER_STEP).round() as i32)
+            .collect();
+        assert_eq!(recent, (-6..=9).collect::<Vec<_>>());
+        assert!((tracker.unstable_rate() - 30f64.sqrt() * MS_PER_STEP * 10.0).abs() < 1e-8);
+        tracker.reset();
+        assert_eq!(tracker.recent_ms().len(), 0);
+        assert_eq!(tracker.unstable_rate(), 0.0);
     }
 
     #[test]

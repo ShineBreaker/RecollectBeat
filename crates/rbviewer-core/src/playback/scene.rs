@@ -126,6 +126,12 @@ impl Playback {
         })
     }
 
+    pub(crate) fn bigbang_hit_age(&self) -> Option<i32> {
+        self.impact_pool
+            .bigbang_hit
+            .map(|index| self.frame() - self.engine.judgement_events()[index].frame)
+    }
+
     pub fn failed_age(&self) -> Option<i32> {
         let mod_fail = self.engine.mod_failure_frame();
         let hard_fail = if self.options.gauge_mode.is_hard() {
@@ -372,10 +378,7 @@ impl Playback {
             // Single play fails on the local life only; dual play is one round for both
             // players, so the first zero ends it.
             failed_age: self.failed_age(),
-            bigbang_hit_age: self
-                .impact_pool
-                .bigbang_hit
-                .map(|index| frame - self.engine.judgement_events()[index].frame),
+            bigbang_hit_age: self.bigbang_hit_age(),
             judge_counts: players.map_or([0; 5], |p| p[0].counters),
             achievement_tenths: players
                 .map_or(0, |p| (f64::from(p[0].achievement()) * 1000.0) as u32),

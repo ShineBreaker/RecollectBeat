@@ -88,6 +88,57 @@ fn local_grade(playback: &Playback, note_index: usize) -> Option<Grade> {
 }
 
 #[test]
+fn hud_wire_layout_tracks_display_values_and_transport() {
+    use rbviewer_core::hud::HudFrame;
+    let mut playback = Playback::new(
+        tap_chart(),
+        Options {
+            show_opponent: true,
+            gauge_mode: rbsim::GaugeMode::Hard,
+            ..game(0)
+        },
+    )
+    .unwrap();
+    let mut input = PointerTracker::default();
+    input.push(press_at_local_target(&playback, time_at_frame(119)));
+    playback
+        .advance_to_with_input(time_at_frame(120), Some(&mut input))
+        .unwrap();
+    let state = playback.game_state().unwrap();
+    let scene = playback.scene();
+    let frame = HudFrame::capture(&playback, 0x8765_4321_fedc_ba98);
+    let words: [i32; 64] = frame.words();
+    assert_eq!(std::mem::size_of::<HudFrame>(), 256);
+    assert_eq!(words[0] as u32, 0xfedc_ba98);
+    assert_eq!(words[1] as u32, 0x8765_4321);
+    assert_eq!(words[2], 120);
+    assert_eq!(
+        &words[3..7],
+        &[state.display_score[0], 1, state.display_score[1], 1]
+    );
+    assert_eq!(&words[7..10], &[10_000, 6, scene.clear_display]);
+    assert_eq!(&words[10..12], &scene.display_gauges.unwrap());
+    assert_ne!(&words[10..12], &state.gauge);
+    let [a, b] = state.life;
+    assert_eq!(&words[12..16], &[a.current, a.max, b.current, b.max]);
+    assert_eq!(&words[16..23], &[1, 0, 0, 0, 0, 0b011111, -1]);
+    assert_eq!(&words[23..31], &[2000, 60_000, 1000, 1, -167, 0, 1, -167]);
+    assert_eq!(&words[31..46], &[0; 15]);
+    assert_eq!(words[46], scene.stage_tick);
+    assert_eq!(&words[47..], &[0; 17]);
+    let live = frame
+        .with_transport(-0.2, 1.25)
+        .with_shake(-2.123, 4.5)
+        .words();
+    assert_eq!(&live[23..26], &[-200, 60_000, 1250]);
+    assert_eq!(&live[47..49], &[-2123, 4500]);
+    playback.restart().unwrap();
+    let fresh = HudFrame::capture(&playback, 2).words();
+    assert_eq!(&fresh[26..46], &[0; 20]);
+    assert_eq!(fresh[46], 0);
+}
+
+#[test]
 fn just_reflec_samples_the_claimed_contact_three_steps_after_a_just() {
     let mut chart = tap_chart();
     chart.notes = (0..20)

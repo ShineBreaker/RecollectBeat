@@ -297,7 +297,7 @@ impl Playback {
     }
 
     /// /: the stage display clock advances while the chart is parked for READY.
-    fn stage_tick(&self) -> i32 {
+    pub(crate) fn stage_tick(&self) -> i32 {
         frame_at_time(self.time_s)
             .saturating_sub(self.first_frame())
             .max(0)
@@ -434,6 +434,24 @@ impl Playback {
     /// whether song audio drove the clock and whether the run was contaminated mid-way.
     pub fn calibration_status(&self, audio_driven: bool, contaminated: bool) -> CalibrationStatus {
         calibration(&self.timing_summary(), audio_driven, contaminated)
+    }
+
+    pub(crate) fn hud_gauges(&self) -> [i32; 3] {
+        self.engine.players().map_or([0; 3], |[local, rival]| {
+            [
+                local.clear_display,
+                local.display_gauge,
+                rival.display_gauge,
+            ]
+        })
+    }
+
+    pub(crate) fn timing_tracker(&self) -> &TimingTracker {
+        &self.timing
+    }
+
+    pub(crate) fn display_speed(&self) -> f32 {
+        self.visual_speed
     }
 
     pub fn game_state(&self) -> Option<GameState> {

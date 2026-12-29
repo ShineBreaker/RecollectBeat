@@ -377,6 +377,9 @@ fn bigbang_hit_age_counts_from_the_latest_local_slide_hit() {
             .find(|&&hit| hit <= frame)
             .map(|hit| frame - hit);
         assert_eq!(playback.scene().bigbang_hit_age, expected, "frame {frame}");
+        let words = rbviewer_core::hud::HudFrame::capture(&playback, 1).words();
+        assert_eq!(words[22], expected.unwrap_or(-1));
+        assert_eq!(&words[26..46], &[0; 20], "autoplay has no timing samples");
     }
     // An untouched chart never shakes: misses are not hits.
     let mut playback = Playback::new(chart(), options(Mode::Game, false)).unwrap();
@@ -1170,6 +1173,10 @@ fn hard_failure_pins_the_failed_age_and_clears_the_normal_clear() {
         .expect("the unplayed local life reaches zero");
     assert!(age >= 0);
     assert!(!playback.game_state().unwrap().normal_clear);
+    let words = rbviewer_core::hud::HudFrame::capture(&playback, 1).words();
+    assert_eq!(words[12], 0);
+    assert_eq!(words[21], 0b101001, "hard, unbroken rival, local danger");
+    assert!(words[20] > 0);
     playback.advance_to(end).unwrap();
     let later = playback.scene().failed_age.unwrap();
     assert!(later >= age, "the shutter age keeps counting");

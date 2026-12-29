@@ -25,6 +25,7 @@
 //!   rule.
 
 pub mod analysis;
+pub mod hud;
 pub mod info;
 pub mod layout;
 pub mod playback;
