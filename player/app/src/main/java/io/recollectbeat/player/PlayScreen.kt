@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -97,10 +98,12 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -1993,283 +1996,197 @@ internal fun ReadyPanel(
     val closeBtnArt = uiBitmap("select_close_bt")
     val decideBtnArt = uiBitmap("main_decide_bt_base")
 
-    Box(
-        modifier
-            .fillMaxWidth()
-            .widthIn(max = 430.dp)
-            .goldFrame(corner = 20.dp),
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .fadingVerticalScroll()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+    val heroHeader: @Composable () -> Unit = {
+        // Hero Song Header
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Hero Song Header
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            Box(
+                Modifier
+                    .size(74.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(GameTheme.NocturneDeep)
+                    .border(2.dp, dv.light.copy(alpha = 0.85f), RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    Modifier
-                        .size(74.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(GameTheme.NocturneDeep)
-                        .border(2.dp, dv.light.copy(alpha = 0.85f), RoundedCornerShape(12.dp)),
-                    contentAlignment = Alignment.Center,
+                if (cover != null) {
+                    Image(cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                } else {
+                    uiBitmap("mj_none")?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    song?.title ?: entry.title,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = GameSerif,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = GameTheme.GoldBright,
+                    maxLines = 1,
+                    modifier = Modifier.fadingMarquee(),
+                )
+                Text(
+                    song?.artist ?: entry.artist,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = GameSerif),
+                    color = GameTheme.InkMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (cover != null) {
-                        Image(cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    } else {
-                        uiBitmap("mj_none")?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Brush.verticalGradient(listOf(dv.light.copy(alpha = 0.9f), dv.core, dv.deep)))
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            "${dv.shortTag} Lv.${song?.level ?: "?"}",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = GameSerif,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.sp,
+                            ),
+                            color = GameTheme.Gold98,
+                        )
+                    }
+                    song?.bpm?.takeIf { it.isNotBlank() }?.let { bpm ->
+                        GameValuePill(text = "BPM $bpm", accent = GameTheme.InkMuted)
                     }
                 }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (bestScore != null) {
+                    val bestText = buildString {
+                        append(stringResource(R.string.play_ready_best_score, bestScore))
+                        if (bestRank != null) append(" · $bestRank")
+                    }
                     Text(
-                        song?.title ?: entry.title,
-                        style = MaterialTheme.typography.titleMedium.copy(
+                        bestText,
+                        style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = GameSerif,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum",
                         ),
                         color = GameTheme.GoldBright,
                         maxLines = 1,
-                        modifier = Modifier.fadingMarquee(),
                     )
-                    Text(
-                        song?.artist ?: entry.artist,
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = GameSerif),
-                        color = GameTheme.InkMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(Brush.verticalGradient(listOf(dv.light.copy(alpha = 0.9f), dv.core, dv.deep)))
-                                .padding(horizontal = 7.dp, vertical = 2.dp),
-                        ) {
-                            Text(
-                                "${dv.shortTag} Lv.${song?.level ?: "?"}",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = GameSerif,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 10.sp,
-                                ),
-                                color = GameTheme.Gold98,
-                            )
-                        }
-                        song?.bpm?.takeIf { it.isNotBlank() }?.let { bpm ->
-                            GameValuePill(text = "BPM $bpm", accent = GameTheme.InkMuted)
-                        }
-                    }
-                    if (bestScore != null) {
-                        val bestText = buildString {
-                            append(stringResource(R.string.play_ready_best_score, bestScore))
-                            if (bestRank != null) append(" · $bestRank")
-                        }
-                        Text(
-                            bestText,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = GameSerif,
-                                fontWeight = FontWeight.SemiBold,
-                                fontFeatureSettings = "tnum",
-                            ),
-                            color = GameTheme.GoldBright,
-                            maxLines = 1,
-                        )
-                    }
                 }
             }
+        }
+    }
 
-            if (settings.mods.anyEnabled || settings.infiniteJustReflec) {
-                Column(
+    val modSummary: @Composable () -> Unit = {
+        if (settings.mods.anyEnabled || settings.infiniteJustReflec) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0x73131A2B))
+                    .border(0.75.dp, GameTheme.GoldDim.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0x73131A2B))
-                        .border(0.75.dp, GameTheme.GoldDim.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            onSelectTab(ReadyTab.Mods)
+                            sfx?.play("cycle")
+                        }
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable {
-                                onSelectTab(ReadyTab.Mods)
-                                sfx?.play("cycle")
-                            }
-                            .horizontalScroll(rememberScrollState()),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        if (settings.mods.anyEnabled) {
-                            ActiveModBadges(
-                                mods = settings.mods.orderedEnabled(),
-                                config = settings.mods,
-                                maxVisible = 8,
-                                compact = true,
-                            )
-                        }
-                        if (settings.infiniteJustReflec) {
-                            ModBadgePill(text = "∞ JR", accent = GameTheme.AmethystLight, compact = true)
-                        }
-                    }
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        GameValuePill(
-                            text = stringResource(R.string.play_ready_unranked_tag),
-                            accent = GameTheme.LocalPinkLight,
+                    if (settings.mods.anyEnabled) {
+                        ActiveModBadges(
+                            mods = settings.mods.orderedEnabled(),
+                            config = settings.mods,
+                            maxVisible = 8,
+                            compact = true,
                         )
-                        Spacer(Modifier.weight(1f))
-                        if (settings.mods.anyEnabled) {
-                            GameGlassButton(
-                                label = stringResource(R.string.mod_clear_all),
-                                tone = GlassTone.GoldOutline,
-                                height = 28.dp,
-                                corner = 14.dp,
-                                icon = Icons.Rounded.ClearAll,
-                                iconSize = 12.dp,
-                                onClick = {
-                                    onSettings(settings.withMods(settings.mods.clearAll()))
-                                    onReload()
-                                    sfx?.play("cycle")
-                                },
-                            )
-                        }
+                    }
+                    if (settings.infiniteJustReflec) {
+                        ModBadgePill(text = "∞ JR", accent = GameTheme.AmethystLight, compact = true)
                     }
                 }
-            }
-            OrnamentDivider()
-
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0x66131A2B)), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                ReadyTab.entries.forEach { tab ->
-                    val selected = selectedTab == tab
-                    val label = when (tab) {
-                        ReadyTab.Basics -> stringResource(R.string.play_ready_tab_overview)
-                        ReadyTab.Mods -> if (settings.mods.anyEnabled) {
-                            stringResource(R.string.play_ready_tab_mods_count, settings.mods.enabled.size)
-                        } else {
-                            stringResource(R.string.play_ready_tab_mods)
-                        }
-                        ReadyTab.RivalTiming -> stringResource(R.string.play_ready_tab_rival_timing)
-                    }
-                    Box(
-                        Modifier.weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (selected) Brush.horizontalGradient(listOf(GameTheme.LocalPink, GameTheme.LocalPinkLight)) else Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent)))
-                            .clickable(role = Role.Tab) {
-                                onSelectTab(tab)
-                                sfx?.play("cycle")
-                            }
-                            .padding(vertical = 11.dp, horizontal = 4.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            label,
-                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = GameSerif, fontWeight = FontWeight.Bold),
-                            color = if (selected) GameTheme.Gold98 else GameTheme.InkMuted,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-
-            if (selectedTab == ReadyTab.Basics && !loadingSong) {
-            if (!settings.dualPlay) {
-                // HI-SPEED Console
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            stringResource(R.string.play_ready_hi_speed),
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontFamily = GameSerif,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = GameTheme.GoldBright,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            stringResource(R.string.play_ready_hi_speed_hint),
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif),
-                            color = GameTheme.InkMuted,
-                        )
-                    }
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        HiSpeedButton(
-                            label = "−",
-                            onStep = { coarse ->
-                                val step = if (coarse) PlayerSettings.HI_SPEED_STEP else PlayerSettings.HI_SPEED_FINE
-                                onSettings(settings.copy(hiSpeed = stepHiSpeed(settings.hiSpeed, -step)))
-                                onReload()
-                            },
-                        )
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                stringResource(
-                                    R.string.play_ready_hi_speed_value,
-                                    String.format(java.util.Locale.ROOT, "%.1f", settings.hiSpeed),
-                                ),
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontFamily = GameSerif,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFeatureSettings = "tnum",
-                                ),
-                                color = GameTheme.Gold98,
-                            )
-                            val speedFrac = hiSpeedFraction(settings.hiSpeed, settings.dualPlay)
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .height(5.dp)
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(GameTheme.GlassTrack),
-                            ) {
-                                Box(
-                                    Modifier
-                                        .fillMaxWidth(speedFrac.coerceAtLeast(0.04f))
-                                        .height(5.dp)
-                                        .background(
-                                            Brush.horizontalGradient(listOf(GameTheme.AmethystLight, GameTheme.GoldBright)),
-                                        ),
-                                )
-                            }
-                        }
-                        HiSpeedButton(
-                            label = "＋",
-                            onStep = { coarse ->
-                                val step = if (coarse) PlayerSettings.HI_SPEED_STEP else PlayerSettings.HI_SPEED_FINE
-                                onSettings(settings.copy(hiSpeed = stepHiSpeed(settings.hiSpeed, step)))
-                                onReload()
-                            },
-                        )
-                    }
-                }
-
-                // Liquid Glass Color Select Orbs
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    GameValuePill(
+                        text = stringResource(R.string.play_ready_unranked_tag),
+                        accent = GameTheme.LocalPinkLight,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    if (settings.mods.anyEnabled) {
+                        GameGlassButton(
+                            label = stringResource(R.string.mod_clear_all),
+                            tone = GlassTone.GoldOutline,
+                            height = 28.dp,
+                            corner = 14.dp,
+                            icon = Icons.Rounded.ClearAll,
+                            iconSize = 12.dp,
+                            onClick = {
+                                onSettings(settings.withMods(settings.mods.clearAll()))
+                                onReload()
+                                sfx?.play("cycle")
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val tabBar: @Composable (Dp) -> Unit = { vPad ->
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0x66131A2B)), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            ReadyTab.entries.forEach { tab ->
+                val selected = selectedTab == tab
+                val label = when (tab) {
+                    ReadyTab.Basics -> stringResource(R.string.play_ready_tab_overview)
+                    ReadyTab.Mods -> if (settings.mods.anyEnabled) {
+                        stringResource(R.string.play_ready_tab_mods_count, settings.mods.enabled.size)
+                    } else {
+                        stringResource(R.string.play_ready_tab_mods)
+                    }
+                    ReadyTab.RivalTiming -> stringResource(R.string.play_ready_tab_rival_timing)
+                }
+                Box(
+                    Modifier.weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (selected) Brush.horizontalGradient(listOf(GameTheme.LocalPink, GameTheme.LocalPinkLight)) else Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent)))
+                        .clickable(role = Role.Tab) {
+                            onSelectTab(tab)
+                            sfx?.play("cycle")
+                        }
+                        .padding(vertical = vPad, horizontal = 4.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        stringResource(R.string.play_ready_player_side),
+                        label,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = GameSerif, fontWeight = FontWeight.Bold),
+                        color = if (selected) GameTheme.Gold98 else GameTheme.InkMuted,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+
+    val tabContent: @Composable ColumnScope.() -> Unit = {
+        if (selectedTab == ReadyTab.Basics && !loadingSong) {
+        if (!settings.dualPlay) {
+            // HI-SPEED Console
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.play_ready_hi_speed),
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontFamily = GameSerif,
                             fontWeight = FontWeight.Bold,
@@ -2277,130 +2194,252 @@ internal fun ReadyPanel(
                         color = GameTheme.GoldBright,
                         modifier = Modifier.weight(1f),
                     )
-                    ColorOrb(
-                        label = stringResource(PlayColor.Red.labelRes),
-                        light = GameTheme.LocalPinkLight,
-                        core = GameTheme.LocalPink,
-                        deep = Color(0xFF6B0C3A),
-                        selected = settings.playColor == PlayColor.Red,
-                    ) {
-                        onSettings(settings.copy(playColor = PlayColor.Red)); onReload()
-                    }
-                    ColorOrb(
-                        label = stringResource(PlayColor.Random.labelRes),
-                        light = Color(0xFFDAD5E6),
-                        core = Color(0xFF8B849E),
-                        deep = Color(0xFF3E3A4D),
-                        selected = settings.playColor == PlayColor.Random,
-                    ) {
-                        onSettings(settings.copy(playColor = PlayColor.Random)); onReload()
-                    }
-                    ColorOrb(
-                        label = stringResource(PlayColor.Blue.labelRes),
-                        light = GameTheme.OpponentBlueLight,
-                        core = GameTheme.OpponentBlue,
-                        deep = Color(0xFF07326A),
-                        selected = settings.playColor == PlayColor.Blue,
-                    ) {
-                        onSettings(settings.copy(playColor = PlayColor.Blue)); onReload()
-                    }
+                    Text(
+                        stringResource(R.string.play_ready_hi_speed_hint),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif),
+                        color = GameTheme.InkMuted,
+                    )
                 }
-            }
-
-            // Visual Gauge Rule Cards
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GaugeRule.entries.forEach { rule ->
-                    val selected = settings.gaugeRule == rule
-                    val isHard = rule == GaugeRule.Hard
-                    val accent = if (isHard) GameTheme.DangerRed else GameTheme.OpponentBlueLight
-                    val shape = RoundedCornerShape(10.dp)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    HiSpeedButton(
+                        label = "−",
+                        onStep = { coarse ->
+                            val step = if (coarse) PlayerSettings.HI_SPEED_STEP else PlayerSettings.HI_SPEED_FINE
+                            onSettings(settings.copy(hiSpeed = stepHiSpeed(settings.hiSpeed, -step)))
+                            onReload()
+                        },
+                    )
                     Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(shape)
-                            .background(if (selected) accent.copy(alpha = 0.24f) else Color(0x88090D1A), shape)
-                            .clickable(role = Role.RadioButton) {
-                                onSettings(settings.copy(gaugeRule = rule)); onReload()
-                            }
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
-                            stringResource(rule.labelRes),
-                            style = MaterialTheme.typography.labelLarge.copy(
+                            stringResource(
+                                R.string.play_ready_hi_speed_value,
+                                String.format(java.util.Locale.ROOT, "%.1f", settings.hiSpeed),
+                            ),
+                            style = MaterialTheme.typography.titleLarge.copy(
                                 fontFamily = GameSerif,
                                 fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum",
                             ),
-                            color = if (selected) GameTheme.Gold98 else GameTheme.InkMuted,
+                            color = GameTheme.Gold98,
                         )
+                        val speedFrac = hiSpeedFraction(settings.hiSpeed, settings.dualPlay)
                         Box(
                             Modifier
                                 .fillMaxWidth()
                                 .height(5.dp)
                                 .clip(RoundedCornerShape(3.dp))
-                                .background(Color(0x660B0F1E)),
+                                .background(GameTheme.GlassTrack),
                         ) {
                             Box(
                                 Modifier
-                                    .fillMaxWidth(if (isHard) 0.42f else 0.72f)
+                                    .fillMaxWidth(speedFrac.coerceAtLeast(0.04f))
                                     .height(5.dp)
                                     .background(
-                                        Brush.horizontalGradient(
-                                            if (isHard) listOf(Color(0xFFFF8E8E), GameTheme.DangerRed)
-                                            else listOf(GameTheme.OpponentBlueLight, GameTheme.GoldBright),
-                                        ),
+                                        Brush.horizontalGradient(listOf(GameTheme.AmethystLight, GameTheme.GoldBright)),
                                     ),
                             )
                         }
                     }
-                }
-            }
-            Text(
-                stringResource(R.string.play_ready_gauge_hard_hint),
-                style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif),
-                color = GameTheme.InkMuted,
-                modifier = Modifier.align(Alignment.End),
-            )
-
-            } else if (selectedTab == ReadyTab.RivalTiming) {
-                ReadyRivalTimingTab(settings = settings, onSettings = onSettings, onReload = onReload, sfx = sfx)
-            } else if (selectedTab == ReadyTab.Mods) {
-                ReadyModsTab(settings = settings, onSettings = onSettings, onReload = onReload, sfx = sfx)
-            }
-
-            // Bottom Action Row: Back (Sapphire) + Start (Amethyst DECIDE skin)
-            Row(
-                Modifier.fillMaxWidth().padding(top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (closeBtnArt != null) {
-                    Box(
-                        Modifier
-                            .width(110.dp)
-                            .height(50.dp)
-                            .clickable(onClick = onBack),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Image(closeBtnArt, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                        Text(
-                            stringResource(R.string.common_back),
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontFamily = GameSerif,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = GameTheme.Gold98,
-                        )
-                    }
-                } else {
-                    GameGlassButton(
-                        label = stringResource(R.string.common_back),
-                        tone = GlassTone.Sapphire,
-                        onClick = onBack,
-                        height = 48.dp,
-                        modifier = Modifier.width(108.dp),
+                    HiSpeedButton(
+                        label = "＋",
+                        onStep = { coarse ->
+                            val step = if (coarse) PlayerSettings.HI_SPEED_STEP else PlayerSettings.HI_SPEED_FINE
+                            onSettings(settings.copy(hiSpeed = stepHiSpeed(settings.hiSpeed, step)))
+                            onReload()
+                        },
                     )
                 }
+            }
+
+            // Liquid Glass Color Select Orbs
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.play_ready_player_side),
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFamily = GameSerif,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = GameTheme.GoldBright,
+                    modifier = Modifier.weight(1f),
+                )
+                ColorOrb(
+                    label = stringResource(PlayColor.Red.labelRes),
+                    light = GameTheme.LocalPinkLight,
+                    core = GameTheme.LocalPink,
+                    deep = Color(0xFF6B0C3A),
+                    selected = settings.playColor == PlayColor.Red,
+                ) {
+                    onSettings(settings.copy(playColor = PlayColor.Red)); onReload()
+                }
+                ColorOrb(
+                    label = stringResource(PlayColor.Random.labelRes),
+                    light = Color(0xFFDAD5E6),
+                    core = Color(0xFF8B849E),
+                    deep = Color(0xFF3E3A4D),
+                    selected = settings.playColor == PlayColor.Random,
+                ) {
+                    onSettings(settings.copy(playColor = PlayColor.Random)); onReload()
+                }
+                ColorOrb(
+                    label = stringResource(PlayColor.Blue.labelRes),
+                    light = GameTheme.OpponentBlueLight,
+                    core = GameTheme.OpponentBlue,
+                    deep = Color(0xFF07326A),
+                    selected = settings.playColor == PlayColor.Blue,
+                ) {
+                    onSettings(settings.copy(playColor = PlayColor.Blue)); onReload()
+                }
+            }
+        }
+
+        // Visual Gauge Rule Cards
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GaugeRule.entries.forEach { rule ->
+                val selected = settings.gaugeRule == rule
+                val isHard = rule == GaugeRule.Hard
+                val accent = if (isHard) GameTheme.DangerRed else GameTheme.OpponentBlueLight
+                val shape = RoundedCornerShape(10.dp)
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(shape)
+                        .background(if (selected) accent.copy(alpha = 0.24f) else Color(0x88090D1A), shape)
+                        .clickable(role = Role.RadioButton) {
+                            onSettings(settings.copy(gaugeRule = rule)); onReload()
+                        }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        stringResource(rule.labelRes),
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontFamily = GameSerif,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = if (selected) GameTheme.Gold98 else GameTheme.InkMuted,
+                    )
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(Color(0x660B0F1E)),
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth(if (isHard) 0.42f else 0.72f)
+                                .height(5.dp)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        if (isHard) listOf(Color(0xFFFF8E8E), GameTheme.DangerRed)
+                                        else listOf(GameTheme.OpponentBlueLight, GameTheme.GoldBright),
+                                    ),
+                                ),
+                        )
+                    }
+                }
+            }
+        }
+        Text(
+            stringResource(R.string.play_ready_gauge_hard_hint),
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif),
+            color = GameTheme.InkMuted,
+            modifier = Modifier.align(Alignment.End),
+        )
+
+        } else if (selectedTab == ReadyTab.RivalTiming) {
+            ReadyRivalTimingTab(settings = settings, onSettings = onSettings, onReload = onReload, sfx = sfx)
+        } else if (selectedTab == ReadyTab.Mods) {
+            ReadyModsTab(settings = settings, onSettings = onSettings, onReload = onReload, sfx = sfx)
+        }
+    }
+
+    val bottomActions: @Composable (Boolean) -> Unit = { compact ->
+        // Bottom Action Row: Back (Sapphire) + Start (Amethyst DECIDE skin)
+        Row(
+            Modifier.fillMaxWidth().padding(top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (closeBtnArt != null) {
+                Box(
+                    Modifier
+                        .then(if (compact) Modifier.width(78.dp) else Modifier.width(110.dp))
+                        .height(if (compact) 44.dp else 50.dp)
+                        .clickable(onClick = onBack),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(closeBtnArt, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    Text(
+                        stringResource(R.string.common_back),
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontFamily = GameSerif,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = GameTheme.Gold98,
+                    )
+                }
+            } else {
+                GameGlassButton(
+                    label = stringResource(R.string.common_back),
+                    tone = GlassTone.Sapphire,
+                    onClick = onBack,
+                    height = if (compact) 44.dp else 48.dp,
+                    modifier = Modifier.width(if (compact) 78.dp else 108.dp),
+                )
+            }
+            if (compact) {
+                val decideShape = RoundedCornerShape(14.dp)
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .clip(decideShape)
+                        .clickable(onClick = onPlay),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (decideBtnArt != null) {
+                        Image(
+                            decideBtnArt,
+                            null,
+                            Modifier.fillMaxSize(),
+                            contentScale = ContentScale.FillBounds,
+                        )
+                    } else {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(GameTheme.AmethystLight, GameTheme.AmethystCore, GameTheme.AmethystDeep),
+                                    ),
+                                ),
+                        )
+                    }
+                    Text(
+                        stringResource(R.string.play_ready_start),
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = GameSerif,
+                            fontWeight = FontWeight.Bold,
+                            fontStyle = FontStyle.Italic,
+                            shadow = Shadow(color = Color(0xCC0B0F1E), offset = androidx.compose.ui.geometry.Offset(0f, 2f), blurRadius = 6f),
+                        ),
+                        color = GameTheme.Gold98,
+                        maxLines = 1,
+                    )
+                }
+            } else {
                 GameSkinButton(
                     label = stringResource(R.string.play_ready_start),
                     onClick = onPlay,
@@ -2408,27 +2447,122 @@ internal fun ReadyPanel(
                     modifier = Modifier.weight(1f).height(56.dp),
                 )
             }
+        }
+    }
 
-            // Skip READY toggle pill
-            Row(
+    val skipToggle: @Composable () -> Unit = {
+        // Skip READY toggle pill
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Switch) {
+                    onSettings(settings.copy(skipReadyPanel = !settings.skipReadyPanel))
+                }
+                .padding(top = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        ) {
+            GameToggleSwitch(
+                checked = settings.skipReadyPanel,
+                onCheckedChange = { onSettings(settings.copy(skipReadyPanel = it)) },
+            )
+            Text(
+                stringResource(R.string.play_ready_start_directly),
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = GameSerif),
+                color = GameTheme.InkMuted,
+            )
+        }
+    }
+
+    if (!isLandscapeScreen()) {
+        Box(
+            modifier
+                .fillMaxWidth()
+                .widthIn(max = 430.dp)
+                .goldFrame(corner = 20.dp),
+        ) {
+            Column(
                 Modifier
                     .fillMaxWidth()
-                    .clickable(role = Role.Switch) {
-                        onSettings(settings.copy(skipReadyPanel = !settings.skipReadyPanel))
-                    }
-                    .padding(top = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    .fadingVerticalScroll()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                GameToggleSwitch(
-                    checked = settings.skipReadyPanel,
-                    onCheckedChange = { onSettings(settings.copy(skipReadyPanel = it)) },
-                )
-                Text(
-                    stringResource(R.string.play_ready_start_directly),
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = GameSerif),
-                    color = GameTheme.InkMuted,
-                )
+                heroHeader()
+                modSummary()
+                OrnamentDivider()
+                tabBar(11.dp)
+                tabContent()
+                bottomActions(false)
+                skipToggle()
+            }
+        }
+        return
+    }
+
+    val safe = screenSafePadding()
+    val maxPanelH = (LocalConfiguration.current.screenHeightDp.dp - safe.top - safe.bottom - 16.dp)
+        .coerceAtLeast(260.dp)
+    Box(
+        modifier
+            .fillMaxWidth(0.94f)
+            .widthIn(max = 820.dp)
+            .heightIn(max = maxPanelH)
+            .goldFrame(corner = 20.dp),
+    ) {
+        Row(Modifier.fillMaxWidth().fillMaxHeight()) {
+            // Left dock: hero + mod summary scroll, skip toggle, fixed back + DECIDE footer.
+            Column(
+                Modifier
+                    .weight(0.36f)
+                    .fillMaxHeight()
+                    .padding(start = 14.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .fadingVerticalScroll(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    heroHeader()
+                    modSummary()
+                    skipToggle()
+                }
+                bottomActions(true)
+            }
+
+            Box(
+                Modifier
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.Transparent,
+                                GameTheme.GoldDim.copy(alpha = 0.65f),
+                                Color.Transparent,
+                            ),
+                        ),
+                    ),
+            )
+
+            // Right pane: fixed 3-tab strip above an independent scrolling tab body.
+            Column(Modifier.weight(0.64f).fillMaxHeight()) {
+                Box(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp)) {
+                    tabBar(7.dp)
+                }
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .fadingVerticalScroll()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    tabContent()
+                }
             }
         }
     }
@@ -2511,6 +2645,7 @@ private fun ReadyModsTab(
     onSettings: (PlayerSettings) -> Unit,
     onReload: () -> Unit,
     sfx: SfxPlayer?,
+    columns: Int = 3,
 ) {
     var detailSpec by remember { mutableStateOf<ReadyModSpec?>(null) }
     var detailMod by remember { mutableStateOf<ModId?>(null) }
@@ -2576,7 +2711,7 @@ private fun ReadyModsTab(
         val categoryMods = ModId.entries.filter { it.category == category }
         if (categoryMods.isNotEmpty()) {
             ReadyModCard(title = stringResource(category.labelRes), accent = category.accentColor()) {
-                GameTileGrid(items = categoryMods) { mod, tileModifier ->
+                GameTileGrid(items = categoryMods, columns = columns) { mod, tileModifier ->
                     ModIdTile(
                         mod = mod,
                         config = settings.mods,
@@ -2638,6 +2773,7 @@ private fun ReadyModsTab(
     ReadyModGroup(
         title = stringResource(R.string.play_ready_mods_group_tweaks),
         mods = tweaks,
+        columns = columns,
         onShowDetail = { detailSpec = it },
     )
 
@@ -2756,10 +2892,11 @@ private fun ReadyModsTab(
 private fun ReadyModGroup(
     title: String,
     mods: List<ReadyModSpec>,
+    columns: Int = 3,
     onShowDetail: (ReadyModSpec) -> Unit,
 ) {
     ReadyModCard(title = title) {
-        GameTileGrid(items = mods) { spec, tileModifier ->
+        GameTileGrid(items = mods, columns = columns) { spec, tileModifier ->
             ReadyModTile(
                 spec = spec,
                 modifier = tileModifier,

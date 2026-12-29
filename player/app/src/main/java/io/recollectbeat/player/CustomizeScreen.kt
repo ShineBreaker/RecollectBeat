@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -215,93 +217,216 @@ fun CustomizeScreen(
                 ),
         )
 
+        val landscape = isLandscapeScreen()
         val safeV = symmetricVerticalSafePadding()
+        val safe = screenSafePadding()
+
+        val tabBody: @Composable () -> Unit = {
+            when (activeTab) {
+                CustomizeTab.Display -> DisplayTabContent(settings, onChange, sfx)
+                CustomizeTab.Audio -> AudioTabContent(settings, onChange)
+                CustomizeTab.Judgement -> JudgementTabContent(settings, onChange)
+                CustomizeTab.Library -> LibraryTabContent(onLibraryChanged, onClearBitmaps)
+            }
+            Spacer(Modifier.height(if (landscape) 6.dp else 12.dp))
+        }
+
+        val onTabSelect: (CustomizeTab) -> Unit = { tab ->
+            if (tab != activeTab) {
+                sfx?.play("cycle")
+                activeTab = tab
+            }
+        }
+
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(top = safeV, bottom = safeV),
+                .then(
+                    if (landscape) {
+                        Modifier.padding(
+                            start = safe.start,
+                            end = safe.end,
+                            top = safe.top,
+                            bottom = safe.bottom,
+                        )
+                    } else {
+                        Modifier.padding(top = safeV, bottom = safeV)
+                    },
+                ),
         ) {
-            // Top Studio Header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(listOf(Color.Transparent, Color(0x88101528), Color.Transparent)),
+            if (landscape) {
+                // Single-row compact landscape header (~44dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .background(
+                            Brush.verticalGradient(listOf(Color.Transparent, Color(0x88101528), Color.Transparent)),
+                        )
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = null,
+                        tint = GameTheme.GoldBright,
+                        modifier = Modifier.size(18.dp),
                     )
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Tune,
-                    contentDescription = null,
-                    tint = GameTheme.GoldBright,
-                    modifier = Modifier.size(22.dp),
-                )
-                Column(Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.settings_title),
-                        style = MaterialTheme.typography.titleLarge.copy(
+                        style = MaterialTheme.typography.titleMedium.copy(
                             fontFamily = GameSerif,
                             fontWeight = FontWeight.Bold,
                         ),
                         color = GameTheme.GoldBright,
                         maxLines = 1,
                     )
+                    CustomizeTabBar(
+                        activeTab = activeTab,
+                        onSelect = onTabSelect,
+                        compact = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    CloseStudioButton(
+                        label = stringResource(R.string.common_close),
+                        art = closeBtnArt,
+                        onClick = onDismiss,
+                    )
                 }
-                CloseStudioButton(
-                    label = stringResource(R.string.common_close),
-                    art = closeBtnArt,
-                    onClick = onDismiss,
-                )
-            }
 
-            // 5-Tab Icon + Label Arcade Bar
-            CustomizeTabBar(
-                activeTab = activeTab,
-                onSelect = { tab ->
-                    if (tab != activeTab) {
-                        sfx?.play("cycle")
-                        activeTab = tab
+                if (showPreview) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .padding(top = 6.dp),
+                    ) {
+                        PlayfieldPreviewStage(
+                            settings = settings,
+                            focus = previewFocus,
+                            expanded = previewExpanded,
+                            onToggleExpanded = {
+                                sfx?.play("cycle")
+                                previewExpanded = !previewExpanded
+                            },
+                            fillHeight = true,
+                            modifier = Modifier
+                                .weight(0.44f)
+                                .fillMaxHeight()
+                                .padding(start = 12.dp, end = 5.dp, bottom = 8.dp),
+                        )
+                        val rightScrollState = rememberScrollState()
+                        LaunchedEffect(activeTab) {
+                            rightScrollState.scrollTo(0)
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(0.56f)
+                                .fillMaxHeight()
+                                .fadingVerticalScroll(rightScrollState)
+                                .padding(start = 5.dp, end = 12.dp, top = 2.dp, bottom = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            tabBody()
+                        }
                     }
-                },
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            )
-
-            // Pinned collapsible live preview monitor on visual/timing tabs
-            if (showPreview) {
-                PlayfieldPreviewStage(
-                    settings = settings,
-                    focus = previewFocus,
-                    expanded = previewExpanded,
-                    onToggleExpanded = {
-                        sfx?.play("cycle")
-                        previewExpanded = !previewExpanded
-                    },
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
-                )
-            }
-
-            // Tab Body
-            val bodyScrollState = rememberScrollState()
-            LaunchedEffect(activeTab) {
-                bodyScrollState.scrollTo(0)
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .fadingVerticalScroll(bodyScrollState)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                when (activeTab) {
-                    CustomizeTab.Display -> DisplayTabContent(settings, onChange, sfx)
-                    CustomizeTab.Audio -> AudioTabContent(settings, onChange)
-                    CustomizeTab.Judgement -> JudgementTabContent(settings, onChange)
-                    CustomizeTab.Library -> LibraryTabContent(onLibraryChanged, onClearBitmaps)
+                } else {
+                    val bodyScrollState = rememberScrollState()
+                    LaunchedEffect(activeTab) {
+                        bodyScrollState.scrollTo(0)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        contentAlignment = Alignment.TopCenter,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .widthIn(max = 760.dp)
+                                .fillMaxWidth()
+                                .fillMaxHeight()
+                                .fadingVerticalScroll(bodyScrollState)
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            tabBody()
+                        }
+                    }
                 }
-                Spacer(Modifier.height(12.dp))
+            } else {
+                // Top Studio Header
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(listOf(Color.Transparent, Color(0x88101528), Color.Transparent)),
+                        )
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = null,
+                        tint = GameTheme.GoldBright,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.settings_title),
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontFamily = GameSerif,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = GameTheme.GoldBright,
+                            maxLines = 1,
+                        )
+                    }
+                    CloseStudioButton(
+                        label = stringResource(R.string.common_close),
+                        art = closeBtnArt,
+                        onClick = onDismiss,
+                    )
+                }
+
+                // 4-Tab Icon + Label Arcade Bar
+                CustomizeTabBar(
+                    activeTab = activeTab,
+                    onSelect = onTabSelect,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+
+                // Pinned collapsible live preview monitor on visual/timing tabs
+                if (showPreview) {
+                    PlayfieldPreviewStage(
+                        settings = settings,
+                        focus = previewFocus,
+                        expanded = previewExpanded,
+                        onToggleExpanded = {
+                            sfx?.play("cycle")
+                            previewExpanded = !previewExpanded
+                        },
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+                    )
+                }
+
+                // Tab Body
+                val bodyScrollState = rememberScrollState()
+                LaunchedEffect(activeTab) {
+                    bodyScrollState.scrollTo(0)
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .fadingVerticalScroll(bodyScrollState)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    tabBody()
+                }
             }
         }
     }
@@ -353,6 +478,7 @@ private fun CustomizeTabBar(
     activeTab: CustomizeTab,
     onSelect: (CustomizeTab) -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val tabs = listOf(
         Triple(CustomizeTab.Display, Icons.Rounded.AutoAwesome, stringResource(R.string.settings_tab_display)),
@@ -366,53 +492,84 @@ private fun CustomizeTabBar(
             .fillMaxWidth()
             .clip(outerShape)
             .background(Color(0x8C080C18), outerShape)
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+            .padding(if (compact) 2.dp else 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         tabs.forEach { (tab, icon, label) ->
             val selected = tab == activeTab
             val shape = RoundedCornerShape(10.dp)
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(shape)
-                    .then(
-                        if (selected) {
-                            Modifier.background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        GameTheme.AmethystCore.copy(alpha = 0.82f),
-                                        GameTheme.AmethystDeep.copy(alpha = 0.90f),
-                                    ),
-                                ),
-                                shape,
-                            )
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .clickable(role = Role.Tab) { onSelect(tab) }
-                    .padding(vertical = 7.dp, horizontal = 2.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = if (selected) GameTheme.GoldBright else GameTheme.InkMuted,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = GameSerif,
-                        fontSize = 11.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            val itemBg = if (selected) {
+                Modifier.background(
+                    Brush.verticalGradient(
+                        listOf(
+                            GameTheme.AmethystCore.copy(alpha = 0.82f),
+                            GameTheme.AmethystDeep.copy(alpha = 0.90f),
+                        ),
                     ),
-                    color = if (selected) GameTheme.Gold98 else GameTheme.InkMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    shape,
                 )
+            } else {
+                Modifier
+            }
+            if (compact) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(shape)
+                        .then(itemBg)
+                        .clickable(role = Role.Tab) { onSelect(tab) }
+                        .padding(vertical = 4.dp, horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (selected) GameTheme.GoldBright else GameTheme.InkMuted,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = GameSerif,
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        ),
+                        color = if (selected) GameTheme.Gold98 else GameTheme.InkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(shape)
+                        .then(itemBg)
+                        .clickable(role = Role.Tab) { onSelect(tab) }
+                        .padding(vertical = 7.dp, horizontal = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (selected) GameTheme.GoldBright else GameTheme.InkMuted,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = GameSerif,
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        ),
+                        color = if (selected) GameTheme.Gold98 else GameTheme.InkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
@@ -578,6 +735,169 @@ private fun DisplayTabContent(
             checked = settings.justCollection,
             onCheckedChange = { onChange(settings.copy(justCollection = it)) },
         )
+    }
+
+    GameSectionCard(
+        title = stringResource(R.string.settings_section_landscape_track),
+        icon = Icons.Rounded.Tune,
+    ) {
+        val tiltAngleEnabled = settings.tiltTrack && !settings.dualPlay
+        Text(
+            text = stringResource(R.string.settings_orientation_label),
+            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
+            color = GameTheme.InkLight,
+        )
+        GameSegmentedControl(
+            options = ScreenOrientationMode.entries.map { mode -> mode to stringResource(mode.labelRes) },
+            selected = settings.screenOrientation,
+            onSelect = { mode ->
+                sfx?.play("cycle")
+                onChange(settings.copy(screenOrientation = mode))
+            },
+        )
+
+        SubtleDivider(Modifier.padding(vertical = 2.dp))
+
+        GameSettingToggleRow(
+            title = stringResource(R.string.play_track_tilt_toggle),
+            checked = settings.tiltTrack,
+            onCheckedChange = { enabled ->
+                onChange(settings.copy(tiltTrack = enabled))
+            },
+            enabled = !settings.dualPlay,
+        )
+        if (settings.dualPlay) {
+            Text(
+                text = stringResource(R.string.play_track_tilt_hint_dual),
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif),
+                color = GameTheme.OpponentBlueLight,
+            )
+        }
+
+        Row(
+            Modifier.fillMaxWidth().alpha(if (tiltAngleEnabled) 1f else 0.5f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.play_track_tilt_angle),
+                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
+                color = GameTheme.InkLight,
+                modifier = Modifier.weight(1f),
+            )
+            GameValuePill(text = "${settings.trackTiltDeg}°")
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(GameTheme.AmethystCore.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
+                    .clickable(enabled = tiltAngleEnabled) {
+                        sfx?.play("cycle")
+                        onChange(settings.copy(trackTiltDeg = PlayerSettings.DEFAULT_TRACK_TILT_DEG))
+                    }
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            ) {
+                Text(
+                    text = "${PlayerSettings.DEFAULT_TRACK_TILT_DEG}°",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif, fontWeight = FontWeight.Bold),
+                    color = GameTheme.Gold98,
+                )
+            }
+        }
+        GameSlider(
+            value = settings.trackTiltDeg.toFloat(),
+            onValueChange = { raw ->
+                onChange(settings.copy(trackTiltDeg = raw.roundToInt().coerceIn(PlayerSettings.TRACK_TILT_MIN, PlayerSettings.TRACK_TILT_MAX)))
+            },
+            valueRange = PlayerSettings.TRACK_TILT_MIN.toFloat()..PlayerSettings.TRACK_TILT_MAX.toFloat(),
+            enabled = tiltAngleEnabled,
+        )
+
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.play_track_lane_cover),
+                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
+                color = GameTheme.InkLight,
+                modifier = Modifier.weight(1f),
+            )
+            GameValuePill(text = "${settings.laneCoverPercent}%")
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(GameTheme.AmethystCore.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
+                    .clickable {
+                        sfx?.play("cycle")
+                        onChange(settings.copy(laneCoverPercent = PlayerSettings.DEFAULT_LANE_COVER_PERCENT))
+                    }
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            ) {
+                Text(
+                    text = "${PlayerSettings.DEFAULT_LANE_COVER_PERCENT}%",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif, fontWeight = FontWeight.Bold),
+                    color = GameTheme.Gold98,
+                )
+            }
+        }
+        GameSlider(
+            value = settings.laneCoverPercent.toFloat(),
+            onValueChange = { raw ->
+                onChange(settings.copy(laneCoverPercent = raw.roundToInt().coerceIn(PlayerSettings.LANE_COVER_MIN, PlayerSettings.LANE_COVER_MAX)))
+            },
+            valueRange = PlayerSettings.LANE_COVER_MIN.toFloat()..PlayerSettings.LANE_COVER_MAX.toFloat(),
+        )
+
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.play_track_scene_scale),
+                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
+                color = GameTheme.InkLight,
+                modifier = Modifier.weight(1f),
+            )
+            GameValuePill(text = java.lang.String.format(java.util.Locale.ROOT, "%.2f×", settings.sceneScale))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(GameTheme.AmethystCore.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
+                    .clickable {
+                        sfx?.play("cycle")
+                        onChange(settings.copy(sceneScale = PlayerSettings.DEFAULT_SCENE_SCALE))
+                    }
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            ) {
+                Text(
+                    text = java.lang.String.format(java.util.Locale.ROOT, "%.2f×", PlayerSettings.DEFAULT_SCENE_SCALE),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif, fontWeight = FontWeight.Bold),
+                    color = GameTheme.Gold98,
+                )
+            }
+        }
+        GameSlider(
+            value = settings.sceneScale,
+            onValueChange = { raw ->
+                onChange(settings.copy(sceneScale = raw.coerceIn(PlayerSettings.SCENE_SCALE_MIN, PlayerSettings.SCENE_SCALE_MAX)))
+            },
+            valueRange = PlayerSettings.SCENE_SCALE_MIN..PlayerSettings.SCENE_SCALE_MAX,
+        )
+
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            GameGlassButton(
+                label = stringResource(R.string.play_track_reset),
+                tone = GlassTone.Sapphire,
+                icon = Icons.Rounded.Tune,
+                height = 32.dp,
+                onClick = {
+                    sfx?.play("cycle")
+                    onChange(settings.resetTrackPerspective())
+                },
+            )
+        }
     }
 
     GameSectionCard(

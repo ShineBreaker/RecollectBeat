@@ -313,8 +313,9 @@ internal fun LibraryAnalysis(songs: List<SongEntry>, song: SongEntry, difficulty
     }
 
     GameModalDialog(onDismissRequest = onDismiss, title = stringResource(if (tab == 0) R.string.analysis_charts else R.string.analysis_runs), subtitle = song.title,
+        landscapeMaxWidth = 720.dp,
         actions = { GameGlassButton(stringResource(R.string.common_close), onDismiss, tone = GlassTone.Sapphire) }) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().padding(if (isLandscapeScreen()) 10.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(if (isLandscapeScreen()) 6.dp else 10.dp)) {
             val current = selected
             if (selectedFailed) Text(stringResource(R.string.analysis_unavailable), color = GameTheme.InkMuted)
             else if (current == null) Text(stringResource(R.string.analysis_chart_loading), color = GameTheme.InkMuted)

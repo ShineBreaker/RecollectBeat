@@ -392,6 +392,7 @@ internal fun SongContextModal(
             }
         }
 
+        if (!isLandscapeScreen()) {
         OrnamentDivider(Modifier.padding(vertical = 4.dp))
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -426,6 +427,46 @@ internal fun SongContextModal(
             onClick = onDeleteSong,
             modifier = Modifier.fillMaxWidth(),
         )
+        } else {
+            OrnamentDivider(Modifier.padding(vertical = 2.dp))
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GameGlassButton(
+                        label = stringResource(R.string.select_view_scores),
+                        tone = GlassTone.Sapphire,
+                        icon = Icons.Rounded.EmojiEvents,
+                        height = 34.dp,
+                        onClick = onViewScores,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GameGlassButton(
+                        label = stringResource(R.string.analysis_charts),
+                        tone = GlassTone.Amethyst,
+                        height = 34.dp,
+                        onClick = onViewAnalysis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GameGlassButton(
+                        label = stringResource(R.string.select_clear_scores),
+                        tone = GlassTone.Danger,
+                        icon = Icons.Rounded.DeleteOutline,
+                        height = 34.dp,
+                        onClick = onClearScores,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GameGlassButton(
+                        label = stringResource(R.string.select_delete_song),
+                        tone = GlassTone.Danger,
+                        icon = Icons.Rounded.DeleteOutline,
+                        height = 34.dp,
+                        onClick = onDeleteSong,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
     }
 }
 

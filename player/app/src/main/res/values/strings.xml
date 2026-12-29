@@ -468,6 +468,10 @@
     <string name="play_track_lane_cover">挡板位置</string>
     <string name="play_track_scene_scale">场景缩放</string>
     <string name="play_track_reset">重置</string>
+    <string name="select_stat_best">最佳</string>
+    <string name="select_stat_rank">评价</string>
+    <string name="select_stat_skill">技巧</string>
+    <string name="settings_section_landscape_track">横屏与倾斜轨道</string>
     <string name="play_track_pause_menu">暂停菜单</string>
     <string name="play_track_resume_play">继续游玩</string>
 </resources>

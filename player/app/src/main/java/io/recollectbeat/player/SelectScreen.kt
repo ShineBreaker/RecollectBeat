@@ -31,11 +31,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
@@ -615,6 +617,65 @@ internal fun scrollbarTargetIndex(
     return (first * rows.coerceAtLeast(1)).coerceAtMost(itemCount - 1)
 }
 
+/** Geometry for the height-driven landscape song-card grid; all values are dp numbers. */
+internal data class LandscapeCardGridMetrics(
+    val rows: Int,
+    val cardWidth: Float,
+    val cardHeight: Float,
+    val rowGap: Float,
+    val columnGap: Float,
+    val topPadding: Float,
+    val bottomPadding: Float,
+) {
+    val contentPaddingY: Float get() = topPadding + bottomPadding
+    val gridContentHeight: Float
+        get() = rows * cardHeight + (rows - 1) * rowGap + contentPaddingY
+}
+
+/**
+ * Height-first metrics for the landscape song grid. Row count follows [availHeight] (1 row below
+ * 150dp, 2 rows on landscape phones, 3-4 rows on tablets); card size is then derived from the
+ * remaining height so cards never balloon from screen width down to a single row. Every card keeps
+ * the exact 322:152 ratio and spacing stays proportional to the arcade card pitch.
+ */
+internal fun computeLandscapeCardGridMetrics(
+    availWidth: Float,
+    availHeight: Float,
+    scrollbarReserve: Float = 24f,
+    columnPitch: Float = 328f,
+    rowPitch: Float = 154f,
+): LandscapeCardGridMetrics {
+    val safeW = if (availWidth.isFinite()) availWidth.coerceAtLeast(1f) else 1f
+    val safeH = if (availHeight.isFinite()) availHeight.coerceAtLeast(1f) else 1f
+    val reserve = if (scrollbarReserve.isFinite()) scrollbarReserve.coerceAtLeast(0f) else 0f
+    val rows = when {
+        safeH < 150f -> 1
+        safeH < 320f -> 2
+        safeH < 490f -> 3
+        else -> 4
+    }
+    val gapRatioY = ((rowPitch.takeIf { it.isFinite() } ?: 154f) - 152f).coerceAtLeast(0f) / 152f
+    val gapRatioX = ((columnPitch.takeIf { it.isFinite() } ?: 328f) - 322f).coerceAtLeast(0f) / 322f
+    val aspect = 322f / 152f
+    val usableH = (safeH - reserve).coerceAtLeast(1f)
+    // Total height of `rows` cards plus pitch-proportional gaps and the 2/6 cardScale top/bottom
+    // content padding equals cardHeight * heightDenominator.
+    val heightDenominator = rows + (rows - 1) * gapRatioY + (8f / 152f)
+    val cardHeightFromHeight = usableH / heightDenominator
+    val maxCardWidth = minOf(322f, safeW / (2.05f * (1f + gapRatioX)))
+    val cardHeight = cardHeightFromHeight.coerceAtMost(maxCardWidth / aspect).coerceAtLeast(1f)
+    val cardWidth = cardHeight * aspect
+    val scale = cardHeight / 152f
+    return LandscapeCardGridMetrics(
+        rows = rows,
+        cardWidth = cardWidth,
+        cardHeight = cardHeight,
+        rowGap = cardHeight * gapRatioY,
+        columnGap = cardWidth * gapRatioX,
+        topPadding = scale * 2f,
+        bottomPadding = scale * 6f,
+    )
+}
 /** A sleek recessed capsule thumb along the bottom of the grid: press or drag to jump columns. */
 @Composable
 private fun QuickScrollbar(
@@ -887,6 +948,60 @@ fun SelectScreen(
 
         // Symmetric top and bottom safe margins for full-screen / edge-to-edge displays.
         val safeV = symmetricVerticalSafePadding()
+        if (isLandscapeScreen()) {
+            LandscapeSelectConsole(
+                state = state,
+                settings = settings,
+                onSettings = onSettings,
+                sfx = sfx,
+                lib = lib,
+                list = list,
+                folderOf = folderOf,
+                matchingFolders = matchingFolders,
+                browseSong = browseSong,
+                activeDiff = activeDiff,
+                bpmText = bpmText,
+                skillRateMode = skillRateMode,
+                onToggleSkillRate = { sfx?.play("cycle"); skillRateMode = !skillRateMode },
+                onCycle = ::cycleDifficulty,
+                onDecide = {
+                    val song = browseSong
+                    if (song != null && activeDiff in song.charts) {
+                        if (settings.skipReadyPanel) {
+                            sfx?.play("decide")
+                            onStartPlay(song, activeDiff, previewPlayback.stopAndRelease())
+                        } else {
+                            sfx?.play("open")
+                            readySettingsTab = ReadyTab.Basics
+                            readySettingsTarget = song to activeDiff
+                        }
+                    }
+                },
+                onPlaySettings = {
+                    val song = browseSong
+                    if (song != null && activeDiff in song.charts) {
+                        sfx?.play("open")
+                        readySettingsTab = ReadyTab.Basics
+                        readySettingsTarget = song to activeDiff
+                    }
+                },
+                onOpenCustomize = { tab ->
+                    sfx?.play("open")
+                    settingsInitialTab = tab
+                    showSettings = true
+                },
+                onOpenFilter = {
+                    showFilter = true
+                    sfx?.play("open")
+                },
+                onOpenDetails = { song ->
+                    sfx?.play("open")
+                    menuSong = song
+                },
+                libraryError = libraryError,
+                recordsVersion = recordsVersion,
+            )
+        } else {
         Column(Modifier.fillMaxSize().padding(top = safeV, bottom = safeV)) {
             // Arcade top header bar
             Row(
@@ -1334,6 +1449,7 @@ fun SelectScreen(
             }
         }
         }
+        }
 
         // Full-screen Customize Studio overlay (in-tree for ProvideLocalized + SAF registry owner)
         AnimatedVisibility(
@@ -1382,7 +1498,19 @@ fun SelectScreen(
                     indication = null,
                     onClick = {},
                 )
-                .padding(horizontal = 16.dp, vertical = symmetricVerticalSafePadding() + 8.dp),
+                .then(
+                    if (isLandscapeScreen()) {
+                        val safe = screenSafePadding()
+                        Modifier.padding(
+                            start = safe.start + 4.dp,
+                            end = safe.end + 4.dp,
+                            top = safe.top + 4.dp,
+                            bottom = safe.bottom + 4.dp,
+                        )
+                    } else {
+                        Modifier.padding(horizontal = 16.dp, vertical = symmetricVerticalSafePadding() + 8.dp)
+                    },
+                ),
             contentAlignment = Alignment.Center,
         ) {
             ReadyPanel(
@@ -1630,12 +1758,14 @@ private fun FolderChip(name: String, count: Int, selected: Boolean, onClick: () 
 
 @Composable
 private fun EmptyLibrary(onOpenImport: () -> Unit) {
+    val landscape = isLandscapeScreen()
     Box(
-        Modifier.fillMaxSize().padding(28.dp),
+        Modifier.fillMaxSize().padding(if (landscape) 12.dp else 28.dp),
         contentAlignment = Alignment.Center,
     ) {
         Box(
             Modifier
+                .then(if (landscape) Modifier.widthIn(max = 520.dp) else Modifier)
                 .fillMaxWidth()
                 .goldFrame(corner = 20.dp),
         ) {
@@ -1932,6 +2062,828 @@ private fun DetailPanel(
                 } else {
                     GameTheme.Gold98.copy(alpha = 0.42f)
                 },
+            )
+        }
+    }
+}
+
+/** Landscape flagship console: single-row command bar, left detail stage and right card grid. */
+@Composable
+private fun LandscapeSelectConsole(
+    state: SelectUiState,
+    settings: PlayerSettings,
+    onSettings: (PlayerSettings) -> Unit,
+    sfx: SfxPlayer?,
+    lib: Library?,
+    list: List<SongEntry>,
+    folderOf: Map<String, String?>,
+    matchingFolders: List<SongFolder>,
+    browseSong: SongEntry?,
+    activeDiff: String,
+    bpmText: String,
+    skillRateMode: Boolean,
+    onToggleSkillRate: () -> Unit,
+    onCycle: () -> Unit,
+    onDecide: () -> Unit,
+    onPlaySettings: () -> Unit,
+    onOpenCustomize: (CustomizeTab) -> Unit,
+    onOpenFilter: () -> Unit,
+    onOpenDetails: (SongEntry) -> Unit,
+    libraryError: UiText?,
+    recordsVersion: Int,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val safe = screenSafePadding()
+    Column(
+        modifier
+            .fillMaxSize()
+            .padding(
+                start = safe.start,
+                end = safe.end,
+                top = safe.top,
+                bottom = safe.bottom,
+            )
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        // Top fused command bar (~42dp): brand + count | search + all + sort + filter | settings.
+        Row(
+            Modifier.fillMaxWidth().height(42.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    "RecollectBeat",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = GameSerif,
+                        fontWeight = FontWeight.Bold,
+                        fontStyle = FontStyle.Italic,
+                        fontSize = 16.sp,
+                        shadow = Shadow(Color(0xCC0B0F1E), Offset(0f, 2f), 6f),
+                    ),
+                    color = GameTheme.GoldBright,
+                    maxLines = 1,
+                )
+                if (lib != null && lib.songCount > 0) {
+                    GameValuePill(
+                        text = stringResource(R.string.select_song_count, list.size),
+                        accent = GameTheme.InkMuted,
+                    )
+                }
+            }
+            Row(
+                Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GameSearchField(
+                    value = state.query,
+                    onValueChange = { state.query = it },
+                    placeholder = stringResource(R.string.select_search_label),
+                    modifier = Modifier.weight(1f),
+                )
+                val allShape = RoundedCornerShape(10.dp)
+                Box(
+                    modifier = Modifier
+                        .height(34.dp)
+                        .clip(allShape)
+                        .background(
+                            if (state.allLibrary) GameTheme.Gold.copy(alpha = 0.24f) else Color(0x8C090D1A),
+                            allShape,
+                        )
+                        .clickable {
+                            state.allLibrary = !state.allLibrary
+                            sfx?.play("cycle")
+                        }
+                        .padding(horizontal = 9.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        stringResource(R.string.select_all_library),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = GameSerif,
+                            fontWeight = if (state.allLibrary) FontWeight.Bold else FontWeight.Normal,
+                        ),
+                        color = if (state.allLibrary) GameTheme.GoldBright else GameTheme.InkMuted,
+                        maxLines = 1,
+                    )
+                }
+                SelectMenuButton(
+                    value = sortLabel(context, state.sortMode),
+                    options = SongSortMode.entries.map { it to sortLabel(context, it) },
+                    selected = state.sortMode,
+                    onSelect = {
+                        state.sortMode = it
+                        sfx?.play("cycle")
+                    },
+                )
+                val filterCount = state.filter.activeCount()
+                val filterShape = RoundedCornerShape(10.dp)
+                Row(
+                    modifier = Modifier
+                        .height(34.dp)
+                        .clip(filterShape)
+                        .background(
+                            if (filterCount > 0) GameTheme.AmethystCore.copy(alpha = 0.72f) else Color(0x8C090D1A),
+                            filterShape,
+                        )
+                        .clickable(onClick = onOpenFilter)
+                        .padding(horizontal = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FilterList,
+                        contentDescription = null,
+                        tint = if (filterCount > 0) GameTheme.GoldBright else GameTheme.Gold,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Text(
+                        if (filterCount == 0) {
+                            stringResource(R.string.select_filter_label)
+                        } else {
+                            stringResource(R.string.select_filter_label_count, filterCount)
+                        },
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = GameSerif,
+                            fontWeight = if (filterCount > 0) FontWeight.Bold else FontWeight.Normal,
+                        ),
+                        color = if (filterCount > 0) GameTheme.Gold98 else GameTheme.GoldBright,
+                        maxLines = 1,
+                    )
+                }
+            }
+            GameGlassButton(
+                label = stringResource(R.string.select_open_settings),
+                tone = GlassTone.Amethyst,
+                icon = Icons.Rounded.Tune,
+                height = 34.dp,
+                corner = 17.dp,
+                onClick = { onOpenCustomize(CustomizeTab.Display) },
+            )
+        }
+
+        when {
+            lib == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = GameTheme.GoldBright)
+            }
+            lib.songCount == 0 -> Box(
+                Modifier.fillMaxWidth().weight(1f),
+                contentAlignment = Alignment.Center,
+            ) {
+                EmptyLibrary(onOpenImport = { onOpenCustomize(CustomizeTab.Library) })
+            }
+            else -> BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                val leftW = (maxWidth * 0.39f).coerceIn(248.dp, 380.dp)
+                Row(
+                    Modifier.fillMaxWidth().fillMaxHeight(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                LandscapeDetailStage(
+                    song = browseSong,
+                    recordsVersion = recordsVersion,
+                    activeDiff = activeDiff,
+                    diff = browseSong?.takeIf { activeDiff in it.charts }?.let { activeDiff },
+                    bpmText = bpmText,
+                    settings = settings,
+                    skillRateMode = skillRateMode,
+                    onToggleSkillRate = onToggleSkillRate,
+                    onSelect = { key ->
+                        sfx?.play("cycle")
+                        onSettings(settings.copy(currentDifficulty = key))
+                    },
+                    onDecide = onDecide,
+                    onPlaySettings = onPlaySettings,
+                    onDetails = { browseSong?.let(onOpenDetails) },
+                    modifier = Modifier.width(leftW).fillMaxHeight(),
+                )
+
+                // Right column: 30dp difficulty rail + folder nav + height-driven card grid.
+                Column(
+                    Modifier.weight(1f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(30.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0x88090D1A))
+                            .padding(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        for (diff in DIFFS) {
+                            val selected = diff == activeDiff
+                            val dv = difficultyVisual(diff)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (selected) dv.core.copy(alpha = 0.42f) else Color.Transparent)
+                                    .clickable {
+                                        if (!selected) {
+                                            onSettings(settings.copy(currentDifficulty = diff))
+                                            sfx?.play("cycle")
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                                    modifier = Modifier.padding(horizontal = 3.dp),
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .size(5.dp)
+                                            .background(if (selected) dv.light else dv.core, CircleShape),
+                                    )
+                                    Text(
+                                        DIFF_NAMES[diff] ?: diff,
+                                        color = if (selected) GameTheme.Gold98 else GameTheme.InkMuted,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = GameSerif,
+                                            fontSize = 10.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (!state.allLibrary) {
+                        Row(
+                            Modifier.fillMaxWidth().height(30.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (state.folder != null) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0x99141C34))
+                                        .clickable {
+                                            state.folder = null
+                                            sfx?.play("back")
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Rounded.ArrowBack,
+                                        contentDescription = null,
+                                        tint = GameTheme.GoldBright,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                    Text(
+                                        stringResource(R.string.select_back_all),
+                                        color = GameTheme.GoldBright,
+                                        fontFamily = GameSerif,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fadingHorizontalScroll(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (state.folder == null) {
+                                    val shownFolders = if (state.query.isNotBlank()) {
+                                        matchingFolders
+                                    } else {
+                                        lib.folders
+                                    }
+                                    val showRootChip = lib.rootSongs.isNotEmpty()
+                                    if (showRootChip) {
+                                        LandscapeFolderChip(
+                                            name = stringResource(R.string.folder_unclassified),
+                                            count = lib.rootSongs.size,
+                                        ) {
+                                            state.folder = UNCLASSIFIED_FOLDER
+                                            sfx?.play("open")
+                                        }
+                                    }
+                                    shownFolders.forEach { folder ->
+                                        LandscapeFolderChip(name = folder.name, count = folder.songs.size) {
+                                            state.folder = folder.name
+                                            sfx?.play("open")
+                                        }
+                                    }
+                                } else {
+                                    Text(
+                                        stringResource(
+                                            R.string.select_folder_path,
+                                            if (state.folder == UNCLASSIFIED_FOLDER) {
+                                                stringResource(R.string.folder_unclassified)
+                                            } else {
+                                                state.folder.orEmpty()
+                                            },
+                                        ),
+                                        color = GameTheme.InkLight,
+                                        fontFamily = GameSerif,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (list.isEmpty()) {
+                        Box(
+                            Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                stringResource(R.string.select_no_matching_songs),
+                                color = GameTheme.InkMuted,
+                                fontFamily = GameSerif,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+
+                    val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+                    BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
+                        val (columnPitch, rowPitch) = MenuMovies.cardPitch
+                        val metrics = computeLandscapeCardGridMetrics(
+                            availWidth = maxWidth.value,
+                            availHeight = maxHeight.value,
+                            scrollbarReserve = 24f,
+                            columnPitch = columnPitch,
+                            rowPitch = rowPitch,
+                        )
+                        val density = androidx.compose.ui.platform.LocalDensity.current
+                        val widthDp = metrics.cardWidth.dp
+                        val heightDp = metrics.cardHeight.dp
+                        val columnGap = metrics.columnGap.dp
+                        val rowGap = metrics.rowGap.dp
+                        val pitchPx = with(density) {
+                            (widthDp.roundToPx() + columnGap.roundToPx()).coerceAtLeast(1).toFloat()
+                        }
+                        val fling = remember(gridState, pitchPx) { CardColumnFling(gridState, pitchPx) }
+                        val cardOrigin = remember { System.nanoTime() }
+                        if (MenuMovies.cardMovies.any { it }) {
+                            CardMovie(-1, false, cardOrigin, Modifier.requiredSize(1.dp))
+                        }
+                        CardSelectionFrame(gridState, browseSong?.dir?.absolutePath, cardOrigin)
+                        LazyHorizontalGrid(
+                            rows = GridCells.Fixed(metrics.rows),
+                            state = gridState,
+                            flingBehavior = fling,
+                            contentPadding = PaddingValues(
+                                start = 6.dp,
+                                end = 6.dp,
+                                top = metrics.topPadding.dp,
+                                bottom = metrics.bottomPadding.dp,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(metrics.gridContentHeight.dp)
+                                .fadingEdges(gridState, horizontal = 24.dp),
+                            horizontalArrangement = Arrangement.spacedBy(columnGap),
+                            verticalArrangement = Arrangement.spacedBy(rowGap),
+                        ) {
+                            items(list, key = { it.dir.absolutePath }) { song ->
+                                val selected = state.browsePath == song.dir.absolutePath
+                                SongCard(
+                                    song = song,
+                                    selected = selected,
+                                    dual = settings.dualPlay,
+                                    cardOrigin = cardOrigin,
+                                    browseDiff = activeDiff,
+                                    skillMode = skillRateMode,
+                                    recordsVersion = recordsVersion,
+                                    folderName = if (state.allLibrary) folderOf[song.dir.absolutePath] else null,
+                                    onClick = {
+                                        if (selected) {
+                                            sfx?.play("cycle")
+                                            onCycle()
+                                        } else {
+                                            sfx?.play("select")
+                                            state.browsePath = song.dir.absolutePath
+                                        }
+                                    },
+                                    onLongPress = {
+                                        sfx?.play("open")
+                                        onOpenDetails(song)
+                                    },
+                                    modifier = Modifier.width(widthDp).height(heightDp),
+                                )
+                            }
+                        }
+                        QuickScrollbar(
+                            gridState = gridState,
+                            rows = metrics.rows,
+                            itemCount = list.size,
+                            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                        )
+                    }
+                    libraryError?.let { error ->
+                        Text(
+                            error.resolve(context),
+                            color = GameTheme.InkMuted,
+                            fontFamily = GameSerif,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+                }
+        }
+    }
+}
+
+
+@Composable
+private fun LandscapeFolderChip(name: String, count: Int, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(8.dp)
+    Row(
+        modifier = Modifier
+            .height(26.dp)
+            .clip(shape)
+            .background(Color(0x99141C34), shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Folder,
+            contentDescription = null,
+            tint = GameTheme.Gold,
+            modifier = Modifier.size(13.dp),
+        )
+        Text(
+            name,
+            color = GameTheme.GoldBright,
+            fontFamily = GameSerif,
+            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+        )
+        Text(
+            count.toString(),
+            color = GameTheme.InkMuted,
+            fontFamily = GameSerif,
+            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+            maxLines = 1,
+        )
+    }
+}
+
+/** Vertical arcade detail stage for landscape: jacket/title, difficulty row, mod strip, action dock. */
+@Composable
+private fun LandscapeDetailStage(
+    song: SongEntry?,
+    recordsVersion: Int,
+    activeDiff: String,
+    diff: String?,
+    bpmText: String,
+    settings: PlayerSettings,
+    skillRateMode: Boolean,
+    onToggleSkillRate: () -> Unit,
+    onSelect: (String) -> Unit,
+    onDecide: () -> Unit,
+    onPlaySettings: () -> Unit,
+    onDetails: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val decideBase = uiBitmap("main_decide_bt_base")
+    val plateKey = when (diff) {
+        "b" -> "main_mj_base_b"
+        "m" -> "main_mj_base_m"
+        "w" -> "main_mj_base_wh"
+        else -> "main_mj_base_h"
+    }
+    val canPlay = song != null && diff != null
+    Column(
+        modifier
+            .clipToBounds()
+            .goldFrame(18.dp)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().weight(1f).fadingVerticalScroll(),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val coverSize = (maxWidth * 0.31f).coerceIn(82.dp, 112.dp)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Box(
+                        Modifier.size(coverSize),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (diff == "s") {
+                            SpecialJacketPlate(Modifier.fillMaxSize())
+                        } else {
+                            uiBitmap(plateKey)?.let {
+                                Image(
+                                    bitmap = it,
+                                    contentDescription = null,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.FillBounds,
+                                )
+                            }
+                        }
+                        val cover = remember(song?.coverFile) { song?.coverFile?.let(::decodeCover) }
+                        val jacketModifier = Modifier
+                            .fillMaxWidth(0.94f)
+                            .fillMaxHeight(0.94f)
+                            .clip(RoundedCornerShape(4.dp))
+                        when {
+                            cover != null -> Image(
+                                bitmap = cover,
+                                contentDescription = song?.title ?: "",
+                                modifier = jacketModifier,
+                                contentScale = ContentScale.Crop,
+                            )
+                            else -> uiBitmap("mj_none")?.let {
+                                Image(
+                                    bitmap = it,
+                                    contentDescription = null,
+                                    modifier = jacketModifier,
+                                    contentScale = ContentScale.Fit,
+                                )
+                            }
+                        }
+                    }
+                    Column(
+                        Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            song?.title ?: stringResource(R.string.select_no_matching_songs),
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontFamily = GameSerif,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = GameTheme.GoldBright,
+                            maxLines = 1,
+                            modifier = Modifier.fillMaxWidth().fadingMarquee(),
+                        )
+                        Text(
+                            song?.artist.orEmpty(),
+                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = GameSerif),
+                            color = GameTheme.InkMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            GameValuePill(text = "BPM $bpmText", accent = GameTheme.Gold)
+                        }
+                        // Best score / Rank / Skill summary capsule; tapping cycles the readout and
+                        // toggles skillRateMode just like the portrait detail panel's rate toggle.
+                        var statMode by remember(song?.id, activeDiff) { mutableIntStateOf(0) }
+                        val bestScore = remember(song?.id, activeDiff, recordsVersion) {
+                            song?.let { Records.bestScore(context, it.id, activeDiff) }
+                        }
+                        val bestRate = remember(song?.id, activeDiff, recordsVersion) {
+                            song?.let { Records.bestRate(context, it.id, activeDiff) }
+                        }
+                        val caption = when (statMode % 3) {
+                            0 -> bestScore?.let { stringResource(R.string.play_ready_best_score, it) }
+                                ?: stringResource(R.string.select_stat_best)
+                            1 -> {
+                                val rank = bestRate?.let { RANK_LABELS.getOrNull(RbPlayer.nativeRankIndex(it)) }
+                                val pct = bestRate?.let { String.format(java.util.Locale.ROOT, "%.2f%%", it / 100.0) } ?: "—"
+                                "${stringResource(R.string.select_stat_rank)} ${rank ?: "—"} · $pct"
+                            }
+                            else -> {
+                                val coef = song?.skillCoefficients?.get(activeDiff)
+                                val tag = stringResource(R.string.select_stat_skill)
+                                if (coef != null) "$tag $coef" else "$tag —"
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0x99141C34))
+                                .border(0.7.dp, GameTheme.Gold.copy(alpha = 0.38f), RoundedCornerShape(8.dp))
+                                .clickable(enabled = song != null) {
+                                    statMode = (statMode + 1) % 3
+                                    onToggleSkillRate()
+                                }
+                                .padding(horizontal = 7.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                caption,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = GameSerif,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = if (skillRateMode) GameTheme.GoldBright else GameTheme.InkLight,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Difficulty selector row: all DIFFS capsules, bidirectionally linked with the right rail.
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                DIFFS.forEach { d ->
+                    val dv = difficultyVisual(d)
+                    val available = song?.charts?.containsKey(d) == true
+                    val selected = d == activeDiff
+                    val shape = RoundedCornerShape(10.dp)
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .alpha(if (available) 1f else 0.34f)
+                            .clip(shape)
+                            .background(if (selected) dv.core.copy(alpha = 0.52f) else Color(0x88141C34), shape)
+                            .border(
+                                width = if (selected) 1.dp else 0.6.dp,
+                                color = if (selected) GameTheme.GoldBright else dv.core.copy(alpha = 0.35f),
+                                shape = shape,
+                            )
+                            .clickable(enabled = available) { onSelect(d) }
+                            .padding(vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            dv.shortTag,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+                            color = if (selected) GameTheme.Gold98 else dv.light,
+                            maxLines = 1,
+                        )
+                        val lv = song?.levels?.get(d)
+                        val glyph = if (available) levelGlyph(d, lv) else null
+                        if (glyph != null) {
+                            Image(
+                                bitmap = glyph,
+                                contentDescription = lv?.toString(),
+                                modifier = Modifier.height(15.dp),
+                                contentScale = ContentScale.Fit,
+                            )
+                        } else {
+                            Text(
+                                if (available && lv != null) "Lv.$lv" else "—",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = GameSerif,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = GameTheme.Gold98,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (settings.mods.anyEnabled || settings.infiniteJustReflec) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0x73131A2B))
+                        .border(0.7.dp, GameTheme.GoldDim.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                        .fadingHorizontalScroll()
+                        .padding(horizontal = 7.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    GameValuePill(
+                        text = stringResource(R.string.play_ready_unranked_tag),
+                        accent = GameTheme.LocalPinkLight,
+                    )
+                    if (settings.mods.anyEnabled) {
+                        ActiveModBadges(
+                            mods = settings.mods.orderedEnabled(),
+                            config = settings.mods,
+                            maxVisible = 6,
+                            compact = true,
+                        )
+                    }
+                    if (settings.infiniteJustReflec) {
+                        GameValuePill(text = "∞ JR", accent = GameTheme.AmethystLight)
+                    }
+                }
+            }
+        }
+
+        // Fixed bottom action dock: never scrolled away.
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                GameGlassButton(
+                    label = stringResource(R.string.play_ready_title_short),
+                    onClick = onPlaySettings,
+                    tone = GlassTone.Parchment,
+                    icon = Icons.Rounded.Tune,
+                    iconSize = 14.dp,
+                    enabled = canPlay,
+                    height = 34.dp,
+                    corner = 17.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (settings.mods.anyEnabled || settings.infiniteJustReflec) {
+                    val badgeCount = settings.mods.enabled.size + if (settings.infiniteJustReflec) 1 else 0
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = 3.dp, y = (-5).dp)
+                            .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(GameTheme.LocalPink)
+                            .border(1.dp, GameTheme.GoldBright, RoundedCornerShape(9.dp))
+                            .padding(horizontal = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            badgeCount.toString(),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = GameSerif,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 9.sp,
+                            ),
+                            color = GameTheme.Gold98,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+            GameGlassButton(
+                label = stringResource(R.string.select_details_short),
+                onClick = onDetails,
+                tone = GlassTone.GoldOutline,
+                icon = Icons.Rounded.Info,
+                iconSize = 15.dp,
+                enabled = song != null,
+                height = 34.dp,
+                corner = 17.dp,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(42.dp)
+                .alpha(if (canPlay) 1f else 0.42f)
+                .clickable(enabled = canPlay, onClick = onDecide),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (decideBase != null) {
+                Image(
+                    bitmap = decideBase,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.FillBounds,
+                )
+            } else {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(listOf(GameTheme.AmethystLight, GameTheme.AmethystDeep)),
+                            RoundedCornerShape(21.dp),
+                        )
+                        .border(1.dp, GameTheme.GoldBright, RoundedCornerShape(21.dp)),
+                )
+            }
+            Text(
+                stringResource(R.string.select_decide_start),
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontFamily = GameSerif,
+                    fontWeight = FontWeight.Bold,
+                    fontStyle = FontStyle.Italic,
+                    shadow = Shadow(Color(0xCC0B0F1E), Offset(0f, 2f), 5f),
+                ),
+                color = GameTheme.Gold98,
+                maxLines = 1,
             )
         }
     }

@@ -468,6 +468,10 @@
     <string name="play_track_lane_cover">レーンカバー</string>
     <string name="play_track_scene_scale">シーン拡大率</string>
     <string name="play_track_reset">リセット</string>
+    <string name="select_stat_best">ベスト</string>
+    <string name="select_stat_rank">評価</string>
+    <string name="select_stat_skill">技巧</string>
+    <string name="settings_section_landscape_track">横画面と傾斜トラック</string>
     <string name="play_track_pause_menu">ポーズメニュー</string>
     <string name="play_track_resume_play">プレイを再開</string>
 </resources>

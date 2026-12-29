@@ -12,10 +12,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -145,13 +147,6 @@ internal fun ResultBoard(
     val newRecord = remember(entry.id, song.difficulty, state.resultStartNs) {
         persist && !state.unranked && Records.submit(context, entry.id, song.difficulty, state.score, state.resultRate, state.judgeAreaPercent)
     }
-    val skill = remember(entry.id, song.difficulty, state.resultStartNs) {
-        Records.skill(context, entry, song.difficulty, state)
-    }
-    val local = remember(state) { ResultValues.local(state) }
-    val activeMods = state.mods.mapNotNull { ModId.fromWireId(it) }
-    val button = uiBitmap("main_decide_bt_base", "result")
-    val backButton = uiBitmap("select_close_bt", "result") ?: button
     val bgArt = uiBitmap("bg_select")
     BoxWithConstraints(
         Modifier.fillMaxSize().background(GameTheme.NocturneDeep),
@@ -183,8 +178,8 @@ internal fun ResultBoard(
                     ),
                 ),
         )
-        // Delicate Champagne Gold architectural framing rails when vertical slack exists.
-        if (slackV > 16.dp) {
+        val landscape = isLandscapeScreen()
+        if (!landscape && slackV > 16.dp) {
             ResultFramingTrim(
                 slack = slackV * 0.5f,
                 modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
@@ -196,31 +191,167 @@ internal fun ResultBoard(
                 bottom = true,
             )
         }
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(resultScroll),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-        val layout = MenuMovies.resultLayouts["result"]
-        val music = MenuMovies.resultLayouts["music_main"]
-        val pose by rememberPanelFrame(layout, state.resultStartNs)
-        val details by rememberPanelFrame(music, state.resultStartNs)
-        val back = {
-            sfx?.play("back")
-            RbPlayer.nativeStop()
-            onExit()
+        if (landscape) {
+            val safe = screenSafePadding()
+            val availW = (maxWidth - safe.start - safe.end).coerceAtLeast(1.dp)
+            val availH = (maxHeight - safe.top - safe.bottom).coerceAtLeast(1.dp)
+            val unitL = minOf((availW * 0.48f) / 768, availH / 1360)
+            Row(
+                Modifier
+                    .fillMaxSize()
+                    .padding(start = safe.start, end = safe.end, top = safe.top, bottom = safe.bottom),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ResultBoardCanvas(
+                    unit = unitL,
+                    showScrollHint = false,
+                    modifier = Modifier.weight(0.48f).fillMaxHeight(),
+                    state = state,
+                    entry = entry,
+                    song = song,
+                    sfx = sfx,
+                    onExit = onExit,
+                    settings = settings,
+                    numberTick = numberTick,
+                    newRecord = newRecord,
+                    timing = timing,
+                    panel = panel,
+                    onPendingTarget = { pendingTarget = it },
+                    onDismissPanel = { dismissed = true },
+                )
+                Column(
+                    Modifier
+                        .weight(0.52f)
+                        .fillMaxHeight()
+                        .fadingVerticalScroll(),
+                ) {
+        ResultDetailPage(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+            report = report,
+            failed = reportFailed,
+            title = song.title,
+            difficulty = song.difficulty,
+            history = runHistory,
+            historyFailed = historyFailed,
+        )
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(resultScroll),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                ResultBoardCanvas(
+                    unit = unit,
+                    showScrollHint = true,
+                    modifier = Modifier.fillMaxWidth().height(this@BoxWithConstraints.maxHeight),
+                    state = state,
+                    entry = entry,
+                    song = song,
+                    sfx = sfx,
+                    onExit = onExit,
+                    settings = settings,
+                    numberTick = numberTick,
+                    newRecord = newRecord,
+                    timing = timing,
+                    panel = panel,
+                    onPendingTarget = { pendingTarget = it },
+                    onDismissPanel = { dismissed = true },
+                )
+
+        ResultDetailPage(
+            report = report,
+            failed = reportFailed,
+            title = song.title,
+            difficulty = song.difficulty,
+            history = runHistory,
+            historyFailed = historyFailed,
+        )
+            }
         }
-        val retry: () -> Unit = {
-            sfx?.play("confirm")
-            RbPlayer.nativeStop()
-            RbPlayer.nativePlay()
-        }
-        val buttons = rememberResultButtons(layout, pose, back, retry)
-        Box(
-            Modifier.fillMaxWidth().height(this@BoxWithConstraints.maxHeight),
-            contentAlignment = Alignment.Center,
+    }
+
+    val dialogTarget = pendingTarget
+    if (dialogTarget != null) {
+        val currentOffset = settings.audioOffsetMs
+        GameModalDialog(
+            onDismissRequest = { pendingTarget = null },
+            title = stringResource(R.string.result_timing_apply_title),
+            actions = {
+                GameGlassButton(
+                    label = stringResource(R.string.common_cancel),
+                    tone = GlassTone.Sapphire,
+                    height = 38.dp,
+                    onClick = { pendingTarget = null },
+                )
+                GameGlassButton(
+                    label = stringResource(R.string.result_timing_apply),
+                    tone = GlassTone.Amethyst,
+                    height = 38.dp,
+                    onClick = {
+                        pendingTarget = null
+                        applied = true
+                        dismissed = false
+                        onSettings(settings.copy(audioOffsetMs = dialogTarget))
+                    },
+                )
+            },
         ) {
+            Text(
+                stringResource(R.string.result_timing_apply_body, currentOffset, dialogTarget),
+                fontFamily = GameSerif,
+                color = GameTheme.InkLight,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ResultBoardCanvas(
+    unit: Dp,
+    showScrollHint: Boolean,
+    modifier: Modifier = Modifier,
+    state: HudState,
+    entry: SongEntry,
+    song: SongInfo,
+    sfx: SfxPlayer?,
+    onExit: () -> Unit,
+    settings: PlayerSettings,
+    numberTick: Int,
+    newRecord: Boolean,
+    timing: TimingState?,
+    panel: TimingPanelState,
+    onPendingTarget: (Int?) -> Unit,
+    onDismissPanel: () -> Unit,
+) {
+    val context = LocalContext.current
+    val skill = remember(entry.id, song.difficulty, state.resultStartNs) {
+        Records.skill(context, entry, song.difficulty, state)
+    }
+    val local = remember(state) { ResultValues.local(state) }
+    val activeMods = state.mods.mapNotNull { ModId.fromWireId(it) }
+    val button = uiBitmap("main_decide_bt_base", "result")
+    val backButton = uiBitmap("select_close_bt", "result") ?: button
+    val layout = MenuMovies.resultLayouts["result"]
+    val music = MenuMovies.resultLayouts["music_main"]
+    val pose by rememberPanelFrame(layout, state.resultStartNs)
+    val details by rememberPanelFrame(music, state.resultStartNs)
+    val back = {
+        sfx?.play("back")
+        RbPlayer.nativeStop()
+        onExit()
+    }
+    val retry: () -> Unit = {
+        sfx?.play("confirm")
+        RbPlayer.nativeStop()
+        RbPlayer.nativePlay()
+    }
+    val buttons = rememberResultButtons(layout, pose, back, retry)
+    val boardH = unit * 1360
+    Box(modifier, contentAlignment = Alignment.Center) {
         Box(Modifier.size(unit * 768, boardH).then(buttons)) {
             BoardText(stringResource(R.string.result_title), unit * 28, GameTheme.GoldBright, frame(unit, 116, 35, 162, 46))
             if (state.autoplay) {
@@ -259,13 +390,15 @@ internal fun ResultBoard(
                     unit = unit,
                 )
             }
-            BoardText(
-                stringResource(R.string.result_scroll_hint),
-                unit * 12,
-                GameTheme.Gold,
-                frame(unit, 384, 97, 600, 22),
-                true,
-            )
+            if (showScrollHint) {
+                BoardText(
+                    stringResource(R.string.result_scroll_hint),
+                    unit * 12,
+                    GameTheme.Gold,
+                    frame(unit, 384, 97, 600, 22),
+                    true,
+                )
+            }
             ResultPlacement(layout, pose, "music", unit, 384, 247, 752, 270) {
                 @Composable fun At(key: String, x: Int, y: Int, w: Int, h: Int, body: @Composable () -> Unit) =
                     ResultPlacement(music, details, key, unit, x, y, w, h, body)
@@ -321,53 +454,10 @@ internal fun ResultBoard(
                     panel = panel,
                     unit = unit,
                     currentOffsetMs = settings.audioOffsetMs,
-                    onApply = { target -> pendingTarget = target },
-                    onDismiss = { dismissed = true },
+                    onApply = { target -> onPendingTarget(target) },
+                    onDismiss = { onDismissPanel() },
                 )
             }
-        }
-        }
-        ResultDetailPage(
-            report = report,
-            failed = reportFailed,
-            title = song.title,
-            difficulty = song.difficulty,
-            history = runHistory,
-            historyFailed = historyFailed,
-        )
-        }
-    }
-    val dialogTarget = pendingTarget
-    if (dialogTarget != null) {
-        val currentOffset = settings.audioOffsetMs
-        GameModalDialog(
-            onDismissRequest = { pendingTarget = null },
-            title = stringResource(R.string.result_timing_apply_title),
-            actions = {
-                GameGlassButton(
-                    label = stringResource(R.string.common_cancel),
-                    tone = GlassTone.Sapphire,
-                    height = 38.dp,
-                    onClick = { pendingTarget = null },
-                )
-                GameGlassButton(
-                    label = stringResource(R.string.result_timing_apply),
-                    tone = GlassTone.Amethyst,
-                    height = 38.dp,
-                    onClick = {
-                        pendingTarget = null
-                        applied = true
-                        dismissed = false
-                        onSettings(settings.copy(audioOffsetMs = dialogTarget))
-                    },
-                )
-            },
-        ) {
-            Text(
-                stringResource(R.string.result_timing_apply_body, currentOffset, dialogTarget),
-                fontFamily = GameSerif,
-                color = GameTheme.InkLight,
-            )
         }
     }
 }
@@ -613,6 +703,7 @@ private fun ResultDetailPage(
     historyFailed: Boolean,
     chartPath: String? = null,
     onReplay: ((String) -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -635,7 +726,7 @@ private fun ResultDetailPage(
         }
     }
     Column(
-        Modifier
+        modifier
             .fillMaxWidth()
             .padding(horizontal = 18.dp, vertical = 18.dp)
             .goldFrame(18.dp)
@@ -743,7 +834,20 @@ internal fun SavedRunResultScreen(
     onDismiss: () -> Unit,
 ) {
     BackHandler(onBack = onDismiss)
-    Column(Modifier.fillMaxSize().background(GameTheme.NocturneDeep)) {
+    val landscape = isLandscapeScreen()
+    val safe = screenSafePadding()
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(GameTheme.NocturneDeep)
+            .then(
+                if (landscape) {
+                    Modifier.padding(start = safe.start, end = safe.end, top = safe.top, bottom = safe.bottom)
+                } else {
+                    Modifier
+                },
+            ),
+    ) {
         Row(
             Modifier.fillMaxWidth().background(Color(0xF20D1324)).padding(horizontal = 18.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -755,19 +859,26 @@ internal fun SavedRunResultScreen(
             }
             GameGlassButton(stringResource(R.string.common_back), onDismiss, tone = GlassTone.Sapphire, height = 40.dp)
         }
-        Column(
-            Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
-        ) {
-            ResultDetailPage(
-                report = report,
-                failed = failed,
-                title = title,
-                difficulty = difficulty,
-                history = history,
-                historyFailed = historyFailed,
-                chartPath = chartPath,
-                onReplay = onReplay,
-            )
+        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
+            Column(
+                Modifier
+                    .then(if (landscape) Modifier.widthIn(max = 760.dp) else Modifier)
+                    .fillMaxWidth()
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                ResultDetailPage(
+                    report = report,
+                    failed = failed,
+                    title = title,
+                    difficulty = difficulty,
+                    history = history,
+                    historyFailed = historyFailed,
+                    chartPath = chartPath,
+                    onReplay = onReplay,
+                    modifier = if (landscape) Modifier.padding(horizontal = 8.dp, vertical = 6.dp) else Modifier,
+                )
+            }
         }
     }
 }

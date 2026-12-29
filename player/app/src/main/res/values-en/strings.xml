@@ -471,6 +471,10 @@
     <string name="play_track_lane_cover">Lane Cover</string>
     <string name="play_track_scene_scale">Scene Scale</string>
     <string name="play_track_reset">Reset</string>
+    <string name="select_stat_best">BEST</string>
+    <string name="select_stat_rank">RATE</string>
+    <string name="select_stat_skill">SKILL</string>
+    <string name="settings_section_landscape_track">Landscape &amp; Tilted Track</string>
     <string name="play_track_pause_menu">Pause Menu</string>
     <string name="play_track_resume_play">Resume Play</string>
 </resources>
