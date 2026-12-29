@@ -47,7 +47,10 @@ async function checkSkin(chart) {
       { id: 'plain', slots: { 'note.tap': 'builtin#default' } },
     ],
   };
-  const layout = { widgets: [{ type: 'score', anchor: 'top_left', offset: [20, 200], size: [100, 40] }] };
+  const layout = { widgets: [
+    { type: 'score', anchor: 'top_left', offset: [20, 200], size: [100, 40] },
+    { type: 'custom_widget', instance_id: 'custom_widget:art', anchor: 'top_left', offset: [40, 260], size: [80, 40], props: { image: 'test#tap.png' } },
+  ] };
   const data = new DataTransfer();
   data.items.add(new File([JSON.stringify(manifest)], 'skin.json'));
   data.items.add(new File([JSON.stringify(layout)], 'layout.json'));
@@ -75,6 +78,10 @@ async function checkSkin(chart) {
   for (let i = 3; i < pixels.length; i += 4) alpha = Math.max(alpha, pixels[i]);
   if (!alpha || sample(17) || sample(22) || sample(123)) {
     throw new Error(JSON.stringify({ width: hud.width, height: hud.height, hidden: hud.hidden, ratio, dx, frame: words[2], alpha, samples: [17,22,55,100,123].map(sample) }));
+  }
+  const sticker = x => hud.getContext('2d').getImageData((x + dx) * ratio, 280 * ratio, 1, 1).data;
+  if (sticker(80).join(',') !== '83,186,237,255' || sticker(50)[3] !== 0 || sticker(110)[3] !== 0) {
+    throw new Error('The imported square sticker must be centered without stretching');
   }
   const keys = [...preset.options].map(item => item.value);
   const invalid = new DataTransfer();

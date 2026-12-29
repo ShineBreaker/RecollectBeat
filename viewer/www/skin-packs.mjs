@@ -166,6 +166,44 @@ export class PresetCatalog {
   }
 }
 
+// Only referenced local images are decoded. Copy to small canvases, so invalidating a
+// preset does not leave ImageBitmap resources alive or trigger decoding during play.
+export async function layoutImages(packs, layout, decode = globalThis.createImageBitmap?.bind(globalThis)) {
+  const images = new Map();
+  if (!layout || !decode) return images;
+  const profiles = layout.profiles ?? {};
+  let pixels = 0;
+  for (const profile of [layout, profiles['gameplay.portrait'], profiles['gameplay.landscape'], profiles['gameplay.dual']]) {
+    const items = profile?.widgets ?? profile;
+    if (!Array.isArray(items)) continue;
+    for (const node of items) {
+      const ref = node?.props?.image;
+      if (node?.type !== 'custom_widget' || typeof ref !== 'string' || images.has(ref)) continue;
+      if (!/^[\w.-]+#[^#:]+\.(?:png|webp|jpe?g)$/i.test(ref) || ref.includes('\\') || ref.split('/').includes('..')) {
+        throw new Error('Invalid layout image reference');
+      }
+      const [pack, path] = ref.split('#');
+      const source = packs.get(pack)?.files.get(path);
+      if (!source) continue; // Config-only imports keep the editable text fallback.
+      if (images.size >= 64 || source.size > 32 * 1024 * 1024) throw new Error('Layout image limit exceeded');
+      const bitmap = await decode(source);
+      try {
+        const scale = Math.min(1, 1024 / Math.max(bitmap.width, bitmap.height));
+        const w = Math.max(1, Math.round(scale * bitmap.width));
+        const h = Math.max(1, Math.round(scale * bitmap.height));
+        pixels += w * h;
+        if (pixels > 8 * 1024 * 1024) throw new Error('Layout pixel budget exceeded');
+        const surface = document.createElement('canvas');
+        surface.width = w;
+        surface.height = h;
+        surface.getContext('2d').drawImage(bitmap, 0, 0, w, h);
+        images.set(ref, surface);
+      } finally { bitmap.close(); }
+    }
+  }
+  return images;
+}
+
 export async function preparePreset(packs, plan) {
   const layout = plan.layouts?.gameplay?.startsWith('builtin#') ? null : plan.layouts?.gameplay;
   const theme = plan.theme?.startsWith('builtin#') ? null : plan.theme;
@@ -173,8 +211,10 @@ export async function preparePreset(packs, plan) {
   for (const [key, cue] of Object.entries(plan.audio)) {
     audio.set(key, { ...cue, blob: asset(packs, `${cue.pack}#${cue.src}`) });
   }
+  const layoutData = layout && await json(asset(packs, layout));
   return {
-    layout: layout && await json(asset(packs, layout)),
+    layout: layoutData,
+    images: await layoutImages(packs, layoutData),
     theme: theme && await json(asset(packs, theme)),
     style: plan.components['hud.style']?.style,
     audio,

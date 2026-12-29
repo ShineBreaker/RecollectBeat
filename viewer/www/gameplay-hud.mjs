@@ -34,7 +34,10 @@ export function hudLayout(layout, width, height, solve, dual = false) {
   const source = layout?.profiles?.[`gameplay.${orientation}`] ?? layout ?? [];
   const overrides = source.widgets ?? (Array.isArray(source) ? source : []);
   if (!Array.isArray(overrides)) throw new Error('Invalid gameplay widgets');
-  const items = overrides.map(item => ({ ...item, base: Object.hasOwn(base, item.type) ? base[item.type] : item.base }));
+  const items = overrides.map(item => {
+    const sticker = item.type === 'custom_widget' ? [width / 2 - 60, height / 2 - 16, 120, 32] : undefined;
+    return { ...item, base: Object.hasOwn(base, item.type) ? base[item.type] : item.base ?? sticker };
+  });
   for (const [type, box] of Object.entries(base)) {
     if (!items.some(item => item.type === type)) items.push({ type, base: box });
   }
@@ -231,7 +234,16 @@ export class GameplayHud {
       case 'song_progress': bar(-w / 2, -h / 2, w, h, f[23] / Math.max(f[24], 1), this.gold); break;
       case 'song_info': text(state.trackMeta?.title ?? '', 0, 0, h * 0.6); break;
       case 'debug_perf': text(`${Math.round(state.fps)} fps`, 0, 0, h * 0.6); break;
-      case 'custom_widget': text(String(props?.text ?? ''), 0, 0, h * 0.6); break;
+      case 'custom_widget': {
+        const image = this.preset.images?.get(props?.image);
+        if (image) {
+          const fit = Math.min(w / image.width, h / image.height);
+          const dw = image.width * fit, dh = image.height * fit;
+          ctx.drawImage(image, -dw / 2, -dh / 2, dw, dh);
+        }
+        if (props?.text) text(String(props.text), 0, 0, h * 0.6);
+        break;
+      }
       case 'waiting':
         if (f[23] < 0) {
             text(`${t('hud.waiting')}  ${(-f[23] / 1000).toFixed(1)} s`, 0, 0, h * 0.53);
