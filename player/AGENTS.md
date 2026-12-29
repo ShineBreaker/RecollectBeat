@@ -168,7 +168,7 @@ Import 走 SAF：目录导入在所选树下 3 层内找曲包，zip 按 `song.j
 752:270，槽位百分比布局不变；等级数字字形 `main_difas_*_NN` 以 0 起算，Lv.1 取 `_00`，Lv.13 取 `_12`。曲卡和详情面板共用 `levelGlyph`。
 横屏选曲改用 `LandscapeSelectConsole`（单行命令栏 + 左详情舞台 + 右高度驱动多行横滚卡网格），卡片仍严格 `322:152`
 比例；冷启动或过滤后 `browsePath` 不在列表内时自动选中过滤列表首曲，`SongCard` 曲名/曲师默认 `TextOverflow.Ellipsis`、仅选中卡加 `fadingMarquee()`；
-游玩中暂停/READY/结算/设置的横屏双栏与抽屉契约见 `docs/ui-design.md` 二节 H。横屏结算左板按 `logicalBoardH`（无收集/校准下栏 1055、有下栏 1360）缩放，右栏 `ResultDetailPage`/`ResultAnalysisBody` 用 `compact = true` 将「本局详细成绩」与分享按钮、评级/达成率/SCORE、紧凑 Mod 徽章与「判定分布」纳入首屏。
+游玩中暂停/READY/结算/设置的横屏双栏与抽屉契约见 `docs/ui-design.md` 二节 H。横屏结算改用宽屏原生 `LandscapeResultScreen`（曲目模糊封面底 + 无边框双栏玻璃：左列曲绘/段位/分数进度/9-patch 重试与返回，右列「总览 / 时序分析 / 谱面与历史」三页签），竖屏与 `SavedRunResultScreen` 保持 `ResultBoardCanvas` / `ResultDetailPage`。
 `PlayScreen` 按 `SongEntry` 与 `difficulty` 参数化；Back 键在游玩中打开暂停菜单，暂停中继续，其余状态停止播放并返回选歌。`PlayScreen` 只接受 `session` 与当前
 装载一致的 HUD 快照，并在收到第一份之前用不透明遮罩盖住 `SurfaceView`：渲染线程采用新会话之前，表面
 上仍是上一局的最后一帧（场地、暂停或结算）。
@@ -363,7 +363,10 @@ player/
   Compose `CustomizePreview` 用 `clipRect(top = coverClipTop)` 裁剪音符/长条/光束并只画线型 cover 线；其 3D 分支在
   `PlayHudLayout.CleanWings` 时隐藏演示分数 `012450`。
   3D 与横屏 2D 用 `push_immersive_background` 全屏铺底（替代竖屏的 `push_default_stage_frame` 与 `push_outer_extension`），
-  普通 quads 仍裁在 `proj.scissor_rect()`（3D 下 Damage 特效与 outer frame 用全屏 scissor）。
+  普通 quads 仍裁在 `proj.scissor_rect()`（3D 下 Damage 特效与 outer frame 用全屏 scissor）。竖屏 2D 内置边框
+  `push_default_stage_frame` 不绘制不透明顶盖/底板实色块，仅保留香槟金边线、棱钻与呼吸光条；`build_background_2d` 基底面板
+  收紧至 `BORDER_TOP..BORDER_BOTTOM`（导入 `gmbg` 影片时由 `background_cache` 恢复整场黑底与中心定位），使上下边框区
+  （`0..BORDER_TOP` 与 `BORDER_BOTTOM..PLAY_H`）完全透明直透曲绘背景或夜空。
 - **全屏曲绘封面与舞台面板**：`Renderer::background_style == COVER_BACKGROUND_STYLE`（`crates/rbrender/src/lib.rs`，`u32::MAX - 1`；
   Android `COVER_BACKGROUND_STYLE_INT = -2`）且封面纹理已上传时，`frame.rs::cover_draw` 在渲染 pass 最底层以 `PROJ_SCREEN_ORTHO`
   画全屏 cover-fit 四边形（对称 UV 裁切、不拉伸，颜色乘 `background_brightness`），跳过 `outer_frame` 暗区背景与 `gmbg`

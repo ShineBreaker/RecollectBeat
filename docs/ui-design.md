@@ -403,28 +403,29 @@ Android 客户端（`CustomizeScreen.kt` + `CustomizePreview.kt`）采用**全�
 
 #### H5. 游玩页横屏 HUD、暂停菜单与实时轨道设置抽屉（`PlayScreen.kt`）
 
-- **顶栏（`marquee` 行）**：该 `Row` 在 `PlayScreen` 顶层显示（`Alignment.TopCenter`；横屏单人 `PlayHudLayout.CleanWings` 且处于 `PLAYING`/`PAUSED` 时整行隐藏，改由 `CleanWingsHud` 承担曲名/难度与操作钮，其余状态常显；背景纵向渐变 `Color(0x880B0F1E)` → `Color(0x280D1224)`
-  → `Transparent`，间距 `8.dp`）；横屏内边距收紧为 `top = safe.top`、`bottom = 4.dp`、`start = safe.start + 10.dp`、`end = safe.end + 10.dp`
+- **顶栏（`marquee` 行）**：该 `Row` 在 `PlayScreen` 顶层显示（`Alignment.TopCenter`；横屏单人 `PlayHudLayout.CleanWings` 且处于 `PLAYING`/`PAUSED` 时整行隐藏，改由 `CleanWingsHud` 承担曲名/难度与操作钮，其余状态常显；**完全透明无底色渐变**，间距 `8.dp`）；横屏内边距收紧为 `top = safe.top`、`bottom = 4.dp`、`start = safe.start + 10.dp`、`end = safe.end + 10.dp`
   （竖屏为 `safeV`/`8.dp`/`18.dp`）。内容依次为：
-  - 曲名（`titleMedium` 衬线粗体 `GoldBright`、带 `Shadow(0xCC0B0F1E, Offset(0f, 1.5f), 4f)` 阴影、`maxLines = 1` 省略、`weight(1f)`）；
+  - 曲名（`OutlinedHudText`，`titleMedium` 衬线粗体 `GoldBright`、`1.8.dp` 暗描边 + `HudTextShadow`、`maxLines = 1` 省略、`weight(1f)`）；
   - 难度徽章（圆角 `7.dp`、底色 `dv.core` alpha `0.78`、文字 `${dv.shortTag} ${level ?: "?"}`，`labelSmall` 粗体 `Gold98`）；
   - `marqueeMods` 非空时的 `ActiveModBadges`（含 `WIND_UP`/`WIND_DOWN` 时 `maxVisible = 2` 且 `rateLabel = null`，否则 `maxVisible = 3`
     并显示速率标签；有 Wind Up/Down 且 `hud != null` 时另画 `LiveRatePill` 实时倍率胶囊）；
   - `hud?.autoplay == true && ModId.AUTOPLAY !in marqueeMods` 时紫底 `play_autoplay_tag` 标签；`replaying` 时蓝底 `play_replay_tag` 标签；
-  - **轨道设置钮**（`Surface` 圆形 `34.dp`、底色 `Color(0xC20B0F1E)`、内嵌 `Icons.Rounded.Tune` `18.dp` `GoldBright`）：仅在
+  - **轨道设置钮**（`Surface` 圆形 `34.dp`、底色 `Color(0x94080C18)`、内嵌 `Icons.Rounded.Tune` `18.dp` `GoldBright`）：仅在
     `landscape && (phase == Phase.PLAYING || phase == Phase.PAUSED)` 显示。`PLAYING` 中点击**先 `RbPlayer.nativePause()` 再置**
     `showTrackDrawer = true`；`PAUSED` 中直接置 `showTrackDrawer = true`。无障碍描述为 `play_track_drawer_open`（「轨道设置」）。
-  - **暂停钮**（圆形 `34.dp`、底色 `Color(0xC20B0F1E)`、`Icons.Rounded.Pause`）：仅 `phase == Phase.PLAYING` 显示，点击 `nativePause()`。
+  - **暂停钮**（圆形 `34.dp`、底色 `Color(0x94080C18)`、`Icons.Rounded.Pause`）：仅 `phase == Phase.PLAYING` 显示，点击 `nativePause()`。
   因此横屏 `Phase.READY` 阶段顶栏仍显示曲名/难度等信息，只是不显示 Tune 与暂停按钮；下述 `PlayHudLayout` HUD、`LandscapeCountsCard`
   与 `JudgementLayer` 仅在 `PLAYING`/`PAUSED` 组合条件成立时绘制。
-- **游玩界面布局 `PlayHudLayout` 与左翼判定计数卡 `LandscapeCountsCard`**：
+- **游玩界面布局 `PlayHudLayout` 与左翼判定计数 `LandscapeCountsCard`**：
   - `PlayHudLayout`（`PlayerSettings.kt`，持久化键 `play_hud_layout`）提供两档：`CleanWings`（默认，「侧翼清场」）与 `Classic`（「街机经典」），可在 Customize「显示」页顶部或横屏单人游玩右侧抽屉内实时切换（双人抽屉不显示该开关）。
-  - **侧翼清场模式**（横屏单人且选择 `CleanWings` 时 `useCleanWingsHud == true`）：通过 `RbPlayer.nativeSetHideFieldHud(true)` 关闭原生场内分数/连击/对手分数/量表与判定计数绘制，使轨道中央清场；外翼由 Compose 以无描边半透明暗玻璃卡片（`Color(0xA60B0F1E)`）承接全部游玩读数，确保在亮白或深色封面背景下均有高对比度：
-    - **左上**（`Alignment.TopStart`）：评级徽章（由实时 `achievement` `0..1` 乘 `10000` 查 `nativeRankIndex`）+ `SCORE` 进度条（刻度对齐真实段位门槛 `55/65/80/90/95/98%`）+ `%07d` 等宽分数 + 单行曲名，下方内嵌 `TimingHud`；
-    - **左翼中部**（`Alignment.CenterStart`，避让左上集群）：定宽 `112.dp` 纵向五行 `LandscapeCountsCard`；
-    - **右上**（`Alignment.TopEnd`）：`LIFE`（HARD）或 `CLEAR`（标准，含 `70%` 门槛线）量表胶囊 + 难度徽章 + Mod/AT/Replay 徽章 + `34.dp` 圆形 Tune 与暂停钮；
-    - **右翼中部**（`Alignment.CenterEnd`，`combo > 0 && !showTrackDrawer`）：独立暗玻璃大号 `COMBO` 卡片（连击递增带缩放脉冲）。
-  - **左翼判定计数卡 `LandscapeCountsCard`（横屏两档布局通用）**：横屏 `PLAYING`/`PAUSED` 下 `!countsInField` 即显示，固定位于**左侧翼**（`Alignment.CenterStart`，`padding(start = safe.start + 12.dp, top = if (useCleanWingsHud) 56.dp else 0.dp)`），绝不放在判定线下方也不随右侧抽屉隐藏；宽固定 `112.dp`、圆角 `12.dp`、无描边暗玻璃底 `Color(0x8C0B0F1E)`，两列等宽对齐显示 `JUST`（`GoldBright`）、`GREAT`（`InkLight`）、`GOOD`（`InkMuted`）、`KEEP`（`Color(0xFFB8E36B)`）、`MISS`（`Color(0xFFFF6E7E)`）。仅竖屏保留底部 `Hud(...)` 条。
+  - **侧翼清场模式**（横屏单人且选择 `CleanWings` 时 `useCleanWingsHud == true`）：通过 `RbPlayer.nativeSetHideFieldHud(true)` 关闭原生场内分数/连击/对手分数/量表与判定计数绘制，使轨道中央清场；外翼所有浮动读数均**去除多余深色卡片底框**，通过 `OutlinedHudText`（`Color(0xCC050812)` 圆角暗描边 + `HudTextShadow` 投影）在亮白或深色曲绘封面上保持高对比度，仅保留进度条细槽、语义徽章与圆形可点按钮：
+    - **左上**（`Alignment.TopStart`，`start = safe.start + 14.dp, top = safe.top + 6.dp`）：无框评级字（由实时 `achievement` `0..1` 乘 `10000` 查 `nativeRankIndex`，`30.sp` 描边 `2.6.dp`）+ `SCORE` 进度条（宽 `114.dp`、高 `6.dp` 槽底 `0xA8060A16`，刻度对齐真实段位门槛 `55/65/80/90/95/98%`）+ `%07d` 等宽分数（`20.sp`）+ 单行曲名（上限 `188.dp`），下方直接衔接无背景胶囊的 `TimingHud`（`6.dp` 状态点外包 `1.dp` 暗环 + `OutlinedHudText`）；
+    - **左翼中部**（`Alignment.CenterStart`，`start = safe.start + 14.dp, top = 74.dp`）：定宽 `104.dp` 无底框纵向五行 `LandscapeCountsCard`；
+    - **右上**（`Alignment.TopEnd`，`end = safe.end + 14.dp, top = safe.top + 6.dp`，右对齐两行 `Column(spacedBy(8.dp))`）：
+      - 第一行：难度徽章 + Mod/AT/Replay 徽章 + `34.dp` 圆形 Tune 与暂停钮（`Color(0x94080C18)`）；
+      - 第二行（紧贴暂停键正下方，彻底避让右上 3D 外轨）：无底框 `CleanWingsGaugeBar`（宽 `136.dp`），显示 `LIFE`（HARD）或 `CLEAR`（标准，含 `70%` 门槛线）标签/数值与 `7.dp` 细进度条槽；
+    - **右翼中部**（`Alignment.CenterEnd`，`combo > 0 && !showTrackDrawer`）：无底框浮空大号 `COMBO`（`46.sp` 描边 `3.dp`，连击递增带缩放脉冲）。
+  - **左翼判定计数 `LandscapeCountsCard`（横屏两档布局通用）**：横屏 `PLAYING`/`PAUSED` 下 `!countsInField` 即显示，固定位于**左侧翼**（`Alignment.CenterStart`，`padding(start = if (useCleanWingsHud) safe.start + 14.dp else safe.start + 12.dp, top = if (useCleanWingsHud) 74.dp else 0.dp)`），绝不放在判定线下方也不随右侧抽屉隐藏；宽固定 `104.dp`、无底框背景，使用 `OutlinedHudText` 两列对齐显示 `JUST`（`GoldBright`）、`GREAT`（`InkLight`）、`GOOD`（`InkMuted`）、`KEEP`（`Color(0xFFB8E36B)`）、`MISS`（`Color(0xFFFF6E7E)`）。竖屏保留底部 `Hud(...)` 条，同样去除暗底胶囊改用 `OutlinedHudText` 透出全透明下边框。
   - 街机经典模式（`Classic`）下 `nativeSetHideFieldHud(false)` 保留原生场内分数/连击/对手分数/量表/判定计数，顶栏与左翼 `TimingHud`/`ScoreBlock` 回退、`DebugOverlay` 均照旧渲染。
 - **暂停菜单 `PauseMenu` 横屏**：显示条件为 `hud?.phase == Phase.PAUSED && !showTrackDrawer`（抽屉打开期间隐藏暂停菜单，关闭抽屉且仍暂停时露出）。
   外层全屏遮罩为 `Color(0xB8060812)`（点击遮罩不关闭、不穿透），按横屏 `screenSafePadding()` 四向内缩；面板宽
@@ -564,36 +565,19 @@ Android 客户端（`CustomizeScreen.kt` + `CustomizePreview.kt`）采用**全�
        保留浮点，显示两位小数）。`GameSlider` 始终可用；默认胶囊在 `sceneScale == 1.0f`（`DEFAULT_SCENE_SCALE`）时禁用并呈 `alpha = 0.45`，否则点击恢复 `1.00×`（核心只在横屏乘 `sceneScale`）；
     7. 右下角对齐的「重置」按钮（`GameGlassButton`，`GlassTone.Sapphire`，高 `32.dp`）：调 `resetTrackPerspective()`，只把上述 4 个轨道字段
        恢复默认（`true / 45 / 0 / 1.0`），**保留当前 `screenOrientation`**。
-- **结算页横屏（`ResultBoard.kt`）**：
-  - 横屏不画竖屏 `ResultFramingTrim` 上下框饰（`if (!landscape && slackV > 16.dp)` 条件），内容区按 `screenSafePadding()` 四向内缩；
-    全屏背景仍为 `bg_select` 与暮色蒙层。
-  - 动态逻辑板高与缩放单位（`4ea9710` 起）：
-    `val hasLowerPanel = state.collection != null || (timing != null && panel != TimingPanelState.Hidden)`；
-    `val logicalBoardH = if (hasLowerPanel) 1360f else 1055f`；
-    `val unitL = minOf((availW * 0.48f) / 768, availH / logicalBoardH)`（`availW`/`availH` 为扣除四向安全区后的可用宽/高，`coerceAtLeast(1.dp)`）。
-    即没有下方 JUST COLLECTION 与延迟校准面板时把逻辑板底部空白裁到 `1055`（主结算板槽位底约 `1035`），让上半张结算板在横屏获得更大 `unitL`；
-    有任一内部面板时保留完整 `1360` 逻辑高度。
-  - 主体 `Row`（左右安全区 padding，`Arrangement.spacedBy(8.dp)`，`CenterVertically`）左右两栏：
-    - 左栏 `ResultBoardCanvas`：`Modifier.weight(0.48f).fillMaxHeight()`，传 `unit = unitL`、`logicalBoardH = logicalBoardH`（参数默认
-      `1360f`，竖屏不传用默认）、`showScrollHint = false`；内部外层 `Box` 以 `Alignment.Center` 居中，子容器为
-      `Box(Modifier.size(unit * 768, unit * logicalBoardH).clipToBounds(), contentAlignment = Alignment.TopCenter)`，
-      再内包完整的 `Box(Modifier.size(unit * 768, unit * 1360).then(buttons))`——即板内所有文字、按钮与 `ResultTimingOverlay`
-      延迟校准卡（逻辑槽 `570,1145,376,248`）坐标与 `unit` 缩放仍严格遵循 `768×1360` 几何，外层按 `logicalBoardH` 顶部对齐裁剪视口。
-      「Apply」建议确认弹窗仍用 `GameModalDialog`。
-    - 右栏 `Column(Modifier.weight(0.52f).fillMaxHeight().fadingVerticalScroll())`：独立纵向滚动 `ResultDetailPage`，传参
-      `modifier = Modifier`（`4ea9710` 起不再额外传 `6/4.dp` 外边距）与 `compact = true`（其余 `report`/`title`/`difficulty`/`history`
-      与竖屏同源）。`ResultDetailPage(compact = true)` 紧凑契约：
-      - 外框：`padding(horizontal = 4.dp, vertical = 2.dp)` + `goldFrame(16.dp)` + `padding(10.dp)`，子项间距 `6.dp`；标题后 `OrnamentDivider`
-        仅在 `!compact` 绘制；
-      - 紧凑头部：单行 `Row(spacedBy(8.dp))`，左 `Column(weight(1f))` 放 `analysis_title`（`titleMedium` `GoldBright` 单行省略）与
-        `"$title · $difficulty"`（`labelSmall` `InkMuted` 单行省略），右侧 `report != null` 时并排两枚紧凑分享按钮（`analysis_share_png`、
-        `analysis_share_json`，高 `30.dp`、圆角 `15.dp`、图标 `14.dp`）；非 compact 为 `titleLarge` 标题 + 下方 `38.dp` 分享按钮行。
-        横屏调用未传 `chartPath`（默认 `null`）与 `onReplay`（默认 `null`），所以回放核验按钮、观看回放按钮与 `analysis_replay_unavailable`
-        提示（需 `chartPath != null` 才进入分支）均不渲染；
-      - 汇总与分布区（`ResultAnalysisBody` compact 分支）：外边距 `0`、间距 `6.dp`；汇总卡 `goldFrame(12.dp).padding(10.dp)`、间距 `4.dp`，
-        顶部为单行 `Row`（`analysis_rank_summary` `titleMedium` + CLEAR/FAILED 状态胶囊）及 `SCORE` 行，下接横向可滚的 `ResultAnalysisModStrip`；
-        `ReportCounterBars` 上方渲染 `analysis_distribution`（「判定分布」）标题（`titleSmall`，无分隔线），条形行距 `3.dp`、标签宽 `64.dp`（`labelSmall`）、条高 `12.dp`、间距 `6.dp`（非 compact 为 `5.dp`/`72.dp`/`bodyMedium`/`15.dp`/`9.dp`）；
-        紧凑总评、SCORE、紧凑 Mod 徽章与「判定分布」条形图一并纳入横屏首屏可视区，超出部分由右栏 `fadingVerticalScroll()` 承接。
+- **结算页横屏（`ResultBoard.kt` → `LandscapeResultScreen`）**：
+  - 摒弃横屏下把竖版 `768×1360` 羊皮纸卡缩进左栏的旧双拼方案，改用宽屏原生无边框夜间玻璃布局（`ResultBoardCanvas` 与 `ResultDetailPage` 仅在竖屏分支与 `SavedRunResultScreen` 保留）。
+  - **背景**：在 `Dispatchers.Default` 异步复用 `CoverArtCache(384)` + `blurCoverRgba`（模糊档 `14`）渲染当前曲目模糊封面全屏 `ContentScale.Crop` 背景（无封面或解码失败回退 `bg_select`），叠加深夜蓝纵向暗角蒙层（`0xB8070B17 → 0x9E0A1020 → 0xCC060914`）。
+  - **无边框层级与整体栅格**：按 `screenSafePadding()` 内缩（`horizontal +18.dp, top +8.dp, bottom +10.dp`），所有卡片均无 `.border`/`goldFrame` 线框描边，仅靠深浅玻璃表面色阶分层：
+    - **顶栏**（`LandscapeHeader`，高 `38.dp` 浮空无底色）：左侧紧凑编组难度徽章 + 曲名（`weight(1f, fill = false)` 单行省略）+ 艺人·BPM；右侧编组非重复状态标签（`AUTOPLAY` 仅在 `ModId.AUTOPLAY !in activeMods` 时显示、`UNRANKED`、判定倍率、失败原因、最多 3 枚 `ActiveModBadges`）及无框玻璃分享胶囊（`分享 PNG`、`分享 JSON`）。
+    - **左英雄列**（`LandscapeHeroColumn`，`weight(0.41f)`）：
+      - 顶部 `Row`：`106.dp` 圆角方曲绘（底缘 `3.dp` 难度色条）+ `54.sp` 斜体段位发光大字（按 `S/AAA+/AAA`、`AA/A`、`B/C` 分色）+ `CLEAR`/`FAILED` 与 `NEW RECORD` 状态胶囊；
+      - 中部无框暗玻璃分数卡（`Color(0x880C1225)`）：滚动 `SCORE`（`%07d`）+ 达成率 `%`（按 `basis_points / 100.0`）+ 下一评级进度条与可展开转换提示 + `MAX COMBO` / `JUST REFLEC` / `SKILL` 指标行；
+      - 底部操作行：等宽 `44.dp` 的「重试」与「返回」`GameSkinButton`（走水平点九切片 `HorizontalNinePatchImage`，不拉伸变糊）并接 `BackHandler`。
+    - **右仪表盘**（`LandscapeDashboard`，`weight(0.59f)`，圆角 `18.dp` `Color(0x880B1020)`）：顶部三页签分段条（`result_tab_overview` 总览 / `result_tab_timing` 时序分析 / `result_tab_profile` 谱面与历史）：
+      - **总览**（默认，一屏完整展示于 1600×720 无截断）：5 行滚动判定分布条（`JUST/GREAT/GOOD/KEEP/MISS`）+ 下方并排两张无框浅玻璃子卡（`Color(0x66121A34)`）——左卡显示对手对比（`RANK / SCORE / RATE / MAX COMBO`，标签列 `68.dp` 防裁断；有 `collection` 时底部附 `JC` 摘要；无对手时回退完整 `JUST COLLECTION` 或 `TIMING` 摘要），右卡显示延迟校准面板（含均值/中位/早准晚堆叠条及 `应用建议`→`GameModalDialog` 确认/`忽略`；校准隐藏时回退时序或历史摘要）；
+      - **时序分析**（独立 `fadingVerticalScroll`）：Timing 桶直方图、早准晚分布、交互式失分时间线与分段、物件类型与上下/左右半场拆分；
+      - **谱面与历史**（独立 `fadingVerticalScroll`）：谱面 8 轴画像条、特征标签、历史最佳与折线图及完整 `JUST COLLECTION`。
 - **宽屏 `GameModalDialog` 与对话框适配（`GameUi.kt`、`SelectDialogs.kt`、`ChartAnalysisScreen.kt`）**：
   - 客户端弹窗统一走自定义 `GameModalDialog`（无原生 `AlertDialog(` 调用）。横屏分支：
     `DialogProperties(usePlatformDefaultWidth = false)`，外层宽 `fillMaxWidth(0.86f).widthIn(max = landscapeMaxWidth)`
@@ -716,7 +700,7 @@ Android 客户端（`CustomizeScreen.kt` + `CustomizePreview.kt`）采用**全�
     `index.html` 控件 DOM、`playfield-input.mjs` 物理像素换算、`i18n.mjs` 三语 8 键）。
   - **已验证覆盖面**（含 `4ea9710`）：
     - 主机 / JVM / Node / WebGL2：`just check`（fmt、clippy、主机测试）与 `rbviewer-web` 的 `wasm32-unknown-unknown` clippy 通过。主机测试覆盖透视布局与逆投影（`rbviewer-core`）、3D 与横屏 Letterbox 触摸命中及双人 2D 回退（`rbandroid`）、透视/挡板/滑条渲染（`rbrender`）。Android JVM 单测覆盖横屏基础、投影镜像与横屏布局数学（`LandscapeFoundationTest` 8 项、`PlayfieldProjectionTest` 7 项、`LandscapeLayoutMathTest` 6 项，共 21 项、0 失败）。Web Node 测试（`viewer.mjs`、`visual-settings-view.mjs`、`i18n.mjs`、`playfield-input.mjs`）与 WebGL2 浏览器端到端（`RB_ANGLE=gl`，`viewer/tests/browser.mjs`）通过：验证 4 项透视控件默认值与 DOM 同步、开启 3D 像素变化、关闭倾斜逐像素恢复原 2D、挡板/缩放单独生效及 1600×720 截图无 `page`/`console` 错误。
-    - Waydroid x86_64 Vulkan：在 `1600×720` 横屏下实测选曲、Customize 横屏分屏 3D 预览、READY 双栏、45° 3D 轨道游玩（AutoPlay）、实时轨道设置抽屉（4 项同屏显示与磨砂挡板金色下沿）与横屏结算页；logcat 确认 `presenter ready: Vulkan ... on 1600x720`，无崩溃与 `UnsatisfiedLinkError`。（该次实测对应当时 UI：44%/56% Customize 分屏与磨砂挡板；后续默认竖屏锁、左竖排设置栏、统一远场溶解/线型挡板、曲绘封面背景与 Clean Wings HUD 未在 Waydroid/真机重测。）
+    - Waydroid x86_64 Vulkan：在 `1600×720` 横屏与 `720×1600` 竖屏下实测选曲（9-patch 按钮）、左竖排 Customize 设置页、READY 双栏、45° 3D 轨道与 Clean-Wings 无底框 HUD（`CLEAR`/`LIFE` 位于暂停键下方、`OutlinedHudText` 纯白封面描边清晰度）、竖屏透明上下边框直透封面及重设计的横屏结算页（模糊封面背景 + 总览/时序分析/谱面与历史三页签），全套实机截图目视通过，无崩溃与 `UnsatisfiedLinkError`。
   - **待测项**：arm64 Android 真机（横竖屏切换、挖孔安全区、surface 旋转重建后触摸命中与 3D 手感）与双人真机并排冒烟尚未实测（双人 3D 回退目前由 Rust/JVM 单测覆盖）。`crates/rbandroid/tests/jni_contract.rs` 的显式签名表尚未列入 `nativeSetPerspective`（Kotlin 声明与 `jni_bridge.rs` 导出一致）。
 
 ### 不做清单（明确排除）
