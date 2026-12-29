@@ -21,7 +21,7 @@ use rbviewer_core::layout::{
 };
 use rbviewer_core::Scene;
 
-use crate::{FeatureState, HitStyle, OpponentVisibility, Palette, RenderInitError, UnbrokenState};
+use crate::{FeatureState, HitStyle, OpponentVisibility, Palette, RenderInitError};
 
 use wgpu::util::{DeviceExt, StagingBelt};
 
@@ -31,6 +31,7 @@ mod config;
 mod device;
 mod frame;
 use device::{create_bind_group, create_white_texture};
+mod backdrop;
 mod background;
 mod background_cache;
 mod damage;
@@ -38,7 +39,6 @@ mod diagnostics;
 mod finish;
 mod finish_burst;
 mod finish_text;
-mod gauges;
 mod hit;
 mod hold;
 mod instance_buffer;
@@ -50,10 +50,12 @@ mod primitives;
 mod ready;
 mod reflec;
 mod result;
+mod spritesheet_fx;
+mod stage_alerts;
+mod style;
 pub use result::MovieSurface;
 mod rings;
 mod scene_instances;
-mod score;
 mod skin;
 pub use skin::validate_skin_manifest;
 mod slide_hit;
@@ -329,13 +331,6 @@ pub struct Renderer {
     config: wgpu::SurfaceConfiguration,
     pipeline: wgpu::RenderPipeline,
     animations: std::collections::BTreeMap<u32, animation::AnimationLayer>,
-    hud_swing: crate::animation::HudSwing,
-    /// `gmbase_01` body shake, used when the gauge rule is HARD.
-    hard_hud_swing: crate::animation::HudSwing,
-    /// The versus HP bar follows its own authored sample list inside `gmbase_01`.
-    hard_bar_swing: crate::animation::HudSwing,
-    /// Switch of the bigbang HUD shake: off keeps every HUD child at rest.
-    bigbang_shake: FeatureState,
     /// DANGER layer state (/ / ).
     danger: DangerState,
     preview: Option<result::PreviewLayer>,
@@ -362,8 +357,6 @@ pub struct Renderer {
     background_brightness: f32,
     /// Stage panel alpha override in `[0, 1]` (`None` keeps the built-in panel colour).
     stage_panel_opacity: Option<f32>,
-    /// Suppress the in-field score/combo/gauge HUD; the client draws its own HUD instead.
-    hide_field_hud: bool,
     staging_belt: StagingBelt,
     batch_buckets: HashMap<BatchKey, BatchBucket>,
     batch_vertices: Vec<crate::animation::Vertex>,
@@ -438,12 +431,6 @@ fn create_instance_staging_buffer(device: &wgpu::Device, capacity: usize) -> wgp
         usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     })
-}
-
-/// Steps since the bigbang hit that drives the HUD shake. Negative when the switch is
-/// off or no local bigbang was hit yet, which `HudSwing::at` reads as the rest pose.
-fn shake_tick(enabled: FeatureState, hit_age: Option<i32>) -> i32 {
-    hit_age.filter(|_| enabled.is_enabled()).unwrap_or(-1)
 }
 
 pub(super) fn resolve_effective_perspective(
@@ -651,28 +638,6 @@ mod perspective_tests {
         let clear = globals_for_projection(&closed_proj, 1920, 1080, closed.cover_bottom_y());
         assert_eq!(clear.row2[3], 0.0);
         assert_eq!(clear.screen_info[3], 0.0);
-    }
-}
-
-#[cfg(test)]
-mod shake_tests {
-    use super::shake_tick;
-    use crate::animation::HudSwing;
-
-    #[test]
-    fn a_disabled_switch_keeps_the_hud_at_rest_whatever_the_scene_reports() {
-        assert_eq!(shake_tick(crate::FeatureState::Enabled, Some(4)), 4);
-        assert_eq!(shake_tick(crate::FeatureState::Disabled, Some(4)), -1);
-        assert_eq!(shake_tick(crate::FeatureState::Enabled, None), -1);
-        assert_eq!(shake_tick(crate::FeatureState::Disabled, None), -1);
-        assert_eq!(
-            HudSwing::builtin().at(shake_tick(crate::FeatureState::Disabled, Some(4))),
-            384.0
-        );
-        assert_eq!(
-            HudSwing::builtin().at(shake_tick(crate::FeatureState::Enabled, Some(4))),
-            344.0
-        );
     }
 }
 

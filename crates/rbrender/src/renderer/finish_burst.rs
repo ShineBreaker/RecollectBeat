@@ -1,9 +1,7 @@
 //!, /. The four 120-step finish bursts share
 //! one choreography. EXCELLENT enlarges it and adds a horizontally mirrored copy.
 use super::primitives::{push_bound_sprite_rotated, push_rotated_rect, push_sprite_rotated};
-use super::skin::resolve_role_or_bound;
 use super::{BoundSprite, Instance, Skin, Sprite};
-use rustc_hash::FxHashMap;
 
 const fn cell(x: u32, y: u32, w: u32, h: u32) -> Sprite {
     Sprite { x, y, w, h }
@@ -56,14 +54,8 @@ pub(super) struct HotFinishBurst {
     pub(super) stars: [Option<BoundSprite>; 3],
 }
 
-pub(super) fn build_hot(
-    roles: &FxHashMap<String, Sprite>,
-    sprites: &FxHashMap<String, Sprite>,
-    atlas_w: u32,
-    atlas_h: u32,
-    fallback: Option<&Skin>,
-) -> HotFinishBurst {
-    let get = |name| resolve_role_or_bound(roles, sprites, atlas_w, atlas_h, fallback, name);
+pub(super) fn build_hot(skin: &Skin) -> HotFinishBurst {
+    let get = |name| skin.bound_or_fallback(name);
     HotFinishBurst {
         eff_red: get("fullcombo_eff_red"),
         line: get("eff_line_00"),

@@ -88,8 +88,7 @@ mod tests {
             sprites,
             atlas_w: 1024,
             atlas_h: 256,
-            score_panel: Default::default(),
-            has_counter_row: false,
+            style: Default::default(),
             fallback: None,
             hot: Default::default(),
         };

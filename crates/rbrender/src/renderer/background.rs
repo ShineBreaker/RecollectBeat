@@ -34,14 +34,18 @@ pub(super) fn draw_judge_line(
     let [r, g, b] = rgb;
     // : D3D9 saturates the vertex colour before applying the texture alpha.
     // During a pre-roll slowdown the line layer itself can exceed 100 percent.
-    let glow = glow.min(1.0);
+    let intensity = super::style::number(
+        &super::style::component(skin, "stage.judge_line")["params"]["glow_intensity"],
+    )
+    .unwrap_or(1.);
+    let glow = (glow * intensity).clamp(0., 1.);
     // Span between the stage side rails so neither end protrudes past the track in 3D.
     let width = PLAY_W - 2.0 * BORDER_X;
     let x = PLAY_W / 2.0;
     for (role, alpha, additive) in [(band, glow, true), (centre, line, false)] {
         let start = out.len();
         if let Some(part) = skin.and_then(|sk| sk.hot_bound(role)) {
-            let sprite_w = part.sprite.w as f32;
+            let sprite_w = part.logical_w;
             // Wider textures keep 1:1 scale on the centre and trim their ends symmetrically.
             let uv = if sprite_w > width {
                 let full = part.uv();
@@ -56,16 +60,16 @@ pub(super) fn draw_judge_line(
                 x,
                 y,
                 width,
-                part.sprite.h as f32,
+                part.logical_h,
                 uv,
                 [1.0, 1.0, 1.0, alpha],
                 surface_srgb,
                 0.0,
-                false,
-                part.fallback,
+                additive,
+                Some(part),
             );
             // : all four native line layers keep the texture's point filter.
-            if let Some(sprite) = out.get_mut(start) {
+            if let Some(sprite) = out.get_mut(start).filter(|_| part.nearest != Some(false)) {
                 sprite.flags |= 32;
             }
         } else if additive {
@@ -100,7 +104,7 @@ pub(super) fn draw_judge_line(
             );
         }
         // selects blend 1 for the background, mapped to AFP 8.
-        if additive {
+        if additive && skin.and_then(|sk| sk.hot_bound(role)).is_none() {
             for instance in &mut out[start..] {
                 instance.flags |= 8;
             }
@@ -412,8 +416,7 @@ mod tests {
             h: 8,
         };
         let skin = Skin {
-            score_panel: Default::default(),
-            has_counter_row: false,
+            style: Default::default(),
             atlas_w: 16,
             atlas_h: 8,
             sprites: [("red", red), ("blue", blue)]
@@ -478,8 +481,7 @@ mod tests {
             h: 16,
         };
         let skin = Skin {
-            score_panel: Default::default(),
-            has_counter_row: false,
+            style: Default::default(),
             atlas_w: 1024,
             atlas_h: 256,
             sprites: [("band".to_string(), band), ("line".to_string(), line)]

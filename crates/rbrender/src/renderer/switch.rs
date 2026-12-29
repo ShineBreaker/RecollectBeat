@@ -1,6 +1,6 @@
 //! Switch body, boundary artwork and head (/ ).
 
-use super::note_animation::{switch_body, switch_head, tag, NoteClips};
+use super::note_animation::{switch_body, switch_head, NoteClips};
 use super::primitives::{
     note_color, push_rotated_rect, push_sprite_rotated_uv_trig_atlas, rotation_sin_cos,
 };
@@ -81,7 +81,7 @@ pub(super) fn draw(
                 srgb,
                 art.angle,
             );
-            tag(
+            clips.tag(
                 out,
                 index,
                 role,
@@ -262,7 +262,10 @@ fn apply_fill(out: &mut Vec<Instance>, first: usize, [base, pulse]: [f32; 2]) {
     let Some(instance) = out.get_mut(first) else {
         return;
     };
-    instance.flags |= 8;
+    // Textured fills already selected their per-sprite blend.
+    if instance.flags & 1 == 0 {
+        instance.flags |= 8;
+    }
     let opacity = instance.color[3];
     instance.color[3] = opacity * base;
     if pulse > 0.0 {
@@ -316,15 +319,21 @@ impl SwitchArt<'_> {
             out,
             x,
             y,
-            bound.sprite.w as f32 * self.scale,
-            height.unwrap_or(bound.sprite.h as f32 * self.scale),
+            bound.logical_w * self.scale,
+            height.unwrap_or(bound.logical_h * self.scale),
             uv,
             [self.tint[0], self.tint[1], self.tint[2], alpha],
             self.srgb,
             self.sin,
             self.cos,
-            false,
-            bound.fallback,
+            height.is_some()
+                || matches!(
+                    role,
+                    HotRole::SwitchTailBgTop
+                        | HotRole::SwitchTailBgLocal
+                        | HotRole::SwitchTailBgOpponent
+                ),
+            Some(bound),
         );
         if self.tinted {
             if let Some(instance) = out.last_mut() {
@@ -358,15 +367,15 @@ impl SwitchArt<'_> {
             out,
             x,
             y,
-            bound.sprite.w as f32 * self.scale,
+            bound.logical_w * self.scale,
             height,
             [uv[0], v0, uv[2], v1],
             [self.tint[0], self.tint[1], self.tint[2], alpha],
             self.srgb,
             self.sin,
             self.cos,
-            false,
-            bound.fallback,
+            true,
+            Some(bound),
         );
         if self.tinted {
             if let Some(instance) = out.last_mut() {
@@ -392,15 +401,15 @@ impl SwitchArt<'_> {
             out,
             x,
             y,
-            bound.sprite.w as f32 * self.scale,
-            height.unwrap_or(bound.sprite.h as f32 * self.scale),
+            bound.logical_w * self.scale,
+            height.unwrap_or(bound.logical_h * self.scale),
             uv,
             [1.0, 1.0, 1.0, alpha],
             self.srgb,
             self.sin,
             self.cos,
             false,
-            bound.fallback,
+            Some(bound),
         );
         true
     }
@@ -441,6 +450,17 @@ impl SwitchArt<'_> {
             apply_fill(out, first, fill);
         }
         let edge = self.atlas(out, rim, pos, None, opacity);
+        if let Some(age) = note.light_age {
+            self.clips.sprite(
+                out,
+                Role::SwitchLongTail,
+                pos,
+                age,
+                self.scale,
+                self.angle,
+                opacity,
+            );
+        }
         if !background && !edge {
             let mut color = note_color(Kind::SwitchLong, note);
             color[3] = opacity;
@@ -506,7 +526,12 @@ impl SwitchArt<'_> {
                 key
             };
             let pulse_scale = if !on && self.tinted { 0.5 } else { 1.0 };
-            if disc_art.atlas(out, highlight, pos, None, opacity * alpha * pulse_scale) {
+            if disc_art.atlas(out, highlight, pos, None, opacity * alpha * pulse_scale)
+                && self
+                    .skin
+                    .and_then(|s| s.hot_bound(highlight))
+                    .is_none_or(|b| b.additive.is_none())
+            {
                 if let Some(instance) = out.last_mut() {
                     instance.flags |= 8;
                 }
@@ -524,7 +549,12 @@ impl SwitchArt<'_> {
                 cos,
                 ..glint_art
             };
-            if rotating.atlas(out, HotRole::SwitchHeadGlint, pos, None, opacity) {
+            if rotating.atlas(out, HotRole::SwitchHeadGlint, pos, None, opacity)
+                && self
+                    .skin
+                    .and_then(|s| s.hot_bound(HotRole::SwitchHeadGlint))
+                    .is_none_or(|b| b.additive.is_none())
+            {
                 if let Some(instance) = out.last_mut() {
                     instance.flags |= 8;
                 }
@@ -613,11 +643,36 @@ mod tests {
             roles: Default::default(),
             atlas_w: 1024,
             atlas_h: 1024,
-            has_counter_row: false,
-            score_panel: Default::default(),
+            style: Default::default(),
             fallback: None,
             hot: Default::default(),
         }
+    }
+
+    #[test]
+    fn switch_alpha_override_survives_the_fill_pulse() {
+        let mut note = switch_note();
+        note.light_age = Some(12);
+        let mut skin = switch_skin(312);
+        let metadata = serde_json::json!({"switch_body_on":{"logical_size":[48,312],"filter":"nearest","blend":"alpha"}});
+        skin.style = std::sync::Arc::new(crate::renderer::style::Studio::new(
+            serde_json::from_value(metadata).unwrap(),
+            None,
+        ));
+        let mut out = Vec::new();
+        draw(
+            &mut out,
+            &note,
+            Some(&skin),
+            NoteClips(None),
+            1.,
+            ColorSpace::Linear,
+        );
+        for part in &out[..2] {
+            assert_eq!(part.half, [24., 75.]);
+            assert_eq!(part.flags & (8 | 32), 32);
+        }
+        assert_ne!(out[2].flags & 8, 0);
     }
 
     #[test]

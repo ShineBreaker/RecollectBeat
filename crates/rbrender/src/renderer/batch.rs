@@ -256,6 +256,8 @@ fn push_transformed_vertices(
             mult,
             add,
             w: vertex.w,
+            batch_center: instance.center,
+            batch_projection: instance.proj_mode,
         });
     }
 }
@@ -495,7 +497,13 @@ mod animation_batch_tests {
             mult: [0.1, 0.2, 0.3, 0.4],
             add: [0.5, 0.6, 0.7, 0.8],
             w: 1.5,
+            batch_center: [0.0; 2],
+            batch_projection: 0,
         }];
+        let instance = Instance {
+            proj_mode: super::PROJ_UPRIGHT_TEXT | super::PROJ_LANE_COVER_CLIP,
+            ..instance
+        };
         let mut out = Vec::new();
         push_transformed_vertices(&mut out, &source, &instance);
         assert_eq!(out.len(), 1);
@@ -508,6 +516,8 @@ mod animation_batch_tests {
         assert_eq!(out[0].mult, [0.1, 0.2, 0.3, 0.2]);
         assert_eq!(out[0].add, [0.5, 0.6, 0.7, 0.4]);
         assert_eq!(out[0].w, 1.5);
+        assert_eq!(out[0].batch_center, instance.center);
+        assert_eq!(out[0].batch_projection, instance.proj_mode);
     }
 
     #[test]

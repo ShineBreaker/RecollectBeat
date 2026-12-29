@@ -2,7 +2,7 @@
 //! ). Instances stay interleaved with their ordinary skin counterparts.
 use super::animation::AnimationLayer;
 use super::primitives::push_rotated_rect;
-use super::{Instance, Skin};
+use super::{spritesheet_fx, style, Instance, Skin};
 use crate::animation::Role;
 use rbviewer_core::layout::{PLAY_H, PLAY_W};
 use rbviewer_core::scene::{
@@ -11,7 +11,9 @@ use rbviewer_core::scene::{
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy)]
-pub(super) struct NoteClips<'a>(pub Option<&'a BTreeMap<u32, AnimationLayer>>);
+pub(super) struct NoteClips<'a>(
+    pub Option<(&'a BTreeMap<u32, AnimationLayer>, Option<&'a style::Studio>)>,
+);
 
 impl<'a> NoteClips<'a> {
     /// Two independently skinnable timelines follow each flight.
@@ -20,9 +22,24 @@ impl<'a> NoteClips<'a> {
         out: &mut Vec<Instance>,
         scene: &Scene,
         skin: Option<&Skin>,
+        upper_red: bool,
         srgb: super::ColorSpace,
     ) {
+        if style::disabled(skin, "fx.reflec_flight") {
+            return;
+        }
         for flight in &scene.reflec_flights {
+            if spritesheet_fx::draw(
+                out,
+                skin,
+                "fx.reflec_flight",
+                flight.red == upper_red,
+                (flight.x as f32, flight.y as f32),
+                flight.age,
+                super::PROJ_PLANAR,
+            ) {
+                continue;
+            }
             let role = match flight.top {
                 true => Role::ReflecTop,
                 false => Role::ReflecFlight,
@@ -43,7 +60,11 @@ impl<'a> NoteClips<'a> {
     }
 
     pub(super) fn layer(self, role: Role) -> Option<&'a AnimationLayer> {
-        self.0?.get(&(role as u32))
+        let (layers, studio) = self.0?;
+        if let Some(style) = studio {
+            style.movie(role)?;
+        }
+        layers.get(&(role as u32))
     }
 
     #[allow(
@@ -76,7 +97,7 @@ impl<'a> NoteClips<'a> {
             super::ColorSpace::Linear,
             angle,
         );
-        tag(out, index, role, tick);
+        self.tag(out, index, role, tick);
         true
     }
 
@@ -106,51 +127,67 @@ impl<'a> NoteClips<'a> {
                 self.sprite(out, role, pos, age, 1.0, angle, 1.0);
             }
         };
-        let black = self.layer(Role::FinishBlack);
-        let duration = black.map_or(180, AnimationLayer::duration);
-        let ages = scene.no_miss.map(|effect| effect.map(|finish| finish.age));
-        if let Some(age) = super::finish::backdrop_age(ages, duration) {
-            if black.is_some() {
-                once(out, Role::FinishBlack, center, age, 0.0);
-            } else {
-                super::finish::backdrop(out, age);
-            }
-        }
-        for (index, effect) in scene.no_miss.iter().enumerate() {
-            if let Some(effect) = effect {
-                let burst = match (index, effect.excellent) {
-                    (0, false) => Role::FullComboBurstYou,
-                    (0, true) => Role::ExcellentBurstYou,
-                    (_, false) => Role::FullComboBurstRival,
-                    (_, true) => Role::ExcellentBurstRival,
-                };
-                if self.layer(burst).is_some() {
-                    once(out, burst, center, effect.age, 0.0);
+        let milestone = !style::disabled(skin, "fx.milestone");
+        let mut builtin_ready = 0..0;
+        if milestone {
+            let black = self.layer(Role::FinishBlack);
+            let duration = black.map_or(180, AnimationLayer::duration);
+            let ages = scene.no_miss.map(|effect| effect.map(|finish| finish.age));
+            if let Some(age) = super::finish::backdrop_age(ages, duration) {
+                if black.is_some() {
+                    once(out, Role::FinishBlack, center, age, 0.0);
                 } else {
-                    super::finish_burst::draw(
-                        out,
-                        effect.age,
-                        if effect.excellent {
-                            crate::FinishGrade::Excellent
-                        } else {
-                            crate::FinishGrade::FullCombo
-                        },
-                        if index == 0 {
-                            crate::PlayerSlot::Local
-                        } else {
-                            crate::PlayerSlot::Rival
-                        },
-                        skin,
-                        srgb,
-                    );
+                    super::finish::backdrop(out, age);
                 }
             }
-        }
-        let start = out.len() as u32;
-        let mut builtin_ready = start..start;
-        if let Some(tick) = scene.ready_tick {
-            if !self.sprite(out, Role::Ready, center, tick, 1.0, 0.0, 1.0) {
-                builtin_ready = super::ready::draw(out, tick, skin, is_perspective);
+            for (index, effect) in scene.no_miss.iter().enumerate() {
+                if let Some(effect) = effect {
+                    let burst = match (index, effect.excellent) {
+                        (0, false) => Role::FullComboBurstYou,
+                        (0, true) => Role::ExcellentBurstYou,
+                        (_, false) => Role::FullComboBurstRival,
+                        (_, true) => Role::ExcellentBurstRival,
+                    };
+                    if self.layer(burst).is_some() {
+                        once(out, burst, center, effect.age, 0.0);
+                    } else {
+                        super::finish_burst::draw(
+                            out,
+                            effect.age,
+                            if effect.excellent {
+                                crate::FinishGrade::Excellent
+                            } else {
+                                crate::FinishGrade::FullCombo
+                            },
+                            if index == 0 {
+                                crate::PlayerSlot::Local
+                            } else {
+                                crate::PlayerSlot::Rival
+                            },
+                            skin,
+                            srgb,
+                        );
+                    }
+                }
+            }
+            let start = out.len() as u32;
+            builtin_ready = start..start;
+            if let Some(tick) = scene
+                .ready_tick
+                .filter(|_| style::component(skin, "fx.milestone")["params"]["skip_ready"] != true)
+            {
+                if !spritesheet_fx::draw(
+                    out,
+                    skin,
+                    "fx.milestone",
+                    false,
+                    center,
+                    tick,
+                    super::PROJ_UPRIGHT_TEXT,
+                ) && !self.sprite(out, Role::Ready, center, tick, 1.0, 0.0, 1.0)
+                {
+                    builtin_ready = super::ready::draw(out, tick, skin, is_perspective);
+                }
             }
         }
         // `u32::MAX` is the picker's default built-in frame; numbered styles draw the
@@ -161,6 +198,19 @@ impl<'a> NoteClips<'a> {
                 .get(frame_style as usize)
                 .copied()
                 .unwrap_or(Role::Frame1);
+            if let Some(layer) = self.layer(Role::FrameDown) {
+                let [w, h] = layer.size;
+                self.sprite(
+                    out,
+                    Role::FrameDown,
+                    (layer.origin[0] - 15. + w * 0.5, layer.origin[1] + h * 0.5),
+                    scene.stage_tick,
+                    1.,
+                    0.,
+                    1.,
+                );
+                drew_imported_frame = true;
+            }
             if let Some((role, layer)) = [role, Role::Frame1]
                 .into_iter()
                 .find_map(|r| Some((r, self.layer(r)?)))
@@ -187,6 +237,9 @@ impl<'a> NoteClips<'a> {
                 scene.beat_pulse,
                 srgb,
             );
+        }
+        if !milestone {
+            return builtin_ready;
         }
         for (index, effect) in scene.no_miss.iter().enumerate() {
             let Some(effect) = effect else { continue };
@@ -252,6 +305,11 @@ impl<'a> NoteClips<'a> {
         skin: Option<&Skin>,
         srgb: super::ColorSpace,
     ) {
+        if style::disabled(skin, "fx.miss_damage")
+            || style::component(skin, "fx.miss_damage")["params"]["reduce_flash"] == true
+        {
+            return;
+        }
         for (half, flash) in damage.into_iter().enumerate() {
             let Some(StageDamage { age, red }) = flash else {
                 continue;
@@ -262,6 +320,16 @@ impl<'a> NoteClips<'a> {
                 (true, false) => Role::DamageUpperBlue,
                 (false, true) => Role::DamageLowerRed,
                 (false, false) => Role::DamageLowerBlue,
+            };
+            let stage = if red {
+                Role::StageDamageRed
+            } else {
+                Role::StageDamageBlue
+            };
+            let role = if self.layer(stage).is_some() {
+                stage
+            } else {
+                role
             };
             if let Some(layer) = self.layer(role) {
                 if (0..layer.duration() as i32).contains(&age) {
@@ -296,6 +364,13 @@ impl<'a> NoteClips<'a> {
         layout: Option<(f32, f32)>,
         skin: Option<&Skin>,
     ) {
+        let slot = "fx.judgement_caption";
+        if style::disabled(skin, slot) {
+            return;
+        }
+        let params = &style::component(skin, slot)["params"];
+        let layout = layout
+            .or_else(|| style::number(&params["pos_fraction"]).map(|f| (1., f.clamp(0., 1.))));
         let (position, scale) = match layout {
             None => (caption.arcade_position(scene.geo), 1.0),
             Some((scale, fraction)) => {
@@ -309,6 +384,26 @@ impl<'a> NoteClips<'a> {
             }
         };
         let age = scene.frame - caption.frame;
+        let start = out.len();
+        let exclusive = spritesheet_fx::draw(
+            out,
+            skin,
+            slot,
+            caption.upper,
+            position,
+            age,
+            super::PROJ_UPRIGHT_TEXT,
+        );
+        for quad in &mut out[start..] {
+            quad.half = quad.half.map(|n| n * scale);
+        }
+        if exclusive {
+            return;
+        }
+        let scale = scale
+            * style::number(&params["scale"])
+                .unwrap_or(1.)
+                .clamp(0.01, 20.);
         if !self.sprite(
             out,
             Role::caption(caption.grade),
@@ -352,12 +447,61 @@ impl<'a> NoteClips<'a> {
         skin: Option<&Skin>,
         srgb: super::ColorSpace,
     ) {
-        let (role, default_frames, color) = match e.kind {
+        let pool = match e.kind {
             ImpactKind::Hit => (Role::Hit, 40, [1.0, 0.86, 0.42]),
             ImpactKind::Slide => (Role::SlideHit, 60, [0.55, 0.91, 1.0]),
             ImpactKind::Keep => (Role::Keep, 40, [0.54, 1.0, 0.77]),
             ImpactKind::Damage => (Role::Damage, 30, [1.0, 0.78, 0.25]),
         };
+        let slot = pool.0.slot();
+        if style::disabled(skin, slot)
+            || spritesheet_fx::draw(
+                out,
+                skin,
+                slot,
+                e.upper,
+                (e.x as f32, e.y as f32),
+                e.age,
+                super::PROJ_UPRIGHT,
+            )
+        {
+            return;
+        }
+        let first = out.len();
+        self.impact_art(out, e, style, skin, srgb, pool);
+        let params = &style::component(skin, slot)["params"];
+        let scale = style::number(&params["scale"]).unwrap_or(1.).clamp(0., 20.);
+        let alpha = style::number(&params["alpha"]).unwrap_or(1.).clamp(0., 1.);
+        let mode = style::projection(&params["proj_mode"]);
+        if scale != 1. || alpha != 1. || mode.is_some() {
+            for quad in &mut out[first..] {
+                for (i, pivot) in [e.x as f32, e.y as f32].into_iter().enumerate() {
+                    quad.center[i] = pivot + (quad.center[i] - pivot) * scale;
+                    quad.half[i] *= scale;
+                }
+                quad.color[3] *= alpha;
+                if let Some(mode) = mode {
+                    quad.proj_mode = mode;
+                    if mode == super::PROJ_SCREEN_ORTHO && quad.animation_id == 0 {
+                        quad.center[0] /= PLAY_W;
+                        quad.half[0] /= PLAY_W;
+                        quad.center[1] /= PLAY_H;
+                        quad.half[1] /= PLAY_H;
+                    }
+                }
+            }
+        }
+    }
+
+    fn impact_art(
+        self,
+        out: &mut Vec<Instance>,
+        e: &SceneImpact,
+        style: crate::HitStyle,
+        skin: Option<&Skin>,
+        srgb: super::ColorSpace,
+        (role, default_frames, color): (Role, usize, [f32; 3]),
+    ) {
         // selects gmexp_00/01 independently for each half's hit and
         // bigbang pools. KEEP and MISS always use their gmexp_effect scenes.
         let role = match (style, role) {
@@ -439,10 +583,16 @@ impl<'a> NoteClips<'a> {
     }
 }
 
-pub(super) fn tag(out: &mut [Instance], index: usize, role: Role, tick: i32) {
-    if let Some(instance) = out.get_mut(index) {
-        instance.animation_id = role as u32;
-        instance.animation_tick = tick;
+impl NoteClips<'_> {
+    pub(super) fn tag(self, out: &mut [Instance], index: usize, role: Role, tick: i32) {
+        if let Some(instance) = out.get_mut(index) {
+            instance.animation_id = role as u32;
+            instance.animation_tick = tick;
+            instance.proj_mode = self
+                .0
+                .and_then(|(_, studio)| studio?.movie(role))
+                .unwrap_or_else(|| style::default_projection(role));
+        }
     }
 }
 

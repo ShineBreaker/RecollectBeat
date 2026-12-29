@@ -19,6 +19,8 @@ pub mod input;
 #[cfg(target_os = "android")]
 mod jni_bridge;
 pub mod session;
+#[cfg(any(target_os = "android", test))]
+mod sfx_bank;
 #[cfg(target_os = "android")]
 pub mod shell;
 pub mod skin;

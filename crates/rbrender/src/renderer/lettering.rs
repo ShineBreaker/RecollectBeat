@@ -38,12 +38,13 @@ impl Glyph {
         let external = skin.and_then(|sk| sk.hot_bound(self.role));
         let color = [1.0, 1.0, 1.0, f32::from(alpha) / 255.0];
         if let Some(bound) = external {
+            let [w, h] = bound.size_or(self.cell.w as f32, self.cell.h as f32);
             push_bound_sprite_rotated(
                 out,
                 center[0],
                 center[1],
-                self.cell.w as f32 * scale[0],
-                self.cell.h as f32 * scale[1],
+                w * scale[0],
+                h * scale[1],
                 bound,
                 color,
                 super::ColorSpace::Linear,
@@ -73,7 +74,7 @@ impl Glyph {
         if external.is_none() {
             quad.flags |= 512;
         }
-        if nearest {
+        if nearest && external.is_none_or(|b| b.nearest != Some(false)) {
             quad.flags |= 32;
         }
     }

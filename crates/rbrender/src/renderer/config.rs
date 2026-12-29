@@ -125,15 +125,6 @@ impl Renderer {
         });
     }
 
-    /// Sets whether the in-field score/combo/gauge HUD is hidden by the renderer.
-    pub fn set_hide_field_hud(&mut self, hide: bool) {
-        self.hide_field_hud = hide;
-    }
-
-    /// Whether the in-field score/combo/gauge HUD is currently hidden.
-    pub fn hide_field_hud(&self) -> bool {
-        self.hide_field_hud
-    }
     /// Stage frame movie index (`gmframe_00..05`); `u32::MAX` means no frame overlay.
     pub fn set_frame_style(&mut self, style: u32) {
         self.frame_style = style;
@@ -232,11 +223,6 @@ impl Renderer {
         self.judge_area_overlay = state.is_enabled();
     }
 
-    /// Switch of the bigbang HUD shake, the arcade's customize page 4 option.
-    pub fn set_bigbang_shake(&mut self, state: FeatureState) {
-        self.bigbang_shake = state;
-    }
-
     /// Player caption scale and fraction from the line towards the ring. The
     /// viewer uses the cabinet placements until a client requests its own layout.
     pub fn set_caption_layout(&mut self, scale: f32, fraction: f32) {
@@ -250,33 +236,6 @@ impl Renderer {
             grade,
             Grade::Just | Grade::Great | Grade::Good | Grade::Keep | Grade::Miss
         )
-    }
-
-    /// Android supplies text when the active atlas lacks the five labels or digit set.
-    pub fn draws_judge_counts(&self) -> bool {
-        visible_judge_counts(
-            self.hide_field_hud,
-            self.skin_enabled && self.skin.as_ref().is_some_and(|skin| skin.has_counter_row),
-        )
-    }
-
-    /// Local score and combo rows supplied by the active atlas.
-    pub fn score_rows(&self, unbroken: UnbrokenState) -> (bool, bool) {
-        let rows =
-            self.skin
-                .as_ref()
-                .filter(|_| self.skin_enabled)
-                .map_or((false, false), |skin| {
-                    skin.score_panel.local_rows(
-                        if self.half_red.1 {
-                            Palette::Red
-                        } else {
-                            Palette::Blue
-                        },
-                        unbroken,
-                    )
-                });
-        visible_score_rows(self.hide_field_hud, rows)
     }
 
     pub fn backend(&self) -> &str {
@@ -416,17 +375,7 @@ impl Renderer {
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let sprite_count = manifest.sprites.len();
         let role_count = manifest.roles.len();
-        let roles = skin::resolve_roles(manifest.roles, &manifest.sprites);
-        let skin = std::sync::Arc::new(Skin {
-            score_panel: Default::default(),
-            has_counter_row: false,
-            sprites: manifest.sprites,
-            roles,
-            atlas_w: width,
-            atlas_h: height,
-            fallback: None,
-            hot: Default::default(),
-        });
+        let skin = std::sync::Arc::new(Skin::from_manifest(manifest));
         Ok((view, skin, sprite_count, role_count))
     }
 
@@ -440,18 +389,15 @@ impl Renderer {
                     .fallback_atlas_view
                     .as_ref()
                     .unwrap_or(&self.white_view);
-                let mut skin = Skin {
+                let skin = Skin {
                     sprites: primary.sprites.clone(),
                     roles: primary.roles.clone(),
-                    has_counter_row: false,
-                    score_panel: Default::default(),
+                    style: primary.style.clone(),
                     atlas_w: primary.atlas_w,
                     atlas_h: primary.atlas_h,
                     fallback: fallback.clone(),
                     hot: Default::default(),
                 };
-                skin.score_panel = score::ScorePanel::load(&skin);
-                skin.has_counter_row = gauges::has_counter_row(&skin);
                 skin.warm_hot();
                 (p_view, f_view, Some(skin))
             }
@@ -460,18 +406,15 @@ impl Renderer {
                     .fallback_atlas_view
                     .as_ref()
                     .unwrap_or(&self.white_view);
-                let mut skin = Skin {
+                let skin = Skin {
                     sprites: fallback.sprites.clone(),
                     roles: fallback.roles.clone(),
-                    has_counter_row: false,
-                    score_panel: Default::default(),
+                    style: fallback.style.clone(),
                     atlas_w: fallback.atlas_w,
                     atlas_h: fallback.atlas_h,
                     fallback: None,
                     hot: Default::default(),
                 };
-                skin.score_panel = score::ScorePanel::load(&skin);
-                skin.has_counter_row = gauges::has_counter_row(&skin);
                 skin.warm_hot();
                 (p_view, &self.white_view, Some(skin))
             }
@@ -498,16 +441,7 @@ impl Renderer {
         }
     }
 
-    fn install_swing(&mut self, assets: &crate::animation::AnimationAssets, layer_count: usize) {
-        if let Some(swing) = &assets.hud_swing {
-            self.hud_swing.clone_from(swing);
-        }
-        if let Some(swing) = &assets.hard_hud_swing {
-            self.hard_hud_swing.clone_from(swing);
-        }
-        if let Some(swing) = &assets.hard_bar_swing {
-            self.hard_bar_swing.clone_from(swing);
-        }
+    fn ensure_animation_pipelines(&mut self, layer_count: usize) {
         if layer_count != 0 && self.animation_pipelines.is_none() {
             self.animation_pipelines = Some(animation::pipelines(self));
         }
@@ -527,7 +461,7 @@ impl Renderer {
         include: impl Fn(crate::animation::Role) -> bool,
     ) -> Result<(), String> {
         let layers = animation::upload_layers(self, assets, include)?;
-        self.install_swing(assets, layers.len());
+        self.ensure_animation_pipelines(layers.len());
         self.animations = layers;
         self.prewarm();
         Ok(())
@@ -547,7 +481,7 @@ impl Renderer {
         include: impl Fn(crate::animation::Role) -> bool,
     ) -> Result<(), String> {
         let layers = animation::upload_layers(self, assets, include)?;
-        self.install_swing(assets, layers.len());
+        self.ensure_animation_pipelines(layers.len());
         self.animations.extend(layers);
         Ok(())
     }
@@ -670,40 +604,21 @@ impl Renderer {
     }
 
     pub fn has_animation(&self, role: crate::animation::Role) -> bool {
-        self.animations_enabled && self.animations.contains_key(&(role as u32))
+        self.animation_frames(role) > 0
     }
 
     pub fn animation_frames(&self, role: crate::animation::Role) -> usize {
         self.animations
             .get(&(role as u32))
-            .filter(|_| self.animations_enabled)
+            .filter(|_| {
+                self.animations_enabled
+                    && (role.slot() == "ui.chrome"
+                        || self
+                            .skin
+                            .as_ref()
+                            .filter(|_| self.skin_enabled)
+                            .is_none_or(|s| s.style.movie(role).is_some()))
+            })
             .map_or(0, animation::AnimationLayer::duration)
-    }
-}
-
-fn visible_judge_counts(hide_field_hud: bool, available: bool) -> bool {
-    !hide_field_hud && available
-}
-
-fn visible_score_rows(hide_field_hud: bool, rows: (bool, bool)) -> (bool, bool) {
-    if hide_field_hud {
-        (false, false)
-    } else {
-        rows
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{visible_judge_counts, visible_score_rows};
-
-    #[test]
-    fn hide_field_hud_suppresses_score_in_field_combo_in_field_and_counts_in_field() {
-        assert_eq!(visible_score_rows(true, (true, true)), (false, false));
-        assert_eq!(visible_score_rows(true, (true, false)), (false, false));
-        assert_eq!(visible_score_rows(false, (true, false)), (true, false));
-        assert!(!visible_judge_counts(true, true));
-        assert!(visible_judge_counts(false, true));
-        assert!(!visible_judge_counts(false, false));
     }
 }

@@ -51,18 +51,6 @@ impl Palette {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum UnbrokenState {
-    Unbroken,
-    Broken,
-}
-
-impl UnbrokenState {
-    pub(crate) const fn is_unbroken(self) -> bool {
-        matches!(self, Self::Unbroken)
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum PlayerSlot {
     Local,
     Rival,

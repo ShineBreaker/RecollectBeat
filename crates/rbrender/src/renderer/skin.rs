@@ -37,24 +37,46 @@ pub(super) struct BoundSprite {
     pub(super) atlas_w: u32,
     pub(super) atlas_h: u32,
     pub(super) fallback: bool,
+    pub(super) logical_w: f32,
+    pub(super) logical_h: f32,
+    pub(super) anchor: [f32; 2],
+    pub(super) additive: Option<bool>,
+    pub(super) nearest: Option<bool>,
+    pub(super) sized: bool,
 }
 
 impl BoundSprite {
-    pub(super) fn new(sprite: Sprite, atlas_w: u32, atlas_h: u32, fallback: bool) -> Self {
+    pub(super) const fn new(sprite: Sprite, atlas_w: u32, atlas_h: u32, fallback: bool) -> Self {
         Self {
             sprite,
             atlas_w,
             atlas_h,
             fallback,
+            logical_w: sprite.w as f32,
+            logical_h: sprite.h as f32,
+            anchor: [0.5; 2],
+            additive: None,
+            nearest: None,
+            sized: false,
         }
     }
 
     pub(super) fn cell(&self, index: u32, columns: u32, rows: u32) -> Option<Self> {
-        self.sprite
-            .cell(index, columns, rows)
-            .map(|sprite| Self::new(sprite, self.atlas_w, self.atlas_h, self.fallback))
+        self.sprite.cell(index, columns, rows).map(|sprite| Self {
+            sprite,
+            logical_w: self.logical_w / columns as f32,
+            logical_h: self.logical_h / rows as f32,
+            ..*self
+        })
     }
 
+    pub(super) fn size_or(&self, w: f32, h: f32) -> [f32; 2] {
+        if self.sized {
+            [self.logical_w, self.logical_h]
+        } else {
+            [w, h]
+        }
+    }
     pub(super) fn uv(&self) -> [f32; 4] {
         sprite_uv(self.sprite, self.atlas_w, self.atlas_h)
     }
@@ -100,6 +122,15 @@ pub(super) fn parse_and_validate_manifest(
             ));
         }
     }
+    for (name, m) in &manifest.metrics {
+        if m.logical_size
+            .is_some_and(|size| size.iter().any(|v| !v.is_finite() || *v <= 0.))
+            || m.dpi_scale.is_some_and(|v| !v.is_finite() || v <= 0.)
+            || m.anchor.is_some_and(|a| a.iter().any(|x| !x.is_finite()))
+        {
+            return Err(format!("invalid sprite metrics for {name}"));
+        }
+    }
     Ok(manifest)
 }
 
@@ -115,13 +146,16 @@ pub(super) struct SkinManifest {
     pub(super) sprites: FxHashMap<String, Sprite>,
     #[serde(default)]
     pub(super) roles: FxHashMap<String, String>,
+    #[serde(default)]
+    pub(super) metrics: FxHashMap<String, super::style::Metrics>,
+    #[serde(default)]
+    pub(super) components: Option<serde_json::Value>,
 }
 
 pub(super) struct Skin {
+    pub(super) style: Arc<super::style::Studio>,
     pub(super) sprites: FxHashMap<String, Sprite>,
     pub(super) roles: FxHashMap<String, Sprite>,
-    pub(super) has_counter_row: bool,
-    pub(super) score_panel: super::score::ScorePanel,
     pub(super) atlas_w: u32,
     pub(super) atlas_h: u32,
     pub(super) fallback: Option<Arc<Skin>>,
@@ -129,21 +163,44 @@ pub(super) struct Skin {
 }
 
 impl Skin {
+    pub(super) fn from_manifest(manifest: SkinManifest) -> Self {
+        let roles = resolve_roles(manifest.roles, &manifest.sprites);
+        Self {
+            roles,
+            sprites: manifest.sprites,
+            atlas_w: manifest.atlas.width,
+            atlas_h: manifest.atlas.height,
+            style: Arc::new(super::style::Studio::new(
+                manifest.metrics,
+                manifest.components,
+            )),
+            fallback: None,
+            hot: Default::default(),
+        }
+    }
+
+    pub(super) fn bound(&self, name: &str) -> Option<BoundSprite> {
+        let sprite = self.role_or(name, name)?;
+        Some(self.style.apply(
+            BoundSprite::new(*sprite, self.atlas_w, self.atlas_h, false),
+            name,
+            None,
+        ))
+    }
+    pub(super) fn bound_or_fallback(&self, name: &str) -> Option<BoundSprite> {
+        self.bound(name).or_else(|| {
+            Some(BoundSprite {
+                fallback: true,
+                ..self.fallback.as_ref()?.bound(name)?
+            })
+        })
+    }
+
     #[cfg(test)]
     pub(super) fn builtin() -> Self {
         let manifest: SkinManifest =
             serde_json::from_str(include_str!("../../../../assets/skin/atlas.json")).unwrap();
-        let roles = resolve_roles(manifest.roles, &manifest.sprites);
-        Self {
-            sprites: manifest.sprites,
-            roles,
-            atlas_w: manifest.atlas.width,
-            atlas_h: manifest.atlas.height,
-            has_counter_row: false,
-            score_panel: Default::default(),
-            fallback: None,
-            hot: Default::default(),
-        }
+        Self::from_manifest(manifest)
     }
 
     pub(super) fn role(&self, role: &str) -> Option<&Sprite> {
@@ -152,10 +209,6 @@ impl Skin {
 
     pub(super) fn role_or(&self, role: &str, fallback_name: &str) -> Option<&Sprite> {
         self.role(role).or_else(|| self.sprites.get(fallback_name))
-    }
-
-    pub(super) fn fallback_ref(&self) -> Option<&Skin> {
-        self.fallback.as_deref()
     }
 
     /// Fixed role resolution captured once from the manifest so per-note draws do not hash names.
@@ -179,10 +232,6 @@ impl Skin {
             .and_then(|hot| hot.as_ref().map(|hot| (&hot.bound, hot.uv)))
     }
 
-    pub(super) fn hud(&self) -> &super::gauges::HotHud {
-        &self.hot_table().hud
-    }
-
     pub(super) fn reflec(&self) -> &super::reflec::HotReflec {
         &self.hot_table().reflec
     }
@@ -200,15 +249,7 @@ impl Skin {
     }
 
     fn hot_table(&self) -> &HotSprites {
-        self.hot.get_or_init(|| {
-            HotSprites::build(
-                &self.roles,
-                &self.sprites,
-                self.atlas_w,
-                self.atlas_h,
-                self.fallback.as_deref(),
-            )
-        })
+        self.hot.get_or_init(|| HotSprites::build(self))
     }
 
     #[cfg(test)]
@@ -237,7 +278,6 @@ macro_rules! define_hot_roles {
             pub(super) const COUNT: usize =
                 [$(stringify!($fv),)* $(stringify!($sv),)* $(stringify!($ov),)*].len();
 
-            #[cfg(test)]
             pub(super) fn names(self) -> (&'static str, Option<&'static str>) {
                 match self {
                     $(Self::$fv => ($frole, Some($fallback)),)*
@@ -358,10 +398,7 @@ define_hot_roles! {
         SliderBody => "slider_body",
         SliderEndLocal => "slider_end_local",
         SliderEndOpponent => "slider_end_opponent",
-        GlyphClGauge => "cl_gauge",
-        GlyphClGaugeLine => "cl_gauge_line",
-        GlyphJrRed => "jr_gauge_tubu_red",
-        GlyphJrBlue => "jr_gauge_tubu_blue",
+        DangerFont => "danger_font",
         GlyphFullCombo0 => "fullcombo_text_00",
         GlyphFullCombo1 => "fullcombo_text_01",
         GlyphFullCombo2 => "fullcombo_text_02",
@@ -409,7 +446,6 @@ define_hot_roles! {
 pub(super) struct HotSprites {
     items: [Option<HotSprite>; HotRole::COUNT],
     slide_sparks: [Option<HotSprite>; 60],
-    hud: super::gauges::HotHud,
     reflec: super::reflec::HotReflec,
     finish_burst: super::finish_burst::HotFinishBurst,
     ready: Option<[BoundSprite; 6]>,
@@ -441,35 +477,21 @@ fn is_split_ring_role(role: HotRole) -> bool {
     )
 }
 
-fn resolve_slide_spark(
-    roles: &FxHashMap<String, Sprite>,
-    sprites: &FxHashMap<String, Sprite>,
-    atlas_w: u32,
-    atlas_h: u32,
-    fallback: bool,
-    pose: usize,
-) -> Option<BoundSprite> {
+fn resolve_slide_spark(skin: &Skin, pose: usize) -> Option<BoundSprite> {
     let name = format!("eff_bt_{pose:02}");
-    roles
-        .get(&name)
-        .or_else(|| sprites.get(&name))
-        .copied()
-        .or_else(|| {
-            roles
-                .get("slide_sparks")
-                .and_then(|sheet| sheet.cell(pose as u32, 10, 6))
-        })
-        .map(|sprite| BoundSprite::new(sprite, atlas_w, atlas_h, fallback))
+    skin.bound(&name)
+        .or_else(|| skin.bound("slide_sparks")?.cell(pose as u32, 10, 6))
 }
 
 impl HotSprites {
-    fn build(
-        roles: &FxHashMap<String, Sprite>,
-        sprites: &FxHashMap<String, Sprite>,
-        atlas_w: u32,
-        atlas_h: u32,
-        fallback: Option<&Skin>,
-    ) -> Self {
+    fn build(skin: &Skin) -> Self {
+        let (roles, sprites, atlas_w, atlas_h, fallback) = (
+            &skin.roles,
+            &skin.sprites,
+            skin.atlas_w,
+            skin.atlas_h,
+            skin.fallback.as_deref(),
+        );
         let primary_has_combined_ring =
             [HotRole::SubRingUp, HotRole::SubRingDown, HotRole::SubRing]
                 .into_iter()
@@ -489,36 +511,63 @@ impl HotSprites {
 
         let mut items = [None; HotRole::COUNT];
         for &role in HotRole::ALL {
+            let (name, alias) = role.names();
             let bound = role
                 .resolve(roles, sprites)
-                .map(|sprite| BoundSprite::new(sprite, atlas_w, atlas_h, false))
+                .map(|sprite| {
+                    skin.style.apply(
+                        BoundSprite::new(sprite, atlas_w, atlas_h, false),
+                        name,
+                        alias,
+                    )
+                })
                 .or_else(|| {
                     if skip_fallback_split_rings && is_split_ring_role(role) {
                         return None;
                     }
                     let fb = fallback?;
-                    role.resolve(&fb.roles, &fb.sprites)
-                        .map(|sprite| BoundSprite::new(sprite, fb.atlas_w, fb.atlas_h, true))
+                    role.resolve(&fb.roles, &fb.sprites).map(|sprite| {
+                        fb.style.apply(
+                            BoundSprite::new(sprite, fb.atlas_w, fb.atlas_h, true),
+                            name,
+                            alias,
+                        )
+                    })
                 });
             items[role as usize] = bound.map(HotSprite::from_bound);
         }
+        // A single replacement JUST ring is also the resting pose. Never flash
+        // a builtin word between externally supplied poses.
+        if let Some(first) =
+            items[HotRole::GlyphJudgeJust0 as usize].filter(|hot| !hot.bound.fallback)
+        {
+            for role in [
+                HotRole::GlyphJudgeJust1,
+                HotRole::GlyphJudgeJust2,
+                HotRole::GlyphJudgeJust3,
+            ] {
+                let pose = &mut items[role as usize];
+                if pose.is_none_or(|hot| hot.bound.fallback) {
+                    *pose = Some(first);
+                }
+            }
+        }
         let slide_sparks = std::array::from_fn(|pose| {
-            resolve_slide_spark(roles, sprites, atlas_w, atlas_h, false, pose)
+            resolve_slide_spark(skin, pose)
                 .or_else(|| {
-                    let fb = fallback?;
-                    resolve_slide_spark(&fb.roles, &fb.sprites, fb.atlas_w, fb.atlas_h, true, pose)
+                    Some(BoundSprite {
+                        fallback: true,
+                        ..resolve_slide_spark(fallback?, pose)?
+                    })
                 })
                 .map(HotSprite::from_bound)
         });
         Self {
             items,
             slide_sparks,
-            hud: super::gauges::build_hot(roles, sprites, atlas_w, atlas_h, fallback),
-            reflec: super::reflec::build_hot(roles, sprites, atlas_w, atlas_h, fallback),
-            finish_burst: super::finish_burst::build_hot(
-                roles, sprites, atlas_w, atlas_h, fallback,
-            ),
-            ready: super::ready::build_hot(roles, sprites, atlas_w, atlas_h, fallback),
+            reflec: super::reflec::build_hot(skin),
+            finish_burst: super::finish_burst::build_hot(skin),
+            ready: super::ready::build_hot(skin),
         }
     }
 
@@ -559,51 +608,6 @@ pub(super) fn resolve_roles(
         .collect()
 }
 
-pub(super) fn resolve_role_or_bound(
-    roles: &FxHashMap<String, Sprite>,
-    sprites: &FxHashMap<String, Sprite>,
-    atlas_w: u32,
-    atlas_h: u32,
-    fallback: Option<&Skin>,
-    name: &str,
-) -> Option<BoundSprite> {
-    resolve_role_or(roles, sprites, name)
-        .map(|sprite| BoundSprite::new(sprite, atlas_w, atlas_h, false))
-        .or_else(|| {
-            let fb = fallback?;
-            resolve_role_or(&fb.roles, &fb.sprites, name)
-                .map(|sprite| BoundSprite::new(sprite, fb.atlas_w, fb.atlas_h, true))
-        })
-}
-
-pub(super) fn resolve_role_bound(
-    roles: &FxHashMap<String, Sprite>,
-    atlas_w: u32,
-    atlas_h: u32,
-    fallback: Option<&Skin>,
-    name: &str,
-) -> Option<BoundSprite> {
-    resolve_role(roles, name)
-        .map(|sprite| BoundSprite::new(sprite, atlas_w, atlas_h, false))
-        .or_else(|| {
-            let fb = fallback?;
-            resolve_role(&fb.roles, name)
-                .map(|sprite| BoundSprite::new(sprite, fb.atlas_w, fb.atlas_h, true))
-        })
-}
-
-pub(super) fn resolve_role_or(
-    roles: &FxHashMap<String, Sprite>,
-    sprites: &FxHashMap<String, Sprite>,
-    name: &str,
-) -> Option<Sprite> {
-    roles.get(name).or_else(|| sprites.get(name)).copied()
-}
-
-pub(super) fn resolve_role(roles: &FxHashMap<String, Sprite>, name: &str) -> Option<Sprite> {
-    roles.get(name).copied()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -618,8 +622,7 @@ mod tests {
             roles,
             atlas_w: manifest.atlas.width,
             atlas_h: manifest.atlas.height,
-            has_counter_row: false,
-            score_panel: Default::default(),
+            style: Default::default(),
             fallback: None,
             hot: Default::default(),
         };
@@ -668,8 +671,7 @@ mod tests {
             .into_iter()
             .collect(),
             roles: Default::default(),
-            has_counter_row: false,
-            score_panel: Default::default(),
+            style: Default::default(),
             atlas_w: 256,
             atlas_h: 256,
             fallback: Some(builtin.clone()),
@@ -717,8 +719,7 @@ mod tests {
         let bare = Skin {
             sprites: Default::default(),
             roles: Default::default(),
-            has_counter_row: false,
-            score_panel: Default::default(),
+            style: Default::default(),
             atlas_w: 64,
             atlas_h: 64,
             fallback: Some(builtin.clone()),
@@ -775,8 +776,7 @@ mod tests {
         let skin = Skin {
             sprites: [("obj_normal_red".into(), tap)].into_iter().collect(),
             roles: [("tap_local".into(), tap)].into_iter().collect(),
-            has_counter_row: false,
-            score_panel: Default::default(),
+            style: Default::default(),
             atlas_w: 256,
             atlas_h: 256,
             fallback: Some(Arc::clone(&builtin)),
@@ -808,8 +808,7 @@ mod tests {
         let skin = Skin {
             sprites: Default::default(),
             roles: [("sub_ring".into(), ring)].into_iter().collect(),
-            has_counter_row: false,
-            score_panel: Default::default(),
+            style: Default::default(),
             atlas_w: 128,
             atlas_h: 128,
             fallback: Some(builtin),

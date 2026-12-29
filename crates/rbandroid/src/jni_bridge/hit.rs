@@ -1,5 +1,5 @@
 use super::*;
-use jni::objects::{JClass, JMethodID, JObjectArray};
+use jni::objects::{JClass, JMethodID};
 use jni::JValue;
 
 /// The registered `HitSfxPlayer` object (Kotlin singleton) and its resolved method id, or none
@@ -18,44 +18,24 @@ static HIT_SFX_PLAYER: std::sync::Mutex<Option<RegisteredHitPlayer>> = std::sync
 static HIT_POOL_UPCALL_FAILED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
-/// Installs judgement sound files. `keys` and `paths` are parallel Java arrays
-/// (`hit_just`/`hit_great`/`hit_good`/`hit_correct`); each file is decoded now, off the audio
-/// path, and atomically replaces that slot. Returns a JSON summary.
+/// Decode the complete preset on the caller's IO thread, never on the render thread.
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeInstallHitSfx<'local>(
     mut env: EnvUnowned<'local>,
     _this: JObject<'local>,
-    keys: JObjectArray<'local>,
-    paths: JObjectArray<'local>,
+    candidates: JString<'local>,
 ) -> JString<'local> {
     let outcome = env
-        .with_env(|env| -> Result<Vec<String>, jni::errors::Error> {
-            let count = keys.len(env)?;
-            let mut done = Vec::new();
-            for index in 0..count {
-                let key_obj = keys.get_element(env, index)?;
-                let path_obj = paths.get_element(env, index)?;
-                let key_jstr = env.cast_local::<JString>(key_obj)?;
-                let path_jstr = env.cast_local::<JString>(path_obj)?;
-                let key: String = key_jstr.try_to_string(env)?;
-                let path: String = path_jstr.try_to_string(env)?;
-                match rbaudio::decode_file(std::path::Path::new(&path)) {
-                    Ok(pcm) => {
-                        if let Ok(mut bank) = shell::sfx_bank().write() {
-                            bank.insert(key.clone(), Arc::new(pcm));
-                            done.push(key);
-                        }
-                    }
-                    Err(error) => {
-                        log::error!("hit sfx {key} decode failed: {error}");
-                    }
-                }
-            }
-            Ok(done)
+        .with_env(|env| {
+            let json = candidates.try_to_string(env)?;
+            Ok::<_, jni::errors::Error>(crate::sfx_bank::install(&shell::sfx_bank(), &json))
         })
         .into_outcome();
     let reply = match outcome {
-        Outcome::Ok(done) => serde_json::json!({"ok": true, "installed": done}),
+        Outcome::Ok(Ok(paths)) => serde_json::json!({
+            "ok": true, "installed": paths.keys().collect::<Vec<_>>(), "paths": paths
+        }),
+        Outcome::Ok(Err(error)) => serde_json::json!({"ok": false, "error": error}),
         Outcome::Err(error) => serde_json::json!({"ok": false, "error": error.to_string()}),
         Outcome::Panic(_) => serde_json::json!({"ok": false, "error": "JNI operation panicked"}),
     };

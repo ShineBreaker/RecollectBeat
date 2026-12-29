@@ -18,20 +18,40 @@ impl Renderer {
         let (scale, offset) = view_transform_fit(self.config.width, self.config.height, self.fit);
         let y_top = ((1.0 - offset[1]) / scale[1]).min(0.0);
         let y_bottom = ((-1.0 - offset[1]) / scale[1]).max(PLAY_H);
+        let skin = self.skin.as_ref().filter(|_| self.skin_enabled);
+        let studio = skin.map(|s| s.style.as_ref());
+        let frame_style = studio.map_or(self.frame_style, |s| {
+            s.selected_style(crate::animation::Role::Frame1, self.frame_style)
+        });
+        let background_style = studio.map_or(self.background_style, |s| {
+            s.selected_style(crate::animation::Role::Background, self.background_style)
+        });
+        let milestone = !style::disabled(skin, "fx.milestone");
         let has_imported_frame =
-            self.animations_enabled && scene.is_some() && self.frame_style != u32::MAX && {
+            self.animations_enabled && scene.is_some() && frame_style != u32::MAX && {
                 let role = crate::animation::Role::STAGE_FRAMES
-                    .get(self.frame_style as usize)
+                    .get(frame_style as usize)
                     .copied()
                     .unwrap_or(crate::animation::Role::Frame1);
-                [role, crate::animation::Role::Frame1]
-                    .into_iter()
-                    .any(|r| self.animations.contains_key(&(r as u32)))
+                [
+                    role,
+                    crate::animation::Role::Frame1,
+                    crate::animation::Role::FrameDown,
+                ]
+                .into_iter()
+                .any(|r| {
+                    studio.is_none_or(|s| s.movie(r).is_some())
+                        && self.animations.contains_key(&(r as u32))
+                })
             };
         self.outer_frame_instances.clear();
         let cover_style = self.background_style == crate::COVER_BACKGROUND_STYLE;
         let cover_draw = cover_style && self.cover_bind_group.is_some();
-        let beat_pulse = scene.map_or(1.0, |s| s.beat_pulse);
+        let params = &style::component(skin, "stage.backdrop")["params"];
+        let strength = style::number(&params["beat_pulse_strength"])
+            .unwrap_or(1.)
+            .clamp(0., 4.);
+        let beat_pulse = scene.map_or(1.0, |s| 1. + (s.beat_pulse - 1.) * strength);
         if !cover_draw && (proj.is_perspective || self.config.width > self.config.height) {
             // Full-bleed immersive sky covers the wings and letterbox margins without seams.
             stage_frame::push_immersive_background(
@@ -60,13 +80,16 @@ impl Renderer {
         self.instance_buffer.advance_slot();
         self.instance_buffer.clear();
         let mut ready_range = 0..0;
+        let dynamic_background;
         {
             let instances = self.instance_buffer.data_mut();
-            let skin = self.skin.as_ref().filter(|_| self.skin_enabled);
+            let panel_opacity = backdrop::panel_opacity(skin, self.stage_panel_opacity);
             let geo = scene.map(|scene| scene.geo).unwrap_or_default();
             let background = scene
                 .filter(|_| self.animations_enabled && !cover_style)
-                .and_then(|s| BackgroundMovie::select(s, self.background_style, &self.animations));
+                .and_then(|s| {
+                    BackgroundMovie::select(s, background_style, &self.animations, studio)
+                });
             self.background_cache.prepare(
                 opponent,
                 geo,
@@ -80,9 +103,24 @@ impl Renderer {
                 background,
                 proj.is_perspective,
                 proj.far_horizon_logical_y,
-                self.stage_panel_opacity,
+                panel_opacity,
             );
-            instances.extend_from_slice(self.background_cache.instances());
+            dynamic_background = !cover_style
+                && skin.is_some_and(|sk| {
+                    backdrop::draw(
+                        instances,
+                        sk,
+                        scene.and_then(|s| s.background_change_tick),
+                        self.background_brightness,
+                        panel_opacity.unwrap_or(1.)
+                            * scene.map_or(1., |s| f32::from(s.background_alpha_percent) / 100.),
+                        self.background_cache.instances(),
+                        self.surface_srgb,
+                    )
+                });
+            if !dynamic_background {
+                instances.extend_from_slice(self.background_cache.instances());
+            }
             let line_alpha = scene.map_or([1.0; 2], |s| {
                 [s.judge_line_center_percent, s.judge_line_glow_percent]
                     .map(|p| f32::from(p) / 100.0)
@@ -116,64 +154,14 @@ impl Renderer {
             let clips = note_animation::NoteClips(
                 self.animations_enabled
                     .then_some(&self.animations)
-                    .filter(|layers| scene.is_some() && !layers.is_empty()),
+                    .filter(|layers| scene.is_some() && !layers.is_empty())
+                    .map(|layers| (layers, studio)),
             );
             // : the six glows advance with the stage background even during READY.
             let tick = scene.map_or(0, |s| s.stage_tick);
-            // The HUD shake counts from the latest local bigbang hit, never from the stage
-            // clock: a disabled switch reads as no shake at all.
-            let shake = shake_tick(self.bigbang_shake, scene.and_then(|s| s.bigbang_hit_age));
-            let hard = scene.is_some_and(|s| s.gauge_mode.is_hard());
-            let hud_x = if hard {
-                self.hard_hud_swing.at(shake)
-            } else {
-                self.hud_swing.at(shake)
-            };
-            let bar_x = self.hard_bar_swing.at(shake);
             if let Some(scene) = scene {
-                if !self.hide_field_hud {
-                    if hard {
-                        clips.hard_hud(
-                            instances,
-                            scene,
-                            skin,
-                            self.half_red,
-                            if scene.score_readouts[1].is_some() {
-                                opponent
-                            } else {
-                                OpponentVisibility::Hidden
-                            },
-                            hud_x,
-                            bar_x,
-                            self.surface_srgb,
-                        );
-                    } else {
-                        if let Some(sk) = skin {
-                            sk.score_panel.draw(
-                                instances,
-                                scene,
-                                sk,
-                                self.half_red,
-                                hud_x,
-                                self.surface_srgb,
-                            );
-                        }
-                        clips.gauges(
-                            instances,
-                            scene,
-                            skin,
-                            self.half_red,
-                            if scene.score_readouts[1].is_some() {
-                                opponent
-                            } else {
-                                OpponentVisibility::Hidden
-                            },
-                            hud_x,
-                            self.surface_srgb,
-                        );
-                    }
-                }
-                let wanted = hard && scene.life[0].danger();
+                let hard = scene.gauge_mode.is_hard();
+                let wanted = milestone && hard && scene.life[0].danger();
                 let (alpha, effect_alpha) = self.danger.advance(
                     tick,
                     if wanted {
@@ -182,7 +170,7 @@ impl Renderer {
                         FeatureState::Disabled
                     },
                 );
-                if alpha > 0.0 {
+                if milestone && alpha > 0.0 {
                     let drawn = clips.sprite(
                         instances,
                         crate::animation::Role::Danger,
@@ -196,7 +184,8 @@ impl Renderer {
                         clips.danger_bands(instances, skin, tick, alpha, self.surface_srgb);
                     }
                 }
-                if effect_alpha > 0.0
+                if milestone
+                    && effect_alpha > 0.0
                     && !clips.sprite(
                         instances,
                         crate::animation::Role::DangerEff,
@@ -243,7 +232,7 @@ impl Renderer {
                     skin,
                     clips,
                     VisualStyle {
-                        frame_style: self.frame_style,
+                        frame_style,
                         object_scale: self.object_scale,
                         object_scale_base: self.object_scale_base,
                         caption_layout: self.caption_layout,
@@ -259,7 +248,7 @@ impl Renderer {
                     &proj,
                 );
                 // The failed shutter covers the field, notes and captions (CStageFailedShutter).
-                if let Some(age) = scene.failed_age {
+                if let Some(age) = scene.failed_age.filter(|_| milestone) {
                     clips.failed_shutter(instances, age, self.surface_srgb);
                 }
             } else if !proj.is_perspective {
@@ -277,11 +266,16 @@ impl Renderer {
         if self.instance_buffer.ensure_capacity(&self.device) {
             self.background_cache.invalidate_upload();
         }
-        self.background_cache.upload_if_changed(
-            &self.queue,
-            self.instance_buffer.buffer(),
-            self.instance_buffer.slot(),
-        );
+        if dynamic_background {
+            // Dynamic panels overwrite the cached prefix in the rotating instance buffers.
+            self.background_cache.invalidate_upload();
+        } else {
+            self.background_cache.upload_if_changed(
+                &self.queue,
+                self.instance_buffer.buffer(),
+                self.instance_buffer.slot(),
+            );
+        }
 
         if self.uploaded_globals.get() != Some(globals) {
             self.queue
@@ -353,7 +347,11 @@ impl Renderer {
             self.queue
                 .write_buffer(&self.cover_instance_buffer, 0, bytemuck::bytes_of(&gpu));
         }
-        let background_len = self.background_cache.len();
+        let background_len = if dynamic_background {
+            0
+        } else {
+            self.background_cache.len()
+        };
         self.instance_buffer
             .upload_dynamic(&mut self.staging_belt, &mut encoder, background_len);
         {

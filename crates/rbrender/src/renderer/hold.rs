@@ -119,20 +119,20 @@ pub(super) fn draw(
         // anchors the body at its top centre (the tail).
         // scales its native height by the chord / 312.
         let ((x, y), height) = if let Some(length) = chord {
-            let ratio = s.sprite.h as f32 / 312.0;
+            let ratio = s.logical_h / 312.0;
             let center = (
                 tail.0 + (head.0 - tail.0) * (ratio * 0.5),
                 tail.1 + (head.1 - tail.1) * (ratio * 0.5),
             );
             (center, length * ratio)
         } else {
-            (pos, s.sprite.h as f32 * scale)
+            (pos, s.logical_h * scale)
         };
         push_sprite_rotated_uv_trig_atlas(
             out,
             x,
             y,
-            s.sprite.w as f32 * scale,
+            s.logical_w * scale,
             height,
             uv,
             tint,
@@ -140,7 +140,7 @@ pub(super) fn draw(
             sin,
             cos,
             additive,
-            s.fallback,
+            Some(s),
         );
         if let Some(instance) = out.last_mut() {
             // All hold elements lie on the tilted track so perspective foreshortens them.
@@ -183,7 +183,10 @@ pub(super) fn draw(
     }
 
     // Pool 0x1e is drawn above the strip at AFP priority 39.
-    if let Some(age) = note.light_age {
+    if let Some(age) = note
+        .light_age
+        .filter(|_| !super::style::disabled(skin, "fx.keep"))
+    {
         if !clips.sprite(out, Role::HoldLoop, head, age, 1.0, 0.0, alpha)
             && !skin.is_some_and(|skin| contact_light(out, skin, head, age, tint, luma_tint, srgb))
         {
@@ -283,8 +286,8 @@ pub(super) fn contact_light(
             out,
             x,
             y,
-            bound.sprite.w as f32 * scale,
-            bound.sprite.h as f32 * scale,
+            bound.logical_w * scale,
+            bound.logical_h * scale,
             bound,
             color,
             srgb,
@@ -391,8 +394,7 @@ mod tests {
         let mut skin = Skin {
             sprites: Default::default(),
             roles: Default::default(),
-            score_panel: Default::default(),
-            has_counter_row: false,
+            style: Default::default(),
             atlas_w: 256,
             atlas_h: 512,
             fallback: None,
@@ -518,8 +520,7 @@ mod tests {
         let mut partial = Skin {
             sprites: Default::default(),
             roles: Default::default(),
-            score_panel: Default::default(),
-            has_counter_row: false,
+            style: Default::default(),
             atlas_w: 256,
             atlas_h: 256,
             fallback: None,

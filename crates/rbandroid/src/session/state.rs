@@ -2,12 +2,13 @@ use super::*;
 use rbviewer_core::replay::{InputTrace, TRACE_SCHEMA_VERSION};
 use rbviewer_core::CaptionRows;
 
+pub(super) fn judge_column(x: i32) -> usize {
+    // Nearest ring centre (128, 384, 640), ties to the left.
+    usize::from(x > 256) + usize::from(x > 512)
+}
+
 fn snap_to_judge_ring(x: i32) -> i32 {
-    [128i32, 384, 640]
-        .iter()
-        .min_by_key(|ring| (**ring - x).abs())
-        .copied()
-        .unwrap_or(x)
+    [128, 384, 640][judge_column(x)]
 }
 
 impl Session {
@@ -108,25 +109,28 @@ impl Session {
         .to_string())
     }
 
-    /// Snapshot for the HUD, in the JSON shape the Kotlin side parses.
-    pub fn state_json(&self) -> Result<String, String> {
-        self.state_json_for_hud(HudCounts::InHud, |_| false)
+    /// Same transport sample as the low-frequency state, including live rate and lead-in.
+    pub fn hud_frame(&self, session: u64) -> rbviewer_core::hud::HudFrame {
+        let t = self.chart_time();
+        rbviewer_core::hud::HudFrame::capture(&self.playback, session)
+            .with_transport(t, self.clock.tempo().rate_at_chart(t))
     }
 
-    pub fn state_json_for_hud(
+    pub fn state_json(&self) -> Result<String, String> {
+        self.state_json_with_captions(|_| false)
+    }
+
+    pub fn state_json_with_captions(
         &self,
-        counts: HudCounts,
         rendered: impl Fn(Grade) -> bool,
     ) -> Result<String, String> {
-        self.state_json_for_field(0, counts, (false, false), [false; 4], 0, rendered)
+        self.state_json_for_field(0, [false; 4], 0, rendered)
     }
 
     /// `session` is the load serial the shell reports with every snapshot.
     pub(crate) fn state_json_for_field(
         &self,
         session: u64,
-        counts: HudCounts,
-        (score_in_field, combo_in_field): (bool, bool),
         [rank_art, record_art, title_art, rival_art]: [bool; 4],
         entrance_frames: usize,
         rendered: impl Fn(Grade) -> bool,
@@ -169,14 +173,8 @@ impl Session {
         // Ordinary KEEP follows contact, which can disappear and restart without a scored
         // event. The switch's persistent caption spans its alternating press/release phases.
         let keeps: Vec<serde_json::Value> = self
-            .playback
-            .held_longs()
-            .chain(
-                self.active_holds
-                    .keys()
-                    .map(|&i| self.playback.runtime().note(i))
-                    .filter(|note| note.is_switch_long()),
-            )
+            .persistent_keeps()
+            .filter(|_| !rendered(Grade::Keep))
             .filter(|note| {
                 !captions
                     .iter()
@@ -233,9 +231,6 @@ impl Session {
             "result_entrance_frames": entrance_frames,
             "result_entrance_lead": RESULT_ENTRANCE_LEAD,
             "result_entrance_skipped": self.result.is_some_and(|r| r.entrance_skipped),
-            "counts_in_field": counts.in_field(),
-            "score_in_field": score_in_field,
-            "combo_in_field": combo_in_field,
             "display_score": state.as_ref().map_or(0, |s| s.display_score[0]),
             "normal_clear": state.as_ref().is_some_and(|s| s.normal_clear),
             "just": counters[Grade::Just.index()],

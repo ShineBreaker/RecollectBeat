@@ -4,6 +4,9 @@
 //! (`pack.py` rasterizes the hand-drawn SVGs); the APK ships it as an asset. The renderer
 //! consumes straight-alpha RGBA8 plus the manifest JSON, exactly what `pack.py` writes.
 
+#[cfg(any(test, target_os = "android"))]
+pub(crate) mod hud;
+
 /// Decoded atlas pixels; the manifest JSON passes through unchecked because the renderer
 /// validates it (and reports sprite/role counts).
 pub struct DecodedSkin {
@@ -20,6 +23,34 @@ pub struct SkinSource {
     pub manifest_json: String,
     pub width: u32,
     pub height: u32,
+}
+
+/// Only invoked for a new staging directory. The host publishes the directory after both files
+/// and the selected audio, chrome and movies have been installed successfully.
+pub fn compile_into(
+    resolved: &str,
+    root: &std::path::Path,
+    dest: &std::path::Path,
+) -> Result<(), String> {
+    use std::fs;
+    let root = root.canonicalize().map_err(|e| e.to_string())?;
+    let atlas = rbskin::compile_atlas(resolved, 4096, |pack, path| {
+        let pack_dir = root.join(pack);
+        let file = pack_dir
+            .join(path)
+            .canonicalize()
+            .map_err(|e| e.to_string())?;
+        if !file.starts_with(&pack_dir)
+            || !file.is_file()
+            || file.metadata().map_err(|e| e.to_string())?.len() > 64 * 1024 * 1024
+        {
+            return Err("invalid skin file or size".into());
+        }
+        fs::read(file).map_err(|e| e.to_string())
+    })?;
+    fs::create_dir_all(dest).map_err(|e| e.to_string())?;
+    fs::write(dest.join("atlas.png"), atlas.png).map_err(|e| e.to_string())?;
+    fs::write(dest.join("atlas.json"), atlas.manifest).map_err(|e| e.to_string())
 }
 
 pub fn decode_skin(source: &SkinSource) -> Result<DecodedSkin, String> {
@@ -107,17 +138,15 @@ pub enum AnimationImageSource {
 #[cfg(any(test, target_os = "android"))]
 pub struct AnimationClipSource {
     pub role: rbrender::animation::Role,
+    pub texture_dir: String,
     pub animation: rbrender::animation::Animation,
     pub images: Vec<AnimationImageSource>,
 }
 
 #[cfg(any(test, target_os = "android"))]
 pub struct AnimationArchiveSource {
-    pub archive: &'static str,
+    pub archive: String,
     pub clips: Vec<AnimationClipSource>,
-    pub hud_swing: Option<rbrender::animation::HudSwing>,
-    pub hard_hud_swing: Option<rbrender::animation::HudSwing>,
-    pub hard_bar_swing: Option<rbrender::animation::HudSwing>,
 }
 
 /// Animation geometry plus compressed PNGs. Decoded pixels are never kept across uploads:
@@ -182,12 +211,10 @@ pub fn decode_archive_assets(
 
     let mut assets = AnimationAssets::new();
     let mut decoded: HashMap<String, Arc<AnimationImage>> = HashMap::new();
-    let mut any = false;
     for clip in &archive.clips {
         if !include(clip.role) {
             continue;
         }
-        any = true;
         let images = clip
             .images
             .iter()
@@ -219,17 +246,14 @@ pub fn decode_archive_assets(
             },
         );
     }
-    if any {
-        assets.hud_swing = archive.hud_swing.clone();
-        assets.hard_hud_swing = archive.hard_hud_swing.clone();
-        assets.hard_bar_swing = archive.hard_bar_swing.clone();
-    }
     Ok(assets)
 }
 
 #[cfg(any(test, target_os = "android"))]
+mod selection;
+
+#[cfg(any(test, target_os = "android"))]
 pub fn load_animations(directory: &std::path::Path) -> Result<LoadedAnimations, String> {
-    use rbrender::animation::{compile_archive, BINDINGS};
     let mut sources = Vec::new();
     let mut touch = None;
     let mut pitch = None;
@@ -238,10 +262,10 @@ pub fn load_animations(directory: &std::path::Path) -> Result<LoadedAnimations, 
     let mut hard_hud_swing = None;
     let mut hard_bar_swing = None;
     let mut warnings = Vec::new();
-    let archives: std::collections::BTreeSet<_> =
-        BINDINGS.iter().map(|(_, archive, _)| archive).collect();
-    for &archive in archives {
-        let path = directory.join(format!("{archive}.anim.json"));
+    for selection in selection::selected(directory)? {
+        let archive = selection.archive.as_str();
+        let folder = directory.join(&selection.pack);
+        let path = folder.join(format!("{archive}.anim.json"));
         let json = match std::fs::read_to_string(&path) {
             Ok(json) => json,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
@@ -252,7 +276,7 @@ pub fn load_animations(directory: &std::path::Path) -> Result<LoadedAnimations, 
                 continue;
             }
         };
-        let compiled = match compile_archive(&json, archive) {
+        let compiled = match selection.compile(&json) {
             Ok(compiled) => compiled,
             Err(error) => {
                 let message = format!("{archive}: {error}");
@@ -261,7 +285,7 @@ pub fn load_animations(directory: &std::path::Path) -> Result<LoadedAnimations, 
                 continue;
             }
         };
-        let textures = directory.join("textures").join(archive);
+        let textures = folder.join("textures").join(archive);
         let mut cache = std::collections::BTreeMap::<String, std::sync::Arc<[u8]>>::new();
         let mut clips = Vec::new();
         for (role, animation) in compiled.clips {
@@ -276,6 +300,10 @@ pub fn load_animations(directory: &std::path::Path) -> Result<LoadedAnimations, 
                             bytes: std::sync::Arc::clone(bytes),
                         });
                     }
+                    if name.contains(['/', '\\']) {
+                        return Err("invalid texture name".to_owned());
+                    }
+                    rbskin::check_path(name)?;
                     let path = textures.join(format!("{name}.png"));
                     let bytes = match std::fs::read(&path) {
                         Ok(bytes) => bytes,
@@ -299,6 +327,7 @@ pub fn load_animations(directory: &std::path::Path) -> Result<LoadedAnimations, 
             match images {
                 Ok(images) => clips.push(AnimationClipSource {
                     role,
+                    texture_dir: selection.textures(),
                     animation,
                     images,
                 }),
@@ -312,24 +341,14 @@ pub fn load_animations(directory: &std::path::Path) -> Result<LoadedAnimations, 
         touch = touch.or(compiled.card_touch);
         pitch = pitch.or(compiled.card_pitch);
         result_layouts.extend(compiled.result_layouts);
-        if compiled.hud_swing.is_some() {
-            hud_swing = compiled.hud_swing.clone();
-        }
-        if compiled.hard_hud_swing.is_some() {
-            hard_hud_swing = compiled.hard_hud_swing.clone();
-            hard_bar_swing = compiled.hard_bar_swing.clone();
-        }
-        if !clips.is_empty()
-            || compiled.hud_swing.is_some()
-            || compiled.hard_hud_swing.is_some()
-            || compiled.hard_bar_swing.is_some()
-        {
+        // The outer HUD is the sole consumer; never upload swing metadata to a presenter.
+        hud_swing = compiled.hud_swing.or(hud_swing);
+        hard_hud_swing = compiled.hard_hud_swing.or(hard_hud_swing);
+        hard_bar_swing = compiled.hard_bar_swing.or(hard_bar_swing);
+        if !clips.is_empty() {
             sources.push(AnimationArchiveSource {
-                archive,
+                archive: archive.to_owned(),
                 clips,
-                hud_swing: compiled.hud_swing,
-                hard_hud_swing: compiled.hard_hud_swing,
-                hard_bar_swing: compiled.hard_bar_swing,
             });
         }
     }

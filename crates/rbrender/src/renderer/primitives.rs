@@ -274,7 +274,7 @@ pub(super) fn push_bound_sprite_rotated(
         surface_srgb,
         rotation,
         additive,
-        bound.fallback,
+        Some(bound),
     );
 }
 
@@ -293,7 +293,7 @@ pub(super) fn push_sprite_rotated_uv_atlas(
     surface_srgb: ColorSpace,
     rotation: f32,
     additive: bool,
-    fallback: bool,
+    bound: Option<&super::BoundSprite>,
 ) {
     let (rotation_sin, rotation_cos) = rotation_sin_cos(rotation);
     push_sprite_rotated_uv_trig_atlas(
@@ -308,7 +308,7 @@ pub(super) fn push_sprite_rotated_uv_atlas(
         rotation_sin,
         rotation_cos,
         additive,
-        fallback,
+        bound,
     );
 }
 
@@ -341,7 +341,7 @@ pub(super) fn push_sprite_rotated_uv_trig(
         rotation_sin,
         rotation_cos,
         additive,
-        false,
+        None,
     );
 }
 
@@ -361,17 +361,27 @@ pub(super) fn push_sprite_rotated_uv_trig_atlas(
     rotation_sin: f32,
     rotation_cos: f32,
     additive: bool,
-    fallback: bool,
+    bound: Option<&super::BoundSprite>,
 ) {
     if w <= 0.0 || h <= 0.0 {
         return;
     }
     let mut flags = 1;
-    if additive {
+    if bound.and_then(|b| b.additive).unwrap_or(additive) {
         flags |= 8;
     }
-    if fallback {
-        flags |= super::FALLBACK_ATLAS;
+    let (mut x, mut y) = (x, y);
+    if let Some(b) = bound {
+        if b.fallback {
+            flags |= super::FALLBACK_ATLAS;
+        }
+        if b.nearest == Some(true) {
+            flags |= 32;
+        }
+        let dx = (0.5 - b.anchor[0]) * w;
+        let dy = (0.5 - b.anchor[1]) * h;
+        x += rotation_cos * dx + rotation_sin * dy;
+        y += rotation_cos * dy - rotation_sin * dx;
     }
     out.push(Instance {
         center: [x, y],

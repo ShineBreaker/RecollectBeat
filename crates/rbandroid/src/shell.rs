@@ -27,7 +27,8 @@ use rbviewer_core::Scene;
 
 use crate::audio;
 use crate::input::RawTouch;
-use crate::session::{self, AutoPlay, HudCounts, Phase, Session};
+use crate::session::{self, AutoPlay, Phase, Session};
+use crate::skin::hud::{Gauge, Gauges, Motion};
 use crate::skin::{AnimationSource, SkinSource};
 use crate::song::LoadedSong;
 
@@ -78,8 +79,6 @@ pub enum Command {
     },
     SetBackgroundBrightness(f32),
     SetStageOpacity(f32),
-    /// Suppress the renderer's in-field score/combo/gauge HUD; the client draws its own HUD.
-    SetHideFieldHud(bool),
     SetFrameStyle(u32),
     /// Lane-guide beams announcing incoming objects per judgement slot.
     SetLaneGuide(bool),
@@ -140,10 +139,38 @@ pub struct LoadSong {
     pub pcm: Option<Arc<Pcm>>,
 }
 
-/// Latest HUD snapshot, written by the render thread and read by `nativeState`.
+/// Only the render thread publishes here; JNI copies the frame before touching Java memory.
+static HUD_FRAME: Mutex<Option<rbviewer_core::hud::HudFrame>> = Mutex::new(None);
+
+pub fn hud_frame() -> Option<rbviewer_core::hud::HudFrame> {
+    *HUD_FRAME.lock().ok()?
+}
+
+/// The field's GPU swap can be deferred, but the client must see the new gauge table as
+/// soon as nativeLoadAnimations returns (even when it contains no gauge roles).
+static HUD_GAUGES: std::sync::LazyLock<Mutex<Gauges>> = std::sync::LazyLock::new(Mutex::default);
+
+pub(crate) fn install_animations(mut source: AnimationSource) -> bool {
+    let next = Gauges::take_from(&mut source);
+    // Serialize concurrent loads in command order. The render thread never takes this lock.
+    let Ok(mut gauges) = HUD_GAUGES.lock() else {
+        return false;
+    };
+    if !send(Command::Animations(Arc::new(source))) {
+        return false;
+    }
+    gauges.replace(next);
+    true
+}
+
+pub(crate) fn hud_gauge(role: i32) -> Option<(i64, Arc<Gauge>)> {
+    HUD_GAUGES.lock().ok()?.get(role)
+}
+
+/// Latest low-frequency state, written by the render thread and read by `nativeState`.
 pub type StateCell = Arc<Mutex<String>>;
 
-/// HUD snapshots are polled at 20 Hz. Building the full JSON at most every 20 ms keeps it fresh
+/// State JSON is polled at 20 Hz. Building the full JSON at most every 20 ms keeps it fresh
 /// for that poll while avoiding a string, several vectors and a chart-wide count on every
 /// display frame.
 const HUD_STATE_REFRESH_NS: u128 = 20_000_000;
@@ -221,7 +248,6 @@ impl Default for VisualConfig {
             perspective: PlayfieldPerspective::default(),
             background_brightness: 1.0,
             stage_opacity: None,
-            hide_field_hud: false,
         }
     }
 }
@@ -244,7 +270,6 @@ pub struct VisualConfig {
     pub perspective: PlayfieldPerspective,
     pub background_brightness: f32,
     pub stage_opacity: Option<f32>,
-    pub hide_field_hud: bool,
 }
 
 static VISUAL_CONFIG: Mutex<VisualConfig> = Mutex::new(VisualConfig {
@@ -268,7 +293,6 @@ static VISUAL_CONFIG: Mutex<VisualConfig> = Mutex::new(VisualConfig {
     },
     background_brightness: 1.0,
     stage_opacity: None,
-    hide_field_hud: false,
 });
 // Note: field order above matches the struct declaration; both mirror `VisualConfig::default`.
 /// Latest decoded cover texture (`width`, `height`, RGBA8 pixels). Kept as `Arc` so surface
@@ -299,13 +323,6 @@ fn install_visual_config(presenter: &mut Presenter) {
     presenter
         .renderer
         .set_playfield_decor(FeatureState::Enabled);
-    presenter
-        .renderer
-        .set_bigbang_shake(if config.bigbang_shake {
-            FeatureState::Enabled
-        } else {
-            FeatureState::Disabled
-        });
     presenter
         .renderer
         .set_judge_area_overlay(if config.judge_area_overlay {
@@ -340,7 +357,6 @@ fn install_visual_config(presenter: &mut Presenter) {
     if let Some(opacity) = config.stage_opacity {
         presenter.renderer.set_stage_opacity(opacity);
     }
-    presenter.renderer.set_hide_field_hud(config.hide_field_hud);
     let cover = COVER_BACKGROUND.lock().ok().and_then(|guard| guard.clone());
     if let Some((width, height, pixels)) = cover {
         if let Err(message) = presenter

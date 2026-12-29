@@ -486,6 +486,12 @@ fn rate_mods_drive_chart_time_touches_effects_pause_and_end() {
         );
         let half_state = state_value(&session);
         let rate_now = half_state["rate"].as_f64().unwrap();
+        let words = session.hud_frame(5).words();
+        assert_eq!(words[23], (expected_half * 1000.0).round() as i32);
+        assert_eq!(
+            words[25],
+            (tempo.rate_at_chart(t_half) * 1000.0).round() as i32
+        );
         assert!(
             (rate_now - tempo.rate_at_chart(t_half)).abs() < 1e-9,
             "{name}: reported rate {rate_now}"

@@ -15,6 +15,7 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
     // Serial of the load the rendered session belongs to (0: none loaded in this process).
     let mut session_serial = 0u64;
     let mut state_built_at = None;
+    let mut motion = Motion::new(None);
     let mut card: Option<(i64, Presenter)> = None;
     let mut plates = std::collections::BTreeMap::<i64, CardWindow>::new();
     let mut result_windows: [Option<(i64, NativeWindow)>; RESULT_SURFACES] =
@@ -42,6 +43,7 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
 
         let mut touched = false;
         let mut visual_dirty = false;
+        let mut hud_dirty = false;
         loop {
             match rx.try_recv() {
                 Ok(Command::SetSurface(Some(window))) => {
@@ -169,6 +171,13 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                     }
                 }
                 Ok(Command::LoadSong(load)) => {
+                    // Do not leak the outgoing score while the new audio sink opens or if
+                    // replay validation fails. Publish the new serial only with its own frame.
+                    if let Ok(mut frame) = HUD_FRAME.lock() {
+                        *frame = None;
+                    }
+                    state_built_at = None;
+                    hud_dirty = true;
                     let LoadSong {
                         serial,
                         loaded,
@@ -308,6 +317,8 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                 Ok(Command::Pause) => {
                     if let Some(active) = session.as_mut() {
                         active.pause();
+                        state_built_at = None;
+                        hud_dirty = true;
                     }
                 }
                 Ok(Command::Resume) => {
@@ -316,6 +327,8 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                     }
                 }
                 Ok(Command::Stop) => {
+                    state_built_at = None;
+                    hud_dirty = true;
                     if let Some(active) = session.as_mut() {
                         if let Err(error) = active.stop() {
                             error!("stop request failed: {error}");
@@ -352,6 +365,7 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                     if let Some(current) = presenter.as_mut() {
                         current.renderer.set_caption_layout(scale, position);
                     }
+                    hud_dirty = true;
                 }
                 Ok(Command::SetMultiFxClassic(classic)) => {
                     if let Ok(mut guard) = VISUAL_CONFIG.lock() {
@@ -435,15 +449,6 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                         current.renderer.set_stage_opacity(opacity);
                     }
                 }
-                Ok(Command::SetHideFieldHud(hide)) => {
-                    if let Ok(mut guard) = VISUAL_CONFIG.lock() {
-                        guard.hide_field_hud = hide;
-                    }
-                    if let Some(current) = presenter.as_mut() {
-                        current.renderer.set_hide_field_hud(hide);
-                    }
-                    visual_dirty = true;
-                }
                 Ok(Command::SetFrameStyle(style)) => {
                     if let Ok(mut guard) = VISUAL_CONFIG.lock() {
                         guard.frame_style = style;
@@ -480,13 +485,7 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                     if let Ok(mut guard) = VISUAL_CONFIG.lock() {
                         guard.bigbang_shake = enabled;
                     }
-                    if let Some(current) = presenter.as_mut() {
-                        current.renderer.set_bigbang_shake(if enabled {
-                            FeatureState::Enabled
-                        } else {
-                            FeatureState::Disabled
-                        });
-                    }
+                    hud_dirty = true;
                 }
                 Ok(Command::SetBeam { enabled, color }) => {
                     if let Ok(mut guard) = VISUAL_CONFIG.lock() {
@@ -526,6 +525,8 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                     }
                 }
                 Ok(Command::Animations(asset)) => {
+                    motion = Motion::new(Some(&asset));
+                    hud_dirty = true;
                     let generation = ANIMATIONS_GENERATION.fetch_add(1, Ordering::AcqRel) + 1;
                     if let Ok(mut guard) = ANIMATIONS.lock() {
                         *guard = Some(Arc::clone(&asset));
@@ -705,6 +706,11 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
 
         // Visual option changes redraw on this wake-up even without a vsync timestamp (e.g.
         // while paused or in Ready); an in-flight choreographer callback still owns `posted`.
+        // A live HUD change must not introduce an extra sampling point on the play clock.
+        visual_dirty |= hud_dirty
+            && session
+                .as_ref()
+                .is_some_and(|s| s.phase() != Phase::Playing);
         let vsync_time = u128::try_from(FRAME_TIME_NS.swap(-1, Ordering::Relaxed)).ok();
         if let Some(frame_time) = vsync_time.or_else(|| visual_dirty.then(|| monotonic.now_ns())) {
             if let Some((_, p)) = card.as_mut() {
@@ -733,13 +739,6 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                 let shows_opponent = active.shows_opponent();
                 let scene = active.render_scene();
                 let difficulty = scene.difficulty;
-                let rows = scene.score_readouts[0].map_or((false, false), |v| {
-                    current.renderer.score_rows(if v.unbroken {
-                        rbrender::UnbrokenState::Unbroken
-                    } else {
-                        rbrender::UnbrokenState::Broken
-                    })
-                });
                 current.render(
                     Some(scene),
                     if shows_opponent {
@@ -804,12 +803,6 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                     // thread and must never wait for chart/JSON work on the render thread.
                     let snapshot = active.state_json_for_field(
                         session_serial,
-                        if current.renderer.draws_judge_counts() {
-                            HudCounts::InField
-                        } else {
-                            HudCounts::InHud
-                        },
-                        rows,
                         available,
                         entrance_frames,
                         |grade| current.renderer.draws_caption(grade),
@@ -829,6 +822,17 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                     current.posted = false;
                 }
                 current.render(None, RenderOpponentVisibility::Hidden);
+            }
+            // Publish every display tick, independently of JSON throttling. Commands that
+            // change a paused scene or reset the transport also work without a surface.
+            if let Some(active) = &session {
+                let enabled = VISUAL_CONFIG
+                    .lock()
+                    .is_ok_and(|config| config.bigbang_shake);
+                let frame = motion.apply(active.hud_frame(session_serial), enabled);
+                if let Ok(mut slot) = HUD_FRAME.lock() {
+                    *slot = Some(frame);
+                }
             }
         }
     }

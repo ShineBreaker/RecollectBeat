@@ -9,9 +9,8 @@ use rbtime::{Anchor, MonotonicNs, TempoMap};
 
 use crate::session::AudioSink;
 
-/// Decoded judgement sounds keyed by slot name (`hit_just`, …), shared with JNI installs
-/// through an `Arc` so `nativeInstallHitSfx` can replace entries at any time.
-pub type SfxBank = std::sync::RwLock<std::collections::HashMap<String, Arc<Pcm>>>;
+use crate::sfx_bank::Sample;
+pub use crate::sfx_bank::SfxBank;
 
 pub struct Sink {
     mixer: Arc<Mixer>,
@@ -80,6 +79,14 @@ impl Sink {
         })
     }
 
+    fn sample(&self, key: &str) -> Option<Sample> {
+        self.sfx_bank
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(key)
+            .cloned()
+    }
+
     fn mixer_anchor(&self, anchor: &StreamAnchor) -> Anchor {
         Anchor {
             monotonic_ns: anchor.playback_ns,
@@ -127,18 +134,15 @@ impl AudioSink for Sink {
     }
 
     fn trigger_sfx(&self, key: &str, gain: f32) -> bool {
-        // A bank lock poisoned by a failed install must not silence every later hit.
-        // The guard is scoped to the lookup only — queueing must not hold it.
-        let pcm = {
-            let bank = self
-                .sfx_bank
-                .read()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            bank.get(key).cloned()
-        };
-        let Some(pcm) = pcm else {
+        let Some(sample) = self.sample(key) else {
             return false;
         };
+        let gain = gain * sample.gain;
+        // A muted override is present; do not fall through to a different voice.
+        if gain <= 0.0 {
+            return true;
+        }
+        let pcm = sample.pcm;
         // One-shots go through SoundPool when registered: a mixer voice would queue
         // behind the song stream's whole output buffer (the tap lags on devices
         // whose AAudio path stays on the legacy, deep-buffer route). Queueing is
@@ -146,7 +150,10 @@ impl AudioSink for Sink {
         // this (render) thread. The mixer entry rides along as the fallback for
         // slots SoundPool has not loaded yet.
         let fallback = Some((Arc::clone(&self.mixer), Arc::clone(&pcm)));
-        if crate::jni_bridge::queue_hit_via_pool(key, gain, fallback) {
+        if gain <= 1.0
+            && !matches!(key, "fc" | "exc")
+            && crate::jni_bridge::queue_hit_via_pool(key, gain, fallback)
+        {
             return true;
         }
         self.mixer.trigger_gain(pcm, gain);
@@ -154,38 +161,27 @@ impl AudioSink for Sink {
     }
 
     fn schedule_sfx(&self, key: &str, gain: f32, stream_frame: u64) -> bool {
-        let pcm = {
-            let bank = self
-                .sfx_bank
-                .read()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            bank.get(key).cloned()
-        };
-        let Some(pcm) = pcm else {
+        let Some(sample) = self.sample(key) else {
             return false;
         };
-        self.mixer.schedule_gain_at(pcm, gain, stream_frame);
+        let gain = gain * sample.gain;
+        if gain > 0.0 {
+            self.mixer.schedule_gain_at(sample.pcm, gain, stream_frame);
+        }
         true
     }
 
     fn loop_sfx(&self, loop_id: &str, key: &str, gain: f32) {
-        let bank = self
-            .sfx_bank
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(pcm) = bank.get(key).cloned() {
-            self.mixer.trigger_loop(loop_id, pcm, gain);
-        }
+        self.schedule_loop_sfx(loop_id, key, gain, self.mixer.position_frames());
     }
 
     fn schedule_loop_sfx(&self, loop_id: &str, key: &str, gain: f32, stream_frame: u64) {
-        let bank = self
-            .sfx_bank
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(pcm) = bank.get(key).cloned() {
-            self.mixer
-                .schedule_loop_at(loop_id, pcm, gain, stream_frame);
+        if let Some(sample) = self.sample(key) {
+            let gain = gain * sample.gain;
+            if gain > 0.0 {
+                self.mixer
+                    .schedule_loop_at(loop_id, sample.pcm, gain, stream_frame);
+            }
         }
     }
 
@@ -218,6 +214,12 @@ impl AudioSink for Sink {
         self.mixer
             .set_song_with_tempo(Arc::clone(&self.pcm), self.lead_s, self.tempo, self.pitch);
         self.mixer.set_song_muted(self.muted);
+        // Only a new transport schedules this voice. Pause/resume retains its sample cursor;
+        // stop and the next set_song both discard pending and active voices.
+        if let Some(cue) = self.sample("countdown").filter(|cue| cue.gain > 0.0) {
+            self.mixer
+                .schedule_start_cue(cue.pcm, cue.gain, cue.end_at_song_start, cue.offset_ms);
+        }
     }
 
     fn start(&mut self, now_ns: MonotonicNs) -> Anchor {
@@ -262,7 +264,9 @@ fn preload_bank(mixer: &Mixer, sfx_bank: &SfxBank) {
         let bank = sfx_bank
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        bank.values().cloned().collect::<Vec<_>>()
+        bank.values()
+            .map(|sample| Arc::clone(&sample.pcm))
+            .collect::<Vec<_>>()
     };
     for sfx in preload {
         if !mixer.preload_sfx(sfx) {

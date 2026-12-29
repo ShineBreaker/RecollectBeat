@@ -10,7 +10,7 @@ pub(crate) use stage_frame::FrameSlot;
 
 /// Resource names and roles in the default 1P effect pools (reflecbeat,
 ///, ). The layer's script still controls its internal children.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Deserialize)]
 pub enum Role {
     Background = 1,
     SwitchHeadOn,
@@ -108,6 +108,10 @@ pub enum Role {
     DangerEff,
     /// `gmparts/shutter`: the wooden failed-play shutter (120 frames, ).
     FailedShutter,
+    SwitchLongTail,
+    FrameDown,
+    StageDamageRed,
+    StageDamageBlue,
 }
 
 use Role::*;
@@ -276,6 +280,10 @@ pub const BINDINGS: &[(Role, &str, &str)] = &[
     (Danger, "gmparts", "danger"),
     (DangerEff, "gmparts", "danger_eff"),
     (FailedShutter, "gmparts", "shutter"),
+    (SwitchLongTail, "gmobject", "eff_long_tail_swich"),
+    (FrameDown, "gmframe_00", "frame_down"),
+    (StageDamageRed, "gmparts", "exp_damage_red"),
+    (StageDamageBlue, "gmparts", "exp_damage_blue"),
 ];
 
 #[derive(Default)]
@@ -336,16 +344,34 @@ pub struct CompiledArchive {
     pub hard_bar_swing: Option<HudSwing>,
 }
 
+mod bindings;
+
 pub fn compile_archive(json: &str, archive: &str) -> Result<CompiledArchive, String> {
+    let mut bindings: Vec<_> = BINDINGS
+        .iter()
+        .filter_map(|&(role, source, name)| (source == archive).then_some((role, name)))
+        .collect();
+    if bindings.is_empty() {
+        bindings = Role::legacy_bindings(archive);
+    } else if archive.starts_with("gmframe_") && archive != "gmframe_00" {
+        bindings.push((FrameDown, "frame_down"));
+    }
+    compile_archive_with_bindings(json, archive, &bindings)
+}
+
+/// Compile only the selected roles, retaining the archive's layout and swing metadata.
+/// Missing optional scenes leave the corresponding role unbound.
+pub fn compile_archive_with_bindings(
+    json: &str,
+    archive: &str,
+    bindings: &[(Role, &str)],
+) -> Result<CompiledArchive, String> {
     let package = AnimPackage::parse(json).map_err(|error| error.to_string())?;
     if package.archive != archive {
         return Err(format!("expected {archive}, got {}", package.archive));
     }
     let mut result = Vec::new();
-    for &(role, source, name) in BINDINGS {
-        if source != archive {
-            continue;
-        }
+    for &(role, name) in bindings {
         if let Some(scene) = package.scene(name) {
             let mut clip = Animation::compile(scene, Some(role))
                 .map_err(|error| format!("{archive}/{name}: {error}"))?;
@@ -440,6 +466,9 @@ pub(crate) struct Vertex {
     pub(crate) mult: [f32; 4],
     pub(crate) add: [f32; 4],
     pub(crate) w: f32,
+    // Zero for local-space vertices. CPU batches use an identity instance instead.
+    pub(crate) batch_center: [f32; 2],
+    pub(crate) batch_projection: u32,
 }
 
 #[derive(Clone)]
@@ -477,6 +506,20 @@ impl Blend {
             Self::Darken => 6,
             Self::Exclusion => 7,
             Self::KeepPrevious => 0,
+        }
+    }
+
+    fn afp_code(self) -> u8 {
+        match self {
+            Self::Normal => 0,
+            Self::Add => 8,
+            Self::Multiply => 3,
+            Self::DoubleProduct => 13,
+            Self::ReverseSubtract => 70,
+            Self::Lighten => 5,
+            Self::Darken => 6,
+            Self::Exclusion => 75,
+            Self::KeepPrevious => 9,
         }
     }
 
@@ -597,6 +640,37 @@ impl Animation {
 
     pub fn frame_count(&self) -> usize {
         self.frames.len()
+    }
+
+    /// Visit the transformed and mask-clipped triangles in paint order, without allocating.
+    /// XY is relative to the canvas centre (-1..1); UV is normalized to the texture.
+    /// `None` means a solid fill (or a profile locator without a selected variant).
+    pub fn visit_triangles(
+        &self,
+        tick: i32,
+        mut visit: impl FnMut(Option<usize>, u8, [f32; 4], [f32; 4], [[f32; 4]; 3]),
+    ) {
+        for draw in &self.draws[self.frames.sample(tick)] {
+            let vertices = &self.vertices[draw.vertices.start as usize..draw.vertices.end as usize];
+            for tri in vertices.as_chunks::<3>().0 {
+                visit(
+                    draw.texture,
+                    draw.blend.afp_code(),
+                    tri[0].mult,
+                    tri[0].add,
+                    tri.map(|v| [v.position[0], v.position[1], v.uv[0], v.uv[1]]),
+                );
+            }
+        }
+    }
+
+    /// Compile a selected scene with the target role's labels, cycle and blend semantics.
+    pub fn from_json_for_role(json: &str, scene_name: &str, role: Role) -> Result<Self, String> {
+        let package = AnimPackage::parse(json).map_err(|error| error.to_string())?;
+        let scene = package
+            .scene(scene_name)
+            .ok_or_else(|| format!("missing scene {scene_name}"))?;
+        Self::compile(scene, Some(role))
     }
 
     pub fn from_json(json: &str, scene_name: &str) -> Result<Self, String> {

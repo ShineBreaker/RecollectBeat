@@ -16,6 +16,9 @@ object RbPlayer {
 
     /** Build identity of the native library, shown on the placeholder screen and in logs. */
     external fun nativeVersion(): String?
+    external fun nativeResolveSkin(input: String): String?
+    external fun nativeCompileSkin(resolved: String, root: String, dest: String): String?
+    external fun nativeSolveLayout(input: String): String?
     external fun nativeRankIndex(basisPoints: Int): Int
     external fun nativeSkillTenths(coefficient: Int, score: Int, combo: Int, units: Int, targets: Int, launches: Int): Int
 
@@ -61,11 +64,8 @@ object RbPlayer {
     /** User audio calibration, milliseconds (positive = notes arrive later); live-applied. */
     external fun nativeSetAudioOffset(offsetMs: Int)
 
-    /**
-     * Installs decoded judgement sounds. [keys] and [paths] are parallel arrays; each path is a
-     * readable device file decoded on the calling thread. Returns `{"ok":true,"installed":[...]}`.
-     */
-    external fun nativeInstallHitSfx(keys: Array<String>, paths: Array<String>): String?
+    /** Decode ordered per-slot candidates off the UI thread. Returns installed keys and chosen paths. */
+    external fun nativeInstallHitSfx(candidates: String): String?
 
     /** Registers the SoundPool hit-sound player the render thread calls back into
      *  (`playHit(key, gain)`) for low-latency one-shot judgement sounds. */
@@ -108,8 +108,15 @@ object RbPlayer {
     /** Switch of the bigbang HUD shake (the arcade's customize page 4 option). */
     external fun nativeSetBigbangShake(enabled: Boolean)
 
-    /** Hides the field HUD during gameplay (Clean Wings layout); live-applied. */
-    external fun nativeSetHideFieldHud(hide: Boolean)
+    /** Writes the current session's 64-word display frame without JSON or array allocation. */
+    external fun nativePollHudFrame(words: IntArray): Boolean
+
+    /** Clear, JR red/blue and HARD local/rival respectively. Null when the skin lacks the clip. */
+    external fun nativeHudGaugeInfo(role: Int): String?
+
+    /** Value in thousandths. Returns 22-float triangles written, or -1 on stale/invalid input. */
+    external fun nativeSampleHudGauge(role: Int, generation: Long, value: Int, out: FloatArray): Int
+
     external fun nativeSetBeam(enabled: Boolean, r: Int, g: Int, b: Int)
 
     /** Tilted-track perspective settings (enable, tilt 0..60 deg, lane cover 0..70%, scene scale 0.50..1.25); live-applied. */

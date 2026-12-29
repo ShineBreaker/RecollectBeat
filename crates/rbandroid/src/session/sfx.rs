@@ -70,6 +70,9 @@ pub(super) const LOCAL_SFX_GREAT: u16 = 1 << 1;
 pub(super) const LOCAL_SFX_GOOD: u16 = 1 << 2;
 pub(super) const LOCAL_SFX_LONG_ON: u16 = 1 << 3;
 pub(super) const LOCAL_SFX_LONG_END: u16 = 1 << 4;
+const LOCAL_SFX_DAMAGE: u16 = 1 << 5;
+const LOCAL_SFX_BIGBANG: u16 = 1 << 6;
+const LOCAL_SFX_CORRECT: u16 = 1 << 7;
 
 /// Counts of judgement sounds, logged every 64 local hits. On the device this tells a silent
 /// stretch apart: hits that produced no trigger mean the bank lacks the voice (or sound is
@@ -215,10 +218,13 @@ pub(super) fn build_scheduled_sfx(
                     _ => autoplay_hit_key(event.grade),
                 };
                 if let Some(grade_key) = grade_key {
-                    let (key, fallback) = if rival {
-                        ("rival", Some(grade_key))
-                    } else {
-                        (grade_key, None)
+                    let wide = event.kind == EventKind::Hit
+                        && source.runtime().note(event.note_index).kind.is_slide();
+                    let (key, fallback) = match (wide, rival) {
+                        (true, true) => ("bigbang_rival", Some(grade_key)),
+                        (true, false) => ("bigbang", Some(grade_key)),
+                        (false, true) => ("rival", Some(grade_key)),
+                        (false, false) => (grade_key, None),
                     };
                     push_one_shot(
                         &mut schedule,
@@ -314,31 +320,47 @@ impl Session {
         true
     }
 
-    /// Sound a tap or a switch point. The rival half takes the family's `rival` voice when the
-    /// bank has one, else the graded tap, at `RIVAL_GAIN`; the JUST accent stays local.
-    /// Returns whether the bank provided the tap.
-    fn sound_tap(&self, key: &'static str, grade: Grade, side: SoundSide) -> bool {
-        let side_gain = if side.is_rival() {
-            if self.rival_sfx_enabled {
-                RIVAL_GAIN
-            } else {
-                0.0
-            }
-        } else {
-            1.0
-        };
-        let sounded = self.sfx.hit_gain * side_gain > 0.0 && {
-            let gain = self.sfx.hit_gain * side_gain;
-            if side.is_rival() && self.audio.trigger_sfx("rival", gain) {
-                true
-            } else {
-                self.audio.trigger_sfx(key, gain)
-            }
-        };
-        if !side.is_rival() && grade == Grade::Just && self.sfx.correct_gain > 0.0 {
+    /// A wide hit prefers its own sample; if absent it shares the regular chord attack.
+    fn sound_local_hit(&self, event: &rbsim::JudgementEvent, key: &'static str) -> bool {
+        let gain = self.sfx.hit_gain;
+        let wide = event.kind == rbsim::EventKind::Hit
+            && self
+                .playback
+                .runtime()
+                .note(event.note_index)
+                .kind
+                .is_slide();
+        if wide && !self.allow_local_sfx(event.frame, LOCAL_SFX_BIGBANG) {
+            return false;
+        }
+        let sounded = gain > 0.0
+            && ((wide && self.audio.trigger_sfx("bigbang", gain))
+                || (local_hit_bit(event.grade)
+                    .is_some_and(|bit| self.allow_local_sfx(event.frame, bit))
+                    && self.audio.trigger_sfx(key, gain)));
+        if event.grade == Grade::Just
+            && self.sfx.correct_gain > 0.0
+            && self.allow_local_sfx(event.frame, LOCAL_SFX_CORRECT)
+        {
             self.audio.trigger_sfx("hit_correct", self.sfx.correct_gain);
         }
         sounded
+    }
+
+    /// Only a new local judgement can close the last unit. This also covers AutoPlay,
+    /// without replaying its already scheduled hit sounds or retriggering on rival hits.
+    fn sound_finish(&self) {
+        let Some(state) = self.playback.game_state() else {
+            return;
+        };
+        let [just, great, good, keep, miss] = state.counters[0];
+        if state.normal_clear && miss == 0 && just + great + good + keep == state.judgement_units[0]
+        {
+            if great == 0 && good == 0 && self.audio.trigger_sfx("exc", 1.0) {
+                return;
+            }
+            self.audio.trigger_sfx("fc", 1.0);
+        }
     }
 
     /// Scan new judgement events: trigger sounds for both halves and maintain the local
@@ -362,9 +384,15 @@ impl Session {
     /// - the tail ends the keep and releases the loop. A switch long records no tail: the
     ///   sweep below ends its loop once its body is over.
     ///
-    /// Misses themselves stay silent — the absence is the feedback.
+    /// Misses stay silent unless the preset provides a damage sound.
     pub(super) fn sound_new_judgements(&mut self) {
+        let events = self.playback.judgement_events();
+        let new_events = &events[self.sfx_cursor..];
+        if new_events.iter().any(|event| event.player == 0) {
+            self.sound_finish();
+        }
         if self.playback.options().mode == Mode::Auto {
+            self.sfx_cursor = events.len();
             return;
         }
         use rbsim::{EventKind, Grade};
@@ -378,8 +406,7 @@ impl Session {
                 )
             })
         };
-        let events = self.playback.judgement_events();
-        for event in events.iter().skip(self.sfx_cursor) {
+        for event in new_events {
             if event.player != 0 {
                 let Some(note) = self.playback.runtime().notes().get(event.note_index) else {
                     continue;
@@ -399,18 +426,17 @@ impl Session {
                 }
                 continue;
             }
-            let hit_key = match event.grade {
-                Grade::Just => Some("hit_just"),
-                Grade::Great => Some("hit_great"),
-                Grade::Good => Some("hit_good"),
-                _ => None,
-            };
+            if event.grade == Grade::Miss
+                && self.sfx.hit_gain > 0.0
+                && self.allow_local_sfx(event.frame, LOCAL_SFX_DAMAGE)
+            {
+                self.audio.trigger_sfx("damage", self.sfx.hit_gain);
+            }
+            let hit_key = autoplay_hit_key(event.grade);
             match event.kind {
                 EventKind::Hit => {
                     if let Some(key) = hit_key {
-                        let sounded = local_hit_bit(event.grade)
-                            .is_some_and(|bit| self.allow_local_sfx(event.frame, bit))
-                            && self.sound_tap(key, event.grade, SoundSide::Local);
+                        let sounded = self.sound_local_hit(event, key);
                         self.sfx_telemetry.record(
                             SoundSide::Local,
                             if sounded {
@@ -442,9 +468,7 @@ impl Session {
                 }
                 EventKind::PointKeep => {
                     if let Some(key) = hit_key {
-                        let sounded = local_hit_bit(event.grade)
-                            .is_some_and(|bit| self.allow_local_sfx(event.frame, bit))
-                            && self.sound_tap(key, event.grade, SoundSide::Local);
+                        let sounded = self.sound_local_hit(event, key);
                         self.sfx_telemetry.record(
                             SoundSide::Local,
                             if sounded {
@@ -520,7 +544,8 @@ impl Session {
         self.reflection_sfx_frame.set(event.frame);
         let stream_frame = (stream_seconds * f64::from(self.audio.sample_rate())).round() as u64;
         let gain = self.sfx.hit_gain * RIVAL_GAIN;
-        self.audio.schedule_sfx("rival", gain, stream_frame)
+        (note.kind.is_slide() && self.audio.schedule_sfx("bigbang_rival", gain, stream_frame))
+            || self.audio.schedule_sfx("rival", gain, stream_frame)
             || self.audio.schedule_sfx("hit_just", gain, stream_frame)
     }
 
@@ -529,7 +554,15 @@ impl Session {
             return;
         }
         let rate = self.audio.sample_rate();
+        // A wide and a regular note can share a chord. Deduplicate their actual fallback
+        // voices too, since the preset is not installed yet when the schedule is built.
+        let mut attacks = std::collections::HashSet::new();
+        let mut chord = None;
         for entry in &self.scheduled_sfx {
+            if chord != Some(entry.frame) {
+                chord = Some(entry.frame);
+                attacks.clear();
+            }
             let stream_seconds = self.clock.stream_time_for_chart(time_at_frame(entry.frame));
             if !stream_seconds.is_finite() || stream_seconds < 0.0 {
                 continue;
@@ -556,9 +589,16 @@ impl Session {
                         }
                         ScheduledLayer::Correct => self.sfx.correct_gain,
                     };
-                    if gain > 0.0 && !self.audio.schedule_sfx(key, gain, stream_frame) {
-                        if let Some(fallback) = fallback {
-                            self.audio.schedule_sfx(fallback, gain, stream_frame);
+                    if gain <= 0.0 {
+                        continue;
+                    }
+                    let rival = matches!(layer, ScheduledLayer::Hit { rival: true });
+                    let middle = (*key == "bigbang_rival").then_some("rival");
+                    for voice in [Some(*key), middle, *fallback].into_iter().flatten() {
+                        if !attacks.insert((rival, voice))
+                            || self.audio.schedule_sfx(voice, gain, stream_frame)
+                        {
+                            break;
                         }
                     }
                 }

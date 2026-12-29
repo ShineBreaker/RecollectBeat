@@ -1,9 +1,7 @@
 //! Built-in ordinary-stage READY lettering.
 use super::primitives::{push_bound_sprite_rotated, push_rect, push_sprite_rotated};
-use super::skin::resolve_role_or_bound;
 use super::{BoundSprite, ColorSpace, Instance, Skin, Sprite};
 use rbviewer_core::layout::{PLAY_H, PLAY_W};
-use rustc_hash::FxHashMap;
 
 const SHEET_W: u32 = 448;
 const SHEET_H: u32 = 512;
@@ -29,42 +27,12 @@ struct Letters {
 impl Letters {
     const BUILTIN: Self = Self {
         cells: [
-            BoundSprite {
-                sprite: cell(0, 0, 184, 150),
-                atlas_w: SHEET_W,
-                atlas_h: SHEET_H,
-                fallback: false,
-            },
-            BoundSprite {
-                sprite: cell(169, 152, 277, 52),
-                atlas_w: SHEET_W,
-                atlas_h: SHEET_H,
-                fallback: false,
-            },
-            BoundSprite {
-                sprite: cell(0, 153, 158, 102),
-                atlas_w: SHEET_W,
-                atlas_h: SHEET_H,
-                fallback: false,
-            },
-            BoundSprite {
-                sprite: cell(173, 209, 228, 47),
-                atlas_w: SHEET_W,
-                atlas_h: SHEET_H,
-                fallback: false,
-            },
-            BoundSprite {
-                sprite: cell(0, 256, 442, 150),
-                atlas_w: SHEET_W,
-                atlas_h: SHEET_H,
-                fallback: false,
-            },
-            BoundSprite {
-                sprite: cell(0, 408, 360, 102),
-                atlas_w: SHEET_W,
-                atlas_h: SHEET_H,
-                fallback: false,
-            },
+            BoundSprite::new(cell(0, 0, 184, 150), SHEET_W, SHEET_H, false),
+            BoundSprite::new(cell(169, 152, 277, 52), SHEET_W, SHEET_H, false),
+            BoundSprite::new(cell(0, 153, 158, 102), SHEET_W, SHEET_H, false),
+            BoundSprite::new(cell(173, 209, 228, 47), SHEET_W, SHEET_H, false),
+            BoundSprite::new(cell(0, 256, 442, 150), SHEET_W, SHEET_H, false),
+            BoundSprite::new(cell(0, 408, 360, 102), SHEET_W, SHEET_H, false),
         ],
         builtin: true,
     };
@@ -96,8 +64,9 @@ impl Letters {
         if alpha <= 0.0 || reveal <= 0.0 {
             return;
         }
-        let width = size[0] * reveal;
         let bound = &self.cells[index];
+        let size = bound.size_or(size[0], size[1]);
+        let width = size[0] * reveal;
         if self.builtin {
             push_sprite_rotated(
                 out,
@@ -135,26 +104,10 @@ impl Letters {
     }
 }
 
-pub(super) fn build_hot(
-    roles: &FxHashMap<String, Sprite>,
-    sprites: &FxHashMap<String, Sprite>,
-    atlas_w: u32,
-    atlas_h: u32,
-    fallback: Option<&Skin>,
-) -> Option<[BoundSprite; 6]> {
-    let mut cells = [BoundSprite::new(
-        Sprite {
-            x: 0,
-            y: 0,
-            w: 0,
-            h: 0,
-        },
-        atlas_w,
-        atlas_h,
-        false,
-    ); 6];
+pub(super) fn build_hot(skin: &Skin) -> Option<[BoundSprite; 6]> {
+    let mut cells = Letters::BUILTIN.cells;
     for (slot, name) in cells.iter_mut().zip(NAMES) {
-        *slot = resolve_role_or_bound(roles, sprites, atlas_w, atlas_h, fallback, name)?;
+        *slot = skin.bound_or_fallback(name)?;
     }
     Some(cells)
 }

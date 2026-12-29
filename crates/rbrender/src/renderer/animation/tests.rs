@@ -19,6 +19,8 @@ fn vertex(uv: [f32; 2]) -> Vertex {
         mult: [1.0; 4],
         add: [0.0; 4],
         w: 1.0,
+        batch_center: [0.0; 2],
+        batch_projection: 0,
     }
 }
 

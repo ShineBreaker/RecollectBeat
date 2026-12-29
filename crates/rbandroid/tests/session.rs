@@ -391,6 +391,103 @@ fn manual_session(
     (dir, sounds, scheduled, session)
 }
 
+fn wide_pair() -> String {
+    let mut local = test_note(0, 0, 2300, 0, 3);
+    let mut rival = test_note(1, 900, 2300, 1, 3);
+    local["type"] = 3.into();
+    rival["type"] = 3.into();
+    chart_with_test_notes(vec![local, rival], vec![])
+}
+
+#[test]
+fn skin_sfx_wide_hits_milestones_and_misses_are_independent() {
+    let bank = [
+        "hit_just",
+        "rival",
+        "bigbang",
+        "bigbang_rival",
+        "damage",
+        "fc",
+        "exc",
+    ];
+    let (dir, sounds, scheduled, mut session) = manual_session("skin-wide", &wide_pair(), &bank);
+    session.play(0).unwrap();
+    assert_eq!(scheduled.lock().unwrap()[0].0, "bigbang_rival");
+    let (x, y) = session.target_point(0).unwrap();
+    let ns = ((session::LEAD_S + session.arrival_time_s(0)) * 1e9).round() as i64;
+    session.push_touch(input::RawTouch {
+        pointer: 1,
+        action: input::TouchAction::Down,
+        x: x as f32,
+        y: y as f32,
+        event_time_ns: ns,
+    });
+    session.advance(ns as u128 + 100_000_000).unwrap();
+    session.advance(12_000_000_000).unwrap();
+    let keys = || {
+        sounds
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(key, _)| key.clone())
+            .collect::<Vec<_>>()
+    };
+    let mut played = keys();
+    played.sort();
+    assert_eq!(played, ["bigbang", "bigbang_rival", "exc"]);
+
+    session.stop().unwrap();
+    sounds.lock().unwrap().clear();
+    session.play(0).unwrap();
+    session.advance(12_000_000_000).unwrap();
+    assert_eq!(keys(), ["bigbang_rival", "damage"]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn skin_sfx_autoplay_wide_fallback_and_exc_fallback() {
+    // Mixed chords must still use one attack per side when the wide samples are absent.
+    let mut notes = vec![
+        test_note(0, 0, 2300, 0, 1),
+        test_note(1, 0, 2300, 0, 5),
+        test_note(2, 900, 2300, 1, 1),
+        test_note(3, 900, 2300, 1, 5),
+    ];
+    notes[0]["type"] = 3.into();
+    notes[3]["type"] = 3.into();
+    let chart = chart_with_test_notes(notes, vec![]);
+    let dir = write_song_dir_with_chart("skin-wide-auto", &chart);
+    let (sounds, scheduled, sink) = recorder(&["hit_just", "rival", "fc"]);
+    let mut session = Session::with_audio_gauge(
+        song::load_dir(&dir, "m").unwrap(),
+        0,
+        1.0,
+        rbsim::GaugeMode::Standard,
+        OpponentVisibility::Shown,
+        AutoPlay::On,
+        100,
+        rbviewer_core::playback::BUILTIN_READY_FRAMES,
+        sink,
+    )
+    .unwrap();
+    session.set_sfx_config(session::SfxConfig {
+        hit_gain: 0.5,
+        correct_gain: 0.0,
+    });
+    session.play(0).unwrap();
+    assert_eq!(scheduled.lock().unwrap().len(), 2);
+    session.advance(12_000_000_000).unwrap();
+    assert_eq!(
+        *sounds.lock().unwrap(),
+        [
+            ("hit_just".into(), 0.5),
+            ("rival".into(), 0.3),
+            ("fc".into(), 1.0)
+        ]
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn rival_hits_sound_whether_or_not_the_opponent_half_is_drawn() {
     let dir = write_song_dir_with_chart(
@@ -850,7 +947,28 @@ fn pause_keeps_a_manual_hold_loop_for_resume() {
         "the hold head opens its keyed loop"
     );
 
+    let held = session.hud_frame(7);
+    assert_eq!(held.words()[0], 7);
+    assert_eq!(
+        held.words()[23],
+        (session.chart_time() * 1000.0).round() as i32
+    );
+    let keeps = |scene: &rbviewer_core::Scene| {
+        scene
+            .captions
+            .iter()
+            .filter(|c| c.note == 2 && c.grade == rbsim::Grade::Keep)
+            .count()
+    };
+    assert_eq!(keeps(&session.scene()), 1);
+    assert_eq!(keeps(session.render_scene()), 1);
+    let presented: serde_json::Value =
+        serde_json::from_str(&session.state_json_with_captions(|_| true).unwrap()).unwrap();
+    assert_eq!(presented["keeps"], serde_json::json!([]));
     session.pause();
+    session.advance(arrival_ns as u128 + 190_000_000).unwrap();
+    assert_eq!(session.hud_frame(7), held);
+    assert_eq!(keeps(session.render_scene()), 1);
     {
         let log = audio_log.lock().unwrap();
         assert_eq!(log.released_all, 0);
@@ -868,6 +986,13 @@ fn pause_keeps_a_manual_hold_loop_for_resume() {
             .any(|event| event == "keep2:release"),
         "the hold tail still releases its loop after resume"
     );
+    session.stop().unwrap();
+    let fresh = session.hud_frame(8).words();
+    assert_eq!(fresh[0], 8);
+    assert_eq!(&fresh[3..9], &[0; 6]);
+    assert_eq!(fresh[22], -1);
+    assert_eq!(&fresh[26..49], &[0; 23]);
+    assert_eq!(keeps(session.render_scene()), 0);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -2757,9 +2882,7 @@ fn missed_hold_ticks_refresh_the_hud_until_the_skin_draws_that_grade() {
         head_frame = Some(frame);
         let skinned: serde_json::Value = serde_json::from_str(
             &session
-                .state_json_for_hud(session::HudCounts::InField, |grade| {
-                    grade == rbsim::Grade::Miss
-                })
+                .state_json_with_captions(|grade| grade == rbsim::Grade::Miss)
                 .unwrap(),
         )
         .unwrap();
@@ -2769,8 +2892,9 @@ fn missed_hold_ticks_refresh_the_hud_until_the_skin_draws_that_grade() {
             .iter()
             .all(|c| c["grade"] != "MISS"));
         assert_eq!(hud["miss"], skinned["miss"]);
-        assert_eq!(hud["counts_in_field"], false);
-        assert_eq!(skinned["counts_in_field"], true);
+        for key in ["counts_in_field", "score_in_field", "combo_in_field"] {
+            assert!(hud.get(key).is_none() && skinned.get(key).is_none());
+        }
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

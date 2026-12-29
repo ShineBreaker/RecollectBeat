@@ -135,6 +135,68 @@ fn gmbase_without_the_jump_labels_is_rejected() {
     assert!(error.contains("\"off\" label"), "{error}");
 }
 
+#[test]
+fn selected_movie_visits_transformed_textured_triangles_in_frame_order() {
+    let place = |i, x| {
+        json!({
+            "kind":"place_object","tag_id":127,"index":i,"object_id":1,"depth":1,
+            "source_tag_id":1,"update":i!=1,"projection":"none",
+            "matrix_parts":{"translate":true},
+            "transform":{"a":1,"d":1,"b":0,"c":0,"tx":x,"ty":4,"tz":0},
+            "mult_color":[1,1,1,1],"add_color":[0,0,0,0],"color_present":false,
+            "has_transform":true,"has_color":false,"has_blend":true,"blend":8,
+            "has_rotation_origin":false,"unhandled_flags":0
+        })
+    };
+    let json=json!({"ir_version":1,"archive":"custom","scenes":[{
+        "name":"meter","exported_name":"meter","fps":60,"rect":[0,16,0,8],"width":16,"height":8,
+        "frames":[{"start":0,"count":2},{"start":2,"count":1}],
+        "tags":[{"kind":"shape","tag_id":132,"index":0,"shape_id":1,"reference":"tile"},place(1,4),place(2,12)],
+        "shapes":{"1":{"bounds":[0,8,0,8],"vertex_points":[[0,0],[8,0],[0,8]],
+            "render_params":[{"mode":4,"flags":3,"tex_index":0,"tex2_index":0,"texture":"synthetic_tile",
+            "local_uv":[[0,0],[1,0],[0,1]],"tri_count":3,"indices":[0,1,2],"rgba":"ffffffff"}]}}
+    }]}).to_string();
+    let compiled =
+        compile_archive_with_bindings(&json, "custom", &[(ClearGauge, "meter"), (Keep, "absent")])
+            .unwrap();
+    assert_eq!(compiled.clips.len(), 1);
+    let (role, clip) = &compiled.clips[0];
+    assert_eq!(role.slot(), "hud.style");
+    assert_eq!(clip.textures, ["synthetic_tile"]);
+    assert_eq!(clip.frame_count(), 2);
+    let mut buffer = Vec::with_capacity(1);
+    for (tick, x) in [(0, -1.), (1, 0.), (2, -1.)] {
+        buffer.clear();
+        clip.visit_triangles(tick, |texture, blend, mult, add, tri| {
+            assert_eq!(texture, Some(0));
+            assert_eq!(blend, 8);
+            assert_eq!(mult, [1.; 4]);
+            assert_eq!(add, [0.; 4]);
+            buffer.push(tri);
+        });
+        assert_eq!(
+            buffer,
+            [[[x, -1., 0., 0.], [x + 1., -1., 1., 0.], [x, 1., 0., 1.]]]
+        );
+    }
+}
+
+#[test]
+fn unbounded_legacy_families_use_primary_slots() {
+    for (archive, role, scene) in [
+        ("gmframe_42", FrameDown, "frame_down"),
+        ("gmbg_201", BackgroundClear, "gmbg_01"),
+        ("gmexp_75", SlideHit, "exp1_bigbang"),
+        ("gmobject", SwitchLongTail, "eff_long_tail_swich"),
+        ("gmparts", StageDamageBlue, "exp_damage_blue"),
+        ("gmparts", StageDamageRed, "exp_damage_red"),
+    ] {
+        assert!(Role::legacy_bindings(archive).contains(&(role, scene)));
+        assert_eq!(Role::named(&format!("{role:?}")), Some(role));
+    }
+    assert_eq!(Role::named("unbound"), None);
+}
+
 fn nested_color_scene() -> Scene {
     let place = |source, index| {
         json!({

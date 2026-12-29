@@ -29,6 +29,45 @@ pub(super) fn draw(
     }
     let t = age as usize;
     let start = out.len();
+    let component = super::style::component(skin, "fx.judgement_caption");
+    let style = component["params"]["anim_style"]
+        .as_str()
+        .or_else(|| component["style"].as_str());
+    if matches!(
+        style,
+        Some("ring_pop" | "scale_bounce" | "bounce" | "fade" | "none")
+    ) {
+        let glyph = match grade {
+            Grade::Just => &JUST[(t / 2) % 4],
+            Grade::Great => &GREAT,
+            Grade::Good => &GOOD,
+            Grade::Keep => &KEEP,
+            Grade::Miss => &MISS,
+        };
+        let fade = ((30. - t as f32) / 8.).min(1.);
+        let (size, alpha) = match style {
+            Some("ring_pop") => (0.65 + 0.35 * (t as f32 / 5.).min(1.), fade),
+            Some("scale_bounce" | "bounce") => (
+                1. + 0.2 * (t as f32 * 0.5).sin() * (-0.15 * t as f32).exp(),
+                fade,
+            ),
+            Some("fade") => (1., fade * ((t + 1) as f32 / 5.).min(1.)),
+            _ => (1., 1.),
+        };
+        glyph.draw(
+            out,
+            skin,
+            [x, y],
+            [scale * size; 2],
+            (alpha * 255.) as u8,
+            false,
+            true,
+        );
+        for inst in &mut out[start..] {
+            inst.proj_mode = super::PROJ_UPRIGHT_TEXT;
+        }
+        return;
+    }
     let mut word = |glyph: &Glyph, dx, dy, sx, sy, alpha, add| {
         glyph.draw(
             out,

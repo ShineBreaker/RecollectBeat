@@ -578,7 +578,7 @@ pub(super) fn pipelines(renderer: &super::Renderer) -> Pipelines {
         let fragment = if matches!(mode, Blend::Multiply) { "fs_multiply" } else { "fs_main" };
         let buffers = [
             Some(VertexBufferLayout { array_stride: size_of::<Vertex>() as u64, step_mode: VertexStepMode::Vertex,
-                attributes: &vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32] }),
+                attributes: &vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32, 7 => Float32x2, 8 => Uint32] }),
             Some(VertexBufferLayout { array_stride: size_of::<super::instance_buffer::GpuInstance>() as u64, step_mode: VertexStepMode::Instance,
                 attributes: &[
                     VertexAttribute { shader_location: 4, offset: std::mem::offset_of!(super::instance_buffer::GpuInstance, placement) as u64, format: VertexFormat::Float32x4 },
@@ -596,5 +596,7 @@ pub(super) fn pipelines(renderer: &super::Renderer) -> Pipelines {
     })
 }
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod projection_tests;
 #[cfg(test)]
 mod tests;

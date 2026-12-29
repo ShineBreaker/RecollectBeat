@@ -1,10 +1,8 @@
 //! Just Reflec flight and particle art (/,,,
 //! ). The original ordinary and TOP movies use different palettes.
 use super::primitives::{push_bound_sprite_rotated, push_rotated_rect};
-use super::skin::resolve_role_or_bound;
 use super::{BoundSprite, Instance, Skin};
 use rbviewer_core::scene::{ReflecFlight, ReflecParticle};
-use rustc_hash::FxHashMap;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 macro_rules! tail_names {
@@ -31,14 +29,8 @@ pub(super) struct HotReflec {
     pub(super) particles: [[Option<BoundSprite>; 3]; 2],
 }
 
-pub(super) fn build_hot(
-    roles: &FxHashMap<String, super::Sprite>,
-    sprites: &FxHashMap<String, super::Sprite>,
-    atlas_w: u32,
-    atlas_h: u32,
-    fallback: Option<&Skin>,
-) -> HotReflec {
-    let get = |name| resolve_role_or_bound(roles, sprites, atlas_w, atlas_h, fallback, name);
+pub(super) fn build_hot(skin: &Skin) -> HotReflec {
+    let get = |name| skin.bound_or_fallback(name);
     let tails = std::array::from_fn(|top| std::array::from_fn(|pose| get(TAILS[top][pose])));
     let orbits = std::array::from_fn(|top| get(ORBITS[top]));
     let crests = std::array::from_fn(|top| get(CRESTS[top]));
@@ -82,7 +74,7 @@ impl Painting<'_> {
     ) {
         if let Some(bound) = sprite {
             let (w, h) = if matches!(part, Part::Spark) {
-                (bound.sprite.w as f32, bound.sprite.h as f32)
+                (bound.logical_w, bound.logical_h)
             } else {
                 (w, h)
             };

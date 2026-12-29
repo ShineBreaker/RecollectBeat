@@ -156,19 +156,6 @@ impl AutoPlay {
     }
 }
 
-/// Whether judgement counters are painted inside the playfield instead of the HUD.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HudCounts {
-    InField,
-    InHud,
-}
-
-impl HudCounts {
-    fn in_field(self) -> bool {
-        self == Self::InField
-    }
-}
-
 /// Portable play-session configuration shared by the render thread, tests and the JNI loader.
 #[derive(Debug, Clone, Copy)]
 pub struct SessionSetup {
@@ -971,14 +958,52 @@ impl Session {
         Ok(())
     }
 
-    pub fn scene(&self) -> Scene {
-        let mut scene = self.playback.scene_with_caption_rows(CaptionRows::Merged);
+    fn persistent_keeps(&self) -> impl Iterator<Item = &rbsim::RuntimeNote> {
+        self.playback.held_longs().chain(
+            self.active_holds
+                .keys()
+                .map(|&i| self.playback.runtime().note(i))
+                .filter(|note| note.is_switch_long()),
+        )
+    }
+
+    fn prepare_scene(&self, scene: &mut Scene) {
         if self.phase == Phase::Ready {
             scene.ready_tick = None;
             scene.background_alpha_percent = 100;
             scene.judge_line_center_percent = 100;
             scene.judge_line_glow_percent = 100;
         }
+        // Keep contact text behind scored flashes, using the settled pose rather than
+        // restarting the entry animation each tick. A scored KEEP already owns its slot.
+        for note in self.persistent_keeps() {
+            if scene
+                .captions
+                .iter()
+                .any(|c| c.grade == Grade::Keep && c.note == note.index)
+            {
+                continue;
+            }
+            let Ok((x, _)) = note.target_point() else {
+                continue;
+            };
+            scene.captions.insert(
+                0,
+                rbviewer_core::scene::SceneCaption {
+                    grade: Grade::Keep,
+                    note: note.index,
+                    frame: scene.frame.saturating_sub(4),
+                    column: state::judge_column(x),
+                    upper: note.route_side == 0,
+                    top: note.top,
+                },
+            );
+        }
+    }
+
+    pub fn scene(&self) -> Scene {
+        let mut scene = self.playback.scene_with_caption_rows(CaptionRows::Merged);
+        self.prepare_scene(&mut scene);
         scene
     }
 
@@ -987,12 +1012,7 @@ impl Session {
         let mut scene = self
             .playback
             .scene_with_caption_rows_reusing_spares(CaptionRows::Merged, previous);
-        if self.phase == Phase::Ready {
-            scene.ready_tick = None;
-            scene.background_alpha_percent = 100;
-            scene.judge_line_center_percent = 100;
-            scene.judge_line_glow_percent = 100;
-        }
+        self.prepare_scene(&mut scene);
         self.render_scene.insert(scene)
     }
 

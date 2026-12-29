@@ -55,6 +55,8 @@ impl Animation {
                         | CollectionSmall
                         | HoldLoop
                         | LongTailRed
+                        | SwitchLongTail
+                        | FrameDown
                         | LongTailBlue
                         | TopRingGlow
                         | Background
@@ -256,6 +258,8 @@ impl Animation {
                                 leaf.mult_color[channel] * base[channel]
                             }),
                             add: leaf.add_color,
+                            batch_center: [0.0; 2],
+                            batch_projection: 0,
                         });
                     }
                     for mask in &leaf.masks {

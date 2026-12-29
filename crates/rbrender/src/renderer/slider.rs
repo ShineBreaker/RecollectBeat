@@ -165,14 +165,15 @@ pub(super) fn draw(
             // `y = 35.5` so transparent-black pixels below `y = 36` never bleed a dark hairline
             // across the body-to-cap join. A 0.25 px sub-pixel overlap seals diagonal rasterizer
             // pinholes between the 92 px body and 72 px cap without creating a bright seam band.
-            let cap_h = 0.5 * NODE_SIZE_PX * scale;
+            let [width, height] = bound.size_or(NODE_SIZE_PX, NODE_SIZE_PX);
+            let cap_h = 0.5 * height * scale;
             let shift = (0.5 * cap_h - 0.25 * scale).max(0.0);
             let cap_uv = [uv[0], uv[1], uv[2], 0.5 * (uv[1] + uv[3])];
             push_sprite_rotated_uv_trig_atlas(
                 out,
                 v.x - sin * shift,
                 v.y - cos * shift,
-                NODE_SIZE_PX * scale,
+                width * scale,
                 cap_h,
                 cap_uv,
                 note.tint.map_or([1.0, 1.0, 1.0, cap_alpha], |t| {
@@ -182,7 +183,7 @@ pub(super) fn draw(
                 sin,
                 cos,
                 false,
-                bound.fallback,
+                Some(bound),
             );
             if let Some(inst) = out.last_mut() {
                 inst.flags |= super::CLAMP_SPRITE_EDGES;
@@ -213,7 +214,10 @@ pub(super) fn draw(
     }
 
     // 3. Contact light on the current head position while the hold contact clock is active.
-    if let Some(age) = note.light_age {
+    if let Some(age) = note
+        .light_age
+        .filter(|_| !super::style::disabled(skin, "fx.keep"))
+    {
         let head = (note.x, note.y);
         let alpha = opacity * note.spatial_visibility_at(head.1);
         if alpha > 0.0 {
@@ -244,7 +248,9 @@ pub(super) fn draw(
                 );
             }
             for inst in &mut out[start..] {
-                inst.proj_mode = super::PROJ_PLANAR;
+                if inst.animation_id == 0 {
+                    inst.proj_mode = super::PROJ_PLANAR;
+                }
             }
         }
     }
@@ -294,15 +300,15 @@ pub(super) fn draw(
                 out,
                 v.x,
                 v.y,
-                NODE_SIZE_PX * scale,
-                NODE_SIZE_PX * scale,
+                bound.size_or(NODE_SIZE_PX, NODE_SIZE_PX)[0] * scale,
+                bound.size_or(NODE_SIZE_PX, NODE_SIZE_PX)[1] * scale,
                 uv,
                 color,
                 srgb,
                 sin,
                 cos,
                 false,
-                bound.fallback,
+                Some(bound),
             );
             if let Some(inst) = out.last_mut() {
                 if note.tint.is_some() {
@@ -350,7 +356,7 @@ fn push_body_piece(
             out,
             x,
             y,
-            bound.sprite.w as f32 * scale,
+            bound.logical_w * scale,
             height,
             [uv[0], v0, uv[2], v1],
             [tint[0], tint[1], tint[2], tint[3] * vis_alpha],
@@ -358,7 +364,7 @@ fn push_body_piece(
             sin,
             cos,
             false,
-            bound.fallback,
+            Some(bound),
         );
         if let Some(inst) = out.last_mut() {
             inst.flags |= super::CLAMP_SPRITE_EDGES;

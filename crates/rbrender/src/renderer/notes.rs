@@ -67,12 +67,12 @@ fn push_chain_link(
     if let Some((bound, uv)) = skin.and_then(|sk| sk.hot_uv(role)) {
         // Anchor (3, 2) is bottom centre. The native 46 px image spans the
         // chord. A shorter replacement ends proportionally closer to its owner.
-        let ratio = bound.sprite.h as f32 / 46.0;
+        let ratio = bound.logical_h / 46.0;
         push_sprite_rotated_uv_trig_atlas(
             out,
             note.x + dx * (0.5 * ratio),
             note.y + dy * (0.5 * ratio),
-            bound.sprite.w as f32,
+            bound.logical_w,
             length * ratio,
             uv,
             tint.unwrap_or([1.0, 1.0, 1.0, alpha]),
@@ -80,7 +80,7 @@ fn push_chain_link(
             sin,
             cos,
             true,
-            bound.fallback,
+            Some(bound),
         );
         if tint.is_some() {
             if let Some(instance) = out.last_mut() {
@@ -117,10 +117,25 @@ fn push_textured_note(
     // Role side and sprite colour follow the object's chart-side colour identity (`red`), not
     // the local player's side. Reflections retain their colour while crossing the field.
     let alpha = note.opacity();
-    let tint = match note.tint {
-        Some(t) => [t[0], t[1], t[2], alpha],
-        None => [1.0, 1.0, 1.0, alpha],
+    let slot = if note.top {
+        "note.top"
+    } else if note.vertical && note.head_kind == Kind::Tap {
+        "note.vo"
+    } else {
+        "note.tap"
     };
+    let params = &skin.style.component(slot)["params"];
+    let color = note.tint.map(|[r, g, b, _]| [r, g, b]).or_else(|| {
+        super::style::rgb(
+            &params[if note.local {
+                "tint_local"
+            } else {
+                "tint_opponent"
+            }],
+        )
+    });
+    let [r, g, b] = color.unwrap_or([1.; 3]);
+    let tint = [r, g, b, alpha];
 
     // Opponent slides use the round material. Older atlases can also use it as a fallback.
     let normal_colors = if note.gold {
@@ -148,8 +163,8 @@ fn push_textured_note(
     let Some((bound, uv)) = resolved else {
         return false;
     };
-    let w = bound.sprite.w as f32 * scale;
-    let h = bound.sprite.h as f32 * scale;
+    let w = bound.logical_w * scale;
+    let h = bound.logical_h * scale;
     push_sprite_rotated_uv_atlas(
         out,
         note_x,
@@ -159,11 +174,15 @@ fn push_textured_note(
         uv,
         tint,
         surface_srgb,
-        note.body_angle,
+        if params["rotate_with_angle"] == false {
+            0.
+        } else {
+            note.body_angle
+        },
         false,
-        bound.fallback,
+        Some(bound),
     );
-    if note.tint.is_some() {
+    if color.is_some() {
         if let Some(instance) = out.last_mut() {
             instance.flags |= super::LUMA_TINT;
         }
@@ -200,16 +219,17 @@ pub(super) fn push_douji_rings(
             (_, true, false) => HotRole::DoujiRingDiagonalBlue,
             _ => HotRole::DoujiRing,
         };
-        if let Some(bound) = skin.and_then(|sk| {
+        let ring = skin.and_then(|sk| {
             sk.hot_bound(role)
                 .or_else(|| sk.hot_bound(HotRole::DoujiRing))
-        }) {
+        });
+        if let Some(bound) = ring {
             push_bound_sprite(
                 out,
                 x,
                 y,
-                bound.sprite.w as f32 * scale,
-                bound.sprite.h as f32 * scale,
+                bound.logical_w * scale,
+                bound.logical_h * scale,
                 bound,
                 [1.0, 1.0, 1.0, alpha],
                 surface_srgb,
@@ -240,7 +260,7 @@ pub(super) fn push_douji_rings(
             );
         }
         // uses additive blending for all three classic variants.
-        if style == MultiFx::Classic {
+        if style == MultiFx::Classic && ring.is_none_or(|b| b.additive.is_none()) {
             for instance in &mut out[start..] {
                 instance.flags |= 8;
             }
@@ -316,7 +336,10 @@ pub(super) fn push_collection_marks(
                 let Some((bound, uv)) = sk.hot_uv(roles[pose]) else {
                     return;
                 };
-                (uv, width, 100.0, 0.0, bound.fallback)
+                {
+                    let [w, h] = bound.size_or(width, 100.0);
+                    (uv, w, h, 0.0, Some(bound))
+                }
             }
             _ => {
                 let Some((bound, uv)) = sk.hot_uv(HotRole::CollectionRing) else {
@@ -325,10 +348,10 @@ pub(super) fn push_collection_marks(
                 let frame = age.rem_euclid(62).min(60) as f32;
                 (
                     uv,
-                    88.0,
-                    88.0,
+                    bound.size_or(88., 88.)[0],
+                    bound.size_or(88., 88.)[1],
                     -std::f32::consts::TAU * frame / 61.0,
-                    bound.fallback,
+                    Some(bound),
                 )
             }
         };
@@ -429,22 +452,23 @@ fn draw_slide(
         out,
         x,
         y,
-        plate.sprite.w as f32 * scale,
-        plate.sprite.h as f32 * scale,
+        plate.logical_w * scale,
+        plate.logical_h * scale,
         plate_uv,
         tint,
         srgb,
         0.0,
         false,
-        plate.fallback,
+        Some(plate),
     );
     let pose = note.age.rem_euclid(120) as u32 / 2;
     let glow = sk.slide_spark_uv(pose as usize);
     if let Some((glow_bound, glow_uv)) = glow {
         // : the parent places (46,15) at the head. Inside it, the 92x30
         // bitmap has a zero pivot, so its centre is already at that point.
-        let w = 92.0 * glow_x_scale * scale;
-        let h = 30.0 * 1.3994141 * scale;
+        let [w, h] = glow_bound.size_or(92., 30.);
+        let w = w * glow_x_scale * scale;
+        let h = h * 1.3994141 * scale;
         push_sprite_rotated_uv_atlas(
             out,
             x,
@@ -456,7 +480,7 @@ fn draw_slide(
             srgb,
             0.0,
             true,
-            glow_bound.fallback,
+            Some(glow_bound),
         );
     }
     // Both AFP images clamp independently at the outermost texel.
@@ -768,8 +792,7 @@ mod tests {
             sprites,
             atlas_w: 1024,
             atlas_h: 256,
-            has_counter_row: false,
-            score_panel: Default::default(),
+            style: Default::default(),
             fallback: None,
             hot: Default::default(),
         };
@@ -843,7 +866,7 @@ mod tests {
         let skin = Skin {
             atlas_w: 64,
             atlas_h: 64,
-            has_counter_row: false,
+            style: Default::default(),
             sprites: [(
                 "eff_chain_red".into(),
                 Sprite {
@@ -856,7 +879,6 @@ mod tests {
             .into_iter()
             .collect(),
             roles: Default::default(),
-            score_panel: Default::default(),
             fallback: None,
             hot: Default::default(),
         };
@@ -955,8 +977,7 @@ mod tests {
             ]
             .into_iter()
             .collect(),
-            has_counter_row: false,
-            score_panel: Default::default(),
+            style: Default::default(),
             atlas_w: 256,
             atlas_h: 256,
             fallback: None,

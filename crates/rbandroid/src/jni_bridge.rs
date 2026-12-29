@@ -149,6 +149,61 @@ fn string_error<'local>(env: &mut EnvUnowned<'local>, message: &str) -> JString<
 }
 
 #[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSolveLayout<'local>(
+    mut env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    input: JString<'local>,
+) -> JString<'local> {
+    let Some(text) = java_string(&mut env, &input) else {
+        return string_error(&mut env, "invalid layout input");
+    };
+    match rbskin::layout::solve_json(&text) {
+        Ok(result) => rust_string(&mut env, &result, "nativeSolveLayout"),
+        Err(error) => string_error(&mut env, &error),
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeResolveSkin<'local>(
+    mut env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    input: JString<'local>,
+) -> JString<'local> {
+    let Some(input) = java_string(&mut env, &input) else {
+        return string_error(&mut env, "missing skin input");
+    };
+    match rbskin::resolve_json(&input) {
+        Ok(result) => rust_string(&mut env, &result, "returning skin catalog"),
+        Err(e) => string_error(&mut env, &e),
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeCompileSkin<'local>(
+    mut env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    resolved: JString<'local>,
+    root: JString<'local>,
+    dest: JString<'local>,
+) -> JString<'local> {
+    let (Some(resolved), Some(root), Some(dest)) = (
+        java_string(&mut env, &resolved),
+        java_string(&mut env, &root),
+        java_string(&mut env, &dest),
+    ) else {
+        return string_error(&mut env, "missing skin compiler arguments");
+    };
+    match skin::compile_into(
+        &resolved,
+        std::path::Path::new(&root),
+        std::path::Path::new(&dest),
+    ) {
+        Ok(()) => json_string(&mut env, &serde_json::json!({"ok":true})),
+        Err(e) => string_error(&mut env, &e),
+    }
+}
+
+#[unsafe(no_mangle)]
 extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeVersion<'local>(
     mut env: EnvUnowned<'local>,
     _this: JObject<'local>,
@@ -724,14 +779,66 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetBackgroundBrig
     shell::send(Command::SetBackgroundBrightness(brightness));
 }
 
-/// Suppresses the renderer's in-field score/combo/gauge HUD so the client can draw its own.
+/// No temporary Java array or JSON on the display path. Reject short buffers before JNI
+/// can raise ArrayIndexOutOfBoundsException.
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetHideFieldHud<'local>(
-    _env: EnvUnowned<'local>,
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativePollHudFrame<'local>(
+    mut env: EnvUnowned<'local>,
     _this: JObject<'local>,
-    hide: jboolean,
-) {
-    shell::send(Command::SetHideFieldHud(hide));
+    words: jni::objects::JIntArray<'local>,
+) -> jboolean {
+    let Some(frame) = shell::hud_frame() else {
+        return JNI_FALSE;
+    };
+    env.with_env(|env| -> jni::errors::Result<jboolean> {
+        if words.len(env)? < rbviewer_core::hud::WORD_COUNT {
+            return Ok(JNI_FALSE);
+        }
+        words.set_region(env, 0, &frame.words())?;
+        Ok(JNI_TRUE)
+    })
+    .resolve_with::<LogContextErrorAndDefault, _>(|| "writing HUD frame".to_owned())
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeHudGaugeInfo<'local>(
+    mut env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    role: jint,
+) -> JString<'local> {
+    let Some((generation, gauge)) = shell::hud_gauge(role) else {
+        return JString::default();
+    };
+    json_string(&mut env, &gauge.info(generation))
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSampleHudGauge<'local>(
+    mut env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    role: jint,
+    generation: jni::sys::jlong,
+    value: jint,
+    out: jni::objects::JFloatArray<'local>,
+) -> jint {
+    let Some((current, gauge)) = shell::hud_gauge(role) else {
+        return -1;
+    };
+    if current != generation {
+        return -1;
+    }
+    let frame = gauge.sample(value);
+    env.with_env(|env| -> jni::errors::Result<Option<jint>> {
+        if out.len(env)? < frame.len() {
+            return Ok(None);
+        }
+        if !frame.is_empty() {
+            out.set_region(env, 0, frame)?;
+        }
+        Ok(Some((frame.len() / skin::hud::TRIANGLE_FLOATS) as jint))
+    })
+    .resolve_with::<LogContextErrorAndDefault, _>(|| "writing HUD gauge".to_owned())
+    .unwrap_or(-1)
 }
 
 /// Black alpha of the semi-transparent stage panel (`0.0..=1.0`).
@@ -980,7 +1087,7 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeLoadAnimations<'l
         let cards = rbrender::animation::Role::MENU_MOVIES.map(|role| source.contains(role));
         let result_difficulty_light =
             source.contains(rbrender::animation::Role::ResultDifficultyLight);
-        if !shell::send(Command::Animations(Arc::new(source))) {
+        if !shell::install_animations(source) {
             return Err("render thread unavailable".into());
         }
         Ok(serde_json::json!({"ok":true, "animation_scenes":count, "warnings":warnings, "result_difficulty_light":result_difficulty_light, "card_select":cards[0], "card_movies":cards, "card_light":rbrender::animation::builtin_card_light().as_slice(),

@@ -227,8 +227,7 @@ mod tests {
             atlas_h: manifest.atlas.height,
             roles,
             sprites: manifest.sprites,
-            score_panel: Default::default(),
-            has_counter_row: false,
+            style: Default::default(),
             fallback: None,
             hot: Default::default(),
         };

@@ -132,6 +132,8 @@ fn expected_rust_type(kotlin_type: &str) -> &'static str {
         "Boolean" => "jboolean",
         "Long" => "jlong",
         "ByteArray" => "JByteArray",
+        "IntArray" => "JIntArray",
+        "FloatArray" => "JFloatArray",
         "Array<String>" => "JObjectArray",
         _ => "JObject",
     }
@@ -162,6 +164,19 @@ fn every_kotlin_external_has_a_matching_rust_export() {
     assert_eq!(
         kotlin_names, rust_names,
         "declared and exported JNI method sets differ"
+    );
+}
+
+#[test]
+fn layout_solver_accepts_one_json_document() {
+    let (kotlin, rust) = sources();
+    assert_eq!(
+        kotlin["nativeSolveLayout"],
+        [("input".into(), "String".into())]
+    );
+    assert_eq!(
+        rust["nativeSolveLayout"],
+        [("input".into(), "JString".into())]
     );
 }
 
@@ -227,6 +242,74 @@ fn native_load_song_signature_is_explicitly_pinned() {
     assert_eq!(rust_params[10].0, "audio_offset_ms");
     assert_eq!(kotlin_params[11].0, "verticalFall");
     assert_eq!(rust_params[11].0, "vertical_fall");
+}
+
+#[test]
+fn gameplay_hud_uses_fixed_arrays_and_generation_scoped_sampling() {
+    let (kotlin, rust) = sources();
+    let kt = include_str!("../../../player/app/src/main/java/io/recollectbeat/player/RbPlayer.kt");
+    let rs = include_str!("../src/jni_bridge.rs");
+    for (name, args, kt_result, rs_result) in [
+        (
+            "nativePollHudFrame",
+            vec![("words", "IntArray")],
+            "Boolean",
+            "jboolean",
+        ),
+        (
+            "nativeHudGaugeInfo",
+            vec![("role", "Int")],
+            "String?",
+            "JString",
+        ),
+        (
+            "nativeSampleHudGauge",
+            vec![
+                ("role", "Int"),
+                ("generation", "Long"),
+                ("value", "Int"),
+                ("out", "FloatArray"),
+            ],
+            "Int",
+            "jint",
+        ),
+    ] {
+        assert_eq!(kotlin[name].len(), args.len());
+        assert_eq!(rust[name].len(), args.len());
+        for (i, (param, ty)) in args.into_iter().enumerate() {
+            assert_eq!(kotlin[name][i], (param.to_owned(), ty.to_owned()));
+            assert_eq!(
+                rust[name][i],
+                (param.to_owned(), expected_rust_type(ty).to_owned())
+            );
+        }
+        let kt_decl = kt.split_once(&format!("external fun {name}(")).unwrap().1;
+        let rs_decl = rs
+            .split_once(&format!("fn Java_io_recollectbeat_player_RbPlayer_{name}"))
+            .unwrap()
+            .1;
+        assert_eq!(
+            kt_decl
+                .split_once(')')
+                .unwrap()
+                .1
+                .lines()
+                .next()
+                .unwrap()
+                .trim(),
+            format!(": {kt_result}")
+        );
+        let result = rs_decl
+            .split_once("->")
+            .unwrap()
+            .1
+            .split_once('{')
+            .unwrap()
+            .0;
+        assert_eq!(type_head(result), rs_result);
+    }
+    assert!(!kotlin.contains_key("nativeSetHideFieldHud"));
+    assert!(!rust.contains_key("nativeSetHideFieldHud"));
 }
 
 #[test]

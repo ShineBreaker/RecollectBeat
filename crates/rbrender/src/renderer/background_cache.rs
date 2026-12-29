@@ -16,6 +16,7 @@ pub(super) struct BackgroundMovie {
     size: [f32; 2],
     tick: i32,
     percent: u8,
+    mode: u32,
 }
 
 impl BackgroundMovie {
@@ -23,6 +24,7 @@ impl BackgroundMovie {
         scene: &Scene,
         style: u32,
         layers: &BTreeMap<u32, AnimationLayer>,
+        studio: Option<&super::style::Studio>,
     ) -> Option<Self> {
         // `u32::MAX` is the picker's plain default (no background movie at all);
         // the clients only offer numbered styles whose animation is present.
@@ -48,6 +50,7 @@ impl BackgroundMovie {
         .find_map(|(role, tick)| {
             Some(Self {
                 tick: tick?,
+                mode: studio.map_or(Some(super::PROJ_PLANAR), |s| s.movie(role))?,
                 size: layers.get(&(role as u32))?.size,
                 role,
                 percent: scene.background_alpha_percent,
@@ -196,7 +199,8 @@ impl BackgroundCache {
         // are vertex inputs and require an upload.
         panel.animation_id = movie.role as u32;
         panel.animation_tick = movie.tick;
-        if panel.half != half || panel.color[3] != alpha {
+        if panel.half != half || panel.color[3] != alpha || panel.proj_mode != movie.mode {
+            panel.proj_mode = movie.mode;
             panel.half = half;
             panel.color[3] = alpha;
             self.dirty = [true; BUFFER_SLOTS];

@@ -76,7 +76,9 @@ pub(in crate::renderer) fn upload_layers(
     let mut groups: BTreeMap<(Option<&'static str>, TextureFilter), Vec<Role>> = BTreeMap::new();
     let mut fallback = Vec::new();
     for (&role, asset) in assets {
-        if !include(role) {
+        // External gauge widgets sample the CPU clip; never allocate a field
+        // pipeline or GPU texture for these roles.
+        if role.slot() == "hud.style" || !include(role) {
             continue;
         }
         let animation = &asset.animation;

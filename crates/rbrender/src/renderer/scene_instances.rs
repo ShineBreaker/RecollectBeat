@@ -66,8 +66,24 @@ impl SceneInstanceBuilder {
         perspective: PlayfieldPerspective,
         proj: &PlayfieldProjection,
     ) -> std::ops::Range<u32> {
+        let modifiers = super::style::component(skin, "note.modifiers");
+        let params = &modifiers["params"];
+        let multi_fx = match params["multi_fx_mode"]
+            .as_str()
+            .or_else(|| modifiers["style"].as_str())
+        {
+            Some("classic") => super::MultiFx::Classic,
+            Some("standard") => super::MultiFx::Standard,
+            _ => style.multi_fx,
+        };
+        let beam_color = if params["beam_enabled"] == false {
+            None
+        } else {
+            super::style::rgb(&params["beam_color"]).or(style.beam_color)
+        };
         clips.stage_damage(out, scene.stage_damage, skin, surface_srgb);
-        if !scene.hide_notes {
+        let reflec = !super::style::disabled(skin, "fx.reflec_flight");
+        if !scene.hide_notes && reflec {
             for &flash in &scene.wall_reflections {
                 clips.wall_reflection(out, flash);
             }
@@ -79,7 +95,7 @@ impl SceneInstanceBuilder {
         self.beam_group_indices.clear();
         self.chain_note_indices[0].clear();
         self.chain_note_indices[1].clear();
-        let group_beams = style.beam_color.is_some() && !scene.hide_notes;
+        let group_beams = beam_color.is_some() && !scene.hide_notes;
         let mut has_chain = false;
         let mut visible_stable = self.visible_note_indices.len() == scene.notes.len();
         for (index, note) in scene.notes.iter().enumerate() {
@@ -125,10 +141,10 @@ impl SceneInstanceBuilder {
                 tag_lane_cover_clip(&mut out[start..]);
             }
             let start = out.len();
-            clips.reflec_flights(out, scene, skin, surface_srgb);
+            clips.reflec_flights(out, scene, skin, style.half_red.0, surface_srgb);
             tag_lane_cover_clip(&mut out[start..]);
             let start = out.len();
-            if let Some(beam_rgb) = style.beam_color {
+            if let Some(beam_rgb) = beam_color {
                 for group in &mut self.beam_groups[..self.beam_group_indices.len()] {
                     group.sort_by(|a, b| a.0.total_cmp(&b.0));
                     for &[(x0, y0, a0), (x1, y1, a1)] in group.array_windows() {
@@ -163,14 +179,7 @@ impl SceneInstanceBuilder {
                     clips,
                 );
                 if note.simultaneous_ring || !note.switch_rings.is_empty() {
-                    push_douji_rings(
-                        out,
-                        note,
-                        skin,
-                        surface_srgb,
-                        style.object_scale,
-                        style.multi_fx,
-                    );
+                    push_douji_rings(out, note, skin, surface_srgb, style.object_scale, multi_fx);
                 }
                 tag_lane_cover_clip(&mut out[start..]);
             }
@@ -189,13 +198,15 @@ impl SceneInstanceBuilder {
                 tag_lane_cover_clip(&mut out[start..]);
             }
             let start = out.len();
-            super::reflec::particles(
-                out,
-                &scene.reflec_particles,
-                scene.frame,
-                skin,
-                surface_srgb,
-            );
+            if reflec {
+                super::reflec::particles(
+                    out,
+                    &scene.reflec_particles,
+                    scene.frame,
+                    skin,
+                    surface_srgb,
+                );
+            }
             tag_lane_cover_clip(&mut out[start..]);
         }
         for impact in &scene.impacts {
@@ -212,7 +223,14 @@ impl SceneInstanceBuilder {
             }
         }
         if let Some(cover_y) = perspective.cover_bottom_y() {
+            let start = out.len();
             push_lane_cover(out, cover_y, surface_srgb);
+            let guides = super::style::component(skin, "stage.guides");
+            if let Some([r, g, b]) = super::style::rgb(&guides["params"]["cover_line_color"]) {
+                for line in &mut out[start..] {
+                    line.color = encode([r, g, b, line.color[3]], surface_srgb);
+                }
+            }
         }
         if let Some(fl) = scene.flashlight {
             push_flashlight(out, fl, surface_srgb);
@@ -458,6 +476,7 @@ fn push_lane_guides(
             let Some(bound) = skin.and_then(|sk| sk.hot_bound(role)) else {
                 return false;
             };
+            let [w, h] = bound.size_or(w, h);
             push_bound_sprite_rotated(
                 out,
                 x,

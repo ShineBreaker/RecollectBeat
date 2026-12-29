@@ -271,6 +271,8 @@ impl Renderer {
                 mult: [1.0; 4],
                 add: [0.0; 4],
                 w: 1.0,
+                batch_center: [0.0; 2],
+                batch_projection: 0,
             },
             crate::animation::Vertex {
                 position: [0.0, -1.0],
@@ -278,6 +280,8 @@ impl Renderer {
                 mult: [1.0; 4],
                 add: [0.0; 4],
                 w: 1.0,
+                batch_center: [0.0; 2],
+                batch_projection: 0,
             },
             crate::animation::Vertex {
                 position: [-1.0, 0.0],
@@ -285,6 +289,8 @@ impl Renderer {
                 mult: [1.0; 4],
                 add: [0.0; 4],
                 w: 1.0,
+                batch_center: [0.0; 2],
+                batch_projection: 0,
             },
         ];
         let warmup_vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -301,10 +307,6 @@ impl Renderer {
             config,
             pipeline,
             animations: Default::default(),
-            hud_swing: crate::animation::HudSwing::builtin(),
-            hard_hud_swing: crate::animation::HudSwing::builtin_hard(),
-            hard_bar_swing: crate::animation::HudSwing::builtin_hard_bar(),
-            bigbang_shake: FeatureState::Enabled,
             danger: DangerState::default(),
             preview: None,
             animation_pipelines: None,
@@ -373,7 +375,6 @@ impl Renderer {
             ring_xs: vec![128.0, 384.0, 640.0],
             half_red: (false, true),
             beam_color: Some([1.0, 0.78, 0.20]),
-            hide_field_hud: false,
             diagnostics,
         })
     }

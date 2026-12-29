@@ -70,7 +70,15 @@ impl RingRow {
                 .or_else(|| sk.hot_bound(HotRole::SubRing))
         });
         let inner_alpha = pulse * 0.5;
-        let angle = top_ring_angle(tick);
+        let speed = super::style::number(
+            &super::style::component(skin, "stage.top_rings")["params"]["ring_spin_speed"],
+        )
+        .unwrap_or(1.);
+        let angle = if speed == 1. {
+            top_ring_angle(tick)
+        } else {
+            -(tick as f32 * speed).rem_euclid(60.) * std::f32::consts::TAU / 60.
+        };
         for &x in xs {
             let sprite =
                 |out: &mut Vec<Instance>, image: &BoundSprite, alpha, rotation, additive| {
@@ -78,8 +86,8 @@ impl RingRow {
                         out,
                         x,
                         self.y,
-                        image.sprite.w as f32 * self.scale,
-                        image.sprite.h as f32 * self.scale,
+                        image.logical_w * self.scale,
+                        image.logical_h * self.scale,
                         image,
                         [1.0, 1.0, 1.0, alpha * self.entry_alpha],
                         srgb,
@@ -270,8 +278,7 @@ mod tests {
             "line_top_eff",
         ];
         let skin = Skin {
-            score_panel: Default::default(),
-            has_counter_row: false,
+            style: Default::default(),
             atlas_w: 8,
             atlas_h: 1,
             roles: Default::default(),
