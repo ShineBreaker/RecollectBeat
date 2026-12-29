@@ -383,50 +383,15 @@ Android 客户端（`CustomizeScreen.kt` + `CustomizePreview.kt`）采用**全�
 - **Kotlin `PlayfieldProjection.kt`** 是 Rust `PlayfieldProjection::from_view` 的数值镜像（同样的 `homography` 构造与 `Float`/`Double` 精度处理），
   提供正向 `logicalToPixel`、`logicalScaleAt`、`coverBottomY`、`farHorizonLogicalY` 等，供 Compose `JudgementOverlay` 和
   `CustomizePreview` 投影绘制使用，不承担触摸反投影。
-- **判定字幕的 3D 投影与归属**：
-  - 得分五级判定字（JUST/GREAT/GOOD/KEEP/MISS）：native `renderer/config.rs::draws_caption` 对五级恒 `true`，`render_thread` 把它作为
-    `rendered` 传给 `session/state.rs`，所以 `state_json_for_field` 不为这些等级下发 `judgements`——**得分判定字全部由 native 渲染**：
-    有导入 AFP `Judge*` 精灵时由 `animation.wgsl` 按单应画在轨道平面；无对应精灵时由 `judgement.rs::draw` 用 `PROJ_UPRIGHT_TEXT`
-    画在判定点透视中心处（不斜切、不纵向压扁）。
-  - Compose `JudgementOverlay`（`PlayScreen.kt`）：内部按 `PlayfieldProjection.fromView(width, height, ..., widthFirstInPortrait = true)`
-    构造全屏投影。Android 上 HUD JSON 下发的 `flashes`（`judgements`）因五级由 native 绘制而为空，`keeps` 为活跃长条的持续 `KEEP`
-    字幕（另外组件本身也支持 `flashes` 回退绘制）。每条字幕逻辑 x 取 `xLogical`（KEEP 取 `keep.x`）、逻辑 y 取
-    `zoneMid = lineY + (auxY - lineY) * posFrac`（`posFrac` 由 `posPercent` 百分比换算），屏幕位置用
-    `projection.logicalToPixel(xLogical, zoneMid)` 计算（`null` 则跳过），字号像素 `captionPx = 26f * projection.logicalScaleAt(zoneMid)
-    * sizePercent / 100f`（`captionPx <= 1f` 的远端退化字幕跳过），再经 `with(density) { captionPx.toDp().toSp() }` 转成 `sp`
-    （物理 px 先转 dp 再转 sp，不重复乘 density）；文本放在固定宽 `160.dp` 的居中 `Box` 内，用 `graphicsLayer` 平移到投影中心
-    `(cx, cy)`（`translationX = cx - 80.dp` 对应像素，`translationY = cy - captionPx*1.6/2`），因此随 3D 透视收缩、`sceneScale`
-    缩放同步移动。
+- **判定字幕的 3D 投影与归属**：五级得分判定与持续 KEEP 都由场内渲染器绘制，`judgement_caption_anchor` 控制位置和大小；普通字形与 AFP 判定动画均支持直立文字投影。
   - 过场 READY：3D 下 `ready.rs` 用 `PROJ_SCREEN_ORTHO` 全屏压暗幕布 + `PROJ_UPRIGHT_TEXT` 字母（纵向不压扁），由 native 渲染。
   - 注：`PlayScreen` 内 `Phase.READY` 分支不渲染 Compose `ReadyPanel`；谱面与打击音就绪后 `LaunchedEffect` 自动调用 `nativePlay()`，
     Pre-Stage 的 READY 控制台在选曲页弹出（见 H6）。
 
 #### H5. 游玩页横屏 HUD、暂停菜单与实时轨道设置抽屉（`PlayScreen.kt`）
 
-- **顶栏（`marquee` 行）**：该 `Row` 在 `PlayScreen` 顶层显示（`Alignment.TopCenter`；横屏单人 `PlayHudLayout.CleanWings` 且处于 `PLAYING`/`PAUSED` 时整行隐藏，改由 `CleanWingsHud` 承担曲名/难度与操作钮，其余状态常显；**完全透明无底色渐变**，间距 `8.dp`）；横屏内边距收紧为 `top = safe.top`、`bottom = 4.dp`、`start = safe.start + 10.dp`、`end = safe.end + 10.dp`
-  （竖屏为 `safeV`/`8.dp`/`18.dp`）。内容依次为：
-  - 曲名（`OutlinedHudText`，`titleMedium` 衬线粗体 `GoldBright`、`1.8.dp` 暗描边 + `HudTextShadow`、`maxLines = 1` 省略、`weight(1f)`）；
-  - 难度徽章（圆角 `7.dp`、底色 `dv.core` alpha `0.78`、文字 `${dv.shortTag} ${level ?: "?"}`，`labelSmall` 粗体 `Gold98`）；
-  - `marqueeMods` 非空时的 `ActiveModBadges`（含 `WIND_UP`/`WIND_DOWN` 时 `maxVisible = 2` 且 `rateLabel = null`，否则 `maxVisible = 3`
-    并显示速率标签；有 Wind Up/Down 且 `hud != null` 时另画 `LiveRatePill` 实时倍率胶囊）；
-  - `hud?.autoplay == true && ModId.AUTOPLAY !in marqueeMods` 时紫底 `play_autoplay_tag` 标签；`replaying` 时蓝底 `play_replay_tag` 标签；
-  - **轨道设置钮**（`Surface` 圆形 `34.dp`、底色 `Color(0x94080C18)`、内嵌 `Icons.Rounded.Tune` `18.dp` `GoldBright`）：仅在
-    `landscape && (phase == Phase.PLAYING || phase == Phase.PAUSED)` 显示。`PLAYING` 中点击**先 `RbPlayer.nativePause()` 再置**
-    `showTrackDrawer = true`；`PAUSED` 中直接置 `showTrackDrawer = true`。无障碍描述为 `play_track_drawer_open`（「轨道设置」）。
-  - **暂停钮**（圆形 `34.dp`、底色 `Color(0x94080C18)`、`Icons.Rounded.Pause`）：仅 `phase == Phase.PLAYING` 显示，点击 `nativePause()`。
-  因此横屏 `Phase.READY` 阶段顶栏仍显示曲名/难度等信息，只是不显示 Tune 与暂停按钮；下述 `PlayHudLayout` HUD、`LandscapeCountsCard`
-  与 `JudgementLayer` 仅在 `PLAYING`/`PAUSED` 组合条件成立时绘制。
-- **游玩界面布局 `PlayHudLayout` 与左翼判定计数 `LandscapeCountsCard`**：
-  - `PlayHudLayout`（`PlayerSettings.kt`，持久化键 `play_hud_layout`）提供两档：`CleanWings`（默认，「侧翼清场」）与 `Classic`（「街机经典」），可在 Customize「显示」页顶部或横屏单人游玩右侧抽屉内实时切换（双人抽屉不显示该开关）。
-  - **侧翼清场模式**（横屏单人且选择 `CleanWings` 时 `useCleanWingsHud == true`）：通过 `RbPlayer.nativeSetHideFieldHud(true)` 关闭原生场内分数/连击/对手分数/量表与判定计数绘制，使轨道中央清场；外翼所有浮动读数均**去除多余深色卡片底框**，通过 `OutlinedHudText`（`Color(0xCC050812)` 圆角暗描边 + `HudTextShadow` 投影）在亮白或深色曲绘封面上保持高对比度，仅保留进度条细槽、语义徽章与圆形可点按钮：
-    - **左上**（`Alignment.TopStart`，`start = safe.start + 14.dp, top = safe.top + 6.dp`）：无框评级字（由实时 `achievement` `0..1` 乘 `10000` 查 `nativeRankIndex`，`30.sp` 描边 `2.6.dp`）+ `SCORE` 进度条（宽 `114.dp`、高 `6.dp` 槽底 `0xA8060A16`，刻度对齐真实段位门槛 `55/65/80/90/95/98%`）+ `%07d` 等宽分数（`20.sp`）+ 单行曲名（上限 `188.dp`），下方直接衔接无背景胶囊的 `TimingHud`（`6.dp` 状态点外包 `1.dp` 暗环 + `OutlinedHudText`）；
-    - **左翼中部**（`Alignment.CenterStart`，`start = safe.start + 14.dp, top = 74.dp`）：定宽 `104.dp` 无底框纵向五行 `LandscapeCountsCard`；
-    - **右上**（`Alignment.TopEnd`，`end = safe.end + 14.dp, top = safe.top + 6.dp`，右对齐两行 `Column(spacedBy(8.dp))`）：
-      - 第一行：难度徽章 + Mod/AT/Replay 徽章 + `34.dp` 圆形 Tune 与暂停钮（`Color(0x94080C18)`）；
-      - 第二行（紧贴暂停键正下方，彻底避让右上 3D 外轨）：无底框 `CleanWingsGaugeBar`（宽 `136.dp`），显示 `LIFE`（HARD）或 `CLEAR`（标准，含 `70%` 门槛线）标签/数值与 `7.dp` 细进度条槽；
-    - **右翼中部**（`Alignment.CenterEnd`，`combo > 0 && !showTrackDrawer`）：无底框浮空大号 `COMBO`（`46.sp` 描边 `3.dp`，连击递增带缩放脉冲）。
-  - **左翼判定计数 `LandscapeCountsCard`（横屏两档布局通用）**：横屏 `PLAYING`/`PAUSED` 下 `!countsInField` 即显示，固定位于**左侧翼**（`Alignment.CenterStart`，`padding(start = if (useCleanWingsHud) safe.start + 14.dp else safe.start + 12.dp, top = if (useCleanWingsHud) 74.dp else 0.dp)`），绝不放在判定线下方也不随右侧抽屉隐藏；宽固定 `104.dp`、无底框背景，使用 `OutlinedHudText` 两列对齐显示 `JUST`（`GoldBright`）、`GREAT`（`InkLight`）、`GOOD`（`InkMuted`）、`KEEP`（`Color(0xFFB8E36B)`）、`MISS`（`Color(0xFFFF6E7E)`）。竖屏保留底部 `Hud(...)` 条，同样去除暗底胶囊改用 `OutlinedHudText` 透出全透明下边框。
-  - 街机经典模式（`Classic`）下 `nativeSetHideFieldHud(false)` 保留原生场内分数/连击/对手分数/量表/判定计数，顶栏与左翼 `TimingHud`/`ScoreBlock` 回退、`DebugOverlay` 均照旧渲染。
+- **外置 HUD**：`GameplayHud` 通过 `StudioLayoutHost` 排布，布局与主题规范见[皮肤工坊](skin-format.md)。双方分数、连击、JR、生命、CLEAR、计数、评级、时间和误差条由外层读取同一份 `HudFrame`，不再根据场内是否存在数字贴图决定显示。
+- **横屏默认行为**：侧翼分数与计数不绘制实底卡片，右上角暂停按钮下方为量表。经典风格也由外层显示。暂停时可在冻结场景上编辑 HUD，保存或取消后仍保持暂停。
 - **暂停菜单 `PauseMenu` 横屏**：显示条件为 `hud?.phase == Phase.PAUSED && !showTrackDrawer`（抽屉打开期间隐藏暂停菜单，关闭抽屉且仍暂停时露出）。
   外层全屏遮罩为 `Color(0xB8060812)`（点击遮罩不关闭、不穿透），按横屏 `screenSafePadding()` 四向内缩；面板宽
   `fillMaxWidth(0.58f).widthIn(max = 460.dp)`（竖屏 `0.84f`/上限 `360.dp`）配 `goldFrame(corner = 20.dp)`，内部 `Column` 可纵向滚动
@@ -476,12 +441,12 @@ Android 客户端（`CustomizeScreen.kt` + `CustomizePreview.kt`）采用**全�
   - **实时变轨与背景链路**：拖动滑块/切换开关时每次 `onValueChange` 立即回调 `onSettings` → 更新 Compose 顶层 `settings` 状态并
     `settings.save(...)` 写入 `SharedPreferences` → 触发 `PlayScreen` 的 `LaunchedEffect`：轨道 4 项（`settings.tiltTrack`、`trackTiltDeg`、
     `laneCoverPercent`、`sceneScale`）调用 `RbPlayer.nativeSetPerspective(settings.tiltTrack, trackTiltDeg.toFloat(),
-    laneCoverPercent.toFloat(), sceneScale)`；`settings.playHudLayout` 经 `useCleanWingsHud` 调用 `nativeSetHideFieldHud`；
+    laneCoverPercent.toFloat(), sceneScale)`；`settings.playHudLayout` 由外置 HUD 消费；
     `coverBackgroundEnabled`/`entry.coverFile`/`bgBlur` 触发后台解码并经 `nativeSetCoverBackground(pixels, width, height)` 上传、随后
     `nativeSetBackgroundStyle(-2)`（关闭、无封面或失败时 `nativeSetCoverBackground(null, 0, 0)` 并恢复 `backgroundStyle`）；
     `bgBrightness`、`stageOpacity` 分别调用 `nativeSetBackgroundBrightness`、`nativeSetStageOpacity`。原生 `Command::SetPerspective`
     同步写 `VISUAL_CONFIG.perspective`、当前 `renderer` 与活跃 `session` 并置 `perspective_dirty` 立即安排出帧（无 vsync 时间戳时用
-    `monotonic.now_ns()`）；`Command::SetHideFieldHud`、`SetBackgroundBrightness`、`SetStageOpacity` 同样写入 `VISUAL_CONFIG` 并实时应用到当前
+    `monotonic.now_ns()`）；`SetBackgroundBrightness`、`SetStageOpacity` 同样写入 `VISUAL_CONFIG` 并实时应用到当前
     presenter；`SetCoverBackground` 更新渲染线程纹理并在 surface 重建时重传。因此**暂停中和 READY 阶段调整轨道设置与 HUD 隐藏开关也会
     立即出帧**（`perspective_dirty` / `visual_dirty` 触发唤醒重绘，无 vsync 时间戳时用 `monotonic.now_ns()`）；背景亮度/舞台不透明度/封面
     参数随下一次渲染帧生效（重绘随设备显示 vsync，不承诺固定 60fps，也不改变判定 60Hz 模拟步长）；无须 `nativeResume()`。

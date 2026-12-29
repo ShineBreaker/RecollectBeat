@@ -14,7 +14,8 @@
 | 路径 | 内容 |
 |---|---|
 | `crates/rbchart` | 谱面模型、社区 JSON（serde）、校验与展开视图、曲包清单 |
-| `crates/rbtools` | 开发工具 CLI：`verify` / `stats`（社区 JSON 谱面） |
+| `crates/rbskin` | 多包与预设解析、图集合成和跨端布局求解。修改皮肤、HUD 或导入格式时先读 `docs/skin-format.md` |
+| `crates/rbtools` | 开发工具 CLI：谱面校验、分析和统计，皮肤目录 `skin validate` / `skin inspect` |
 | `crates/rbsim` | 玩法模拟核心：60Hz 定步长、装载、运动、判定、计分、对手 |
 | `crates/rbafp` | 导入动画（`.anim.json`）IR 与求值运行时 |
 | `crates/rbviewer-core` | 网页端/原生共用的播放核心：场景提取、布局变换 |

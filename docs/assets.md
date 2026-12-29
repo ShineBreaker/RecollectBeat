@@ -58,7 +58,7 @@ GB2312 简中与 JIS X 0208 日文汉字），仅字体外字符回落系统字�
 
 ### 2.2 皮肤包（ZIP）
 
-接受的条目（与移动端 `importSkinZip` / `skinRelativePath` 一致）：
+新包用 `skin.json` 声明可混搭的组件与预设，详见[皮肤包与布局格式](skin-format.md)。Android 工坊和网页预览器通过 `rbskin` 解析。Android 在 `skins/<id>/` 保留各包，激活时生成独立缓存；旧 `skin/` 留作恢复。下列为旧格式及旧导入器的文件约定：
 
 - `atlas.png`、`atlas.json`、`assets-manifest.json`（只取根级游玩区图集；若 ZIP 仅更新
   `atlas.png` 或 `atlas.json` 其中之一，会自动清理旧的未配对另一半，防止尺寸与坐标错位）

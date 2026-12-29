@@ -72,14 +72,15 @@ release 的升级覆盖，要先卸载旧版。
 | `nativeLoadReplay(dir, difficulty, recordsDir, trace): String?` | 以历史输入轨迹装载只读回放：不重新弹出 READY、忽略新的真实触摸、不写成绩与 Just Collection；用于从历史详情查看此前游玩。失败返回 `{"ok":false,error}` |
 | `nativeVerifyReplay(chart, difficulty, trace, expected): String` | 按记录重放手动单局：校验谱面 hash、轨迹完整性、难度与设置，以 60Hz 重算报告并比较确定性字段；忽略音频时序遥测。返回 `verified`/`mismatch` 与差异字段，或 `{"error":...}`；不写历史 |
 | `nativePlay: Boolean` / `nativePause` / `nativeResume` / `nativeStop` | 传输控制；`Play` 从 Ready/Ended 从头开始、从 Paused 继续 |
-| `nativeState: String` | 最近一帧的 HUD 快照，JSON。常用字段：`session,phase,playing,ended,autoplay,unranked,mods,mods_snapshot,failure_reason,rate,fall_mode,judge_area_percent,t,frame,score,combo,max_combo,gauge,gauge_max,just,great,good,keep,miss,objects,total,timing,calibration,audio_driven,timing_contaminated,run_offset_ms,achievement,life,life_max,gauge_mode`（不含 `dev_ms`/逐条偏差字段；五个 timing 键在 `json!` 字面量之后赋值；`achievement` 为 0..1 达成率，`life`/`life_max` 为 HARD 生命值，`gauge_mode` 为 `standard`/`hard`）；这只是其中一部分，结算、对手、入场演出等其余键见 `Session::state_json_for_field`（`session/state.rs`）与 Kotlin 的 `HudState`（`autoplay`/`unranked` 供结算豁免与界面标记，`mods`/`mods_snapshot` 为本局生效 Mod 列表与速率快照，`failure_reason` 在 Sudden Death / Perfect 触发失败时为 `sudden_death`/`perfect`，`rate` 为当前实时速率，`judge_area_percent` 是本局生效的判定倍率，`fall_mode` 为 `arcade`/`vertical` 当前场景下落投影；`timing` 为共享 Rust `TimingSummary`，`calibration` 为 `ready/insufficient/no_audio/mixed_offset`，`run_offset_ms` 为本局原生基线或 null）。渲染线程采用新装载之前它仍报上一局，只有 `session` 等于 `nativeLoadSong` 返回的流水号的快照才代表当前这一局 |
+| `nativeState: String` | 会话与结算 JSON，游玩指标走独立帧通道。常用字段：`session,phase,playing,ended,autoplay,unranked,mods,mods_snapshot,failure_reason,rate,fall_mode,judge_area_percent,t,frame,score,combo,max_combo,gauge,gauge_max,just,great,good,keep,miss,objects,total,timing,calibration,audio_driven,timing_contaminated,run_offset_ms,achievement,life,life_max,gauge_mode`（不含 `dev_ms`/逐条偏差字段；五个 timing 键在 `json!` 字面量之后赋值；`achievement` 为 0..1 达成率，`life`/`life_max` 为 HARD 生命值，`gauge_mode` 为 `standard`/`hard`）；这只是其中一部分，结算、对手、入场演出等其余键见 `Session::state_json_for_field`（`session/state.rs`）与 Kotlin 的 `HudState`（`autoplay`/`unranked` 供结算豁免与界面标记，`mods`/`mods_snapshot` 为本局生效 Mod 列表与速率快照，`failure_reason` 在 Sudden Death / Perfect 触发失败时为 `sudden_death`/`perfect`，`rate` 为当前实时速率，`judge_area_percent` 是本局生效的判定倍率，`fall_mode` 为 `arcade`/`vertical` 当前场景下落投影；`timing` 为共享 Rust `TimingSummary`，`calibration` 为 `ready/insufficient/no_audio/mixed_offset`，`run_offset_ms` 为本局原生基线或 null）。渲染线程采用新装载之前它仍报上一局，只有 `session` 等于 `nativeLoadSong` 返回的流水号的快照才代表当前这一局 |
 | `nativeTouch(event: MotionEvent)` | 整个事件传入；Rust 用 `AMotionEvent_fromJava` 读 action/指针/坐标/`eventTimeNanos` |
 | `nativeSetSkin(atlasPng: ByteArray, manifestJson: String): String` | 装皮肤 atlas；PNG 必须 8bit RGBA（否则拒绝，保留几何回退）。应用到当前与未来所有 presenter（surface 重建不丢）。返回 `{"ok":true,width,height}` 或错误 |
 | `nativeSetHitSfxPlayer(player)` | 注册 Kotlin `HitSfxPlayer` 单例（同时拉起 rb-hit-sfx 线程）：实时本地输入的 one-shot 判定音只入队、由该线程回调 `playHit(key, gain)` 走 SoundPool 通道（JNI 附着与 SoundPool.play 都不在渲染线程同步做）；预计算的 AutoPlay 与 CPU 对手音效按输出采样帧排入混音器；`hit_just/great/good/correct` 四个必需槽位在 SoundPool 与原生音库都解码成功后才允许开始游玩，主文件解码失败的单槽先用内置 WAV 重试；本地音效播放失败时回落混音器，长音循环仍在混音器 |
 | `nativeSetJudgeAreaOverlay(enabled)` | 判定区域显示开关（默认关）：本地半场每条车道在判定线上、TOP 音符在每个判定环上（BASIC/MEDIUM 两个外环，其余难度三环）各以金色小角标、长条（每条车道、每个判定环）以白色小角标、滑动横条（装载器重映射出的五种形态）以青色小角标画出判定矩形（`Scene::judge_zones`/`judge_outlines`，同一判定函数），按判定倍率缩放。程序化场地线条（车道分隔线、外框、入场线）恒在，不归这个开关 |
 | `nativeSetBigbangShake(enabled)` | 画面震动开关（原版自定义页 4 的「ビッグバンオブジェクト演出」）：本地击中 bigbang（slide）对象时 HUD 横向摆动一次；只改渲染，重载谱面与 surface 重建后保留 |
 | `nativeSetPerspective(enabled, tiltDeg, laneCoverPercent, sceneScale)` | 设置倾斜轨道开关、斜度、挡板百分比与场景缩放（只改渲染与触摸反投影，不改判定几何、时间窗或 60Hz 定步长）。`laneCoverPercent` 单位为百分比（`0..70`），JNI 除以 `100` 转比例后与三项一起经 `PlayfieldPerspective::sanitized()` 清洗：斜度钳制 `0..60°`（非有限回退 `45°`）、挡板 `0..70%`（非有限回退 `0%`）、缩放 `0.50..1.25×`（非有限回退 `1.0×`）。3D 仅在 `enabled && 宽 > 高 && tiltDeg > 0.5` 且非双人（`player_side == 2`）时成立；双人强制回退平面 2D（不改存储值）。同时写入进程内静态 `VISUAL_CONFIG.perspective`、当前 `Renderer` 与活跃 `Session`：surface 旋转/重建创建新 `Presenter` 时由 `install_visual_config` 恢复，新 `Session` 装载与 `attach_session` 也同步恢复；并置 `perspective_dirty`，暂停或 READY（无 vsync 时间戳）在本次唤醒用 `monotonic.now_ns()` 立即重绘，不抢占尚未完成的 `AChoreographer` 回调（`posted` 语义不变） |
-| `nativeSetHideFieldHud(hide: Boolean)` | 隐藏/恢复 native 游玩场内分数、连击、量表与判定计数 HUD（横屏 Clean Wings 布局传 `true`）；经 `VISUAL_CONFIG.hide_field_hud` 在当前与后续 presenter 生效，`config.rs::visible_score_rows`/`visible_judge_counts` 相应使 `state_json` 的 `score_in_field`/`combo_in_field`/`counts_in_field` 为 false |
+| `nativePollHudFrame(words: IntArray)` | 复用 64 字缓冲区；`rbviewer-core/src/hud.rs` 定义各字段，先检查会话序号。HUD 量表按 `nativeHudGaugeInfo` 的代次调用 `nativeSampleHudGauge` |
+| `nativeResolveSkin` / `nativeCompileSkin` / `nativeSolveLayout` | 共享皮肤核心，见 `../docs/skin-format.md`。图集合成和磁盘操作在后台执行 |
 | `nativeSetCoverBackground(pixels: ByteArray?, width, height)` | 上传全屏曲绘背景（RGBA8，`width*height*4` 字节）；`null` 或非正尺寸清空回退默认夜空与 `backgroundStyle`，像素长度不符或超出设备纹理上限时在渲染线程记错，当前渲染器保留原背景；surface 重建后按缓存的 RGBA 数据重新上传 |
 | `nativeSetBackgroundBrightness(brightness: Float)` | 背景亮度乘子（钳制 `0.0..=1.0`，默认 `1.0`）：乘到全屏曲绘或暗区背景 RGB，不影响音符、判定线与 HUD；写入 `VISUAL_CONFIG.background_brightness` 并即时应用到当前 presenter |
 | `nativeSetStageOpacity(opacity: Float)` | 舞台面板半透明黑 alpha（钳制 `0.0..=1.0`，非有限回退 `0.5`）；只重染舞台面板，经 `BackgroundKey.stage_panel_opacity` 失效缓存，写入 `VISUAL_CONFIG.stage_opacity` 并在新 presenter 恢复 |
@@ -378,7 +379,7 @@ player/
   `nativeSetCoverBackground(pixels, width, height)`，随后 `nativeSetBackgroundStyle(COVER_BACKGROUND_STYLE_INT)`；关闭、无封面或
   解码失败时清空封面（`null, 0, 0`）并回退 `settings.backgroundStyle`。`bgBrightness`（`0.0..=1.0`，默认 `1.0`）与
   `stageOpacity`（`0.0..=1.0`，默认 `0.5`）分别推送 `nativeSetBackgroundBrightness` 与 `nativeSetStageOpacity`；
-  离开游玩时清空封面、恢复背景样式与 `nativeSetHideFieldHud(false)`。控件在 Customize「显示」页「舞台与语言」卡与
+  离开游玩时清空封面、恢复背景样式。控件在 Customize「显示」页「舞台与语言」卡与
   `PlayTrackSettingsDrawer` 的 `DrawerBackgroundSection`。
 - **3D 触摸反投影（Android）**：Kotlin `RbSurfaceView` 只把原始像素坐标与事件纳秒时间戳传给 JNI；`Session::push_touch`
   （`crates/rbandroid/src/session.rs`）仅在 `Phase::Playing` 且非回放时接收，用 `self.playfield_projection()`（同一有效
@@ -388,33 +389,7 @@ player/
   求谱面时间并过 `playback.accepts_input_at` 过滤。非 3D 平面分支保持旧平面逆算算式逐位一致。Kotlin 的 `PlayfieldProjection.kt`
   是 Rust `from_view` 的数值镜像（提供 `logicalToPixel` / `logicalScaleAt` 等正向计算），供 Compose 绘制投影与 Studio
   预览使用，**不负责触摸反投影**。
-- **判定字幕归属**：`draws_caption` 对五级判定恒 `true`，所以得分判定字由 native 画（有 AFP `Judge*` 走 `animation.wgsl`
-  平面单应精灵，无对应精灵时 `judgement::draw` 走 `PROJ_UPRIGHT_TEXT`），`state_json_for_field` 只为未由 native 绘制的字幕
-  下发 `judgements`；Compose `JudgementOverlay` 在 Android 承担持续 `KEEP` 字幕（及未渲染等级回退），用 Kotlin
-  `PlayfieldProjection` 的 `logicalToPixel` 与 `logicalScaleAt` 定位与缩放，随 3D 透视与 `sceneScale` 同步移动。
-- **横屏游玩 HUD（`PlayHudLayout` 与 Clean Wings）与轨道设置抽屉（`PlayScreen.kt`）**：`PlayerSettings.playHudLayout` 持久化键
-  `play_hud_layout`，默认 `CleanWings`（侧翼清场），另一档 `Classic`（街机经典）。`useCleanWingsHud = landscape &&
-  playHudLayout == CleanWings && !dualPlay`；`LaunchedEffect(songReady, useCleanWingsHud)` 调 `nativeSetHideFieldHud(useCleanWingsHud)`，
-  使 native 在 Clean Wings 下隐藏场内分数/连击/量表/判定计数（`Renderer::set_hide_field_hud`、
-  `config.rs::visible_score_rows`/`visible_judge_counts`；`state_json` 的 `score_in_field`/`combo_in_field`/`counts_in_field` 相应为 false）。
-  - **常规顶栏与暗区回退**（竖屏、`Classic` 或双人）：顶栏 `Row` 在游玩页常显（Clean Wings 单人 `PLAYING`/`PAUSED` 时隐藏），
-    横屏内边距 `top = safe.top`、下 `4.dp`、左右 `safe.start/end + 10.dp`，含曲名、难度徽章、Mod/速率、AutoPlay/Replay 标签与
-    Tune/Pause 圆钮（Tune 仅横屏 `PLAYING`/`PAUSED` 显示，`PLAYING` 下先 `nativePause()` 再开抽屉；Pause 仅 `PLAYING` 显示）。
-    左翼在 `PLAYING`/`PAUSED` 放 `TimingHud`（`showTiming` 开时，`start = safe.start + 12.dp, top = safe.top + 42.dp`）与左对齐紧凑
-    `ScoreBlock`（`!scoreInField || !comboInField` 时只画未在场内绘制的分数/连击行，`start = safe.start + 14.dp`、
-    `top = safe.top + (showTiming ? 72 : 44).dp`）。
-  - **Clean Wings 外置 HUD**（横屏单人 `PLAYING`/`PAUSED`）：四角无边框暗玻璃卡：Top-Left 为 Rank 徽章（按
-    `achievementBasisPoints()` 调 `nativeRankIndex`、26sp 斜体）+ `SCORE` 标题与 `140×7dp` 进度条（按 `achievement` 填充，刻度线
-    55/65/80/90/95/98%，对应 `ResultRate::THRESHOLDS`）+ `%07d` 当前分数 + 曲名单行（宽上限 `220dp`）+ 可选 `TimingHud`；
-    Left-Wing 为 `LandscapeCountsCard`（`top = 56.dp`）；Top-Right 为 `CleanWingsGaugeBar`（宽 `132dp`：
-    `gaugeMode == "hard"` 或 `gaugeRule == Hard` 显示 `LIFE` 与 `life/lifeMax` 比例，否则显示 `CLEAR`、`gauge/gaugeMax` 百分比与
-    70% 刻度线；HARD 分段色 >40% 绿、≥20% 黄、否则红，标准 ≥70% 或 `normalClear` 为 `GoldBright`，否则 `LocalPinkLight`）+
-    难度徽章 + Mod/速率 + AutoPlay/Replay 标签 + Tune/Pause 按钮；Right-Wing 为 `COMBO` 卡（`Alignment.CenterEnd`、
-    `padding(end = safe.end + 28.dp)`，`combo > 0 && !showTrackDrawer` 时显示，46sp 数字，combo 变化触发放大回落脉冲）。
-  - **左翼判定计数卡 `LandscapeCountsCard`**：显示条件 `!it.countsInField` 且处于 `PLAYING`/`PAUSED`；横屏固定 `Alignment.CenterStart`
-    （`padding(start = safe.start + 12.dp, top = if (useCleanWingsHud) 56.dp else 0.dp)`），不放在判定线下方，也不会被右侧抽屉隐藏或遮挡。
-    宽 `112.dp`、圆角 `12.dp`、半透明夜曲底 `Color(0x8C0B0F1E)`、内边距横 `10.dp` 纵 `7.dp`、纵向间距 `3.dp`；五行两列对齐
-    （固定英文前缀 `JUST/GREAT/GOOD/KEEP/MISS` 在左、数字在右，`tnum`）。竖屏仍在底部画 `Hud`。
+- **判定字幕与 HUD**：`rbrender` 保留场内判定字（含持续 KEEP）、READY、FC/EXC、DANGER 和失败过场。`GameplayHud` 以独立帧通道驱动双方计分、JR 和生命等指标。`StudioLayoutHost` 管理位置；改布局时核对 `../docs/skin-format.md`、九个屏向上下文和暂停编辑后的触摸透传。
   - **暂停菜单**：显示条件 `hud?.phase == PAUSED && !showTrackDrawer`（抽屉打开时隐藏，关闭抽屉且仍暂停时露出）；横屏全屏遮罩
     `Color(0xB8060812)` 按 `screenSafePadding()` 四向内缩，面板宽 `fillMaxWidth(0.58f).widthIn(max = 460.dp)`、`goldFrame(corner = 20.dp)`、
     `fadingVerticalScroll`，底部 2×2 按钮（继续/轨道设置、重试/返回）；竖屏保持四键纵排。
@@ -431,10 +406,10 @@ player/
     底部固定双键「暂停菜单」（只关抽屉保持暂停）/「继续游玩」（关抽屉并 `nativeResume()`），高 `if (landscape) 34.dp else 38.dp`、
     圆角 `if (landscape) 17.dp else 19.dp`。滑块与开关 `onValueChange` 立即 `onSettings` 保存 `SharedPreferences`，经
     `LaunchedEffect` 推送 `nativeSetPerspective` / `nativeSetCoverBackground` / `nativeSetBackgroundStyle` /
-    `nativeSetBackgroundBrightness` / `nativeSetStageOpacity` / `nativeSetHideFieldHud`；轨道 `SetPerspective` 与 `SetHideFieldHud` 置 `visual_dirty`，暂停/READY 无 vsync 时也立即唤醒重绘；
+    `nativeSetBackgroundBrightness` / `nativeSetStageOpacity`；轨道 `SetPerspective` 置 `visual_dirty`，暂停/READY 无 vsync 时也立即唤醒重绘；
     背景/封面参数随下一次渲染帧生效（不承诺固定 60Hz 重绘，也不改变判定 60Hz 步长）。详细 UI 尺寸、配色与 Web 对应控件见 `docs/ui-design.md` 二节 H。
 - **note 颜色**：按原版头部材质表选择谱面侧配色（side 0 为红/粉，side 1 为蓝，），渲染键
  `SceneNote.red`。role 名 `local`=红侧外观、`opponent`=蓝侧外观是历史命名，语义已重映射。
 - **游玩侧（カラーセレクト）**：`PlayColor` 按玩家选定的颜色读写历史偏好，载入歌曲时转换为谱面侧。随机在每次载入时抽取。双人使用独立的请求值 2。
 - **判定环**用共享渲染器绘制。调整节拍、旋转、外部图集或旧皮肤回退时，按 `docs/sub-judge-line-spec.md` 核对四层的顺序、混合和时钟。副判定线只有环内横线。
-- **Compose 布局**：竖屏为全屏 Box 加顶部半透明 marquee 与底栏计数回退；横屏顶栏内边距收紧（Clean Wings 单人游玩中隐藏顶栏改用四角外置 HUD），判定计数卡固定左翼暗区（`!countsInField` 即显示，不会被右侧抽屉隐藏），分数/连击/Timing 回退放左右暗区（见上条，使用 `screenSafePadding()`）。使用完整判定数字图集时，Rust 在游玩场内画五列计数。默认屏幕方向为 `Portrait`。
+- **Compose 布局**：竖屏、横屏和双人布局独立保存。横屏保留无底板侧翼与暂停按钮下方的量表。默认屏幕方向为 `Portrait`。
