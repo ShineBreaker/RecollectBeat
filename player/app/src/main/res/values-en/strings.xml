@@ -140,6 +140,11 @@
     <string name="settings_just_collection_marker">Sub-JUST Marker</string>
     <string name="settings_stage_background">Stage Background</string>
     <string name="settings_background_default">Default</string>
+    <string name="settings_cover_background">Cover Art</string>
+    <string name="settings_cover_background_hint">Prefer the song cover as a fullscreen background. Falls back to the stage background below when absent or off</string>
+    <string name="settings_bg_brightness">Background Brightness</string>
+    <string name="settings_bg_blur">Background Blur</string>
+    <string name="settings_stage_opacity">Stage Opacity</string>
     <string name="settings_style_number">Style %1$d</string>
     <string name="settings_stage_background_empty_hint">Import a skin with backgrounds first</string>
     <string name="settings_stage_frame">Stage Frame</string>
@@ -244,6 +249,8 @@
     <string name="play_replay_tag">Input replay</string>
     <string name="play_hud_score">Score</string>
     <string name="play_hud_combo">Combo</string>
+    <string name="play_hud_life">LIFE</string>
+    <string name="play_hud_clear_gauge">CLEAR</string>
     <string name="play_hit_sfx_load_failed">Failed to load hit sound: %1$s</string>
     <string name="play_hit_sfx_install_failed">Failed to install hit sound: %1$s</string>
     <string name="play_ready_hi_speed">HI-SPEED</string>
@@ -462,6 +469,9 @@
     <string name="settings_orientation_auto">Auto</string>
     <string name="settings_orientation_portrait">Portrait</string>
     <string name="settings_orientation_landscape">Landscape</string>
+    <string name="settings_hud_layout_label">Gameplay HUD</string>
+    <string name="settings_hud_layout_clean_wings">Clean Wings</string>
+    <string name="settings_hud_layout_classic">Arcade</string>
     <string name="play_track_drawer_title">Track &amp; View Settings</string>
     <string name="play_track_drawer_open">Track Settings</string>
     <string name="play_track_tilt_toggle">Tilted Track</string>

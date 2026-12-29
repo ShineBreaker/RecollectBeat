@@ -138,6 +138,11 @@
     <string name="settings_just_collection_marker">未达 JUST 标记</string>
     <string name="settings_stage_background">场地背景</string>
     <string name="settings_background_default">默认</string>
+    <string name="settings_cover_background">曲绘封面</string>
+    <string name="settings_cover_background_hint">开启后优先使用曲目封面作全屏背景，无封面或关闭时使用下方场地背景</string>
+    <string name="settings_bg_brightness">背景亮度</string>
+    <string name="settings_bg_blur">背景模糊</string>
+    <string name="settings_stage_opacity">轨道不透明度</string>
     <string name="settings_style_number">样式 %1$d</string>
     <string name="settings_stage_background_empty_hint">需先导入含背景动画的皮肤</string>
     <string name="settings_stage_frame">场地外框</string>
@@ -241,6 +246,8 @@
     <string name="play_replay_tag">输入回放</string>
     <string name="play_hud_score">得分</string>
     <string name="play_hud_combo">连击</string>
+    <string name="play_hud_life">LIFE</string>
+    <string name="play_hud_clear_gauge">CLEAR</string>
     <string name="play_hit_sfx_load_failed">打击音加载失败：%1$s</string>
     <string name="play_hit_sfx_install_failed">打击音安装失败：%1$s</string>
     <string name="play_ready_hi_speed">流速</string>
@@ -459,6 +466,9 @@
     <string name="settings_orientation_auto">跟随系统</string>
     <string name="settings_orientation_portrait">竖屏</string>
     <string name="settings_orientation_landscape">横屏</string>
+    <string name="settings_hud_layout_label">游玩界面布局</string>
+    <string name="settings_hud_layout_clean_wings">侧翼清场</string>
+    <string name="settings_hud_layout_classic">街机经典</string>
     <string name="play_track_drawer_title">轨道与视角设置</string>
     <string name="play_track_drawer_open">轨道设置</string>
     <string name="play_track_tilt_toggle">使用倾斜轨道</string>

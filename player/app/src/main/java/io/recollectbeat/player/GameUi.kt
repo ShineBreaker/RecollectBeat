@@ -88,6 +88,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -270,6 +271,10 @@ fun symmetricVerticalSafePadding(minReserve: Dp = 48.dp): Dp {
 /** True when the current window is wider than it is tall (landscape / wide freeform window). */
 @Composable
 fun isLandscapeScreen(): Boolean {
+    val windowSize = LocalWindowInfo.current.containerSize
+    if (windowSize.width > 0 && windowSize.height > 0) {
+        return windowSize.width > windowSize.height
+    }
     val cfg = LocalConfiguration.current
     return cfg.screenWidthDp > cfg.screenHeightDp
 }

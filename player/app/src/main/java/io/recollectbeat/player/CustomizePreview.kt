@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -257,10 +258,14 @@ fun PlayfieldPreviewStage(
                 val density = LocalDensity.current
                 val sw = constraints.maxWidth.toFloat().coerceAtLeast(1f)
                 val sh = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+                val forceLandscape3d = settings.tiltTrack && !settings.dualPlay &&
+                    settings.trackTiltDeg > 0 && sw <= sh
+                val projH = if (forceLandscape3d) (sw * 0.68f).coerceAtMost(sh) else sh
+                val yOffset = if (forceLandscape3d) (sh - projH) * 0.5f else 0f
                 val proj = remember(sw, sh, settings.tiltTrack, settings.trackTiltDeg, settings.laneCoverPercent, settings.sceneScale, settings.dualPlay) {
                     PlayfieldProjection.fromView(
                         width = sw,
-                        height = sh,
+                        height = projH,
                         tiltEnabled = settings.tiltTrack,
                         tiltDeg = settings.trackTiltDeg.toFloat(),
                         laneCoverPercent = settings.laneCoverPercent.toFloat(),
@@ -288,7 +293,7 @@ fun PlayfieldPreviewStage(
                 val captionFrac = previewCaptionYFraction(settings.judgeTextPos)
                 val captionLogicalY = lineLocal + (lineTop - lineLocal) * captionFrac
                 val captionScale = (settings.judgeTextSize / 100f).coerceIn(0.5f, 2f)
-                val captionPt = proj.logicalToPixel(384f, captionLogicalY)
+                val captionPt = proj.logicalToPixel(384f, captionLogicalY)?.let { it.first to (it.second + yOffset) }
                 val capCxPx = captionPt?.first ?: (sw * 0.5f)
                 val capCyPx = captionPt?.second ?: (sh * 0.74f)
 
@@ -306,9 +311,16 @@ fun PlayfieldPreviewStage(
                 Canvas(Modifier.fillMaxSize()) {
                     fun pt(lx: Float, ly: Float): Offset {
                         val p = proj.logicalToPixel(lx, ly)
-                        return if (p != null) Offset(p.first, p.second) else Offset(lx / 768f * sw, ly / 1360f * sh)
+                        return if (p != null) {
+                            Offset(p.first, p.second + yOffset)
+                        } else {
+                            Offset(lx / 768f * sw, ly / 1360f * projH + yOffset)
+                        }
                     }
                     fun sc(ly: Float): Float = proj.logicalScaleAt(ly).coerceAtLeast(1e-4f)
+
+                    val coverY = proj.coverBottomY
+                    val coverClipTop = coverY?.let { cy -> proj.logicalToPixel(384f, cy)?.second?.plus(yOffset) }
 
                     val localIsRed = when {
                         settings.dualPlay -> false
@@ -504,156 +516,168 @@ fun PlayfieldPreviewStage(
                             drawHitboxBrackets(trp.x, trp.y, 32f * tScale, 32f * tScale, Color(0xFFFFD65C).copy(alpha = 0.78f))
                         }
 
-                        // 10. Perspective long-hold ribbon + tail/head discs
-                        val longProg = (phase * speedCycle * 0.5f + 0.15f) % 1f
-                        val longHeadLy = lineRival + 40f + (lineLocal - lineRival - 40f) * longProg
-                        val longTailLy = (longHeadLy - 280f).coerceAtLeast(farLy)
-                        val longLx = 150f
-                        if (longHeadLy - longTailLy > 4f) {
-                            val rTL = pt(longLx - 30f, longTailLy)
-                            val rTR = pt(longLx + 30f, longTailLy)
-                            val rBR = pt(longLx + 30f, longHeadLy)
-                            val rBL = pt(longLx - 30f, longHeadLy)
-                            val ribbon = Path().apply {
-                                moveTo(rTL.x, rTL.y)
-                                lineTo(rTR.x, rTR.y)
-                                lineTo(rBR.x, rBR.y)
-                                lineTo(rBL.x, rBL.y)
-                                close()
-                            }
-                            drawPath(ribbon, brush = Brush.verticalGradient(listOf(localLineColor.copy(alpha = 0.2f), localLineColor.copy(alpha = 0.55f)), startY = rTL.y, endY = rBL.y))
-                            drawLine(localLineColor.copy(alpha = 0.6f), rTL, rBL, strokeWidth = 1.2.dp.toPx())
-                            drawLine(localLineColor.copy(alpha = 0.6f), rTR, rBR, strokeWidth = 1.2.dp.toPx())
-                        }
-                        val longHeadRole = if (localIsRed) "long_head_local" else "long_head_opponent"
-                        val longTailRole = if (localIsRed) "long_tail_local" else "long_tail_opponent"
-                        val tailP = pt(longLx, longTailLy)
-                        val tailD = noteDiaAt(longTailLy) * 0.85f
-                        if (skin == null || !drawSkinSprite(skin, longTailRole, tailP.x, tailP.y, tailD, tailD, alpha = 0.92f)) {
-                            drawCircle(localLineColor.copy(alpha = 0.75f), radius = tailD * 0.42f, center = tailP)
-                        }
-                        val headP = pt(longLx, longHeadLy)
-                        val headD = noteDiaAt(longHeadLy)
-                        if (skin == null || !drawSkinSprite(skin, longHeadRole, headP.x, headP.y, headD, headD, alpha = 1f)) {
-                            drawGlassNoteFallback(headP.x, headP.y, headD / 2f, localLineColor)
-                        }
-
-                        // 11. Perspective wide slide ribbon + slide head
-                        val slideProg = (phase * 0.45f) % 1f
-                        if (slideProg > 0.2f) {
-                            val sp = (slideProg - 0.2f) / 0.8f
-                            val slideLy = lineRival + 60f + (lineLocal - lineRival - 60f) * sp
-                            val driftFar = -180f * (1f - sp)
-                            val sTL = pt(560f + driftFar, slideLy)
-                            val sTR = pt(690f + driftFar, slideLy)
-                            val sBL = pt(520f + driftFar, slideLy + 70f)
-                            val sBR = pt(660f + driftFar, slideLy + 70f)
-                            val spath = Path().apply {
-                                moveTo(sTL.x, sTL.y)
-                                lineTo(sTR.x, sTR.y)
-                                lineTo(sBR.x, sBR.y)
-                                lineTo(sBL.x, sBL.y)
-                                close()
-                            }
-                            val slideColor = GameTheme.OpponentBlueLight
-                            drawPath(spath, color = slideColor.copy(alpha = 0.42f))
-                            drawLine(slideColor.copy(alpha = 0.75f), sBL, sBR, strokeWidth = 1.4.dp.toPx())
-                            val slideRole = if (localIsRed) "wide_small_local" else "wide_small_opponent"
-                            val slideCenter = pt(590f + driftFar, slideLy + 35f)
-                            val sdW = noteDiaAt(slideLy) * 2.0f
-                            val sdH = noteDiaAt(slideLy) * 0.62f
-                            if (skin == null || !drawSkinSprite(skin, slideRole, slideCenter.x, slideCenter.y, sdW, sdH, alpha = 0.96f)) {
-                                drawRoundRect(slideColor.copy(alpha = 0.85f), topLeft = Offset(slideCenter.x - sdW / 2f, slideCenter.y - sdH / 2f), size = Size(sdW, sdH), cornerRadius = CornerRadius(4.dp.toPx()))
-                            }
-                        }
-
-                        // 12. Simultaneous-press chord pair + beam (upright discs)
-                        val chordProg = (phase * speedCycle) % 1f
-                        val chordLy = lineRival + 40f + (lineLocal - lineRival - 40f) * chordProg
-                        val cLeft = pt(220f, chordLy)
-                        val cRight = pt(548f, chordLy)
-                        val chordD = noteDiaAt(chordLy)
-                        if (settings.simBeam) {
-                            val beamColor = Color(0xFF000000L or (settings.simBeamColor.toLong() and 0xFFFFFFL))
-                            drawLine(beamColor.copy(alpha = 0.36f), cLeft, cRight, strokeWidth = chordD * 0.24f, cap = StrokeCap.Round)
-                            drawLine(Color.White.copy(alpha = 0.9f), cLeft, cRight, strokeWidth = (chordD * 0.07f).coerceAtLeast(1.dp.toPx()), cap = StrokeCap.Round)
-                        }
-                        val doujiRole = if (settings.multiFxClassic) "douji_ring_classic" else "douji_ring"
-                        val doujiSize = chordD * (if (settings.multiFxClassic) 1.9f else 1.48f)
-                        listOf(cLeft, cRight).forEach { np ->
-                            val drewDouji = skin != null && drawSkinSprite(
-                                skin,
-                                doujiRole,
-                                np.x,
-                                np.y,
-                                doujiSize,
-                                doujiSize,
-                                alpha = if (settings.multiFxClassic) 0.9f else 0.96f,
-                                additive = settings.multiFxClassic,
+                        // In-field score HUD; Clean Wings hides it in landscape, matching native.
+                        if (settings.playHudLayout != PlayHudLayout.CleanWings) {
+                            drawPreviewScoreHud(
+                                skin = skin,
+                                hudCx = sw * 0.5f + shakeOffsetPx.dp.toPx(),
+                                scoreRow = if (localIsRed) 0 else 1,
+                                accent = localLineColor,
                             )
-                            if (!drewDouji) {
-                                drawCircle(
-                                    color = if (settings.multiFxClassic) GameTheme.AmethystLight else GameTheme.DoujiGoldLight,
-                                    radius = chordD * 0.7f,
-                                    center = np,
-                                    style = Stroke(width = 1.8.dp.toPx()),
-                                )
+                        }
+
+                        clipRect(top = coverClipTop?.coerceAtLeast(0f) ?: 0f) {
+                            // 10. Perspective long-hold ribbon + tail/head discs
+                            val longProg = (phase * speedCycle * 0.5f + 0.15f) % 1f
+                            val longHeadLy = lineRival + 40f + (lineLocal - lineRival - 40f) * longProg
+                            val longTailLy = (longHeadLy - 280f).coerceAtLeast(farLy)
+                            val longLx = 150f
+                            if (longHeadLy - longTailLy > 4f) {
+                                val rTL = pt(longLx - 30f, longTailLy)
+                                val rTR = pt(longLx + 30f, longTailLy)
+                                val rBR = pt(longLx + 30f, longHeadLy)
+                                val rBL = pt(longLx - 30f, longHeadLy)
+                                val ribbon = Path().apply {
+                                    moveTo(rTL.x, rTL.y)
+                                    lineTo(rTR.x, rTR.y)
+                                    lineTo(rBR.x, rBR.y)
+                                    lineTo(rBL.x, rBL.y)
+                                    close()
+                                }
+                                drawPath(ribbon, brush = Brush.verticalGradient(listOf(localLineColor.copy(alpha = 0.2f), localLineColor.copy(alpha = 0.55f)), startY = rTL.y, endY = rBL.y))
+                                drawLine(localLineColor.copy(alpha = 0.6f), rTL, rBL, strokeWidth = 1.2.dp.toPx())
+                                drawLine(localLineColor.copy(alpha = 0.6f), rTR, rBR, strokeWidth = 1.2.dp.toPx())
                             }
-                            if (skin == null || !drawSkinSprite(skin, localTapRole, np.x, np.y, chordD, chordD)) {
-                                drawGlassNoteFallback(np.x, np.y, chordD / 2f, localLineColor)
+                            val longHeadRole = if (localIsRed) "long_head_local" else "long_head_opponent"
+                            val longTailRole = if (localIsRed) "long_tail_local" else "long_tail_opponent"
+                            val tailP = pt(longLx, longTailLy)
+                            val tailD = noteDiaAt(longTailLy) * 0.85f
+                            if (skin == null || !drawSkinSprite(skin, longTailRole, tailP.x, tailP.y, tailD, tailD, alpha = 0.92f)) {
+                                drawCircle(localLineColor.copy(alpha = 0.75f), radius = tailD * 0.42f, center = tailP)
                             }
-                            if (settings.justCollection) {
-                                if (skin == null || !drawSkinSprite(skin, "collection_ring", np.x, np.y, chordD * 1.25f, chordD * 1.25f, additive = true)) {
-                                    drawCircle(GameTheme.GoldBright, radius = chordD * 0.11f, center = Offset(np.x + chordD * 0.45f, np.y - chordD * 0.45f))
+                            val headP = pt(longLx, longHeadLy)
+                            val headD = noteDiaAt(longHeadLy)
+                            if (skin == null || !drawSkinSprite(skin, longHeadRole, headP.x, headP.y, headD, headD, alpha = 1f)) {
+                                drawGlassNoteFallback(headP.x, headP.y, headD / 2f, localLineColor)
+                            }
+
+                            // 11. Perspective wide slide ribbon + slide head
+                            val slideProg = (phase * 0.45f) % 1f
+                            if (slideProg > 0.2f) {
+                                val sp = (slideProg - 0.2f) / 0.8f
+                                val slideLy = lineRival + 60f + (lineLocal - lineRival - 60f) * sp
+                                val driftFar = -180f * (1f - sp)
+                                val sTL = pt(560f + driftFar, slideLy)
+                                val sTR = pt(690f + driftFar, slideLy)
+                                val sBL = pt(520f + driftFar, slideLy + 70f)
+                                val sBR = pt(660f + driftFar, slideLy + 70f)
+                                val spath = Path().apply {
+                                    moveTo(sTL.x, sTL.y)
+                                    lineTo(sTR.x, sTR.y)
+                                    lineTo(sBR.x, sBR.y)
+                                    lineTo(sBL.x, sBL.y)
+                                    close()
+                                }
+                                val slideColor = GameTheme.OpponentBlueLight
+                                drawPath(spath, color = slideColor.copy(alpha = 0.42f))
+                                drawLine(slideColor.copy(alpha = 0.75f), sBL, sBR, strokeWidth = 1.4.dp.toPx())
+                                val slideRole = if (localIsRed) "wide_small_local" else "wide_small_opponent"
+                                val slideCenter = pt(590f + driftFar, slideLy + 35f)
+                                val sdW = noteDiaAt(slideLy) * 2.0f
+                                val sdH = noteDiaAt(slideLy) * 0.62f
+                                if (skin == null || !drawSkinSprite(skin, slideRole, slideCenter.x, slideCenter.y, sdW, sdH, alpha = 0.96f)) {
+                                    drawRoundRect(slideColor.copy(alpha = 0.85f), topLeft = Offset(slideCenter.x - sdW / 2f, slideCenter.y - sdH / 2f), size = Size(sdW, sdH), cornerRadius = CornerRadius(4.dp.toPx()))
                                 }
                             }
-                        }
 
-                        // 13. TOP note flying toward TOP ring (upright disc)
-                        val topProg = (phase * speedCycle * 0.8f + 0.3f) % 1f
-                        val topLy = 90f + (lineTop - 90f) * topProg
-                        val topP = pt(384f, topLy)
-                        val topD = noteDiaAt(topLy) * 1.05f
-                        val topRole = if (localIsRed) "top_local" else "top_opponent"
-                        if (skin == null || !drawSkinSprite(skin, topRole, topP.x, topP.y, topD, topD)) {
-                            val triR = topD * 0.5f
-                            val tri = Path().apply {
-                                moveTo(topP.x, topP.y - triR)
-                                lineTo(topP.x + triR * 0.92f, topP.y + triR * 0.72f)
-                                lineTo(topP.x - triR * 0.92f, topP.y + triR * 0.72f)
-                                close()
+                            // 12. Simultaneous-press chord pair + beam (upright discs)
+                            val chordProg = (phase * speedCycle) % 1f
+                            val chordLy = lineRival + 40f + (lineLocal - lineRival - 40f) * chordProg
+                            val cLeft = pt(220f, chordLy)
+                            val cRight = pt(548f, chordLy)
+                            val chordD = noteDiaAt(chordLy)
+                            if (settings.simBeam) {
+                                val beamColor = Color(0xFF000000L or (settings.simBeamColor.toLong() and 0xFFFFFFL))
+                                drawLine(beamColor.copy(alpha = 0.36f), cLeft, cRight, strokeWidth = chordD * 0.24f, cap = StrokeCap.Round)
+                                drawLine(Color.White.copy(alpha = 0.9f), cLeft, cRight, strokeWidth = (chordD * 0.07f).coerceAtLeast(1.dp.toPx()), cap = StrokeCap.Round)
                             }
-                            drawPath(tri, GameTheme.TopEmeraldLight)
-                        }
-
-                        // Rival side note for depth
-                        if (rivalVisible) {
-                            val rProg = (phase * speedCycle * 0.85f + 0.5f) % 1f
-                            val rLy = lineRival + (lineTop - lineRival) * rProg * 0.55f
-                            val rNp = pt(470f, rLy)
-                            val rD = noteDiaAt(rLy) * 0.92f
-                            if (skin == null || !drawSkinSprite(skin, rivalTapRole, rNp.x, rNp.y, rD, rD, alpha = rivalAlpha)) {
-                                drawGlassNoteFallback(rNp.x, rNp.y, rD * 0.46f, rivalLineColor.copy(alpha = rivalAlpha))
+                            val doujiRole = if (settings.multiFxClassic) "douji_ring_classic" else "douji_ring"
+                            val doujiSize = chordD * (if (settings.multiFxClassic) 1.9f else 1.48f)
+                            listOf(cLeft, cRight).forEach { np ->
+                                val drewDouji = skin != null && drawSkinSprite(
+                                    skin,
+                                    doujiRole,
+                                    np.x,
+                                    np.y,
+                                    doujiSize,
+                                    doujiSize,
+                                    alpha = if (settings.multiFxClassic) 0.9f else 0.96f,
+                                    additive = settings.multiFxClassic,
+                                )
+                                if (!drewDouji) {
+                                    drawCircle(
+                                        color = if (settings.multiFxClassic) GameTheme.AmethystLight else GameTheme.DoujiGoldLight,
+                                        radius = chordD * 0.7f,
+                                        center = np,
+                                        style = Stroke(width = 1.8.dp.toPx()),
+                                    )
+                                }
+                                if (skin == null || !drawSkinSprite(skin, localTapRole, np.x, np.y, chordD, chordD)) {
+                                    drawGlassNoteFallback(np.x, np.y, chordD / 2f, localLineColor)
+                                }
+                                if (settings.justCollection) {
+                                    if (skin == null || !drawSkinSprite(skin, "collection_ring", np.x, np.y, chordD * 1.25f, chordD * 1.25f, additive = true)) {
+                                        drawCircle(GameTheme.GoldBright, radius = chordD * 0.11f, center = Offset(np.x + chordD * 0.45f, np.y - chordD * 0.45f))
+                                    }
+                                }
                             }
-                        }
 
-                        // 14. Hit burst sparks at local judgement line (y=1098)
-                        if (skin != null) {
-                            val sparkCycle = (phase * 1.6f) % 1f
-                            if (sparkCycle < 0.55f) {
-                                val spFrac = sparkCycle / 0.55f
-                                val frameIdx = (spFrac * 29f).toInt().coerceIn(0, 29)
-                                val col = frameIdx % 10
-                                val row = frameIdx / 10
-                                val hitAlpha = (1f - spFrac * 0.65f).coerceIn(0f, 1f)
-                                val hp = pt(220f, lineLocal)
-                                val hd = noteDiaAt(lineLocal)
-                                if (settings.alternateLowerHits) {
-                                    drawSkinSprite(skin, "slide_burst_flash", hp.x, hp.y, hd * 2.6f, hd * 2.0f, alpha = hitAlpha, additive = true)
-                                    drawSkinSprite(skin, "hold_loop_ring", hp.x, hp.y, hd * 2.1f, hd * 2.1f, alpha = hitAlpha * 0.8f, additive = true)
-                                } else {
-                                    drawSkinSprite(skin, "hit_column", hp.x, hp.y - hd * 0.6f, hd * 1.1f, hd * 1.8f, alpha = hitAlpha * 0.75f, additive = true)
-                                    drawSkinSprite(skin, "hit_sparks", hp.x, hp.y, hd * 1.8f, hd * 1.9f, alpha = hitAlpha, additive = true, cellCols = 10, cellRows = 3, cellCol = col, cellRow = row)
+                            // 13. TOP note flying toward TOP ring (upright disc)
+                            val topProg = (phase * speedCycle * 0.8f + 0.3f) % 1f
+                            val topLy = 90f + (lineTop - 90f) * topProg
+                            val topP = pt(384f, topLy)
+                            val topD = noteDiaAt(topLy) * 1.05f
+                            val topRole = if (localIsRed) "top_local" else "top_opponent"
+                            if (skin == null || !drawSkinSprite(skin, topRole, topP.x, topP.y, topD, topD)) {
+                                val triR = topD * 0.5f
+                                val tri = Path().apply {
+                                    moveTo(topP.x, topP.y - triR)
+                                    lineTo(topP.x + triR * 0.92f, topP.y + triR * 0.72f)
+                                    lineTo(topP.x - triR * 0.92f, topP.y + triR * 0.72f)
+                                    close()
+                                }
+                                drawPath(tri, GameTheme.TopEmeraldLight)
+                            }
+
+                            // Rival side note for depth
+                            if (rivalVisible) {
+                                val rProg = (phase * speedCycle * 0.85f + 0.5f) % 1f
+                                val rLy = lineRival + (lineTop - lineRival) * rProg * 0.55f
+                                val rNp = pt(470f, rLy)
+                                val rD = noteDiaAt(rLy) * 0.92f
+                                if (skin == null || !drawSkinSprite(skin, rivalTapRole, rNp.x, rNp.y, rD, rD, alpha = rivalAlpha)) {
+                                    drawGlassNoteFallback(rNp.x, rNp.y, rD * 0.46f, rivalLineColor.copy(alpha = rivalAlpha))
+                                }
+                            }
+
+                            // 14. Hit burst sparks at local judgement line (y=1098)
+                            if (skin != null) {
+                                val sparkCycle = (phase * 1.6f) % 1f
+                                if (sparkCycle < 0.55f) {
+                                    val spFrac = sparkCycle / 0.55f
+                                    val frameIdx = (spFrac * 29f).toInt().coerceIn(0, 29)
+                                    val col = frameIdx % 10
+                                    val row = frameIdx / 10
+                                    val hitAlpha = (1f - spFrac * 0.65f).coerceIn(0f, 1f)
+                                    val hp = pt(220f, lineLocal)
+                                    val hd = noteDiaAt(lineLocal)
+                                    if (settings.alternateLowerHits) {
+                                        drawSkinSprite(skin, "slide_burst_flash", hp.x, hp.y, hd * 2.6f, hd * 2.0f, alpha = hitAlpha, additive = true)
+                                        drawSkinSprite(skin, "hold_loop_ring", hp.x, hp.y, hd * 2.1f, hd * 2.1f, alpha = hitAlpha * 0.8f, additive = true)
+                                    } else {
+                                        drawSkinSprite(skin, "hit_column", hp.x, hp.y - hd * 0.6f, hd * 1.1f, hd * 1.8f, alpha = hitAlpha * 0.75f, additive = true)
+                                        drawSkinSprite(skin, "hit_sparks", hp.x, hp.y, hd * 1.8f, hd * 1.9f, alpha = hitAlpha, additive = true, cellCols = 10, cellRows = 3, cellCol = col, cellRow = row)
+                                    }
                                 }
                             }
                         }
@@ -733,39 +757,12 @@ fun PlayfieldPreviewStage(
                         if (!localDrawn) drawJudgeLineFallback(sw, lowerJudgeY, localLineColor, 1f, beatGlow)
 
                         // ---- Real HUD Score Digits (swaying on bigbangShake) ----
-                        val hudCx = sw * 0.5f + shakeOffsetPx.dp.toPx()
-                        val scoreRow = if (localIsRed) 0 else 1
-                        val scoreDigits = listOf(0, 1, 2, 4, 5, 0)
-                        val digitW = 11.dp.toPx()
-                        val digitH = 14.dp.toPx()
-                        val scoreTotalW = digitW * scoreDigits.size
-                        var digitsDrawn = false
-                        if (skin != null) {
-                            scoreDigits.forEachIndexed { idx, d ->
-                                val ok = drawSkinSprite(
-                                    skin = skin,
-                                    role = "hud_digits",
-                                    cx = hudCx - scoreTotalW / 2f + digitW * (idx + 0.5f),
-                                    cy = 11.dp.toPx(),
-                                    dstW = digitW,
-                                    dstH = digitH,
-                                    alpha = 0.92f,
-                                    cellCols = 10,
-                                    cellRows = 4,
-                                    cellCol = d,
-                                    cellRow = scoreRow,
-                                )
-                                if (ok) digitsDrawn = true
-                            }
-                        }
-                        if (!digitsDrawn) {
-                            drawRoundRect(
-                                color = localLineColor.copy(alpha = 0.55f),
-                                topLeft = Offset(hudCx - 28.dp.toPx(), 6.dp.toPx()),
-                                size = Size(56.dp.toPx(), 6.dp.toPx()),
-                                cornerRadius = CornerRadius(3.dp.toPx()),
-                            )
-                        }
+                        drawPreviewScoreHud(
+                            skin = skin,
+                            hudCx = sw * 0.5f + shakeOffsetPx.dp.toPx(),
+                            scoreRow = if (localIsRed) 0 else 1,
+                            accent = localLineColor,
+                        )
 
                         val ringXs = listOf(sw * 0.22f, sw * 0.50f, sw * 0.78f)
                         val ringMarkRole = if (localIsRed) "line_top_red_mark_you" else "line_top_blue_mark_you"
@@ -847,169 +844,145 @@ fun PlayfieldPreviewStage(
                             val topBox = 24.dp.toPx() * scale
                             drawHitboxBrackets(ringXs[1], ringY, topBox, topBox * 0.85f, Color(0xFFFFD65C).copy(alpha = 0.78f))
                         }
-                        // ---- Real Long Hold Note on left-outer lane ----
-                        val longProg = (phase * speedCycle * 0.65f + 0.15f) % 1f
-                        val longHeadY = upperJudgeY + (lowerJudgeY - upperJudgeY) * longProg
-                        val longTailY = (longHeadY - 38.dp.toPx()).coerceAtLeast(upperJudgeY)
-                        val longX = sw * 0.12f
-                        val longBodyRole = if (localIsRed) "long_body_local" else "long_body_opponent"
-                        val longHeadRole = if (localIsRed) "long_head_local" else "long_head_opponent"
-                        val longTailBgRole = if (localIsRed) "long_tail_bg_local" else "long_tail_bg_opponent"
-                        val longTailRole = if (localIsRed) "long_tail_local" else "long_tail_opponent"
-                        if (skin != null) {
-                            val bodyH = (longHeadY - longTailY).coerceAtLeast(1f)
-                            drawSkinSprite(skin, longBodyRole, longX, (longHeadY + longTailY) * 0.5f, noteDia * 0.72f, bodyH, alpha = 0.92f)
-                            drawSkinSprite(skin, longTailBgRole, longX, longTailY, noteDia * 0.85f, noteDia * 0.85f, alpha = 0.85f)
-                            drawSkinSprite(skin, longTailRole, longX, longTailY, noteDia * 0.82f, noteDia * 0.82f, alpha = 0.95f)
-                            drawSkinSprite(skin, longHeadRole, longX, longHeadY, noteDia * 0.92f, noteDia * 0.92f, alpha = 1f)
-                        }
-                        // ---- Simultaneous-Press Chord Pair (2D) ----
-                        val chordProg = (phase * speedCycle) % 1f
-                        val chordY = upperJudgeY + (lowerJudgeY - upperJudgeY) * chordProg
-                        val chordLeftX = sw * 0.30f
-                        val chordRightX = sw * 0.72f
-                        if (settings.simBeam) {
-                            val beamColor = Color(0xFF000000L or (settings.simBeamColor.toLong() and 0xFFFFFFL))
-                            drawLine(beamColor.copy(alpha = 0.36f), Offset(chordLeftX, chordY), Offset(chordRightX, chordY), strokeWidth = 6.dp.toPx(), cap = StrokeCap.Round)
-                            drawLine(Color.White.copy(alpha = 0.9f), Offset(chordLeftX, chordY), Offset(chordRightX, chordY), strokeWidth = 1.6.dp.toPx(), cap = StrokeCap.Round)
-                        }
-                        val localTapRole = if (localIsRed) "tap_local" else "tap_opponent"
-                        val doujiRole = if (settings.multiFxClassic) "douji_ring_classic" else "douji_ring"
-                        val doujiSize = noteDia * (if (settings.multiFxClassic) 1.9f else 1.48f)
-                        listOf(chordLeftX, chordRightX).forEach { nx ->
-                            val drewDouji = skin != null && drawSkinSprite(
-                                skin,
-                                doujiRole,
-                                nx,
-                                chordY,
-                                doujiSize,
-                                doujiSize,
-                                alpha = if (settings.multiFxClassic) 0.9f else 0.96f,
-                                additive = settings.multiFxClassic,
-                            )
-                            if (!drewDouji) {
-                                drawCircle(
-                                    color = if (settings.multiFxClassic) GameTheme.AmethystLight else GameTheme.DoujiGoldLight,
-                                    radius = noteDia * 0.7f,
-                                    center = Offset(nx, chordY),
-                                    style = Stroke(width = 1.8.dp.toPx()),
-                                )
-                            }
-                            if (skin == null || !drawSkinSprite(skin, localTapRole, nx, chordY, noteDia, noteDia)) {
-                                drawGlassNoteFallback(nx, chordY, noteDia / 2f, localLineColor)
-                            }
-                            if (settings.justCollection) {
-                                if (skin == null || !drawSkinSprite(skin, "collection_ring", nx, chordY, noteDia * 1.25f, noteDia * 1.25f, additive = true)) {
-                                    drawCircle(GameTheme.GoldBright, radius = 2.8.dp.toPx(), center = Offset(nx + noteDia * 0.45f, chordY - noteDia * 0.45f))
-                                }
-                            }
-                        }
-
-                        // ---- Real Wide Slide / Bigbang bar ----
-                        val slideProg = (phase * 0.55f) % 1f
-                        if (slideProg > 0.25f) {
-                            val sp = ((slideProg - 0.25f) / 0.75f).coerceIn(0f, 1f)
-                            val slideY = upperJudgeY + (lowerJudgeY - upperJudgeY) * sp
-                            val slideRole = if (localIsRed) "wide_small_local" else "wide_small_opponent"
-                            val slideW = 68.dp.toPx() * noteScale * sceneRatio
-                            val slideH = 20.dp.toPx() * noteScale * sceneRatio
+                        clipRect(top = coverClipTop?.coerceAtLeast(0f) ?: 0f) {
+                            // ---- Real Long Hold Note on left-outer lane ----
+                            val longProg = (phase * speedCycle * 0.65f + 0.15f) % 1f
+                            val longHeadY = upperJudgeY + (lowerJudgeY - upperJudgeY) * longProg
+                            val longTailY = (longHeadY - 38.dp.toPx()).coerceAtLeast(upperJudgeY)
+                            val longX = sw * 0.12f
+                            val longBodyRole = if (localIsRed) "long_body_local" else "long_body_opponent"
+                            val longHeadRole = if (localIsRed) "long_head_local" else "long_head_opponent"
+                            val longTailBgRole = if (localIsRed) "long_tail_bg_local" else "long_tail_bg_opponent"
+                            val longTailRole = if (localIsRed) "long_tail_local" else "long_tail_opponent"
                             if (skin != null) {
-                                drawSkinSprite(skin, slideRole, sw * 0.88f, slideY, slideW, slideH, alpha = 0.96f)
+                                val bodyH = (longHeadY - longTailY).coerceAtLeast(1f)
+                                drawSkinSprite(skin, longBodyRole, longX, (longHeadY + longTailY) * 0.5f, noteDia * 0.72f, bodyH, alpha = 0.92f)
+                                drawSkinSprite(skin, longTailBgRole, longX, longTailY, noteDia * 0.85f, noteDia * 0.85f, alpha = 0.85f)
+                                drawSkinSprite(skin, longTailRole, longX, longTailY, noteDia * 0.82f, noteDia * 0.82f, alpha = 0.95f)
+                                drawSkinSprite(skin, longHeadRole, longX, longHeadY, noteDia * 0.92f, noteDia * 0.92f, alpha = 1f)
                             }
-                        }
-                        // ---- Real Rival Note (upper half when visible or in dual play) ----
-                        if (rivalVisible) {
-                            val rivalProg = (phase * speedCycle * 0.9f + 0.5f) % 1f
-                            val rivalY = lowerJudgeY - (lowerJudgeY - upperJudgeY) * rivalProg
-                            val rivalTapRole = if (rivalIsRed) "tap_local" else "tap_opponent"
-                            if (skin == null || !drawSkinSprite(skin, rivalTapRole, sw * 0.50f, rivalY, noteDia * 0.92f, noteDia * 0.92f, alpha = 0.92f)) {
-                                drawGlassNoteFallback(sw * 0.50f, rivalY, noteDia * 0.46f, rivalLineColor)
+                            // ---- Simultaneous-Press Chord Pair (2D) ----
+                            val chordProg = (phase * speedCycle) % 1f
+                            val chordY = upperJudgeY + (lowerJudgeY - upperJudgeY) * chordProg
+                            val chordLeftX = sw * 0.30f
+                            val chordRightX = sw * 0.72f
+                            if (settings.simBeam) {
+                                val beamColor = Color(0xFF000000L or (settings.simBeamColor.toLong() and 0xFFFFFFL))
+                                drawLine(beamColor.copy(alpha = 0.36f), Offset(chordLeftX, chordY), Offset(chordRightX, chordY), strokeWidth = 6.dp.toPx(), cap = StrokeCap.Round)
+                                drawLine(Color.White.copy(alpha = 0.9f), Offset(chordLeftX, chordY), Offset(chordRightX, chordY), strokeWidth = 1.6.dp.toPx(), cap = StrokeCap.Round)
                             }
-                        }
-                        // ---- Real TOP Note ----
-                        val topY = upperJudgeY + (ringY - upperJudgeY) * topProg
-                        val topRole = if (localIsRed) "top_local" else "top_opponent"
-                        if (skin == null || !drawSkinSprite(skin, topRole, ringXs[1], topY, noteDia * 1.05f, noteDia * 1.05f)) {
-                            val triR = noteDia * 0.5f
-                            val tri = Path().apply {
-                                moveTo(ringXs[1], topY - triR)
-                                lineTo(ringXs[1] + triR * 0.92f, topY + triR * 0.72f)
-                                lineTo(ringXs[1] - triR * 0.92f, topY + triR * 0.72f)
-                                close()
-                            }
-                            drawPath(tri, GameTheme.TopEmeraldLight)
-                        }
-                        // ---- Real Hit Burst Effects (reflects alternateLowerHits / alternateUpperHits) ----
-                        if (skin != null) {
-                            val sparkCycle = (phase * 1.6f) % 1f
-                            if (sparkCycle < 0.55f) {
-                                val spFrac = sparkCycle / 0.55f
-                                val frameIdx = (spFrac * 29f).toInt().coerceIn(0, 29)
-                                val col = frameIdx % 10
-                                val row = frameIdx / 10
-                                val hitAlpha = (1f - spFrac * 0.65f).coerceIn(0f, 1f)
-                                val hitX = chordLeftX
-                                if (settings.alternateLowerHits) {
-                                    drawSkinSprite(skin, "slide_burst_flash", hitX, lowerJudgeY, 64.dp.toPx(), 48.dp.toPx(), alpha = hitAlpha, additive = true)
-                                    drawSkinSprite(skin, "hold_loop_ring", hitX, lowerJudgeY, 52.dp.toPx(), 52.dp.toPx(), alpha = hitAlpha * 0.8f, additive = true)
-                                } else {
-                                    drawSkinSprite(skin, "hit_column", hitX, lowerJudgeY - 14.dp.toPx(), 26.dp.toPx(), 44.dp.toPx(), alpha = hitAlpha * 0.75f, additive = true)
-                                    drawSkinSprite(skin, "hit_sparks", hitX, lowerJudgeY, 44.dp.toPx(), 46.dp.toPx(), alpha = hitAlpha, additive = true, cellCols = 10, cellRows = 3, cellCol = col, cellRow = row)
+                            val localTapRole = if (localIsRed) "tap_local" else "tap_opponent"
+                            val doujiRole = if (settings.multiFxClassic) "douji_ring_classic" else "douji_ring"
+                            val doujiSize = noteDia * (if (settings.multiFxClassic) 1.9f else 1.48f)
+                            listOf(chordLeftX, chordRightX).forEach { nx ->
+                                val drewDouji = skin != null && drawSkinSprite(
+                                    skin,
+                                    doujiRole,
+                                    nx,
+                                    chordY,
+                                    doujiSize,
+                                    doujiSize,
+                                    alpha = if (settings.multiFxClassic) 0.9f else 0.96f,
+                                    additive = settings.multiFxClassic,
+                                )
+                                if (!drewDouji) {
+                                    drawCircle(
+                                        color = if (settings.multiFxClassic) GameTheme.AmethystLight else GameTheme.DoujiGoldLight,
+                                        radius = noteDia * 0.7f,
+                                        center = Offset(nx, chordY),
+                                        style = Stroke(width = 1.8.dp.toPx()),
+                                    )
                                 }
-                                if (rivalVisible && settings.alternateUpperHits) {
-                                    drawSkinSprite(skin, "slide_burst_flash", sw * 0.50f, upperJudgeY, 56.dp.toPx(), 42.dp.toPx(), alpha = hitAlpha * 0.85f, additive = true)
+                                if (skin == null || !drawSkinSprite(skin, localTapRole, nx, chordY, noteDia, noteDia)) {
+                                    drawGlassNoteFallback(nx, chordY, noteDia / 2f, localLineColor)
+                                }
+                                if (settings.justCollection) {
+                                    if (skin == null || !drawSkinSprite(skin, "collection_ring", nx, chordY, noteDia * 1.25f, noteDia * 1.25f, additive = true)) {
+                                        drawCircle(GameTheme.GoldBright, radius = 2.8.dp.toPx(), center = Offset(nx + noteDia * 0.45f, chordY - noteDia * 0.45f))
+                                    }
+                                }
+                            }
+
+                            // ---- Real Wide Slide / Bigbang bar ----
+                            val slideProg = (phase * 0.55f) % 1f
+                            if (slideProg > 0.25f) {
+                                val sp = ((slideProg - 0.25f) / 0.75f).coerceIn(0f, 1f)
+                                val slideY = upperJudgeY + (lowerJudgeY - upperJudgeY) * sp
+                                val slideRole = if (localIsRed) "wide_small_local" else "wide_small_opponent"
+                                val slideW = 68.dp.toPx() * noteScale * sceneRatio
+                                val slideH = 20.dp.toPx() * noteScale * sceneRatio
+                                if (skin != null) {
+                                    drawSkinSprite(skin, slideRole, sw * 0.88f, slideY, slideW, slideH, alpha = 0.96f)
+                                }
+                            }
+                            // ---- Real Rival Note (upper half when visible or in dual play) ----
+                            if (rivalVisible) {
+                                val rivalProg = (phase * speedCycle * 0.9f + 0.5f) % 1f
+                                val rivalY = lowerJudgeY - (lowerJudgeY - upperJudgeY) * rivalProg
+                                val rivalTapRole = if (rivalIsRed) "tap_local" else "tap_opponent"
+                                if (skin == null || !drawSkinSprite(skin, rivalTapRole, sw * 0.50f, rivalY, noteDia * 0.92f, noteDia * 0.92f, alpha = 0.92f)) {
+                                    drawGlassNoteFallback(sw * 0.50f, rivalY, noteDia * 0.46f, rivalLineColor)
+                                }
+                            }
+                            // ---- Real TOP Note ----
+                            val topY = upperJudgeY + (ringY - upperJudgeY) * topProg
+                            val topRole = if (localIsRed) "top_local" else "top_opponent"
+                            if (skin == null || !drawSkinSprite(skin, topRole, ringXs[1], topY, noteDia * 1.05f, noteDia * 1.05f)) {
+                                val triR = noteDia * 0.5f
+                                val tri = Path().apply {
+                                    moveTo(ringXs[1], topY - triR)
+                                    lineTo(ringXs[1] + triR * 0.92f, topY + triR * 0.72f)
+                                    lineTo(ringXs[1] - triR * 0.92f, topY + triR * 0.72f)
+                                    close()
+                                }
+                                drawPath(tri, GameTheme.TopEmeraldLight)
+                            }
+                            // ---- Real Hit Burst Effects (reflects alternateLowerHits / alternateUpperHits) ----
+                            if (skin != null) {
+                                val sparkCycle = (phase * 1.6f) % 1f
+                                if (sparkCycle < 0.55f) {
+                                    val spFrac = sparkCycle / 0.55f
+                                    val frameIdx = (spFrac * 29f).toInt().coerceIn(0, 29)
+                                    val col = frameIdx % 10
+                                    val row = frameIdx / 10
+                                    val hitAlpha = (1f - spFrac * 0.65f).coerceIn(0f, 1f)
+                                    val hitX = chordLeftX
+                                    if (settings.alternateLowerHits) {
+                                        drawSkinSprite(skin, "slide_burst_flash", hitX, lowerJudgeY, 64.dp.toPx(), 48.dp.toPx(), alpha = hitAlpha, additive = true)
+                                        drawSkinSprite(skin, "hold_loop_ring", hitX, lowerJudgeY, 52.dp.toPx(), 52.dp.toPx(), alpha = hitAlpha * 0.8f, additive = true)
+                                    } else {
+                                        drawSkinSprite(skin, "hit_column", hitX, lowerJudgeY - 14.dp.toPx(), 26.dp.toPx(), 44.dp.toPx(), alpha = hitAlpha * 0.75f, additive = true)
+                                        drawSkinSprite(skin, "hit_sparks", hitX, lowerJudgeY, 44.dp.toPx(), 46.dp.toPx(), alpha = hitAlpha, additive = true, cellCols = 10, cellRows = 3, cellCol = col, cellRow = row)
+                                    }
+                                    if (rivalVisible && settings.alternateUpperHits) {
+                                        drawSkinSprite(skin, "slide_burst_flash", sw * 0.50f, upperJudgeY, 56.dp.toPx(), 42.dp.toPx(), alpha = hitAlpha * 0.85f, additive = true)
+                                    }
                                 }
                             }
                         }
                     }
 
-                    // Lane cover (sudden / cover plate): above notes & sparks, below judgement text.
-                    val coverY = proj.coverBottomY
+                    // Lane cover line: notes, holds and beams are clipped above it; the stage
+                    // background, rails and lane lines stay visible.
                     if (coverY != null) {
-                        val cTL: Pair<Float, Float>?
-                        val cTR: Pair<Float, Float>?
-                        val cBR: Pair<Float, Float>?
-                        val cBL: Pair<Float, Float>?
-                        if (proj.isPerspective) {
-                            val topLy = proj.farHorizonLogicalY
-                            cTL = proj.logicalToPixel(-18f, topLy)
-                            cTR = proj.logicalToPixel(786f, topLy)
-                            cBR = proj.logicalToPixel(786f, coverY)
-                            cBL = proj.logicalToPixel(-18f, coverY)
-                        } else {
-                            val bottomY = proj.logicalToPixel(384f, coverY)?.second ?: 0f
-                            cTL = 0f to 0f
-                            cTR = sw to 0f
-                            cBR = sw to bottomY
-                            cBL = 0f to bottomY
-                        }
-                        if (cTL != null && cTR != null && cBR != null && cBL != null) {
-                            val quad = Path().apply {
-                                moveTo(cTL.first, cTL.second)
-                                lineTo(cTR.first, cTR.second)
-                                lineTo(cBR.first, cBR.second)
-                                lineTo(cBL.first, cBL.second)
-                                close()
-                            }
-                            drawPath(
-                                path = quad,
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(Color(0xF2121930), Color(0xEE1A2544), Color(0xF211182D)),
-                                    startY = minOf(cTL.second, cBR.second - 1f),
-                                    endY = cBR.second,
-                                ),
-                            )
+                        val leftLogicalX = if (proj.isPerspective) 36f else 0f
+                        val rightLogicalX = if (proj.isPerspective) 732f else PlayfieldProjection.PLAY_W
+                        val left = proj.logicalToPixel(leftLogicalX, coverY)
+                        val right = proj.logicalToPixel(rightLogicalX, coverY)
+                        if (left != null && right != null && right.first > left.first) {
+                            val start = Offset(left.first, left.second + yOffset)
+                            val end = Offset(right.first, right.second + yOffset)
                             drawLine(
                                 color = GameTheme.GoldBright.copy(alpha = 0.20f),
-                                start = Offset(cBL.first, cBL.second),
-                                end = Offset(cBR.first, cBR.second),
+                                start = start,
+                                end = end,
                                 strokeWidth = 8.dp.toPx(),
                                 cap = StrokeCap.Round,
                             )
                             drawLine(
                                 color = GameTheme.GoldBright.copy(alpha = 0.95f),
-                                start = Offset(cBL.first, cBL.second),
-                                end = Offset(cBR.first, cBR.second),
+                                start = start,
+                                end = end,
                                 strokeWidth = 2.dp.toPx(),
                                 cap = StrokeCap.Round,
                             )
@@ -1027,7 +1000,7 @@ fun PlayfieldPreviewStage(
                         )
                     }
 
-                    // Atlas `judge_just_00` above the cover plate
+                    // Atlas `judge_just_00` above the cover line
                     if (judgeJustTex == null && skin != null) {
                         val capW = 60.dp.toPx() * captionScale
                         val capH = 20.dp.toPx() * captionScale
@@ -1315,5 +1288,44 @@ fun OffsetSyncDiagram(
                 )
             }
         }
+    }
+}
+
+private fun DrawScope.drawPreviewScoreHud(
+    skin: PlayfieldSkinBundle?,
+    hudCx: Float,
+    scoreRow: Int,
+    accent: Color,
+) {
+    val scoreDigits = listOf(0, 1, 2, 4, 5, 0)
+    val digitW = 11.dp.toPx()
+    val digitH = 14.dp.toPx()
+    val scoreTotalW = digitW * scoreDigits.size
+    var digitsDrawn = false
+    if (skin != null) {
+        scoreDigits.forEachIndexed { idx, d ->
+            val ok = drawSkinSprite(
+                skin = skin,
+                role = "hud_digits",
+                cx = hudCx - scoreTotalW / 2f + digitW * (idx + 0.5f),
+                cy = 11.dp.toPx(),
+                dstW = digitW,
+                dstH = digitH,
+                alpha = 0.92f,
+                cellCols = 10,
+                cellRows = 4,
+                cellCol = d,
+                cellRow = scoreRow,
+            )
+            if (ok) digitsDrawn = true
+        }
+    }
+    if (!digitsDrawn) {
+        drawRoundRect(
+            color = accent.copy(alpha = 0.55f),
+            topLeft = Offset(hudCx - 28.dp.toPx(), 6.dp.toPx()),
+            size = Size(56.dp.toPx(), 6.dp.toPx()),
+            cornerRadius = CornerRadius(3.dp.toPx()),
+        )
     }
 }

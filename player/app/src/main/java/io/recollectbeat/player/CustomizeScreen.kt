@@ -255,103 +255,108 @@ fun CustomizeScreen(
                 ),
         ) {
             if (landscape) {
-                // Single-row compact landscape header (~44dp)
+                // Full-height left-rail layout: vertical tabs on the left, live content on the right.
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp)
-                        .background(
-                            Brush.verticalGradient(listOf(Color.Transparent, Color(0x88101528), Color.Transparent)),
-                        )
-                        .padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .fillMaxSize()
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Tune,
-                        contentDescription = null,
-                        tint = GameTheme.GoldBright,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_title),
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontFamily = GameSerif,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        color = GameTheme.GoldBright,
-                        maxLines = 1,
-                    )
-                    CustomizeTabBar(
-                        activeTab = activeTab,
-                        onSelect = onTabSelect,
-                        compact = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                    CloseStudioButton(
-                        label = stringResource(R.string.common_close),
-                        art = closeBtnArt,
-                        onClick = onDismiss,
-                    )
-                }
-
-                if (showPreview) {
-                    Row(
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            .padding(top = 6.dp),
+                            .width(112.dp)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xA8080C18))
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        PlayfieldPreviewStage(
-                            settings = settings,
-                            focus = previewFocus,
-                            expanded = previewExpanded,
-                            onToggleExpanded = {
-                                sfx?.play("cycle")
-                                previewExpanded = !previewExpanded
-                            },
-                            fillHeight = true,
-                            modifier = Modifier
-                                .weight(0.44f)
-                                .fillMaxHeight()
-                                .padding(start = 12.dp, end = 5.dp, bottom = 8.dp),
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = null,
+                                tint = GameTheme.GoldBright,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_title),
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontFamily = GameSerif,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = GameTheme.GoldBright,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        CustomizeVerticalTabRail(
+                            activeTab = activeTab,
+                            onSelect = onTabSelect,
+                            modifier = Modifier.weight(1f),
                         )
-                        val rightScrollState = rememberScrollState()
-                        LaunchedEffect(activeTab) {
-                            rightScrollState.scrollTo(0)
-                        }
-                        Column(
-                            modifier = Modifier
-                                .weight(0.56f)
-                                .fillMaxHeight()
-                                .fadingVerticalScroll(rightScrollState)
-                                .padding(start = 5.dp, end = 12.dp, top = 2.dp, bottom = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            tabBody()
-                        }
+                        GameGlassButton(
+                            label = stringResource(R.string.common_close),
+                            onClick = onDismiss,
+                            tone = GlassTone.Sapphire,
+                            icon = Icons.Rounded.Close,
+                            height = 36.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
-                } else {
-                    val bodyScrollState = rememberScrollState()
-                    LaunchedEffect(activeTab) {
-                        bodyScrollState.scrollTo(0)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        contentAlignment = Alignment.TopCenter,
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .widthIn(max = 760.dp)
-                                .fillMaxWidth()
-                                .fillMaxHeight()
-                                .fadingVerticalScroll(bodyScrollState)
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+
+                    if (showPreview) {
+                        Row(
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            tabBody()
+                            PlayfieldPreviewStage(
+                                settings = settings,
+                                focus = previewFocus,
+                                expanded = previewExpanded,
+                                onToggleExpanded = {
+                                    sfx?.play("cycle")
+                                    previewExpanded = !previewExpanded
+                                },
+                                fillHeight = true,
+                                modifier = Modifier.weight(0.47f).fillMaxHeight(),
+                            )
+                            val rightScrollState = rememberScrollState()
+                            LaunchedEffect(activeTab) {
+                                rightScrollState.scrollTo(0)
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .weight(0.53f)
+                                    .fillMaxHeight()
+                                    .fadingVerticalScroll(rightScrollState),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                tabBody()
+                            }
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            contentAlignment = Alignment.TopCenter,
+                        ) {
+                            val bodyScrollState = rememberScrollState()
+                            LaunchedEffect(activeTab) {
+                                bodyScrollState.scrollTo(0)
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .widthIn(max = 760.dp)
+                                    .fillMaxWidth()
+                                    .fillMaxHeight()
+                                    .fadingVerticalScroll(bodyScrollState),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                tabBody()
+                            }
                         }
                     }
                 }
@@ -575,6 +580,74 @@ private fun CustomizeTabBar(
     }
 }
 
+@Composable
+private fun CustomizeVerticalTabRail(
+    activeTab: CustomizeTab,
+    onSelect: (CustomizeTab) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tabs = listOf(
+        Triple(CustomizeTab.Display, Icons.Rounded.AutoAwesome, stringResource(R.string.settings_tab_display)),
+        Triple(CustomizeTab.Audio, Icons.Rounded.MusicNote, stringResource(R.string.settings_tab_audio)),
+        Triple(CustomizeTab.Judgement, Icons.Rounded.Timer, stringResource(R.string.settings_tab_judgement)),
+        Triple(CustomizeTab.Library, Icons.Rounded.FolderZip, stringResource(R.string.settings_tab_import)),
+    )
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        tabs.forEach { (tab, icon, label) ->
+            val selected = tab == activeTab
+            val itemShape = RoundedCornerShape(12.dp)
+            val background = if (selected) {
+                Brush.horizontalGradient(
+                    listOf(
+                        GameTheme.AmethystCore.copy(alpha = 0.78f),
+                        GameTheme.AmethystDeep.copy(alpha = 0.56f),
+                    ),
+                )
+            } else {
+                Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(42.dp)
+                    .clip(itemShape)
+                    .background(background, itemShape)
+                    .clickable(role = Role.Tab) { onSelect(tab) }
+                    .padding(start = 5.dp, end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.Start),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .height(18.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(if (selected) GameTheme.GoldBright else Color.Transparent),
+                )
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (selected) GameTheme.GoldBright else GameTheme.InkMuted,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = GameSerif,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                    ),
+                    color = if (selected) GameTheme.Gold98 else GameTheme.InkMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Tab 2: Display
 // ---------------------------------------------------------------------------
@@ -588,154 +661,6 @@ private fun DisplayTabContent(
     val context = LocalContext.current
     val isPhone = PlayerSettings.isPhoneDevice(LocalConfiguration.current.smallestScreenWidthDp)
     val previewSkin = rememberPlayfieldSkin()
-
-    GameSectionCard(
-        title = stringResource(R.string.settings_section_notes),
-        icon = Icons.Rounded.AutoAwesome,
-    ) {
-        // Note size buttons (-3..+2 on phones, -3..+1 on tablets) using real skin note sprites
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(R.string.settings_note_size_value, settings.noteSizeSteps),
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontFamily = GameSerif,
-                    fontWeight = FontWeight.SemiBold,
-                ),
-                color = GameTheme.InkLight,
-                modifier = Modifier.weight(1f),
-            )
-            GameValuePill(text = "${(settings.noteScale(isPhone) * 100).roundToInt()}%")
-        }
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            for (step in PlayerSettings.NOTE_SIZE_MIN..PlayerSettings.noteSizeMax(isPhone)) {
-                val selected = settings.noteSizeSteps == step
-                val shape = RoundedCornerShape(10.dp)
-                val noteDp = (14 + (step - PlayerSettings.NOTE_SIZE_MIN) * 2.8f).dp
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(shape)
-                        .background(
-                            if (selected) GameTheme.AmethystCore.copy(alpha = 0.52f) else Color(0x66090D1A),
-                            shape,
-                        )
-                        .clickable {
-                            sfx?.play("cycle")
-                            onChange(settings.copy(noteSizeSteps = step))
-                        }
-                        .padding(vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Canvas(Modifier.size(28.dp)) {
-                        val dia = noteDp.toPx()
-                        val role = if (settings.playColor == PlayColor.Blue || settings.dualPlay) "tap_opponent" else "tap_local"
-                        if (previewSkin == null || !drawSkinSprite(previewSkin, role, size.width / 2f, size.height / 2f, dia, dia)) {
-                            drawCircle(
-                                if (selected) GameTheme.GoldBright else GameTheme.LocalPinkLight,
-                                radius = dia / 2f,
-                                center = Offset(size.width / 2f, size.height / 2f),
-                            )
-                        }
-                    }
-                    Text(
-                        if (step > 0) "+$step" else step.toString(),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = GameSerif,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                            fontFeatureSettings = "tnum",
-                        ),
-                        color = if (selected) GameTheme.Gold98 else GameTheme.InkMuted,
-                    )
-                }
-            }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(
-                stringResource(R.string.settings_note_size_min),
-                style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif),
-                color = GameTheme.InkMuted,
-            )
-            Text(
-                stringResource(R.string.settings_note_size_hint),
-                style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif),
-                color = GameTheme.InkMuted,
-            )
-            Text(
-                stringResource(if (isPhone) R.string.settings_note_size_max_phone else R.string.settings_note_size_max),
-                style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif),
-                color = GameTheme.InkMuted,
-            )
-        }
-
-        SubtleDivider(Modifier.padding(vertical = 2.dp))
-
-        // Judge text size
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(R.string.settings_judge_text_size_value, settings.judgeTextSize),
-                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
-                color = GameTheme.InkLight,
-                modifier = Modifier.weight(1f),
-            )
-            GameValuePill(text = "${settings.judgeTextSize}%")
-        }
-        GameSlider(
-            value = settings.judgeTextSize.toFloat(),
-            onValueChange = { raw ->
-                onChange(
-                    settings.copy(
-                        judgeTextSize = raw.roundToInt().coerceIn(
-                            PlayerSettings.JUDGE_TEXT_SIZE_MIN,
-                            PlayerSettings.JUDGE_TEXT_SIZE_MAX,
-                        ),
-                    ),
-                )
-            },
-            valueRange = PlayerSettings.JUDGE_TEXT_SIZE_MIN.toFloat()..PlayerSettings.JUDGE_TEXT_SIZE_MAX.toFloat(),
-            steps = 14,
-        )
-
-        // Judge text position
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(R.string.settings_judge_text_pos_value, settings.judgeTextPos),
-                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
-                color = GameTheme.InkLight,
-                modifier = Modifier.weight(1f),
-            )
-            GameValuePill(text = "${settings.judgeTextPos}%")
-        }
-        GameSlider(
-            value = settings.judgeTextPos.toFloat(),
-            onValueChange = { raw ->
-                onChange(
-                    settings.copy(
-                        judgeTextPos = raw.roundToInt().coerceIn(
-                            PlayerSettings.JUDGE_TEXT_POS_MIN,
-                            PlayerSettings.JUDGE_TEXT_POS_MAX,
-                        ),
-                    ),
-                )
-            },
-            valueRange = PlayerSettings.JUDGE_TEXT_POS_MIN.toFloat()..PlayerSettings.JUDGE_TEXT_POS_MAX.toFloat(),
-            steps = 11,
-        )
-        Text(
-            stringResource(R.string.settings_judge_text_pos_hint),
-            style = MaterialTheme.typography.bodySmall.copy(fontFamily = GameSerif),
-            color = GameTheme.InkMuted,
-        )
-
-        GameSettingToggleRow(
-            title = stringResource(R.string.settings_just_collection_marker),
-            checked = settings.justCollection,
-            onCheckedChange = { onChange(settings.copy(justCollection = it)) },
-        )
-    }
 
     GameSectionCard(
         title = stringResource(R.string.settings_section_landscape_track),
@@ -753,6 +678,20 @@ private fun DisplayTabContent(
             onSelect = { mode ->
                 sfx?.play("cycle")
                 onChange(settings.copy(screenOrientation = mode))
+            },
+        )
+
+        Text(
+            text = stringResource(R.string.settings_hud_layout_label),
+            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
+            color = GameTheme.InkLight,
+        )
+        GameSegmentedControl(
+            options = PlayHudLayout.entries.map { layout -> layout to stringResource(layout.labelRes) },
+            selected = settings.playHudLayout,
+            onSelect = { layout ->
+                sfx?.play("cycle")
+                onChange(settings.copy(playHudLayout = layout))
             },
         )
 
@@ -907,6 +846,155 @@ private fun DisplayTabContent(
     }
 
     GameSectionCard(
+        title = stringResource(R.string.settings_section_notes),
+        icon = Icons.Rounded.AutoAwesome,
+    ) {
+        // Note size buttons (-3..+2 on phones, -3..+1 on tablets) using real skin note sprites
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.settings_note_size_value, settings.noteSizeSteps),
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontFamily = GameSerif,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = GameTheme.InkLight,
+                modifier = Modifier.weight(1f),
+            )
+            GameValuePill(text = "${(settings.noteScale(isPhone) * 100).roundToInt()}%")
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            for (step in PlayerSettings.NOTE_SIZE_MIN..PlayerSettings.noteSizeMax(isPhone)) {
+                val selected = settings.noteSizeSteps == step
+                val shape = RoundedCornerShape(10.dp)
+                val noteDp = (14 + (step - PlayerSettings.NOTE_SIZE_MIN) * 2.8f).dp
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(shape)
+                        .background(
+                            if (selected) GameTheme.AmethystCore.copy(alpha = 0.52f) else Color(0x66090D1A),
+                            shape,
+                        )
+                        .clickable {
+                            sfx?.play("cycle")
+                            onChange(settings.copy(noteSizeSteps = step))
+                        }
+                        .padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Canvas(Modifier.size(28.dp)) {
+                        val dia = noteDp.toPx()
+                        val role = if (settings.playColor == PlayColor.Blue || settings.dualPlay) "tap_opponent" else "tap_local"
+                        if (previewSkin == null || !drawSkinSprite(previewSkin, role, size.width / 2f, size.height / 2f, dia, dia)) {
+                            drawCircle(
+                                if (selected) GameTheme.GoldBright else GameTheme.LocalPinkLight,
+                                radius = dia / 2f,
+                                center = Offset(size.width / 2f, size.height / 2f),
+                            )
+                        }
+                    }
+                    Text(
+                        if (step > 0) "+$step" else step.toString(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = GameSerif,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = if (selected) GameTheme.Gold98 else GameTheme.InkMuted,
+                    )
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(
+                stringResource(R.string.settings_note_size_min),
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif),
+                color = GameTheme.InkMuted,
+            )
+            Text(
+                stringResource(R.string.settings_note_size_hint),
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif),
+                color = GameTheme.InkMuted,
+            )
+            Text(
+                stringResource(if (isPhone) R.string.settings_note_size_max_phone else R.string.settings_note_size_max),
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif),
+                color = GameTheme.InkMuted,
+            )
+        }
+
+        SubtleDivider(Modifier.padding(vertical = 2.dp))
+
+        // Judge text size
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.settings_judge_text_size_value, settings.judgeTextSize),
+                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
+                color = GameTheme.InkLight,
+                modifier = Modifier.weight(1f),
+            )
+            GameValuePill(text = "${settings.judgeTextSize}%")
+        }
+        GameSlider(
+            value = settings.judgeTextSize.toFloat(),
+            onValueChange = { raw ->
+                onChange(
+                    settings.copy(
+                        judgeTextSize = raw.roundToInt().coerceIn(
+                            PlayerSettings.JUDGE_TEXT_SIZE_MIN,
+                            PlayerSettings.JUDGE_TEXT_SIZE_MAX,
+                        ),
+                    ),
+                )
+            },
+            valueRange = PlayerSettings.JUDGE_TEXT_SIZE_MIN.toFloat()..PlayerSettings.JUDGE_TEXT_SIZE_MAX.toFloat(),
+            steps = 14,
+        )
+
+        // Judge text position
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.settings_judge_text_pos_value, settings.judgeTextPos),
+                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
+                color = GameTheme.InkLight,
+                modifier = Modifier.weight(1f),
+            )
+            GameValuePill(text = "${settings.judgeTextPos}%")
+        }
+        GameSlider(
+            value = settings.judgeTextPos.toFloat(),
+            onValueChange = { raw ->
+                onChange(
+                    settings.copy(
+                        judgeTextPos = raw.roundToInt().coerceIn(
+                            PlayerSettings.JUDGE_TEXT_POS_MIN,
+                            PlayerSettings.JUDGE_TEXT_POS_MAX,
+                        ),
+                    ),
+                )
+            },
+            valueRange = PlayerSettings.JUDGE_TEXT_POS_MIN.toFloat()..PlayerSettings.JUDGE_TEXT_POS_MAX.toFloat(),
+            steps = 11,
+        )
+        Text(
+            stringResource(R.string.settings_judge_text_pos_hint),
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = GameSerif),
+            color = GameTheme.InkMuted,
+        )
+
+        GameSettingToggleRow(
+            title = stringResource(R.string.settings_just_collection_marker),
+            checked = settings.justCollection,
+            onCheckedChange = { onChange(settings.copy(justCollection = it)) },
+        )
+    }
+
+
+    GameSectionCard(
         title = stringResource(R.string.settings_section_effects),
         icon = Icons.Rounded.Palette,
     ) {
@@ -1025,6 +1113,17 @@ private fun DisplayTabContent(
         title = stringResource(R.string.settings_section_stage),
         icon = Icons.Rounded.Language,
     ) {
+        GameSettingToggleRow(
+            title = stringResource(R.string.settings_cover_background),
+            hint = stringResource(R.string.settings_cover_background_hint),
+            checked = settings.coverBackgroundEnabled,
+            onCheckedChange = { next -> onChange(settings.copy(coverBackgroundEnabled = next)) },
+        )
+        StageBackgroundTuningSliders(
+            settings = settings,
+            onChange = onChange,
+            blurEnabled = settings.coverBackgroundEnabled,
+        )
         val backgroundStyles = remember(ImportCenter.version) { scanAnimStyles(context, "gmbg", 3) }
         val bgOptions = listOf(-1 to context.getString(R.string.settings_background_default)) +
             backgroundStyles.map { it to context.getString(R.string.settings_style_number, it + 1) }
@@ -2019,4 +2118,65 @@ private fun StepperChip(
             maxLines = 1,
         )
     }
+}
+
+@Composable
+private fun StageBackgroundTuningSliders(
+    settings: PlayerSettings,
+    onChange: (PlayerSettings) -> Unit,
+    blurEnabled: Boolean,
+ ) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = stringResource(R.string.settings_bg_brightness),
+            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
+            color = GameTheme.InkLight,
+            modifier = Modifier.weight(1f),
+        )
+        GameValuePill(text = "${(settings.bgBrightness * 100f).roundToInt()}%")
+    }
+    GameSlider(
+        value = settings.bgBrightness,
+        onValueChange = { raw ->
+            onChange(settings.copy(bgBrightness = raw.coerceIn(PlayerSettings.BG_BRIGHTNESS_MIN, PlayerSettings.BG_BRIGHTNESS_MAX)))
+        },
+        valueRange = PlayerSettings.BG_BRIGHTNESS_MIN..PlayerSettings.BG_BRIGHTNESS_MAX,
+    )
+
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = stringResource(R.string.settings_bg_blur),
+            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
+            color = GameTheme.InkLight,
+            modifier = Modifier.weight(1f),
+        )
+        GameValuePill(text = "${settings.bgBlur}")
+    }
+    GameSlider(
+        value = settings.bgBlur.toFloat(),
+        onValueChange = { raw ->
+            val next = raw.roundToInt().coerceIn(PlayerSettings.BG_BLUR_MIN, PlayerSettings.BG_BLUR_MAX)
+            if (next != settings.bgBlur) onChange(settings.copy(bgBlur = next))
+        },
+        valueRange = PlayerSettings.BG_BLUR_MIN.toFloat()..PlayerSettings.BG_BLUR_MAX.toFloat(),
+        steps = PlayerSettings.BG_BLUR_MAX - PlayerSettings.BG_BLUR_MIN - 1,
+        enabled = blurEnabled,
+    )
+
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = stringResource(R.string.settings_stage_opacity),
+            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
+            color = GameTheme.InkLight,
+            modifier = Modifier.weight(1f),
+        )
+        GameValuePill(text = "${(settings.stageOpacity * 100f).roundToInt()}%")
+    }
+    GameSlider(
+        value = settings.stageOpacity,
+        onValueChange = { raw ->
+            onChange(settings.copy(stageOpacity = raw.coerceIn(PlayerSettings.STAGE_OPACITY_MIN, PlayerSettings.STAGE_OPACITY_MAX)))
+        },
+        valueRange = PlayerSettings.STAGE_OPACITY_MIN..PlayerSettings.STAGE_OPACITY_MAX,
+    )
 }

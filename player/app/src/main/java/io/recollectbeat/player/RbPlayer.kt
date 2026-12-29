@@ -87,6 +87,15 @@ object RbPlayer {
     /** Imported stage background index; -1 = plain panel. Only present styles are offered. */
     external fun nativeSetBackgroundStyle(style: Int)
 
+    /** Uploads fullscreen cover art as RGBA8 (`width * height * 4` bytes); null or 0x0 clears it. */
+    external fun nativeSetCoverBackground(pixels: ByteArray?, width: Int, height: Int)
+
+    /** Background brightness multiplier (0.0..1.0) for cover art or default sky; never touches notes or HUD. */
+    external fun nativeSetBackgroundBrightness(brightness: Float)
+
+    /** Black alpha of the stage panel (0.0..1.0); notes, judge lines and HUD stay unaffected. */
+    external fun nativeSetStageOpacity(opacity: Float)
+
     /** Imported stage frame index; -1 = no frame. Only present styles are offered. */
     external fun nativeSetFrameStyle(style: Int)
 
@@ -98,6 +107,9 @@ object RbPlayer {
 
     /** Switch of the bigbang HUD shake (the arcade's customize page 4 option). */
     external fun nativeSetBigbangShake(enabled: Boolean)
+
+    /** Hides the field HUD during gameplay (Clean Wings layout); live-applied. */
+    external fun nativeSetHideFieldHud(hide: Boolean)
     external fun nativeSetBeam(enabled: Boolean, r: Int, g: Int, b: Int)
 
     /** Tilted-track perspective settings (enable, tilt 0..60 deg, lane cover 0..70%, scene scale 0.50..1.25); live-applied. */

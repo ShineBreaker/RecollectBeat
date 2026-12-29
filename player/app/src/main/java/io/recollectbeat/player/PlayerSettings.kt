@@ -45,14 +45,24 @@ enum class ScreenOrientationMode(val savedValue: String, @get:StringRes val labe
     Landscape("landscape", R.string.settings_orientation_landscape);
 
     fun activityOrientation(): Int = when (this) {
-        Auto -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+        Auto -> ActivityInfo.SCREEN_ORIENTATION_USER
         Portrait -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
         Landscape -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     }
 
     companion object {
         fun fromSaved(value: String?): ScreenOrientationMode =
-            entries.firstOrNull { it.savedValue == value } ?: Auto
+            entries.firstOrNull { it.savedValue == value } ?: Portrait
+    }
+}
+
+enum class PlayHudLayout(val savedValue: String, @get:StringRes val labelRes: Int) {
+    CleanWings("clean_wings", R.string.settings_hud_layout_clean_wings),
+    Classic("classic", R.string.settings_hud_layout_classic);
+
+    companion object {
+        fun fromSaved(value: String?): PlayHudLayout =
+            entries.firstOrNull { it.savedValue == value } ?: CleanWings
     }
 }
 
@@ -79,6 +89,14 @@ data class PlayerSettings(
     /** Imported `gmbg` animation index; -1 = plain panel (no movie). Only styles whose
      *  file exists under `skin/anim/` are offered, like the hit-sound picker. */
     val backgroundStyle: Int = -1,
+    /** Prefer the song's own cover art as a fullscreen background; falls back to [backgroundStyle] when absent or disabled. */
+    val coverBackgroundEnabled: Boolean = true,
+    /** Multiplier for the cover / background sky brightness only (0.0..=1.0); notes, judge lines and HUD are untouched. */
+    val bgBrightness: Float = DEFAULT_BG_BRIGHTNESS,
+    /** CPU blur strength for the cover background (0..=25; 0 = sharp original). */
+    val bgBlur: Int = DEFAULT_BG_BLUR,
+    /** Alpha of the black stage panel over the background (0.0..=1.0). */
+    val stageOpacity: Float = DEFAULT_STAGE_OPACITY,
     /** Imported `gmframe` animation index; -1 = no frame overlay. Same rule as [backgroundStyle]. */
     val frameStyle: Int = -1,
     val hitSfxEnabled: Boolean = true,
@@ -136,8 +154,10 @@ data class PlayerSettings(
     val currentDifficulty: String = "h",
     /** UI language preference; [AppLanguage.System] follows the system locale. */
     val language: AppLanguage = AppLanguage.System,
-    /** Screen orientation lock; [ScreenOrientationMode.Auto] follows the device sensor. */
-    val screenOrientation: ScreenOrientationMode = ScreenOrientationMode.Auto,
+    /** Screen orientation lock; [ScreenOrientationMode.Auto] follows the system rotation lock. */
+    val screenOrientation: ScreenOrientationMode = ScreenOrientationMode.Portrait,
+    /** Gameplay HUD layout; [PlayHudLayout.CleanWings] hides the side field HUD. */
+    val playHudLayout: PlayHudLayout = PlayHudLayout.CleanWings,
     /** Tilted-track presentation; only takes effect on landscape single-play surfaces. */
     val tiltTrack: Boolean = true,
     val trackTiltDeg: Int = DEFAULT_TRACK_TILT_DEG,
@@ -184,6 +204,15 @@ data class PlayerSettings(
         const val SCENE_SCALE_MIN = 0.50f
         const val SCENE_SCALE_MAX = 1.25f
         const val DEFAULT_SCENE_SCALE = 1.0f
+        const val BG_BRIGHTNESS_MIN = 0.0f
+        const val BG_BRIGHTNESS_MAX = 1.0f
+        const val DEFAULT_BG_BRIGHTNESS = 1.0f
+        const val BG_BLUR_MIN = 0
+        const val BG_BLUR_MAX = 25
+        const val DEFAULT_BG_BLUR = 0
+        const val STAGE_OPACITY_MIN = 0.0f
+        const val STAGE_OPACITY_MAX = 1.0f
+        const val DEFAULT_STAGE_OPACITY = 0.5f
         const val NOTE_SIZE_MIN = -3
         /** Tablets and the web viewer keep the original 5-step profile. */
         const val NOTE_SIZE_LEGACY_MAX = 1
@@ -239,6 +268,10 @@ data class PlayerSettings(
             // default, matching what the picker can offer (scanAnimStyles).
             backgroundStyle = prefs.getInt("background_style", -1)
                 .takeIf { it in animStyles("gmbg", 3) } ?: -1,
+            coverBackgroundEnabled = prefs.getBoolean("cover_background_enabled", true),
+            bgBrightness = sanitizeUnitFraction(prefs.getFloat("bg_brightness", DEFAULT_BG_BRIGHTNESS), DEFAULT_BG_BRIGHTNESS),
+            bgBlur = prefs.getInt("bg_blur", DEFAULT_BG_BLUR).coerceIn(BG_BLUR_MIN, BG_BLUR_MAX),
+            stageOpacity = sanitizeUnitFraction(prefs.getFloat("stage_opacity", DEFAULT_STAGE_OPACITY), DEFAULT_STAGE_OPACITY),
             frameStyle = prefs.getInt("frame_style", -1)
                 .takeIf { it in animStyles("gmframe", 6) } ?: -1,
             hitSfxEnabled = prefs.getBoolean("hit_sfx_enabled", true),
@@ -281,7 +314,10 @@ data class PlayerSettings(
                 prefs.getString(KEY_APP_LANGUAGE, AppLanguage.System.savedValue),
             ),
             screenOrientation = ScreenOrientationMode.fromSaved(
-                prefs.getString("screen_orientation", ScreenOrientationMode.Auto.savedValue),
+                prefs.getString("screen_orientation", ScreenOrientationMode.Portrait.savedValue),
+            ),
+            playHudLayout = PlayHudLayout.fromSaved(
+                prefs.getString("play_hud_layout", PlayHudLayout.CleanWings.savedValue),
             ),
             tiltTrack = prefs.getBoolean("tilt_track", true),
             trackTiltDeg = prefs.getInt("track_tilt_deg", DEFAULT_TRACK_TILT_DEG)
@@ -314,6 +350,10 @@ data class PlayerSettings(
             .putBoolean("alternate_lower_hits", alternateLowerHits)
             .putBoolean("alternate_upper_hits", alternateUpperHits)
             .putInt("background_style", backgroundStyle)
+            .putBoolean("cover_background_enabled", coverBackgroundEnabled)
+            .putFloat("bg_brightness", sanitizeUnitFraction(bgBrightness, DEFAULT_BG_BRIGHTNESS))
+            .putInt("bg_blur", bgBlur.coerceIn(BG_BLUR_MIN, BG_BLUR_MAX))
+            .putFloat("stage_opacity", sanitizeUnitFraction(stageOpacity, DEFAULT_STAGE_OPACITY))
             .putInt("frame_style", frameStyle)
             .putBoolean("hit_sfx_enabled", hitSfxEnabled)
             .putInt("hit_sfx_volume", hitSfxVolume)
@@ -342,6 +382,7 @@ data class PlayerSettings(
             .putString("current_difficulty", currentDifficulty)
             .putString(KEY_APP_LANGUAGE, language.savedValue)
             .putString("screen_orientation", screenOrientation.savedValue)
+            .putString("play_hud_layout", playHudLayout.savedValue)
             .putBoolean("tilt_track", tiltTrack)
             .putInt("track_tilt_deg", trackTiltDeg.coerceIn(TRACK_TILT_MIN, TRACK_TILT_MAX))
             .putInt("lane_cover_percent", laneCoverPercent.coerceIn(LANE_COVER_MIN, LANE_COVER_MAX))
@@ -353,6 +394,9 @@ data class PlayerSettings(
 private fun sanitizeSceneScale(value: Float): Float =
     if (value.isFinite()) value.coerceIn(PlayerSettings.SCENE_SCALE_MIN, PlayerSettings.SCENE_SCALE_MAX)
     else PlayerSettings.DEFAULT_SCENE_SCALE
+
+private fun sanitizeUnitFraction(value: Float, default: Float): Float =
+    if (value.isFinite()) value.coerceIn(0f, 1f) else default
 
 internal fun migratedOpponentOpacity(
     hasStoredPercent: Boolean,

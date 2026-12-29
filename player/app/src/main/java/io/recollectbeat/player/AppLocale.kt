@@ -64,12 +64,44 @@ fun localizedAssetCandidates(base: String, localeTag: String): List<String> =
 data class LocalizedResources(val context: Context, val configuration: Configuration)
 
 /** Creates a Context/Configuration bound to [languageTag]; shared by the root provider and dialogs. */
-fun localizedResourcesForTag(base: Context, languageTag: String): LocalizedResources {
-    val config = Configuration(base.resources.configuration).apply {
+fun localizedResourcesForTag(
+    base: Context,
+    languageTag: String,
+    baseConfig: Configuration = base.resources.configuration,
+): LocalizedResources {
+    val config = Configuration(baseConfig).apply {
         setLocale(Locale.forLanguageTag(languageTag))
     }
     return LocalizedResources(base.createConfigurationContext(config), config)
 }
+
+/**
+ * Remember keys for [ProvideLocalized]. Live window geometry must participate so orientation and
+ * size changes recreate localized resources instead of freezing the launch configuration.
+ */
+internal fun localizedResourcesRememberKey(
+    baseKey: Any?,
+    languageTag: String,
+    orientation: Int,
+    screenWidthDp: Int,
+    screenHeightDp: Int,
+    smallestScreenWidthDp: Int,
+    densityDpi: Int,
+    fontScale: Float,
+    screenLayout: Int,
+    uiMode: Int,
+): List<Any?> = listOf(
+    baseKey,
+    languageTag,
+    orientation,
+    screenWidthDp,
+    screenHeightDp,
+    smallestScreenWidthDp,
+    densityDpi,
+    fontScale,
+    screenLayout,
+    uiMode,
+)
 
 fun localizedResources(
     base: Context,
@@ -91,7 +123,22 @@ fun ProvideLocalized(languageTag: String, content: @Composable () -> Unit) {
     // ContextWrapper chain of LocalContext. The localized Context is a ContextImpl, so carry
     // the owner resolved before replacing LocalContext into the dialog/popup subcompositions.
     val registryOwner = LocalActivityResultRegistryOwner.current
-    val localized = remember(base, languageTag) { localizedResourcesForTag(base, languageTag) }
+    val currentConfig = LocalConfiguration.current
+    val rememberKey = localizedResourcesRememberKey(
+        baseKey = base,
+        languageTag = languageTag,
+        orientation = currentConfig.orientation,
+        screenWidthDp = currentConfig.screenWidthDp,
+        screenHeightDp = currentConfig.screenHeightDp,
+        smallestScreenWidthDp = currentConfig.smallestScreenWidthDp,
+        densityDpi = currentConfig.densityDpi,
+        fontScale = currentConfig.fontScale,
+        screenLayout = currentConfig.screenLayout,
+        uiMode = currentConfig.uiMode,
+    )
+    val localized = remember(*rememberKey.toTypedArray()) {
+        localizedResourcesForTag(base, languageTag, currentConfig)
+    }
     if (registryOwner != null) {
         CompositionLocalProvider(
             LocalContext provides localized.context,

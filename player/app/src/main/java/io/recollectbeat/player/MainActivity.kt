@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import io.recollectbeat.player.ui.RecollectBeatTheme
 import java.util.concurrent.CompletableFuture
 
@@ -68,7 +69,7 @@ fun RecollectBeatApp() {
     // trip through the play screen (the select tree itself is disposed on navigation).
     val selectState = remember { SelectUiState() }
     val sfx = remember { SfxPlayer(base) { settings.uiSounds } }
-    val systemTag = base.resources.configuration.locales[0].toLanguageTag()
+    val systemTag = LocalConfiguration.current.locales.takeIf { !it.isEmpty }?.get(0)?.toLanguageTag()
     val languageTag = resolveLanguageTag(settings.language, systemTag)
 
     ProvideLocalized(languageTag) {

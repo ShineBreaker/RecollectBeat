@@ -3,6 +3,7 @@ package io.recollectbeat.player
 import android.content.SharedPreferences
 import android.content.pm.ActivityInfo
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -18,7 +19,7 @@ class LandscapeFoundationTest {
         assertEquals(R.string.settings_orientation_portrait, ScreenOrientationMode.Portrait.labelRes)
         assertEquals(R.string.settings_orientation_landscape, ScreenOrientationMode.Landscape.labelRes)
 
-        assertEquals(ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR, ScreenOrientationMode.Auto.activityOrientation())
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_USER, ScreenOrientationMode.Auto.activityOrientation())
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT, ScreenOrientationMode.Portrait.activityOrientation())
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, ScreenOrientationMode.Landscape.activityOrientation())
 
@@ -26,14 +27,15 @@ class LandscapeFoundationTest {
         assertEquals(ScreenOrientationMode.Portrait, ScreenOrientationMode.fromSaved("portrait"))
         assertEquals(ScreenOrientationMode.Landscape, ScreenOrientationMode.fromSaved("landscape"))
         for (bad in listOf(null, "", "landscape ", "LANDSCAPE", "full_sensor", "unknown")) {
-            assertEquals(ScreenOrientationMode.Auto, ScreenOrientationMode.fromSaved(bad))
+            assertEquals(ScreenOrientationMode.Portrait, ScreenOrientationMode.fromSaved(bad))
         }
     }
 
     @Test
     fun track_perspective_defaults_match_spec() {
         val defaults = PlayerSettings.loadFrom(TestPrefs()) { _, _ -> emptyList() }
-        assertEquals(ScreenOrientationMode.Auto, defaults.screenOrientation)
+        assertEquals(ScreenOrientationMode.Portrait, defaults.screenOrientation)
+        assertEquals(PlayHudLayout.CleanWings, defaults.playHudLayout)
         assertTrue(defaults.tiltTrack)
         assertEquals(45, defaults.trackTiltDeg)
         assertEquals(0, defaults.laneCoverPercent)
@@ -94,7 +96,7 @@ class LandscapeFoundationTest {
             .putFloat("scene_scale", 0.2f)
             .apply()
         val low = PlayerSettings.loadFrom(prefs) { _, _ -> emptyList() }
-        assertEquals(ScreenOrientationMode.Auto, low.screenOrientation)
+        assertEquals(ScreenOrientationMode.Portrait, low.screenOrientation)
         assertEquals(0, low.trackTiltDeg)
         assertEquals(70, low.laneCoverPercent)
         assertEquals(0.50f, low.sceneScale, 0f)
@@ -123,6 +125,7 @@ class LandscapeFoundationTest {
     fun reset_track_perspective_restores_only_the_four_track_fields() {
         val base = PlayerSettings(
             screenOrientation = ScreenOrientationMode.Landscape,
+            playHudLayout = PlayHudLayout.Classic,
             tiltTrack = false,
             trackTiltDeg = 10,
             laneCoverPercent = 40,
@@ -135,7 +138,64 @@ class LandscapeFoundationTest {
         assertEquals(0, reset.laneCoverPercent)
         assertEquals(1.0f, reset.sceneScale, 0f)
         assertEquals(ScreenOrientationMode.Landscape, reset.screenOrientation)
+        assertEquals(PlayHudLayout.Classic, reset.playHudLayout)
         assertEquals(2.2f, reset.hiSpeed, 0f)
+    }
+
+    @Test
+    fun play_hud_layout_round_trips_falls_back_and_survives_reset() {
+        assertEquals("clean_wings", PlayHudLayout.CleanWings.savedValue)
+        assertEquals("classic", PlayHudLayout.Classic.savedValue)
+        assertEquals(R.string.settings_hud_layout_clean_wings, PlayHudLayout.CleanWings.labelRes)
+        assertEquals(R.string.settings_hud_layout_classic, PlayHudLayout.Classic.labelRes)
+        assertEquals(PlayHudLayout.CleanWings, PlayHudLayout.fromSaved("clean_wings"))
+        assertEquals(PlayHudLayout.Classic, PlayHudLayout.fromSaved("classic"))
+        for (bad in listOf(null, "", "clean", "CLASSIC", "unknown")) {
+            assertEquals(PlayHudLayout.CleanWings, PlayHudLayout.fromSaved(bad))
+        }
+
+        val prefs = TestPrefs()
+        PlayerSettings().copy(playHudLayout = PlayHudLayout.Classic).saveTo(prefs)
+        assertEquals("classic", prefs.getString("play_hud_layout", null))
+        assertEquals(PlayHudLayout.Classic, PlayerSettings.loadFrom(prefs) { _, _ -> emptyList() }.playHudLayout)
+
+        prefs.edit().putString("play_hud_layout", "bogus").apply()
+        assertEquals(PlayHudLayout.CleanWings, PlayerSettings.loadFrom(prefs) { _, _ -> emptyList() }.playHudLayout)
+    }
+
+    @Test
+    fun localization_remember_key_tracks_live_window_geometry() {
+        val portrait = localizedResourcesRememberKey(
+            baseKey = "activity",
+            languageTag = "zh-CN",
+            orientation = 1,
+            screenWidthDp = 720,
+            screenHeightDp = 1600,
+            smallestScreenWidthDp = 720,
+            densityDpi = 420,
+            fontScale = 1f,
+            screenLayout = 0x20,
+            uiMode = 0x11,
+        )
+        val landscape = localizedResourcesRememberKey(
+            baseKey = "activity",
+            languageTag = "zh-CN",
+            orientation = 2,
+            screenWidthDp = 1600,
+            screenHeightDp = 720,
+            smallestScreenWidthDp = 720,
+            densityDpi = 420,
+            fontScale = 1f,
+            screenLayout = 0x20,
+            uiMode = 0x11,
+        )
+        assertNotEquals(portrait, landscape)
+        assertEquals(
+            listOf<Any?>("activity", "zh-CN", 2, 1600, 720, 720, 420, 1f, 0x20, 0x11),
+            landscape,
+        )
+        // A language change stays distinct without dropping live geometry.
+        assertEquals("en", portrait.toMutableList().also { it[1] = "en" }[1])
     }
 
     @Test

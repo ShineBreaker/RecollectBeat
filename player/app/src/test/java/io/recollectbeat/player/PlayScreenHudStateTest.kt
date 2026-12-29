@@ -137,12 +137,74 @@ class PlayScreenHudStateTest {
             base.copy(objects = 4),
             base.copy(total = 17),
             base.copy(judgeAreaPercent = 90),
+            base.copy(gauge = 1),
+            base.copy(life = 1),
+            base.copy(lifeMax = 2),
+            base.copy(achievement = 1.0),
+            base.copy(gaugeMode = "hard"),
+            base.copy(gaugeMax = 2),
         )
 
         variants.forEachIndexed { index, variant ->
             assertFalse("variant $index must invalidate the screen snapshot", base.hasSameScreenState(variant))
         }
     }
+
+    @Test
+    fun gauge_life_and_achievement_quantize_screen_state_updates() {
+        val base = playingHud().copy(gauge = 5000, gaugeMax = 10000, achievement = 0.5, life = 300, lifeMax = 1000)
+        val subQuantum = base.copy(gauge = 5004, achievement = 0.50004)
+        val gaugeStep = base.copy(gauge = 5006)
+        val achievementStep = base.copy(achievement = 0.5001)
+        val lifeStep = base.copy(life = 299)
+        val hardMode = base.copy(gaugeMode = "hard")
+
+        assertEquals(500, base.gaugePermille())
+        assertEquals(5000, base.achievementBasisPoints())
+        assertTrue(base.hasSameScreenState(subQuantum))
+        assertFalse(base.hasSameScreenState(gaugeStep))
+        assertFalse(base.hasSameScreenState(achievementStep))
+        assertFalse(base.hasSameScreenState(lifeStep))
+        assertFalse(base.hasSameScreenState(hardMode))
+        assertEquals(501, gaugeStep.gaugePermille())
+        assertEquals(5001, achievementStep.achievementBasisPoints())
+        assertEquals(10000, base.copy(achievement = 1.5).achievementBasisPoints())
+        assertEquals(0, base.copy(achievement = -0.2).achievementBasisPoints())
+    }
+
+    @Test
+    fun huds_state_parse_reads_gauge_life_and_achievement_defaults() {
+        val json = """
+            {
+              "session": 7,
+              "phase": "playing",
+              "gauge": 8125,
+              "gauge_max": 10000,
+              "achievement": 0.9876,
+              "life": 640,
+              "life_max": 1000,
+              "gauge_mode": "hard"
+            }
+        """.trimIndent()
+        val hud = requireNotNull(HudState.parse(json))
+        assertEquals(8125, hud.gauge)
+        assertEquals(10000, hud.gaugeMax)
+        assertEquals(0.9876, hud.achievement, 1e-9)
+        assertEquals(640, hud.life)
+        assertEquals(1000, hud.lifeMax)
+        assertEquals("hard", hud.gaugeMode)
+        assertEquals(9876, hud.achievementBasisPoints())
+
+        val defaults = requireNotNull(HudState.parse("""{"phase":"playing","gauge_max":0}"""))
+        assertEquals(0, defaults.gauge)
+        assertEquals(1, defaults.gaugeMax)
+        assertEquals(0.0, defaults.achievement, 0.0)
+        assertEquals(0, defaults.life)
+        assertEquals(0, defaults.lifeMax)
+        assertEquals("standard", defaults.gaugeMode)
+        assertEquals(0, defaults.gaugePermille())
+    }
+
 
     @Test
     fun debug_clock_formats_milliseconds_without_string_format() {
