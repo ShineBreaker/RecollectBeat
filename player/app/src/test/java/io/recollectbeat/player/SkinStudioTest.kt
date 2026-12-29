@@ -1,0 +1,249 @@
+package io.recollectbeat.player
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+class SkinStudioTest {
+    @get:Rule val folder = TemporaryFolder()
+    private val store get() = SkinFiles(folder.root)
+
+    private fun file(path: String, text: String): File = File(folder.root, path).apply {
+        parentFile!!.mkdirs()
+        writeText(text)
+    }
+
+    private fun zip(vararg entries: Pair<String, String>): ByteArray {
+        val bytes = ByteArrayOutputStream()
+        ZipOutputStream(bytes).use { out ->
+            for ((path, text) in entries) {
+                out.putNextEntry(ZipEntry(path))
+                out.write(text.toByteArray())
+                out.closeEntry()
+            }
+        }
+        return bytes.toByteArray()
+    }
+
+    private fun load(bytes: ByteArray, apply: (SkinImportPlan) -> Unit = {}) =
+        store.importZip(ByteArrayInputStream(bytes), { require(it.has("files")) }, apply)
+
+    @Test fun firstLaunchWithNoPacksStillProvidesACanonicalNativeReadRoot() {
+        val compiler = SkinCompiler(store.packs, File(folder.root, "cache")) { _, root, dest ->
+            assertTrue(root.isDirectory)
+            assertEquals(root, root.canonicalFile)
+            File(dest, "atlas.json").writeText("{}")
+            File(dest, "atlas.png").writeText("transparent")
+        }
+        val compiled = compiler.prepare(JSONObject())
+        assertTrue(File(compiled, "resolved.json").isFile)
+        assertTrue(File(compiled, "anim").isDirectory)
+    }
+
+    @Test fun legacyAudioPathsSurviveWrapperRemoval() {
+        val imported = load(zip("x/hit/kit/just.wav" to "a", "x/ui/click.ogg" to "b", "x/sfx/hit/c.aac" to "c", "x/sfx/ui/decide.m4a" to "d"))
+        val id = imported.ids.single()
+        assertEquals(4, imported.files)
+        assertEquals("a", skinAsset(store.packs, "$id#hit/kit/just.wav")?.readText())
+        assertEquals("b", skinAsset(store.packs, "$id#ui/click.ogg")?.readText())
+        assertEquals("c", skinAsset(store.packs, "$id#sfx/hit/c.aac")?.readText())
+        assertEquals("d", skinAsset(store.packs, "$id#sfx/ui/decide.m4a")?.readText())
+    }
+
+    @Test fun legacyMigrationResumesAfterCopyAndNeverMutatesOriginal() {
+        val original = file("skin/ui/base.png", "original")
+        file("skin/custom/edit.txt", "keep me")
+        val settings = JSONObject().put("noteSizeSteps", -1)
+        val first = store.migrate(settings)
+        assertEquals("legacy-imported", first.getString("base"))
+        assertEquals(-1, first.getJSONObject("legacy_settings").getInt("noteSizeSteps"))
+        assertFalse(store.current.exists())
+        assertEquals(first.toString(), store.migrate(settings).toString())
+        val copy = File(store.packs, "legacy-imported/ui/base.png")
+        assertEquals(original.readText(), copy.readText())
+        assertEquals("keep me", File(store.packs, "legacy-imported/custom/edit.txt").readText())
+        store.current.atomicJson(first)
+        copy.writeText("edited")
+        assertEquals("original", original.readText())
+        assertEquals(first.toString(), store.migrate(JSONObject()).toString())
+        assertEquals("edited", copy.readText())
+    }
+
+    @Test fun installationFailureRollsBackNativeAndDoesNotAdvanceTheProfile() {
+        val old = folder.newFolder("old")
+        val next = folder.newFolder("new")
+        val a = JSONObject().put("base", "a")
+        val b = JSONObject().put("base", "b")
+        store.current.atomicJson(a)
+        val calls = mutableListOf<File>()
+        assertTrue(runCatching {
+            store.activate(b, next, old) { calls.add(it); check(it != next); "ok" }
+        }.isFailure)
+        assertEquals(listOf(next, old), calls)
+        assertEquals("a", store.current.skinJson().getString("base"))
+        store.activate(b, next, old) { "ok" }
+        assertEquals("b", store.current.skinJson().getString("base"))
+        assertEquals("a", store.previous.skinJson().getString("base"))
+    }
+
+    @Test fun wrappedV1AndV2CanCoexistAndConflictsNeverOverwrite() {
+        val v1 = load(zip("skin/ui/play.png" to "first"))
+        val json = """{"id":"demo","schema_version":2}"""
+        val modern = zip("a/skin.json" to json, "a/sprites/tap.png" to "second")
+        assertEquals("demo", load(modern).ids.single())
+        assertEquals("demo", load(modern).ids.single())
+        assertTrue(runCatching { load(zip("skin.json" to json, "sprites/tap.png" to "third")) }.isFailure)
+        assertEquals("first", skinAsset(store.packs, "${v1.ids.single()}#ui/play.png")?.readText())
+        assertEquals("second", skinAsset(store.packs, "demo#sprites/tap.png")?.readText())
+        assertTrue(runCatching { load(zip("ui/play.png" to "bad")) { error("compiler") } }.isFailure)
+        assertEquals(2, store.packs.list()!!.size)
+    }
+
+    @Test fun rejectsTraversalDuplicateEntriesCorruptionAndUnsafeReferences() {
+        for (path in listOf("../evil.png", "foo/../../evil.png", "C:/ui/x.png", "/ui/x.png", "ui\\x.png", "./ui/a.png", "ui//x.png")) {
+            assertTrue(path, runCatching { load(zip("ui/ok.png" to "ok", path to "bad")) }.isFailure)
+        }
+        assertTrue(runCatching { load(zip("ui/x.png" to "a", "ui/X.png" to "b")) }.isFailure)
+        val oversized = zip("ui/oversized.png" to "abc")
+        val central = oversized.indices.first { i -> oversized[i] == 0x50.toByte() && oversized[i + 1] == 0x4b.toByte() && oversized[i + 2] == 1.toByte() }
+        oversized[central + 27] = 8 // uncompressed size in the central directory > 96 MiB
+        assertTrue(runCatching { load(oversized) }.isFailure)
+        val deep = "{".repeat(128) + "}".repeat(128)
+        assertTrue(runCatching { load(zip("skin.json" to deep)) }.isFailure)
+        val broken = zip("ui/ok.png" to "ok").dropLast(15).toByteArray()
+        assertTrue(runCatching { load(broken) }.isFailure)
+        assertFalse(File(folder.root, "evil.png").exists())
+        assertTrue(store.packs.list().isNullOrEmpty())
+        file("skins/b/ui/a.png", "b")
+        assertNull(skinAsset(store.packs, "a#../b/ui/a.png"))
+        assertNull(skinAsset(store.packs, "../skins/b#ui/a.png"))
+        assertNull(skinAsset(store.packs, "builtin#default"))
+    }
+
+    @Test fun scopedPresetDoesNotTouchUnselectedSlotsThemeOrLayouts() {
+        assertEquals(8, skinGroups.size)
+        assertEquals(28, skinSlots.size)
+        val current = JSONObject("""{"slots":{"note.tap":"a#t","stage.panel":"b#p"},"params":{"note.tap":{"scale":2},"stage.panel":{"alpha":0.6}},"theme":"a#theme.json","layouts":{"ready":"a#ready.json"}}""")
+        val preset = JSONObject("""{"slots":{"note.tap":"c#t"},"layouts":{"result":"c#r.json"}}""")
+        val changed = applySkinScope(current, preset, setOf("note.tap"))
+        assertEquals("c#t", changed.skinMap("slots").getString("note.tap"))
+        assertEquals("b#p", changed.skinMap("slots").getString("stage.panel"))
+        assertEquals(0.6, changed.skinMap("params").skinMap("stage.panel").getDouble("alpha"), 0.0001)
+        assertFalse(changed.skinMap("params").has("note.tap"))
+        assertEquals("a#theme.json", changed.getString("theme"))
+        assertEquals("a#ready.json", changed.skinMap("layouts").getString("ready"))
+        assertEquals("a#t", current.skinMap("slots").getString("note.tap"))
+        assertFalse(applySkinScope(current, preset, setOf("ui.chrome")).has("theme"))
+    }
+
+    @Test fun exportRoundTripIncludesOnlySelectedPacksOrConfigAlone() {
+        file("skins/a/ui/a.png", "a")
+        file("skins/b/ui/b.png", "b")
+        file("skins/c/ui/c.png", "c")
+        val profile = JSONObject("""{"slots":{"ui.chrome":"a#main"},"theme":"b#theme.json"}""")
+        val preset = skinPreset("My mix", profile)
+        for (assets in listOf(false, true)) {
+            val bytes = ByteArrayOutputStream()
+            store.export(bytes, preset, assets)
+            val target = SkinFiles(folder.newFolder())
+            val imported = target.importZip(bytes.toByteArray().inputStream(), {}, {})
+            assertEquals(if (assets) setOf("a", "b") else emptySet(), imported.ids.toSet())
+            assertEquals("My mix", imported.preset!!.getString("name"))
+            assertEquals("a#main", imported.preset.getJSONObject("profile").skinMap("slots").getString("ui.chrome"))
+            assertFalse(File(target.packs, "c").exists())
+        }
+    }
+
+    @Test fun compositeCacheTracksSelectedBytesAndSeparatesSameNamedArchives() {
+        val source = file("skins/a/sprites/tap.png", "aa")
+        file("skins/b/ui/t.png", "icon")
+        for (id in listOf("a", "b")) {
+            file("skins/$id/anim/shared.anim.json", "{}")
+            file("skins/$id/anim/textures/shared/p.png", id)
+        }
+        val unused = file("skins/b/anim/unused.anim.json", "{}")
+        val resolved = JSONObject("""{"sprites":{"tap_local":{"pack":"a","src":"sprites/tap.png"}},"components":{"hud.style":{"pack":"a","legacy_archive":"shared"}},"animations":{"Hit":{"archive":"shared","pack":"b","scene":"hit"}},"ui":{"button":"b#ui/t.png"}}""")
+        var builds = 0
+        val compiler = SkinCompiler(store.packs, File(folder.root, "cache")) { _, _, dest ->
+            builds++
+            File(dest, "atlas.json").writeText("{}")
+            File(dest, "atlas.png").writeText("compiled")
+        }
+        val first = compiler.prepare(resolved)
+        assertEquals("icon", File(first, "ui/button.png").readText())
+        assertEquals("a", File(first, "anim/a/textures/shared/p.png").readText())
+        assertEquals("b", File(first, "anim/b/textures/shared/p.png").readText())
+        assertFalse(File(first, "anim/b/unused.anim.json").exists())
+        assertEquals("hit", File(first, "resolved.json").skinJson().skinMap("animations").skinMap("Hit").getString("scene"))
+        unused.writeText("unused changed")
+        assertEquals(first, compiler.prepare(resolved))
+        assertEquals(1, builds)
+        val timestamp = source.lastModified()
+        source.writeText("bb")
+        source.setLastModified(timestamp)
+        val second = compiler.prepare(resolved)
+        assertNotEquals(first, second)
+        repeat(5) { compiler.prepare(resolved.put("params", it)) }
+        compiler.prune(second, first)
+        assertEquals(4, first.parentFile!!.list()!!.size)
+        assertTrue(first.exists() && second.exists())
+    }
+
+    @Test fun presetDependenciesIncludeOpponentOnlyPacksAndExcludeBuiltins() {
+        val profile = JSONObject("""{
+            "slots":{"fx.hit":"a#red","stage.frame":"builtin#none"},
+            "params":{"fx.hit":{"opponent_ref":"b#blue"}},
+            "theme":"c#theme.json","layouts":{"ready":"d#ready.json","select":"builtin#default"}
+        }""")
+        assertEquals(setOf("a", "b", "c", "d"), referencedPacks(profile))
+        val reset = applySkinScope(profile, JSONObject(), setOf("fx.hit"))
+        assertEquals(setOf("c", "d"), referencedPacks(reset))
+    }
+
+    @Test fun previewReadsExclusiveFrameEndsFromTheResolvedSheets() {
+        val preview = SkinPreview(JSONObject("""{"components":{"fx.hit":{"effect":{
+            "engine":"spritesheet","per_side":{
+                "local":{"grid":[12,6],"frames":[0,24]},"opponent":{"grid":[4,4],"frames":[2,9]}
+            }
+        }}}}"""))
+        assertEquals(23, preview.lower!!.frame(1f))
+        assertEquals(2, preview.upper!!.frame(0f))
+        assertEquals(8, preview.upper.frame(1f))
+    }
+
+    @Test fun looseImageCreatesAnIdempotentV2MicroPackAndRollsBackOnFailure() {
+        val input = "sample".toByteArray()
+        repeat(2) {
+            store.importImage(input.inputStream(), "note.tap", { "png" }) { ref ->
+                val pack = ref.substringBefore('#')
+                val manifest = store.descriptor(File(store.packs, pack)).getJSONObject("manifest")
+                assertEquals(2, manifest.getInt("schema_version"))
+                val sprites = manifest.skinItems("components").single().skinMap("sprites")
+                assertEquals("image.png", sprites.skinMap("tap_opponent").getString("src"))
+            }
+        }
+        assertTrue(runCatching { store.importImage(input.inputStream(), "stage.backdrop", { "png" }) { error("bad") } }.isFailure)
+        assertEquals(1, store.packs.list()!!.size)
+    }
+
+    @Test fun tokenDefaultsAndAsymmetricNineSlice() {
+        val tokens = SkinTokens(JSONObject("""{"colors":{"surface_deep":"#112233"},"card_corner_dp":13,"panel_alpha":4,"nine_slice":{"ui/x.png":[5,7,3,2],"bad":[1,-1,3,4]}}"""))
+        assertEquals(Color(0xff112233), tokens.color("surface_deep", Color.Black))
+        assertEquals(Color.Blue, tokens.color("missing", Color.Blue))
+        assertEquals(13.dp, tokens.cardCorner)
+        assertEquals(1f, tokens.panelAlpha)
+        assertEquals(SkinSlice(5, 7, 3, 2), tokens.slices["x"])
+        assertFalse(tokens.slices.containsKey("bad"))
+        assertArrayEquals(intArrayOf(0, 5, 17, 20), sliceCuts(20, 5, 3))
+        assertArrayEquals(intArrayOf(0, 3, 3, 4), sliceCuts(4, 5, 3))
+    }
+}

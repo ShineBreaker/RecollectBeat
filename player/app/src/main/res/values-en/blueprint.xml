@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bp_edit">Edit this layout</string>
+    <string name="bp_save">Save</string>
+    <string name="bp_lock">Lock</string>
+    <string name="bp_unlock">Unlock</string>
+    <string name="bp_hide">Hide</string>
+    <string name="bp_show">Show</string>
+    <string name="bp_reset_node">Reset widget</string>
+    <string name="bp_style">Style</string>
+    <string name="bp_field">Playfield</string>
+    <string name="bp_anchor">Anchor</string>
+    <string name="bp_origin">Origin</string>
+    <string name="bp_preview">Hold to preview</string>
+    <string name="bp_failed">Could not save. Check free space and retry.</string>
+    <string name="bp_nodes">Widgets</string>
+    <string name="bp_snap">Snap</string>
+    <string name="bp_grid">Grid</string>
+    <string name="bp_text">Add text</string>
+    <string name="bp_reset">Restore defaults</string>
+    <string name="bp_cancel">Cancel</string>
+    <string name="bp_portrait">Portrait</string>
+    <string name="bp_landscape">Landscape</string>
+    <string name="bp_dual">Dual</string>
+    <string name="bp_vertical">Vertical</string>
+    <string name="bp_enabled">Enable</string>
+    <string name="bp_compact">Compact</string>
+    <string name="bp_sample">Sample layout</string>
+    <string-array name="bp_widget_names">
+        <item>Score</item>
+        <item>Rival score</item>
+        <item>Combo</item>
+        <item>Rival combo</item>
+        <item>Accuracy and rank</item>
+        <item>Clear and life</item>
+        <item>Reflec gauge</item>
+        <item>Rival gauge</item>
+        <item>Judgements</item>
+        <item>Timing bar</item>
+        <item>Timing text</item>
+        <item>Judgement text</item>
+        <item>Song info</item>
+        <item>Progress</item>
+        <item>Active mods</item>
+        <item>Pause and settings</item>
+        <item>Performance</item>
+        <item>Title and count</item>
+        <item>Search and filters</item>
+        <item>Difficulty</item>
+        <item>Folders</item>
+        <item>Song grid</item>
+        <item>Scrollbar</item>
+        <item>Song details</item>
+        <item>Decide</item>
+        <item>Settings</item>
+        <item>Cover and best</item>
+        <item>Hi-speed</item>
+        <item>Ball color</item>
+        <item>Gauge mode</item>
+        <item>Mod summary</item>
+        <item>Settings tabs</item>
+        <item>Actions</item>
+        <item>Skip READY</item>
+        <item>Results title</item>
+        <item>Song banner</item>
+        <item>Clear status</item>
+        <item>Rank</item>
+        <item>Score card</item>
+        <item>Rival card</item>
+        <item>Judgement details</item>
+        <item>Skill and collection</item>
+        <item>Timing summary</item>
+        <item>Analysis and history</item>
+        <item>Text</item>
+    </string-array>
+</resources>

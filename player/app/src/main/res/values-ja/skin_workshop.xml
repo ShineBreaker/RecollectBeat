@@ -1,0 +1,112 @@
+<resources>
+    <string name="skin_workshop">スキン工房</string>
+    <string name="skin_mix">組合せ</string>
+    <string name="skin_presets">プリセット</string>
+    <string name="skin_packs">パック</string>
+    <string name="skin_layouts">配置</string>
+    <string name="skin_builtin">内蔵</string>
+    <string name="skin_off">なし</string>
+    <string name="skin_save">現在の組合せを保存</string>
+    <string name="skin_name">プリセット名</string>
+    <string name="skin_scope">変更する項目</string>
+    <string name="skin_all">すべて</string>
+    <string name="skin_clear">選択を解除</string>
+    <string name="skin_load">適用</string>
+    <string name="skin_undo">元に戻す</string>
+    <string name="skin_share">共有</string>
+    <string name="skin_export">書き出し</string>
+    <string name="skin_assets">参照パック全体を含める（共有可能な素材のみ）</string>
+    <string name="skin_import">スキン・プリセット ZIP を読み込む</string>
+    <string name="skin_draft">現在の組合せ</string>
+    <string name="skin_disable">無効化</string>
+    <string name="skin_enable">有効化</string>
+    <string name="skin_remove">プリセットを削除</string>
+    <string name="skin_parameters">パラメーター</string>
+    <string name="skin_reset">パラメーターをリセット</string>
+    <string name="skin_theme">配色と書体</string>
+    <string name="skin_edit">配置を編集</string>
+    <string name="skin_done">完了</string>
+    <string name="skin_in_use">使用中</string>
+    <string name="skin_empty">パックがありません。読み込むか内蔵パーツを調整してください。</string>
+    <string name="skin_restore">内蔵に戻す</string>
+    <string name="skin_group">グループごと変更</string>
+    <string name="skin_side">相手のヒットシート</string>
+    <string name="skin_same">自分と同じ</string>
+    <string name="skin_missing">不足パック</string>
+    <string-array name="skin_groups">
+        <item>ノーツ</item>
+        <item>ロングとスライド</item>
+        <item>判定線と補助</item>
+        <item>ステージと背景</item>
+        <item>判定表示</item>
+        <item>ヒットと演出</item>
+        <item>効果音とボイス</item>
+        <item>画面と配置</item>
+    </string-array>
+    <string-array name="skin_screens">
+        <item>プレイ</item>
+        <item>選曲</item>
+        <item>準備</item>
+        <item>リザルト</item>
+    </string-array>
+    <string-array name="skin_slots">
+        <item>通常と金</item>
+        <item>TOP</item>
+        <item>バーティカル</item>
+        <item>ロング</item>
+        <item>スイッチロング</item>
+        <item>スライダー</item>
+        <item>ワイドスライド</item>
+        <item>同時押しとチェイン</item>
+        <item>判定線</item>
+        <item>TOP リング</item>
+        <item>補助とカバー</item>
+        <item>背景</item>
+        <item>パネルとレーン</item>
+        <item>フレーム</item>
+        <item>判定文字</item>
+        <item>ヒット</item>
+        <item>キープ</item>
+        <item>スライドヒット</item>
+        <item>ミスとダメージ</item>
+        <item>反射</item>
+        <item>演出</item>
+        <item>打撃音</item>
+        <item>特殊音</item>
+        <item>ボイス</item>
+        <item>操作音</item>
+        <item>HUD スタイル</item>
+        <item>画面素材</item>
+        <item>画面配置</item>
+    </string-array>
+    <string-array name="skin_params">
+        <item>大きさ</item>
+        <item>画素密度</item>
+        <item>幅</item>
+        <item>合成</item>
+        <item>判定線の高さ</item>
+        <item>補間</item>
+        <item>不透明度</item>
+        <item>投影</item>
+        <item>音量</item>
+        <item>同期</item>
+        <item>ずれ（ms）</item>
+        <item>明るさ</item>
+        <item>パネル不透明度</item>
+        <item>判定文字位置</item>
+        <item>レーン装飾を隠す</item>
+        <item>単独表示</item>
+        <item>回転</item>
+        <item>ビーム</item>
+        <item>振動</item>
+        <item>点滅を抑える</item>
+        <item>判定文字の動き</item>
+        <item>HUD スタイル</item>
+        <item>発光</item>
+        <item>リング回転</item>
+        <item>開始演出を省略</item>
+        <item>背景の暗さ</item>
+        <item>パネル不透明度</item>
+    </string-array>
+    <string name="skin_image">画像をスロットに読み込む</string>
+</resources>

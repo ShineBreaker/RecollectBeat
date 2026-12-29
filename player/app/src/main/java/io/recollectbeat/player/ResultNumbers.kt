@@ -83,7 +83,7 @@ private class PanelPainter(
         canvas.restore()
     }
     fun text(word: String, x: Float, y: Float, height: Float, color: Int, centered: Boolean = false) {
-        paint.typeface = if (centered) serif else bold
+        paint.typeface = if (centered) skinTokens.numericFace ?: serif else bold
         paint.textSize = height
         paint.textAlign = if (centered) Paint.Align.CENTER else Paint.Align.LEFT
         paint.color = color

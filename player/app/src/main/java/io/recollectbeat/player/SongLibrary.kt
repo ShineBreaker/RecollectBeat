@@ -666,6 +666,7 @@ internal fun skinRelativePath(name: String): String? {
     if (normalized.startsWith('/')) return null
     val parts = normalized.split('/').filter { it.isNotEmpty() }
     if (parts.isEmpty() || parts.any { it == ".." || it == "." }) return null
+    legacyAudioPath(parts)?.let { return it }
     val file = parts.last()
     val parent = parts.getOrNull(parts.size - 2)
     val anim = parts.lastIndexOf("anim")
@@ -702,28 +703,29 @@ internal fun importSkinZipStream(open: () -> java.io.InputStream?, dest: File): 
     val written = HashSet<String>()
     val copyError = runCatching {
         open()?.use { input ->
-            ZipInputStream(input).use { zip ->
-                while (true) {
-                    val entry = zip.nextEntry ?: break
-                    val relative = if (entry.isDirectory) null else skinRelativePath(entry.name)
-                    if (relative == null) {
-                        zip.closeEntry()
-                        continue
-                    }
+            val stage = File(dest, ".legacy-${java.util.UUID.randomUUID()}")
+            check(stage.mkdirs())
+            try {
+                val raw = File(stage, "raw")
+                unpackSkin(input, raw)
+                val entries = raw.skinFiles().mapNotNull { file ->
+                    skinRelativePath(file.relativeTo(raw).path)?.let { it to file }
+                }
+                require(entries.map { it.first.lowercase() }.distinct().size == entries.size)
+                for ((relative, source) in entries) {
                     val out = File(dest, relative)
+                    require(out.canonicalFile == File(dest.canonicalFile, relative))
                     out.parentFile?.mkdirs()
-                    val failure = copyVerified(out, entry.size) { output -> zip.copyTo(output) }
+                    val failure = copyVerified(out, source.length()) { output -> source.inputStream().use { it.copyTo(output) } }
                     if (failure == null) {
                         files += 1
                         written += relative
                     } else {
-                        errors += UiText.Res(
-                            R.string.library_error_file_entry,
-                            listOf(UiText.Raw(entry.name), failure),
-                        )
+                        errors += UiText.Res(R.string.library_error_file_entry, listOf(UiText.Raw(relative), failure))
                     }
-                    zip.closeEntry()
                 }
+            } finally {
+                stage.deleteRecursively()
             }
         } ?: return SkinImport(0, listOf(UiText.Res(R.string.library_error_open_zip)))
     }.exceptionOrNull()
@@ -743,9 +745,13 @@ internal fun importSkinZipStream(open: () -> java.io.InputStream?, dest: File): 
     return SkinImport(files, errors)
 }
 
-/** Imports a skin zip into [dest]; unknown entries are ignored so a stray file cannot break it. */
+/** Old callers targeting the singleton now install into the pack library, never the backup. */
 fun importSkinZip(context: Context, uri: Uri, dest: File): SkinImport =
-    importSkinZipStream(open = { context.contentResolver.openInputStream(uri) }, dest = dest)
+    if (dest.canonicalFile == skinDir(context).canonicalFile) {
+        runCatching { SkinImport(SkinStudio.import(context, uri), emptyList()) }.getOrElse { error ->
+            SkinImport(0, listOf(UiText.Res(R.string.library_error_read_failed, listOf(UiText.Raw(error.message.orEmpty())))))
+        }
+    } else importSkinZipStream(open = { context.contentResolver.openInputStream(uri) }, dest = dest)
 
 /**
  * Sound pack import: extracts the `hit/` and `ui/` trees into `files/sfx/` (docs/assets.md).

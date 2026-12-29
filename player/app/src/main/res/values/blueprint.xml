@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bp_edit">编辑当前布局</string>
+    <string name="bp_save">保存</string>
+    <string name="bp_lock">锁定</string>
+    <string name="bp_unlock">解锁</string>
+    <string name="bp_hide">隐藏</string>
+    <string name="bp_show">显示</string>
+    <string name="bp_reset_node">重置组件</string>
+    <string name="bp_style">样式</string>
+    <string name="bp_field">相对场地</string>
+    <string name="bp_anchor">锚点</string>
+    <string name="bp_origin">原点</string>
+    <string name="bp_preview">按住预览</string>
+    <string name="bp_failed">无法保存布局，检查可用空间后重试</string>
+    <string name="bp_nodes">组件</string>
+    <string name="bp_snap">吸附</string>
+    <string name="bp_grid">网格</string>
+    <string name="bp_text">添加文字</string>
+    <string name="bp_reset">恢复默认布局</string>
+    <string name="bp_cancel">取消</string>
+    <string name="bp_portrait">竖屏</string>
+    <string name="bp_landscape">横屏</string>
+    <string name="bp_dual">双人</string>
+    <string name="bp_vertical">纵排</string>
+    <string name="bp_enabled">启用</string>
+    <string name="bp_compact">紧凑</string>
+    <string name="bp_sample">模拟画面</string>
+    <string-array name="bp_widget_names">
+        <item>得分</item>
+        <item>对手得分</item>
+        <item>连击</item>
+        <item>对手连击</item>
+        <item>达成率与评级</item>
+        <item>通关与生命值</item>
+        <item>反射槽</item>
+        <item>对手反射槽</item>
+        <item>判定统计</item>
+        <item>时差条</item>
+        <item>时差读数</item>
+        <item>判定文字</item>
+        <item>曲目信息</item>
+        <item>歌曲进度</item>
+        <item>已启用模组</item>
+        <item>暂停与设置</item>
+        <item>性能监控</item>
+        <item>标题与曲数</item>
+        <item>搜索与筛选</item>
+        <item>难度切换</item>
+        <item>文件夹栏</item>
+        <item>歌曲网格</item>
+        <item>快速滚动条</item>
+        <item>曲目详情</item>
+        <item>决定</item>
+        <item>设置</item>
+        <item>歌曲封面与记录</item>
+        <item>流速</item>
+        <item>球色</item>
+        <item>量表模式</item>
+        <item>模组摘要</item>
+        <item>设置页签</item>
+        <item>操作按钮</item>
+        <item>跳过准备</item>
+        <item>结算标题</item>
+        <item>歌曲横幅</item>
+        <item>通关状态</item>
+        <item>评级徽章</item>
+        <item>成绩卡</item>
+        <item>对手成绩卡</item>
+        <item>判定明细</item>
+        <item>技巧分与收集</item>
+        <item>时差摘要</item>
+        <item>复盘与历史</item>
+        <item>文字</item>
+    </string-array>
+</resources>

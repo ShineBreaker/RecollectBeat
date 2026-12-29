@@ -51,6 +51,7 @@ internal data class LoadedPlayfieldSkin(
 internal data class PlayfieldSkinBundle(
     val primary: LoadedPlayfieldSkin?,
     val fallback: LoadedPlayfieldSkin?,
+    val preview: SkinPreview? = null,
 )
 
 /** Pure resolution helper (unit-tested on JVM): tries [primary] then [fallback]. */
@@ -224,19 +225,21 @@ internal object PlayfieldSkinCache {
     private val stageTextures = HashMap<String, ImageBitmap?>()
 
     /** Drops all cached playfield/stage preview textures so a newly imported skin takes effect immediately. */
+    @Synchronized
     fun clear() {
         cachedSkin = null
         synchronized(stageTextures) { stageTextures.clear() }
         revision++
     }
 
+    @Synchronized
     fun loadSkin(context: Context): PlayfieldSkinBundle? {
         cachedSkin?.let { return it }
         val appContext = context.applicationContext
         val bundled = tryLoadBundled(appContext)
         val imported = tryLoadImported(appContext)
         val loaded = if (imported != null || bundled != null) {
-            PlayfieldSkinBundle(primary = imported, fallback = bundled)
+            PlayfieldSkinBundle(primary = imported, fallback = bundled, preview = SkinPreview(SkinStudio.active(context)))
         } else {
             null
         }
@@ -245,7 +248,7 @@ internal object PlayfieldSkinCache {
     }
 
     private fun tryLoadImported(context: Context): LoadedPlayfieldSkin? {
-        val dir = skinDir(context)
+        val dir = SkinStudio.atlasDir(context)
         val png = File(dir, "atlas.png")
         val json = File(dir, "atlas.json")
         if (!png.isFile || !json.isFile) return null
@@ -295,14 +298,16 @@ internal object PlayfieldSkinCache {
         return decode(opts)
     }
 
+    @Synchronized
     fun loadStageTexture(context: Context, prefix: String, styleIndex: Int): ImageBitmap? {
-        if (styleIndex < 0) return null
-        val archiveName = "%s_%02d".format(prefix, styleIndex)
+        val slot = if (prefix == "gmbg") "stage.backdrop" else "stage.frame"
+        val archiveName = SkinStudio.stageArchive(slot, if (styleIndex < 0) "" else "%s_%02d".format(prefix, styleIndex))
+        if (archiveName.isEmpty()) return null
         synchronized(stageTextures) {
             if (stageTextures.containsKey(archiveName)) return stageTextures[archiveName]
         }
         val decoded = runCatching {
-            val dir = File(skinDir(context), "anim/textures/$archiveName")
+            val dir = SkinStudio.textures(context, archiveName, slot)
             if (!dir.isDirectory) return@runCatching null
             val pngs = dir.listFiles()?.filter { it.isFile && it.extension.equals("png", ignoreCase = true) }
                 .orEmpty()
@@ -353,7 +358,7 @@ internal fun rememberStageAnimTexture(prefix: String, styleIndex: Int): ImageBit
     val context = LocalContext.current
     val rev = PlayfieldSkinCache.revision
     return produceState<ImageBitmap?>(initialValue = null, context, prefix, styleIndex, rev) {
-        value = if (styleIndex < 0) null else withContext(Dispatchers.IO) {
+        value = withContext(Dispatchers.IO) {
             PlayfieldSkinCache.loadStageTexture(context, prefix, styleIndex)
         }
     }.value
@@ -401,9 +406,11 @@ internal fun DrawScope.drawSkinSprite(
     val sw = cw.coerceIn(1, (active.atlas.width - sx).coerceAtLeast(1))
     val sh = ch.coerceIn(1, (active.atlas.height - sy).coerceAtLeast(1))
 
-    val dw = dstW.roundToInt().coerceAtLeast(1)
-    val dh = dstH.roundToInt().coerceAtLeast(1)
-    val blend = if (additive) BlendMode.Plus else BlendMode.SrcOver
+    val metric = skin.preview?.metrics?.get(role)
+    val dw = (dstW * (metric?.width ?: 1f)).roundToInt().coerceAtLeast(1)
+    val dh = (dstH * (metric?.height ?: 1f)).roundToInt().coerceAtLeast(1)
+    val blend = if (metric?.additive ?: additive) BlendMode.Plus else BlendMode.SrcOver
+    val quality = if (metric?.nearest == true) androidx.compose.ui.graphics.FilterQuality.None else androidx.compose.ui.graphics.FilterQuality.Low
     val drawAlpha = alpha.coerceIn(0f, 1f)
     if (drawAlpha <= 0f) return true
 
@@ -419,6 +426,7 @@ internal fun DrawScope.drawSkinSprite(
                 dstSize = IntSize(dw, dh),
                 alpha = drawAlpha,
                 blendMode = blend,
+                filterQuality = quality,
                 colorFilter = colorFilter,
             )
         }
@@ -431,6 +439,7 @@ internal fun DrawScope.drawSkinSprite(
             dstSize = IntSize(dw, dh),
             alpha = drawAlpha,
             blendMode = blend,
+            filterQuality = quality,
             colorFilter = colorFilter,
         )
     }

@@ -171,6 +171,11 @@ fun CustomizeScreen(
 ) {
     var activeTab by remember(initialTab) { mutableStateOf(initialTab) }
     var previewExpanded by remember { mutableStateOf(true) }
+    var studio by remember { mutableStateOf(false) }
+    if (studio) {
+        SkinWorkshop(settings, onClose = { studio = false })
+        return
+    }
 
     BackHandler(onBack = onDismiss)
 
@@ -209,9 +214,9 @@ fun CustomizeScreen(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            Color(0xD90B0F1E),
-                            Color(0xEC0E1325),
-                            Color(0xF50A0E1B),
+                            GameTheme.NocturneDeep.copy(alpha = skinTokens.scrim ?: 0.85f),
+                            skinTokens.color("surface_card", Color(0xFF0E1325)).copy(alpha = skinTokens.scrim ?: 0.93f),
+                            GameTheme.NocturneDeep.copy(alpha = skinTokens.scrim ?: 0.96f),
                         ),
                     ),
                 ),
@@ -222,6 +227,13 @@ fun CustomizeScreen(
         val safe = screenSafePadding()
 
         val tabBody: @Composable () -> Unit = {
+            if (activeTab == CustomizeTab.Display || activeTab == CustomizeTab.Library) {
+                GameGlassButton(
+                    label = stringResource(R.string.skin_workshop),
+                    icon = Icons.Rounded.Palette, modifier = Modifier.fillMaxWidth(),
+                    onClick = { studio = true },
+                )
+            }
             when (activeTab) {
                 CustomizeTab.Display -> DisplayTabContent(settings, onChange, sfx)
                 CustomizeTab.Audio -> AudioTabContent(settings, onChange)
@@ -1691,7 +1703,7 @@ private fun LibraryTabContent(
     ) {
         value = withContext(Dispatchers.IO) {
             val songCount = scanLibrary(songsDir(context)).songCount
-            val skinCount = skinDir(context).walk().count { it.isFile }
+            val skinCount = SkinStudio.atlasDir(context).walk().count { it.isFile }
             val hitRoot = File(sfxDir(context), "hit")
             val hitCount = hitRoot.listFiles()?.size ?: 0
             Inventory(songCount, skinCount, hitCount)
@@ -1736,10 +1748,8 @@ private fun LibraryTabContent(
             ImportCenter.start(
                 "skin",
                 work = {
-                    val r = importSkinZip(context, uri, skinDir(context))
-                    val log = installSkin(context)
-                    Log.i(CUSTOMIZE_TAG, "skin reload: $log")
-                    importResult(UiText.Plural(R.plurals.import_result_files, r.files, listOf(r.files)), r.errors)
+                    val files = SkinStudio.import(context, uri)
+                    UiText.Plural(R.plurals.import_result_files, files, listOf(files))
                 },
                 onDone = { onClearBitmaps() },
             )
@@ -1759,7 +1769,14 @@ private fun LibraryTabContent(
     val dataFolderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         ImportCenter.refreshInventory()
         onLibraryChanged()
-        onClearBitmaps()
+        ImportCenter.start(
+            "skin",
+            work = {
+                SkinStudio.reload(context)
+                UiText.Res(R.string.skin_done)
+            },
+            onDone = { onClearBitmaps() },
+        )
     }
     fun openDataFolder() {
         val rootUri = DocumentsContract.buildRootUri(

@@ -1,0 +1,112 @@
+<resources>
+    <string name="skin_workshop">Skin Studio</string>
+    <string name="skin_mix">Mix</string>
+    <string name="skin_presets">Presets</string>
+    <string name="skin_packs">Packs</string>
+    <string name="skin_layouts">Layouts</string>
+    <string name="skin_builtin">Built-in</string>
+    <string name="skin_off">Off</string>
+    <string name="skin_save">Save current mix</string>
+    <string name="skin_name">Preset name</string>
+    <string name="skin_scope">Replace selected parts</string>
+    <string name="skin_all">All</string>
+    <string name="skin_clear">Clear selection</string>
+    <string name="skin_load">Apply</string>
+    <string name="skin_undo">Undo</string>
+    <string name="skin_share">Share</string>
+    <string name="skin_export">Export</string>
+    <string name="skin_assets">Include referenced packs in full (shareable assets only)</string>
+    <string name="skin_import">Import skin or preset ZIP</string>
+    <string name="skin_draft">Current mix</string>
+    <string name="skin_disable">Disable</string>
+    <string name="skin_enable">Enable</string>
+    <string name="skin_remove">Delete preset</string>
+    <string name="skin_parameters">Parameters</string>
+    <string name="skin_reset">Reset parameters</string>
+    <string name="skin_theme">Palette and fonts</string>
+    <string name="skin_edit">Edit layout</string>
+    <string name="skin_done">Done</string>
+    <string name="skin_in_use">In use</string>
+    <string name="skin_empty">No packs yet. Import one in Packs or adjust built-in components.</string>
+    <string name="skin_restore">Use built-in skin</string>
+    <string name="skin_group">Apply to group</string>
+    <string name="skin_side">Rival hit sheet</string>
+    <string name="skin_same">Match local</string>
+    <string name="skin_missing">Missing packs</string>
+    <string-array name="skin_groups">
+        <item>Notes</item>
+        <item>Holds and slides</item>
+        <item>Lines and guides</item>
+        <item>Stage and backdrop</item>
+        <item>Judgement</item>
+        <item>Hit and stage effects</item>
+        <item>Sound and voice</item>
+        <item>Interface and layout</item>
+    </string-array>
+    <string-array name="skin_screens">
+        <item>Gameplay</item>
+        <item>Select</item>
+        <item>Ready</item>
+        <item>Result</item>
+    </string-array>
+    <string-array name="skin_slots">
+        <item>Tap and gold</item>
+        <item>TOP</item>
+        <item>Vertical objects</item>
+        <item>Hold</item>
+        <item>Switch hold</item>
+        <item>Slider</item>
+        <item>Wide slide</item>
+        <item>Chords and chains</item>
+        <item>Judgement line</item>
+        <item>TOP rings</item>
+        <item>Guides and cover</item>
+        <item>Backdrop</item>
+        <item>Panel and lanes</item>
+        <item>Frame</item>
+        <item>Captions</item>
+        <item>Hit</item>
+        <item>Keep</item>
+        <item>Slide hit</item>
+        <item>Miss and damage</item>
+        <item>Reflec flight</item>
+        <item>Milestones</item>
+        <item>Tap sounds</item>
+        <item>Special sounds</item>
+        <item>Voice cues</item>
+        <item>UI sounds</item>
+        <item>HUD style</item>
+        <item>UI art</item>
+        <item>Screen layouts</item>
+    </string-array>
+    <string-array name="skin_params">
+        <item>Scale</item>
+        <item>Pixel density</item>
+        <item>Body width</item>
+        <item>Blend</item>
+        <item>Line height</item>
+        <item>Sampling</item>
+        <item>Opacity</item>
+        <item>Projection</item>
+        <item>Gain</item>
+        <item>Alignment</item>
+        <item>Offset in ms</item>
+        <item>Brightness</item>
+        <item>Panel opacity</item>
+        <item>Caption position</item>
+        <item>Hide lane decorations</item>
+        <item>Exclusive effect</item>
+        <item>Rotate</item>
+        <item>Beam</item>
+        <item>Shake</item>
+        <item>Reduce flash</item>
+        <item>Caption motion</item>
+        <item>HUD style</item>
+        <item>Glow</item>
+        <item>Ring speed</item>
+        <item>Skip intro</item>
+        <item>Backdrop scrim</item>
+        <item>Panel alpha</item>
+    </string-array>
+    <string name="skin_image">Import an image into a slot</string>
+</resources>

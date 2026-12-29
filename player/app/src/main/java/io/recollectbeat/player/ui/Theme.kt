@@ -84,7 +84,19 @@ private fun Typography.withFamily(family: FontFamily): Typography = Typography(
 fun RecollectBeatTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         typography = Typography().withFamily(GameSerif),
-        colorScheme = RecollectBeatDarkScheme,
+        colorScheme = io.recollectbeat.player.skinTokens.let { tokens ->
+            RecollectBeatDarkScheme.copy(
+                primary = tokens.color("accent_primary", ChampagneGold),
+                secondary = tokens.color("accent_secondary", BrushedGold),
+                background = tokens.color("surface_deep", NocturneDeep),
+                surface = tokens.color("surface_card", NocturneDark),
+                surfaceContainer = tokens.color("surface_elevated", NocturneMid),
+                onSurface = tokens.color("ink_primary", PaperInk),
+                onBackground = tokens.color("ink_primary", PaperInk),
+                onSurfaceVariant = tokens.color("ink_muted", MutedInk),
+                error = tokens.color("danger_color", HardCrimson),
+            )
+        },
         motionScheme = MotionScheme.expressive(),
         shapes = Shapes(),
         content = content,

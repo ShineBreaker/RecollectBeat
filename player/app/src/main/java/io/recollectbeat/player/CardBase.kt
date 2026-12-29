@@ -49,7 +49,8 @@ internal fun CardBase(song: SongEntry, diff: String, family: String, dual: Boole
     val base = uiBitmap("card_base_$family", "music")
     var ready by remember(imported, family, complete) { mutableStateOf(false) }
     if (!ready && base != null) {
-        Image(base, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+        if (skinSlice(base) != null) HorizontalNinePatchImage(base, Modifier.fillMaxSize())
+        else Image(base, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
     }
     // The logical canvas extends two pixels on all sides of the 322 x 152 plate.
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

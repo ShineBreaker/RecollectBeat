@@ -68,7 +68,7 @@ fun RecollectBeatApp() {
     // Held here, above the screen switch, so the song-select browse state survives a round
     // trip through the play screen (the select tree itself is disposed on navigation).
     val selectState = remember { SelectUiState() }
-    val sfx = remember { SfxPlayer(base) { settings.uiSounds } }
+    val sfx = remember(SkinStudio.revision) { SfxPlayer(base) { settings.uiSounds } }
     val systemTag = LocalConfiguration.current.locales.takeIf { !it.isEmpty }?.get(0)?.toLanguageTag()
     val languageTag = resolveLanguageTag(settings.language, systemTag)
 

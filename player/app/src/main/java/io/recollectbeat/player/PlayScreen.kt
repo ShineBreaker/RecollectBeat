@@ -6,10 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -20,7 +17,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -95,9 +91,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
@@ -141,7 +135,7 @@ import kotlin.math.roundToInt
 
 private const val TAG = "RecollectBeat"
 private const val DUAL_PLAYER_SIDE = 2
-private const val HUD_POLL_MS = 50L
+private const val EVENT_POLL_MS = 50L
 private val HudTextShadow = Shadow(Color(0xEB050812), Offset(0f, 1.8f), 7f)
 // Native decoding posts the new session before returning. Serialize these
 // calls across READY changes and screen recreation so the latest request wins.
@@ -226,9 +220,6 @@ internal data class HudState(
     val entranceLead: Int,
     val entranceSkipped: Boolean,
     val normalClear: Boolean,
-    val countsInField: Boolean,
-    val scoreInField: Boolean,
-    val comboInField: Boolean,
     val displayScore: Int,
     val just: Int,
     val great: Int,
@@ -305,9 +296,6 @@ internal data class HudState(
                 entranceLead = o.optInt("result_entrance_lead"),
                 entranceSkipped = o.optBoolean("result_entrance_skipped"),
                 normalClear = o.optBoolean("normal_clear", false),
-                countsInField = o.optBoolean("counts_in_field", false),
-                scoreInField = o.optBoolean("score_in_field", false),
-                comboInField = o.optBoolean("combo_in_field", false),
                 displayScore = o.optInt("display_score", o.optInt("score", 0)),
                 just = o.optInt("just", 0),
                 great = o.optInt("great", 0),
@@ -528,9 +516,6 @@ internal fun HudState.hasSameScreenState(other: HudState): Boolean =
         life == other.life &&
         lifeMax == other.lifeMax &&
         achievementBasisPoints() == other.achievementBasisPoints() &&
-        countsInField == other.countsInField &&
-        scoreInField == other.scoreInField &&
-        comboInField == other.comboInField &&
         displayScore == other.displayScore &&
         just == other.just &&
         great == other.great &&
@@ -543,6 +528,12 @@ internal fun HudState.hasSameScreenState(other: HudState): Boolean =
         mods == other.mods &&
         modsRateLabel == other.modsRateLabel &&
         failureReason == other.failureReason
+
+/** Only results consume the full JSON payload. Live fields must not invalidate PlayScreen. */
+internal fun HudState.samePlaySurface(other: HudState): Boolean =
+    if (phase == Phase.ENDED) hasSameScreenState(other) else
+        session == other.session && phase == other.phase && autoplay == other.autoplay &&
+            unranked == other.unranked && mods == other.mods && modsRateLabel == other.modsRateLabel
 
 private fun parseLoadReply(json: String): LoadState = runCatching {
     val o = JSONObject(json)
@@ -583,8 +574,8 @@ private fun parseInstalledHitSfx(reply: String): Set<String> = runCatching {
 }.getOrDefault(emptySet())
 
 /**
- * Play screen: loads `songDir` at `difficulty`, PLAY overlays the field, a HUD in the bottom
- * band fed by `nativeState`, and a result card. `onExit` returns to song select.
+ * Play screen: the native field owns touch and captions. The external HUD samples the frame bus;
+ * nativeState supplies phase, mod metadata, any missing captions and the final result.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -602,15 +593,11 @@ fun PlayScreen(
     val isPhone = PlayerSettings.isPhoneDevice(LocalConfiguration.current.smallestScreenWidthDp)
     val songDir = entry.dir.absolutePath
     val replaying = replayTrace != null
-    val landscape = isLandscapeScreen()
-    val useCleanWingsHud = landscape && settings.playHudLayout == PlayHudLayout.CleanWings && !settings.dualPlay
     var load by remember { mutableStateOf<LoadState>(LoadState.Loading) }
-    // Screen-facing snapshot; polling-only clock and judgement slots live in dedicated states so
-    // their 20 Hz updates cannot invalidate the whole play screen.
+    // Only session metadata, phase and the final result belong to the screen composition.
     var hud by remember { mutableStateOf<HudState?>(null) }
-    val hudFrame = remember { mutableIntStateOf(0) }
-    val hudClock = remember { mutableStateOf(HudClock(0, 0L)) }
-    val hudRate = remember { mutableStateOf(1.0) }
+    val frame = rememberGameplayFrame((load as? LoadState.Ready)?.session?.takeIf { hud?.phase != Phase.ENDED })
+    var editingHud by remember(frame) { mutableStateOf(false) }
     val judgementFlashes = remember { mutableStateOf<List<JudgementFlash>>(emptyList()) }
     val keepCaptions = remember { mutableStateOf<List<KeepCaption>>(emptyList()) }
     val hudTiming = remember { mutableStateOf<TimingState?>(null) }
@@ -619,7 +606,8 @@ fun PlayScreen(
     val reportKey = hud?.takeIf { it.phase == Phase.ENDED }?.resultStartNs
     var runReport by remember(reportKey) { mutableStateOf<RunReport?>(null) }
     var reportFailure by remember(reportKey) { mutableStateOf(false) }
-    var installedHitSound by remember { mutableStateOf<String?>(null) }
+    val audioRevision = SkinStudio.revision
+    var installedHitSound by remember(audioRevision, settings.uiSounds) { mutableStateOf<String?>(null) }
     var hitSfxFailure by remember { mutableStateOf<UiText?>(null) }
     var hitSfxReloadId by remember { mutableIntStateOf(0) }
     var showTrackDrawer by remember { mutableStateOf(false) }
@@ -632,8 +620,6 @@ fun PlayScreen(
         loadingSong = true
         load = LoadState.Loading
         hud = null
-        hudFrame.intValue = 0
-        hudClock.value = HudClock(0, 0L)
         judgementFlashes.value = emptyList()
         keepCaptions.value = emptyList()
         hudTiming.value = null
@@ -688,13 +674,13 @@ fun PlayScreen(
     }
 
     // Native hit-sound decoding is not free; unpack/install on IO before the chart can start.
-    LaunchedEffect(settings.hitSound, hitSfxReloadId, previewReleased) {
+    LaunchedEffect(settings.hitSound, audioRevision, settings.uiSounds, hitSfxReloadId, previewReleased) {
         installedHitSound = null
         hitSfxFailure = null
         val result = withContext(songLoadDispatcher) {
             StartupAssets.awaitReady()
             previewReleased.join()
-            runCatching { installHitSfx(context, settings.hitSound) }
+            runCatching { installHitSfx(context, settings.hitSound, settings.uiSounds) }
         }
         result.onSuccess { installed ->
             Log.i(TAG, "installHitSfx: ${installed.reply}")
@@ -737,7 +723,7 @@ fun PlayScreen(
     // the chart and hit sounds are loaded.
     LaunchedEffect(songReady, hitSoundsReady, hud?.phase) {
         if (songReady && hitSoundsReady && hud?.phase == Phase.READY) {
-            sfx?.play("countdown")
+            // The native mixer queues countdown on the same transport as the song.
             RbPlayer.nativePlay()
         }
     }
@@ -748,9 +734,6 @@ fun PlayScreen(
                 PlayerSettings.noteSizeBase(isPhone),
             )
         }
-    }
-    LaunchedEffect(songReady, settings.judgeTextSize, settings.judgeTextPos) {
-        if (songReady) RbPlayer.nativeSetCaptionLayout(settings.judgeTextSize / 100f, settings.judgeTextPos / 100f)
     }
     LaunchedEffect(songReady, settings.tiltTrack, settings.trackTiltDeg, settings.laneCoverPercent, settings.sceneScale) {
         if (songReady) {
@@ -767,9 +750,6 @@ fun PlayScreen(
     }
     LaunchedEffect(songReady, settings.alternateLowerHits, settings.alternateUpperHits) {
         if (songReady) RbPlayer.nativeSetHitStyles(settings.alternateLowerHits, settings.alternateUpperHits)
-    }
-    LaunchedEffect(songReady, useCleanWingsHud) {
-        if (songReady) RbPlayer.nativeSetHideFieldHud(useCleanWingsHud)
     }
     val coverArtCache = remember { CoverArtCache() }
     val coverUploadHolder = remember { CoverUploadHolder() }
@@ -818,7 +798,6 @@ fun PlayScreen(
             coverUploadHolder.uploaded = null
             RbPlayer.nativeSetCoverBackground(null, 0, 0)
             RbPlayer.nativeSetBackgroundStyle(currentBackgroundStyle)
-            RbPlayer.nativeSetHideFieldHud(false)
         }
     }
     LaunchedEffect(songReady, settings.frameStyle) {
@@ -858,7 +837,8 @@ fun PlayScreen(
             val outcome = withContext(Dispatchers.Default) {
                 runCatching {
                     val snapshot = RbPlayer.nativeState() ?: error("nativeState returned null")
-                    HudState.parse(snapshot) to TimingState.parse(snapshot)
+                    val state = HudState.parse(snapshot)
+                    state to if (state?.phase == Phase.ENDED) TimingState.parse(snapshot) else null
                 }
             }
             val parsed = outcome.getOrNull()
@@ -873,18 +853,15 @@ fun PlayScreen(
                 pollFailureLogged = false
             }
             if (next != null && !loadingSong && next.session == (load as? LoadState.Ready)?.session) {
-                hudFrame.intValue = next.frame
-                hudClock.value = HudClock.from(next.frame, next.t)
-                hudRate.value = next.rate
                 judgementFlashes.value = next.judgements
                 keepCaptions.value = next.keeps
                 hudTiming.value = nextTiming
                 val current = hud
-                if (current == null || !current.hasSameScreenState(next)) {
+                if (current == null || !current.samePlaySurface(next)) {
                     hud = next.screenSnapshot()
                 }
             }
-            delay(HUD_POLL_MS)
+            delay(EVENT_POLL_MS)
         }
     }
 
@@ -897,9 +874,7 @@ fun PlayScreen(
         reportFailure = runReport == null
     }
 
-    // The playfield only takes touches while the chart runs.
     LaunchedEffect(hud?.phase) {
-        surfaceView?.acceptTouch = hud?.phase == Phase.PLAYING
         if (hud?.phase == Phase.ENDED) sfx?.play("result_in")
     }
 
@@ -930,7 +905,7 @@ fun PlayScreen(
     androidx.activity.compose.BackHandler(enabled = phase == Phase.PLAYING && !showTrackDrawer) {
         RbPlayer.nativePause()
     }
-    androidx.activity.compose.BackHandler(enabled = phase == Phase.PAUSED && !showTrackDrawer) {
+    androidx.activity.compose.BackHandler(enabled = phase == Phase.PAUSED && !showTrackDrawer && !editingHud) {
         RbPlayer.nativeResume()
     }
     androidx.activity.compose.BackHandler(enabled = phase != Phase.PLAYING && phase != Phase.PAUSED && !showTrackDrawer) {
@@ -941,6 +916,7 @@ fun PlayScreen(
         showTrackDrawer = false
     }
     LaunchedEffect(phase) {
+        if (phase != Phase.PAUSED) editingHud = false
         if (phase != Phase.PLAYING && phase != Phase.PAUSED) {
             showTrackDrawer = false
         }
@@ -954,263 +930,52 @@ fun PlayScreen(
     // vertical overflow clips — the judgement line keeps the maximum size either way because
     // width is what sizes a 768-wide field.
     val safeV = symmetricVerticalSafePadding()
-    val safe = screenSafePadding()
     val marqueeMods = if (hud == null) {
         settings.mods.orderedEnabled()
     } else {
         hud?.mods.orEmpty().mapNotNull { ModId.fromWireId(it) }
     }
     val currentHud = hud
-    val cleanWingsHud = currentHud?.takeIf {
-        useCleanWingsHud && (it.phase == Phase.PLAYING || it.phase == Phase.PAUSED)
-    }
-    val cleanWingsPlaying = cleanWingsHud != null
     Box(Modifier.fillMaxSize().background(GameTheme.NocturneDeep)) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { context -> RbSurfaceView(context) },
-            update = { view -> surfaceView = view },
+            update = { view ->
+                view.acceptTouch = phase == Phase.PLAYING && !showTrackDrawer && !editingHud
+                surfaceView = view
+            },
         )
-        // Slim Nocturne canopy marquee: song title left, colored difficulty badge + pause right.
-        if (!cleanWingsPlaying) Row(
-            Modifier
-                .fillMaxWidth()
-                .align(Alignment.TopCenter)
-                .padding(
-                    top = if (landscape) safe.top else safeV,
-                    bottom = if (landscape) 4.dp else 8.dp,
-                    start = if (landscape) safe.start + 10.dp else 18.dp,
-                    end = if (landscape) safe.end + 10.dp else 18.dp,
-                ),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        if (frame != null && song != null && currentHud != null &&
+            (phase == Phase.PLAYING || phase == Phase.PAUSED)
         ) {
-            OutlinedHudText(
-                text = song?.title ?: entry.title,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontFamily = GameSerif,
-                    fontWeight = FontWeight.Bold,
-                ),
-                color = GameTheme.GoldBright,
-                strokeWidth = 1.8.dp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            song?.let {
-                val dv = difficultyVisual(it.difficulty)
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(dv.core.copy(alpha = 0.78f))
-                        .padding(horizontal = 7.dp, vertical = 2.dp),
-                ) {
-                    Text(
-                        "${dv.shortTag} ${it.level ?: "?"}",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = GameSerif,
-                            fontWeight = FontWeight.Bold,
-                            fontFeatureSettings = "tnum",
-                        ),
-                        color = GameTheme.Gold98,
-                    )
-                }
-            }
-            if (marqueeMods.isNotEmpty()) {
-                val hasRampRate = ModId.WIND_UP in marqueeMods || ModId.WIND_DOWN in marqueeMods
-                ActiveModBadges(
-                    mods = marqueeMods,
-                    config = if (hud == null) settings.mods else null,
-                    rateLabel = if (hasRampRate) null else (hud?.modsRateLabel ?: settings.mods.rateSummary()),
-                    maxVisible = if (hasRampRate) 2 else 3,
-                    compact = true,
-                )
-                if (hasRampRate && hud != null) {
-                    LiveRatePill(rateState = hudRate, accent = GameTheme.AmethystLight)
-                }
-            }
-            if (hud?.autoplay == true && ModId.AUTOPLAY !in marqueeMods) {
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(GameTheme.AmethystCore.copy(alpha = 0.8f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                ) {
-                    Text(
-                        stringResource(R.string.play_autoplay_tag),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = GameSerif,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        color = GameTheme.Gold98,
-                    )
-                }
-            }
-            if (replaying) {
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(GameTheme.SapphireCore.copy(alpha = 0.8f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                ) {
-                    Text(
-                        stringResource(R.string.play_replay_tag),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = GameSerif,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        color = GameTheme.Gold98,
-                    )
-                }
-            }
-            if (landscape && (hud?.phase == Phase.PLAYING || hud?.phase == Phase.PAUSED)) {
-                Surface(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clickable {
-                            if (hud?.phase == Phase.PLAYING) RbPlayer.nativePause()
-                            showTrackDrawer = true
-                        },
-                    shape = CircleShape,
-                    color = Color(0x94080C18),
-                ) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Tune,
-                            contentDescription = stringResource(R.string.play_track_drawer_open),
-                            tint = GameTheme.GoldBright,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-            }
-            if (hud?.phase == Phase.PLAYING) {
-                Surface(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clickable { RbPlayer.nativePause() },
-                    shape = CircleShape,
-                    color = Color(0x94080C18),
-                ) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Pause,
-                            contentDescription = stringResource(R.string.play_paused_title),
-                            tint = GameTheme.GoldBright,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-            }
-        }
-        if (cleanWingsHud != null) {
-            CleanWingsHud(
-                hud = cleanWingsHud,
+            GameplayHud(
+                frame = frame,
                 settings = settings,
                 song = song,
                 entry = entry,
-                difficulty = difficulty,
-                timingState = hudTiming,
-                marqueeMods = marqueeMods,
-                hudRate = hudRate,
+                metadata = currentHud,
+                mods = marqueeMods,
                 replaying = replaying,
-                showTrackDrawer = showTrackDrawer,
-                safe = safe,
+                editing = editingHud,
+                drawerOpen = showTrackDrawer,
                 onOpenTrack = {
-                    if (cleanWingsHud.phase == Phase.PLAYING) RbPlayer.nativePause()
+                    if (phase == Phase.PLAYING) RbPlayer.nativePause()
                     showTrackDrawer = true
                 },
                 onPause = { RbPlayer.nativePause() },
-            )
-        }
-        if (settings.showTiming && !cleanWingsPlaying && (hud?.phase == Phase.PLAYING || hud?.phase == Phase.PAUSED)) {
-            TimingHud(
-                timingState = hudTiming,
-                modifier = if (landscape) {
-                    Modifier.align(Alignment.TopStart).padding(start = safe.start + 12.dp, top = safe.top + 42.dp)
-                } else {
-                    Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = safeV + 40.dp)
-                },
-            )
-        }
-        if (hud?.phase == Phase.PLAYING || hud?.phase == Phase.PAUSED) {
-            JudgementLayer(
-                frameState = hudFrame,
-                flashesState = judgementFlashes,
-                keepsState = keepCaptions,
-                sizePercent = settings.judgeTextSize,
-                posPercent = settings.judgeTextPos,
-                tiltTrack = settings.tiltTrack,
-                trackTiltDeg = settings.trackTiltDeg,
-                laneCoverPercent = settings.laneCoverPercent,
-                sceneScale = settings.sceneScale,
-                dualPlay = settings.dualPlay,
-            )
-        }
-        if (settings.debugMode && phase != null) {
-            DebugOverlay(
-                phase = phase,
-                clockState = hudClock,
-                modifier = if (landscape) {
-                    Modifier.align(Alignment.TopEnd).padding(top = safe.top + 42.dp, end = safe.end + 12.dp)
-                } else {
-                    Modifier.align(Alignment.TopEnd).padding(top = safeV)
-                },
-            )
-        }
-        // Centre score block in the original's position (upper-middle of the field), plus the
-        // bottom judgement-counter strip, both translucent so the field reads through.
-        if (hud?.phase == Phase.PLAYING || hud?.phase == Phase.PAUSED) {
-            hud?.let {
-                if (!useCleanWingsHud && (!it.scoreInField || !it.comboInField)) {
-                    ScoreBlock(
-                        displayScore = it.displayScore,
-                        combo = it.combo,
-                        scoreInField = it.scoreInField,
-                        comboInField = it.comboInField,
-                        compact = landscape,
-                        horizontalAlignment = if (landscape) Alignment.Start else Alignment.CenterHorizontally,
-                        modifier = if (landscape) {
-                            Modifier
-                                .align(Alignment.TopStart)
-                                .padding(
-                                    start = safe.start + 14.dp,
-                                    top = safe.top + if (settings.showTiming) 72.dp else 44.dp,
-                                )
-                        } else {
-                            Modifier.align(Alignment.Center).padding(bottom = 260.dp)
-                        },
-                    )
-                }
-                if (!it.countsInField) {
-                    if (landscape) {
-                        LandscapeCountsCard(
-                            just = it.just,
-                            great = it.great,
-                            good = it.good,
-                            keep = it.keep,
-                            miss = it.miss,
-                            modifier = Modifier
-                                .align(Alignment.CenterStart)
-                                .padding(
-                                    start = if (useCleanWingsHud) safe.start + 14.dp else safe.start + 12.dp,
-                                    top = if (useCleanWingsHud) 74.dp else 0.dp,
-                                ),
-                        )
-                    } else {
-                        Hud(
-                            just = it.just,
-                            great = it.great,
-                            good = it.good,
-                            keep = it.keep,
-                            miss = it.miss,
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(horizontal = 20.dp)
-                                .padding(bottom = safeV + 4.dp),
-                        )
-                    }
-                }
+            ) { size, position ->
+                JudgementLayer(
+                    frameState = frame,
+                    flashesState = judgementFlashes,
+                    keepsState = keepCaptions,
+                    sizePercent = size,
+                    posPercent = position,
+                    tiltTrack = settings.tiltTrack,
+                    trackTiltDeg = settings.trackTiltDeg,
+                    laneCoverPercent = settings.laneCoverPercent,
+                    sceneScale = settings.sceneScale,
+                    dualPlay = settings.dualPlay,
+                )
             }
         }
         when (val state = load) {
@@ -1268,19 +1033,10 @@ fun PlayScreen(
         if (load !is LoadState.Failed && hud == null) {
             ChartLoadingSplash(entry = entry, difficulty = difficulty, mods = settings.mods)
         }
-        if (hud?.phase == Phase.PAUSED && !showTrackDrawer) {
+        if (phase == Phase.PAUSED && !showTrackDrawer && !editingHud && song != null && frame != null) {
             PauseMenu(
-                song = song ?: SongInfo(
-                    title = entry.title,
-                    artist = entry.artist,
-                    difficulty = difficulty,
-                    level = entry.levels[difficulty],
-                    notes = 0,
-                    durationS = 0.0,
-                    bpm = entry.bpm?.toInt()?.toString() ?: "—",
-                ),
-                score = hud?.displayScore ?: 0,
-                combo = hud?.combo ?: 0,
+                song = song,
+                frame = frame,
                 mods = marqueeMods,
                 rateLabel = hud?.modsRateLabel ?: settings.mods.rateSummary(),
                 unranked = hud?.unranked ?: (settings.mods.anyEnabled || settings.infiniteJustReflec),
@@ -1294,6 +1050,7 @@ fun PlayScreen(
                     onExit()
                 },
                 onTrackSettings = { showTrackDrawer = true },
+                onEditHud = { editingHud = true },
             )
         }
         PlayTrackSettingsDrawer(
@@ -1306,6 +1063,9 @@ fun PlayScreen(
                 RbPlayer.nativeResume()
             },
         )
+        if (editingHud && phase == Phase.PAUSED) {
+            StudioEditor("gameplay") { editingHud = false }
+        }
     }
 }
 
@@ -1428,7 +1188,7 @@ private fun ChartLoadingSplash(entry: SongEntry, difficulty: String, mods: ModCo
  * draws the normal fill colour.
  */
 @Composable
-private fun OutlinedHudText(
+internal fun OutlinedHudText(
     text: String,
     style: TextStyle,
     color: Color,
@@ -1461,62 +1221,19 @@ private fun OutlinedHudText(
     }
 }
 
-/** Latest timing deviation and run average, isolated so 20 Hz updates only recompose this leaf. */
-@Composable
-private fun TimingHud(timingState: State<TimingState?>, modifier: Modifier = Modifier) {
-    val timing = timingState.value
-    if (timing != null && timing.samples > 0) {
-        val lastAccent = when {
-            timing.lastMs == null -> GameTheme.InkLight
-            timing.lastMs > 4.0 -> GameTheme.LocalPinkLight
-            timing.lastMs < -4.0 -> GameTheme.OpponentBlueLight
-            else -> GameTheme.GoldBright
-        }
-        Row(
-            modifier
-                .padding(horizontal = 9.dp, vertical = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Box(
-                Modifier.size(8.dp).background(Color(0x99050812), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(Modifier.size(6.dp).background(lastAccent, CircleShape))
-            }
-            OutlinedHudText(
-                text = stringResource(
-                    R.string.play_timing_hud,
-                    formatSignedMs(timing.lastMs),
-                    formatSignedMs(timing.meanMs),
-                    timing.samples,
-                ),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = GameSerif,
-                    fontSize = 11.sp,
-                    fontFeatureSettings = "tnum",
-                ),
-                color = GameTheme.InkLight,
-                strokeWidth = 1.6.dp,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
 /** Sculpted Nocturne-glass Pause console with live score/combo readout and jewel actions. */
 @Composable
 private fun PauseMenu(
     song: SongInfo,
-    score: Int,
-    combo: Int,
+    frame: GameplayFrame,
     mods: List<ModId>,
     rateLabel: String?,
     unranked: Boolean,
     onResume: () -> Unit,
     onRetry: () -> Unit,
     onExit: () -> Unit,
-    onTrackSettings: () -> Unit = {},
+    onTrackSettings: () -> Unit,
+    onEditHud: () -> Unit,
 ) {
     val dv = difficultyVisual(song.difficulty)
     val landscape = isLandscapeScreen()
@@ -1595,8 +1312,8 @@ private fun PauseMenu(
                             color = GameTheme.Gold98,
                         )
                     }
-                    GameValuePill(text = "${stringResource(R.string.play_hud_score)} $score", accent = GameTheme.LocalPinkLight)
-                    GameValuePill(text = "${stringResource(R.string.play_hud_combo)} $combo", accent = GameTheme.GoldBright)
+                    GameValuePill(text = "${stringResource(R.string.play_hud_score)} ${frame.score}", accent = GameTheme.LocalPinkLight)
+                    GameValuePill(text = "${stringResource(R.string.play_hud_combo)} ${frame.combo}", accent = GameTheme.GoldBright)
                 }
                 if (mods.isNotEmpty() || unranked) {
                     Column(
@@ -1626,6 +1343,15 @@ private fun PauseMenu(
                         }
                     }
                 }
+                GameGlassButton(
+                    label = stringResource(R.string.hud_edit_current),
+                    tone = GlassTone.GoldOutline,
+                    icon = Icons.Rounded.AspectRatio,
+                    onClick = onEditHud,
+                    modifier = Modifier.fillMaxWidth(),
+                    height = 38.dp,
+                    corner = 19.dp,
+                )
                 OrnamentDivider(Modifier.padding(vertical = if (landscape) 0.dp else 2.dp))
                 if (landscape) {
                     Row(
@@ -1767,7 +1493,7 @@ private fun FailureCard(
 }
 
 @Composable
-private fun Hud(
+internal fun HorizontalCounts(
     just: Int,
     great: Int,
     good: Int,
@@ -1775,69 +1501,32 @@ private fun Hud(
     miss: Int,
     modifier: Modifier = Modifier,
 ) {
-    // Both gauges are drawn by the shared renderer at simulation cadence.
-    val mono = GameSerif
-    Row(
-        modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        OutlinedHudText("JUST $just", style = MaterialTheme.typography.bodySmall.copy(fontFamily = mono, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"), color = GameTheme.GoldBright, strokeWidth = 1.6.dp, maxLines = 1)
-        OutlinedHudText("GREAT $great", style = MaterialTheme.typography.bodySmall.copy(fontFamily = mono, fontFeatureSettings = "tnum"), color = GameTheme.InkLight, strokeWidth = 1.6.dp, maxLines = 1)
-        OutlinedHudText("GOOD $good", style = MaterialTheme.typography.bodySmall.copy(fontFamily = mono, fontFeatureSettings = "tnum"), color = GameTheme.InkMuted, strokeWidth = 1.6.dp, maxLines = 1)
-        OutlinedHudText("KEEP $keep", style = MaterialTheme.typography.bodySmall.copy(fontFamily = mono, fontFeatureSettings = "tnum"), color = Color(0xFFB8E36B), strokeWidth = 1.6.dp, maxLines = 1)
-        OutlinedHudText("MISS $miss", style = MaterialTheme.typography.bodySmall.copy(fontFamily = mono, fontFeatureSettings = "tnum"), color = GameTheme.DangerRed, strokeWidth = 1.6.dp, maxLines = 1)
-    }
-}
-
-/** Text rows for skins without the corresponding score or combo artwork. */
-@Composable
-private fun ScoreBlock(
-    displayScore: Int,
-    combo: Int,
-    scoreInField: Boolean,
-    comboInField: Boolean,
-    modifier: Modifier = Modifier,
-    compact: Boolean = false,
-    horizontalAlignment: Alignment.Horizontal = Alignment.CenterHorizontally,
-) {
-    Column(modifier = modifier, horizontalAlignment = horizontalAlignment) {
-        if (!scoreInField) {
-            Text(
-                displayScore.toString(),
-                style = if (compact) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.displayMedium,
-                fontFamily = GameSerif,
-                color = GameTheme.LocalPinkLight,
-            )
-            Text(
-                stringResource(R.string.play_hud_score),
-                style = MaterialTheme.typography.labelSmall,
-                fontFamily = GameSerif,
-                color = GameTheme.GoldBright.copy(alpha = 0.72f),
-            )
-        }
-        if (!comboInField) {
-            Text(
-                combo.toString(),
-                style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
-                fontFamily = GameSerif,
-                color = GameTheme.InkLight,
-            )
-            Text(
-                stringResource(R.string.play_hud_combo),
-                style = MaterialTheme.typography.labelSmall,
-                fontFamily = GameSerif,
-                color = GameTheme.InkMuted,
-            )
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxWidth()) {
+        val compact = maxWidth < 390.dp
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            @Composable
+            fun Count(label: String, value: Int, tint: Color) {
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (compact) {
+                        HudLabel(label, tint, 10)
+                        HudLabel(value.toString(), tint, 11)
+                    } else {
+                        HudLabel("$label $value", tint, 11)
+                    }
+                }
+            }
+            Count("JUST", just, GameTheme.GoldBright)
+            Count("GREAT", great, GameTheme.InkLight)
+            Count("GOOD", good, GameTheme.InkMuted)
+            Count("KEEP", keep, Color(0xFFB8E36B))
+            Count("MISS", miss, GameTheme.DangerRed)
         }
     }
 }
 
 /** Slim left-wing judgement readout for landscape dark zones (kept clear of the judge line). */
 @Composable
-private fun LandscapeCountsCard(
+internal fun LandscapeCountsCard(
     just: Int,
     great: Int,
     good: Int,
@@ -1889,365 +1578,8 @@ private fun LandscapeCountRow(label: String, value: Int, color: Color, bold: Boo
     }
 }
 
-/** Project Sekai-inspired outer HUD for landscape Clean-Wings mode; the playfield stays clear. */
 @Composable
-private fun BoxScope.CleanWingsHud(
-    hud: HudState,
-    settings: PlayerSettings,
-    song: SongInfo?,
-    entry: SongEntry,
-    difficulty: String,
-    timingState: State<TimingState?>,
-    marqueeMods: List<ModId>,
-    hudRate: State<Double>,
-    replaying: Boolean,
-    showTrackDrawer: Boolean,
-    safe: ScreenSafePadding,
-    onOpenTrack: () -> Unit,
-    onPause: () -> Unit,
-) {
-    val achievementBp = hud.achievementBasisPoints()
-    val rankIndex = remember(achievementBp) { RbPlayer.nativeRankIndex(achievementBp) }
-    val rankLabel = RANK_LABELS.getOrNull(rankIndex) ?: "C"
-    val rankTint = when (rankIndex) {
-        6, 5, 4 -> GameTheme.GoldBright
-        3, 2 -> GameTheme.LocalPinkLight
-        else -> GameTheme.InkLight
-    }
-    val achievementFraction = hud.achievement.toFloat().coerceIn(0f, 1f)
-    Column(
-        modifier = Modifier
-            .align(Alignment.TopStart)
-            .padding(start = safe.start + 14.dp, top = safe.top + 6.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(
-                modifier = Modifier.widthIn(min = 38.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                OutlinedHudText(
-                    text = rankLabel,
-                    style = MaterialTheme.typography.headlineSmall.copy(
-                        fontFamily = GameSerif,
-                        fontWeight = FontWeight.Bold,
-                        fontStyle = FontStyle.Italic,
-                        fontSize = 30.sp,
-                    ),
-                    color = rankTint,
-                    strokeWidth = 2.6.dp,
-                    maxLines = 1,
-                )
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    OutlinedHudText(
-                        text = "SCORE",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = GameSerif,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp,
-                            letterSpacing = 1.sp,
-                        ),
-                        color = GameTheme.GoldBright.copy(alpha = 0.88f),
-                        strokeWidth = 1.6.dp,
-                        maxLines = 1,
-                    )
-                    Canvas(
-                        Modifier
-                            .width(114.dp)
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(Color(0xA8060A16), RoundedCornerShape(3.dp)),
-                    ) {
-                        if (achievementFraction > 0f) {
-                            drawRoundRect(
-                                brush = Brush.horizontalGradient(
-                                    listOf(GameTheme.LocalPinkLight, GameTheme.GoldBright),
-                                ),
-                                size = Size(size.width * achievementFraction, size.height),
-                                cornerRadius = CornerRadius(size.height / 2f),
-                            )
-                        }
-                        listOf(0.55f, 0.65f, 0.80f, 0.90f, 0.95f, 0.98f).forEach { tick ->
-                            val x = size.width * tick
-                            drawLine(
-                                color = GameTheme.Gold98.copy(alpha = 0.55f),
-                                start = Offset(x, 0f),
-                                end = Offset(x, size.height),
-                                strokeWidth = 1.dp.toPx(),
-                            )
-                        }
-                    }
-                }
-                OutlinedHudText(
-                    text = String.format(Locale.ROOT, "%07d", hud.displayScore),
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontFamily = GameSerif,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 20.sp,
-                        fontFeatureSettings = "tnum",
-                    ),
-                    color = GameTheme.Gold98,
-                    strokeWidth = 2.dp,
-                    maxLines = 1,
-                )
-            }
-        }
-        OutlinedHudText(
-            text = song?.title ?: entry.title,
-            style = MaterialTheme.typography.labelMedium.copy(
-                fontFamily = GameSerif,
-                fontSize = 12.sp,
-            ),
-            color = GameTheme.GoldBright.copy(alpha = 0.94f),
-            strokeWidth = 1.6.dp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 188.dp),
-        )
-        if (settings.showTiming) {
-            TimingHud(timingState = timingState)
-        }
-    }
-
-    Column(
-        modifier = Modifier
-            .align(Alignment.TopEnd)
-            .padding(end = safe.end + 14.dp, top = safe.top + 6.dp),
-        horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            val diffKey = song?.difficulty ?: difficulty
-            val dv = difficultyVisual(diffKey)
-            val level = song?.level ?: entry.levels[difficulty]
-            Box(
-                Modifier
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(dv.core.copy(alpha = 0.78f))
-                    .padding(horizontal = 7.dp, vertical = 2.dp),
-            ) {
-                Text(
-                    "${dv.shortTag} ${level ?: "?"}",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = GameSerif,
-                        fontWeight = FontWeight.Bold,
-                        fontFeatureSettings = "tnum",
-                    ),
-                    color = GameTheme.Gold98,
-                    maxLines = 1,
-                )
-            }
-            if (marqueeMods.isNotEmpty()) {
-                val hasRampRate = ModId.WIND_UP in marqueeMods || ModId.WIND_DOWN in marqueeMods
-                ActiveModBadges(
-                    mods = marqueeMods,
-                    config = null,
-                    rateLabel = if (hasRampRate) null else (hud.modsRateLabel ?: settings.mods.rateSummary()),
-                    maxVisible = if (hasRampRate) 2 else 3,
-                    compact = true,
-                )
-                if (hasRampRate) {
-                    LiveRatePill(rateState = hudRate, accent = GameTheme.AmethystLight)
-                }
-            }
-            if (hud.autoplay && ModId.AUTOPLAY !in marqueeMods) {
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(GameTheme.AmethystCore.copy(alpha = 0.8f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                ) {
-                    Text(
-                        stringResource(R.string.play_autoplay_tag),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = GameSerif,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        color = GameTheme.Gold98,
-                    )
-                }
-            }
-            if (replaying) {
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(GameTheme.SapphireCore.copy(alpha = 0.8f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                ) {
-                    Text(
-                        stringResource(R.string.play_replay_tag),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = GameSerif,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        color = GameTheme.Gold98,
-                    )
-                }
-            }
-            HudCircleButton(
-                icon = Icons.Rounded.Tune,
-                contentDescription = stringResource(R.string.play_track_drawer_open),
-                onClick = onOpenTrack,
-            )
-            if (hud.phase == Phase.PLAYING) {
-                HudCircleButton(
-                    icon = Icons.Rounded.Pause,
-                    contentDescription = stringResource(R.string.play_paused_title),
-                    onClick = onPause,
-                )
-            }
-        }
-        CleanWingsGaugeBar(hud = hud, settings = settings)
-    }
-
-    if (!showTrackDrawer && hud.combo > 0) {
-        CleanWingsCombo(
-            combo = hud.combo,
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = safe.end + 28.dp),
-        )
-    }
-}
-
-@Composable
-private fun CleanWingsGaugeBar(hud: HudState, settings: PlayerSettings, modifier: Modifier = Modifier) {
-    val isHard = hud.gaugeMode == "hard" || settings.gaugeRule == GaugeRule.Hard
-    val fraction = if (isHard) {
-        if (hud.lifeMax > 0) (hud.life.toFloat() / hud.lifeMax).coerceIn(0f, 1f) else 1f
-    } else {
-        (hud.gauge.toFloat() / hud.gaugeMax.coerceAtLeast(1)).coerceIn(0f, 1f)
-    }
-    val fillColor = if (isHard) {
-        when {
-            fraction > 0.40f -> Color(0xFF4BE08B)
-            fraction >= 0.20f -> Color(0xFFF5B942)
-            else -> GameTheme.DangerRed
-        }
-    } else if (hud.normalClear || fraction >= 0.70f) {
-        GameTheme.GoldBright
-    } else {
-        GameTheme.LocalPinkLight
-    }
-    Column(
-        modifier = modifier.width(136.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OutlinedHudText(
-                text = stringResource(if (isHard) R.string.play_hud_life else R.string.play_hud_clear_gauge),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = GameSerif,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 10.sp,
-                    letterSpacing = 1.sp,
-                ),
-                color = GameTheme.GoldBright.copy(alpha = 0.88f),
-                strokeWidth = 1.6.dp,
-                maxLines = 1,
-            )
-            OutlinedHudText(
-                text = if (isHard) "${hud.life}" else "${(fraction * 100f).roundToInt()}%",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = GameSerif,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 10.sp,
-                    fontFeatureSettings = "tnum",
-                ),
-                color = if (isHard) fillColor else GameTheme.Gold98,
-                strokeWidth = 1.6.dp,
-                maxLines = 1,
-            )
-        }
-        Canvas(
-            Modifier
-                .fillMaxWidth()
-                .height(7.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(Color(0xB8060A16), RoundedCornerShape(4.dp)),
-        ) {
-            if (fraction > 0f) {
-                drawRoundRect(
-                    color = fillColor,
-                    size = Size(size.width * fraction, size.height),
-                    cornerRadius = CornerRadius(size.height / 2f),
-                )
-            }
-            if (!isHard) {
-                val x = size.width * 0.70f
-                drawLine(
-                    color = GameTheme.Gold98.copy(alpha = 0.85f),
-                    start = Offset(x, 0f),
-                    end = Offset(x, size.height),
-                    strokeWidth = 1.5.dp.toPx(),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CleanWingsCombo(combo: Int, modifier: Modifier = Modifier) {
-    val scale = remember { Animatable(1f) }
-    LaunchedEffect(combo) {
-        if (combo > 0) {
-            scale.snapTo(1.12f)
-            scale.animateTo(1f, animationSpec = tween(durationMillis = 160))
-        }
-    }
-    Column(
-        modifier = modifier
-            .graphicsLayer {
-                scaleX = scale.value
-                scaleY = scale.value
-            }
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        OutlinedHudText(
-            text = "COMBO",
-            style = MaterialTheme.typography.labelMedium.copy(
-                fontFamily = GameSerif,
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp,
-                letterSpacing = 2.sp,
-            ),
-            color = GameTheme.GoldBright,
-            strokeWidth = 1.8.dp,
-            maxLines = 1,
-        )
-        OutlinedHudText(
-            text = combo.toString(),
-            style = MaterialTheme.typography.headlineLarge.copy(
-                fontFamily = GameSerif,
-                fontWeight = FontWeight.Bold,
-                fontSize = 46.sp,
-                fontFeatureSettings = "tnum",
-            ),
-            color = GameTheme.Gold98,
-            strokeWidth = 3.dp,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
-private fun HudCircleButton(icon: ImageVector, contentDescription: String, onClick: () -> Unit) {
+internal fun HudCircleButton(icon: ImageVector, contentDescription: String, onClick: () -> Unit) {
     Surface(
         modifier = Modifier
             .size(34.dp)
@@ -2954,11 +2286,92 @@ internal fun ReadyPanel(
     val tabContent: @Composable ColumnScope.() -> Unit = {
         if (selectedTab == ReadyTab.Basics && !loadingSong) {
         if (!settings.dualPlay) {
-            // HI-SPEED Console
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            StudioNode("ready", "hi_speed_console") {
+                // HI-SPEED Console
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            stringResource(R.string.play_ready_hi_speed),
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFamily = GameSerif,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = GameTheme.GoldBright,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            stringResource(R.string.play_ready_hi_speed_hint),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif),
+                            color = GameTheme.InkMuted,
+                        )
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        HiSpeedButton(
+                            label = "−",
+                            onStep = { coarse ->
+                                val step = if (coarse) PlayerSettings.HI_SPEED_STEP else PlayerSettings.HI_SPEED_FINE
+                                onSettings(settings.copy(hiSpeed = stepHiSpeed(settings.hiSpeed, -step)))
+                                onReload()
+                            },
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                stringResource(
+                                    R.string.play_ready_hi_speed_value,
+                                    String.format(java.util.Locale.ROOT, "%.1f", settings.hiSpeed),
+                                ),
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontFamily = GameSerif,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = GameTheme.Gold98,
+                            )
+                            val speedFrac = hiSpeedFraction(settings.hiSpeed, settings.dualPlay)
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(GameTheme.GlassTrack),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth(speedFrac.coerceAtLeast(0.04f))
+                                        .height(5.dp)
+                                        .background(
+                                            Brush.horizontalGradient(listOf(GameTheme.AmethystLight, GameTheme.GoldBright)),
+                                        ),
+                                )
+                            }
+                        }
+                        HiSpeedButton(
+                            label = "＋",
+                            onStep = { coarse ->
+                                val step = if (coarse) PlayerSettings.HI_SPEED_STEP else PlayerSettings.HI_SPEED_FINE
+                                onSettings(settings.copy(hiSpeed = stepHiSpeed(settings.hiSpeed, step)))
+                                onReload()
+                            },
+                        )
+                    }
+                }
+            }
+            StudioNode("ready", "color_selector") {
+                // Liquid Glass Color Select Orbs
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        stringResource(R.string.play_ready_hi_speed),
+                        stringResource(R.string.play_ready_player_side),
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontFamily = GameSerif,
                             fontWeight = FontWeight.Bold,
@@ -2966,159 +2379,84 @@ internal fun ReadyPanel(
                         color = GameTheme.GoldBright,
                         modifier = Modifier.weight(1f),
                     )
-                    Text(
-                        stringResource(R.string.play_ready_hi_speed_hint),
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif),
-                        color = GameTheme.InkMuted,
-                    )
+                    ColorOrb(
+                        label = stringResource(PlayColor.Red.labelRes),
+                        light = GameTheme.LocalPinkLight,
+                        core = GameTheme.LocalPink,
+                        deep = Color(0xFF6B0C3A),
+                        selected = settings.playColor == PlayColor.Red,
+                    ) {
+                        onSettings(settings.copy(playColor = PlayColor.Red)); onReload()
+                    }
+                    ColorOrb(
+                        label = stringResource(PlayColor.Random.labelRes),
+                        light = Color(0xFFDAD5E6),
+                        core = Color(0xFF8B849E),
+                        deep = Color(0xFF3E3A4D),
+                        selected = settings.playColor == PlayColor.Random,
+                    ) {
+                        onSettings(settings.copy(playColor = PlayColor.Random)); onReload()
+                    }
+                    ColorOrb(
+                        label = stringResource(PlayColor.Blue.labelRes),
+                        light = GameTheme.OpponentBlueLight,
+                        core = GameTheme.OpponentBlue,
+                        deep = Color(0xFF07326A),
+                        selected = settings.playColor == PlayColor.Blue,
+                    ) {
+                        onSettings(settings.copy(playColor = PlayColor.Blue)); onReload()
+                    }
                 }
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    HiSpeedButton(
-                        label = "−",
-                        onStep = { coarse ->
-                            val step = if (coarse) PlayerSettings.HI_SPEED_STEP else PlayerSettings.HI_SPEED_FINE
-                            onSettings(settings.copy(hiSpeed = stepHiSpeed(settings.hiSpeed, -step)))
-                            onReload()
-                        },
-                    )
+            }
+
+        }
+
+        StudioNode("ready", "gauge_selector") {
+            // Visual Gauge Rule Cards
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GaugeRule.entries.forEach { rule ->
+                    val selected = settings.gaugeRule == rule
+                    val isHard = rule == GaugeRule.Hard
+                    val accent = if (isHard) GameTheme.DangerRed else GameTheme.OpponentBlueLight
+                    val shape = RoundedCornerShape(10.dp)
                     Column(
-                        modifier = Modifier.weight(1f),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(shape)
+                            .background(if (selected) accent.copy(alpha = 0.24f) else Color(0x88090D1A), shape)
+                            .clickable(role = Role.RadioButton) {
+                                onSettings(settings.copy(gaugeRule = rule)); onReload()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
-                            stringResource(
-                                R.string.play_ready_hi_speed_value,
-                                String.format(java.util.Locale.ROOT, "%.1f", settings.hiSpeed),
-                            ),
-                            style = MaterialTheme.typography.titleLarge.copy(
+                            stringResource(rule.labelRes),
+                            style = MaterialTheme.typography.labelLarge.copy(
                                 fontFamily = GameSerif,
                                 fontWeight = FontWeight.Bold,
-                                fontFeatureSettings = "tnum",
                             ),
-                            color = GameTheme.Gold98,
+                            color = if (selected) GameTheme.Gold98 else GameTheme.InkMuted,
                         )
-                        val speedFrac = hiSpeedFraction(settings.hiSpeed, settings.dualPlay)
                         Box(
                             Modifier
                                 .fillMaxWidth()
                                 .height(5.dp)
                                 .clip(RoundedCornerShape(3.dp))
-                                .background(GameTheme.GlassTrack),
+                                .background(Color(0x660B0F1E)),
                         ) {
                             Box(
                                 Modifier
-                                    .fillMaxWidth(speedFrac.coerceAtLeast(0.04f))
+                                    .fillMaxWidth(if (isHard) 0.42f else 0.72f)
                                     .height(5.dp)
                                     .background(
-                                        Brush.horizontalGradient(listOf(GameTheme.AmethystLight, GameTheme.GoldBright)),
+                                        Brush.horizontalGradient(
+                                            if (isHard) listOf(Color(0xFFFF8E8E), GameTheme.DangerRed)
+                                            else listOf(GameTheme.OpponentBlueLight, GameTheme.GoldBright),
+                                        ),
                                     ),
                             )
                         }
-                    }
-                    HiSpeedButton(
-                        label = "＋",
-                        onStep = { coarse ->
-                            val step = if (coarse) PlayerSettings.HI_SPEED_STEP else PlayerSettings.HI_SPEED_FINE
-                            onSettings(settings.copy(hiSpeed = stepHiSpeed(settings.hiSpeed, step)))
-                            onReload()
-                        },
-                    )
-                }
-            }
-
-            // Liquid Glass Color Select Orbs
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    stringResource(R.string.play_ready_player_side),
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontFamily = GameSerif,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    color = GameTheme.GoldBright,
-                    modifier = Modifier.weight(1f),
-                )
-                ColorOrb(
-                    label = stringResource(PlayColor.Red.labelRes),
-                    light = GameTheme.LocalPinkLight,
-                    core = GameTheme.LocalPink,
-                    deep = Color(0xFF6B0C3A),
-                    selected = settings.playColor == PlayColor.Red,
-                ) {
-                    onSettings(settings.copy(playColor = PlayColor.Red)); onReload()
-                }
-                ColorOrb(
-                    label = stringResource(PlayColor.Random.labelRes),
-                    light = Color(0xFFDAD5E6),
-                    core = Color(0xFF8B849E),
-                    deep = Color(0xFF3E3A4D),
-                    selected = settings.playColor == PlayColor.Random,
-                ) {
-                    onSettings(settings.copy(playColor = PlayColor.Random)); onReload()
-                }
-                ColorOrb(
-                    label = stringResource(PlayColor.Blue.labelRes),
-                    light = GameTheme.OpponentBlueLight,
-                    core = GameTheme.OpponentBlue,
-                    deep = Color(0xFF07326A),
-                    selected = settings.playColor == PlayColor.Blue,
-                ) {
-                    onSettings(settings.copy(playColor = PlayColor.Blue)); onReload()
-                }
-            }
-        }
-
-        // Visual Gauge Rule Cards
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GaugeRule.entries.forEach { rule ->
-                val selected = settings.gaugeRule == rule
-                val isHard = rule == GaugeRule.Hard
-                val accent = if (isHard) GameTheme.DangerRed else GameTheme.OpponentBlueLight
-                val shape = RoundedCornerShape(10.dp)
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(shape)
-                        .background(if (selected) accent.copy(alpha = 0.24f) else Color(0x88090D1A), shape)
-                        .clickable(role = Role.RadioButton) {
-                            onSettings(settings.copy(gaugeRule = rule)); onReload()
-                        }
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        stringResource(rule.labelRes),
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontFamily = GameSerif,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        color = if (selected) GameTheme.Gold98 else GameTheme.InkMuted,
-                    )
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(5.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(Color(0x660B0F1E)),
-                    ) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth(if (isHard) 0.42f else 0.72f)
-                                .height(5.dp)
-                                .background(
-                                    Brush.horizontalGradient(
-                                        if (isHard) listOf(Color(0xFFFF8E8E), GameTheme.DangerRed)
-                                        else listOf(GameTheme.OpponentBlueLight, GameTheme.GoldBright),
-                                    ),
-                                ),
-                        )
                     }
                 }
             }
@@ -3248,94 +2586,98 @@ internal fun ReadyPanel(
         }
     }
 
-    if (!isLandscapeScreen()) {
-        Box(
-            modifier
-                .fillMaxWidth()
-                .widthIn(max = 430.dp)
-                .goldFrame(corner = 20.dp),
-        ) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .fadingVerticalScroll()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                heroHeader()
-                modSummary()
-                OrnamentDivider()
-                tabBar(11.dp)
-                tabContent()
-                bottomActions(false)
-                skipToggle()
-            }
-        }
-        return
-    }
-
-    val safe = screenSafePadding()
-    val maxPanelH = (LocalConfiguration.current.screenHeightDp.dp - safe.top - safe.bottom - 16.dp)
-        .coerceAtLeast(260.dp)
-    Box(
-        modifier
-            .fillMaxWidth(0.94f)
-            .widthIn(max = 820.dp)
-            .heightIn(max = maxPanelH)
-            .goldFrame(corner = 20.dp),
-    ) {
-        Row(Modifier.fillMaxWidth().fillMaxHeight()) {
-            // Left dock: hero + mod summary scroll, skip toggle, fixed back + DECIDE footer.
-            Column(
-                Modifier
-                    .weight(0.36f)
-                    .fillMaxHeight()
-                    .padding(start = 14.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Column(
-                    Modifier
+    StudioLayoutHost("ready", Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            if (!isLandscapeScreen()) {
+                Box(
+                    modifier
                         .fillMaxWidth()
-                        .weight(1f)
-                        .fadingVerticalScroll(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                        .widthIn(max = 430.dp)
+                        .goldFrame(corner = 20.dp),
                 ) {
-                    heroHeader()
-                    modSummary()
-                    skipToggle()
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .fadingVerticalScroll()
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        StudioNode("ready", "song_hero") { heroHeader() }
+                        if (settings.mods.anyEnabled || settings.infiniteJustReflec) StudioNode("ready", "mod_summary_bar") { modSummary() }
+                        OrnamentDivider()
+                        StudioNode("ready", "tab_panel") { tabBar(11.dp) }
+                        tabContent()
+                        StudioNode("ready", "action_buttons") { bottomActions(false) }
+                        StudioNode("ready", "skip_ready_toggle") { skipToggle() }
+                    }
                 }
-                bottomActions(true)
+                return@Box
             }
 
+            val safe = screenSafePadding()
+            val maxPanelH = (LocalConfiguration.current.screenHeightDp.dp - safe.top - safe.bottom - 16.dp)
+                .coerceAtLeast(260.dp)
             Box(
-                Modifier
-                    .width(1.dp)
-                    .fillMaxHeight()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color.Transparent,
-                                GameTheme.GoldDim.copy(alpha = 0.65f),
-                                Color.Transparent,
-                            ),
-                        ),
-                    ),
-            )
+                modifier
+                    .fillMaxWidth(0.94f)
+                    .widthIn(max = 820.dp)
+                    .heightIn(max = maxPanelH)
+                    .goldFrame(corner = 20.dp),
+            ) {
+                Row(Modifier.fillMaxWidth().fillMaxHeight()) {
+                    // Left dock: hero + mod summary scroll, skip toggle, fixed back + DECIDE footer.
+                    Column(
+                        Modifier
+                            .weight(0.36f)
+                            .fillMaxHeight()
+                            .padding(start = 14.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .fadingVerticalScroll(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            StudioNode("ready", "song_hero") { heroHeader() }
+                            if (settings.mods.anyEnabled || settings.infiniteJustReflec) StudioNode("ready", "mod_summary_bar") { modSummary() }
+                            StudioNode("ready", "skip_ready_toggle") { skipToggle() }
+                        }
+                        StudioNode("ready", "action_buttons") { bottomActions(true) }
+                    }
 
-            // Right pane: fixed 3-tab strip above an independent scrolling tab body.
-            Column(Modifier.weight(0.64f).fillMaxHeight()) {
-                Box(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp)) {
-                    tabBar(7.dp)
-                }
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .fadingVerticalScroll()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    tabContent()
+                    Box(
+                        Modifier
+                            .width(1.dp)
+                            .fillMaxHeight()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.Transparent,
+                                        GameTheme.GoldDim.copy(alpha = 0.65f),
+                                        Color.Transparent,
+                                    ),
+                                ),
+                            ),
+                    )
+
+                    // Right pane: fixed 3-tab strip above an independent scrolling tab body.
+                    Column(Modifier.weight(0.64f).fillMaxHeight()) {
+                        Box(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp)) {
+                            StudioNode("ready", "tab_panel") { tabBar(7.dp) }
+                        }
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .fadingVerticalScroll()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            tabContent()
+                        }
+                    }
                 }
             }
         }
@@ -3731,8 +3073,8 @@ internal fun ActiveModBadges(
 }
 
 @Composable
-private fun LiveRatePill(rateState: androidx.compose.runtime.State<Double>, accent: Color) {
-    val rate = rateState.value
+internal fun LiveRatePill(frame: GameplayFrame, accent: Color) {
+    val rate = frame.rate
     ModBadgePill(
         text = String.format(Locale.ROOT, "%.2f×", rate),
         accent = accent,
@@ -4248,7 +3590,7 @@ private fun ColorOrb(
 
 @Composable
 private fun JudgementLayer(
-    frameState: State<Int>,
+    frameState: GameplayFrame,
     flashesState: State<List<JudgementFlash>>,
     keepsState: State<List<KeepCaption>>,
     sizePercent: Int,
@@ -4268,7 +3610,7 @@ private fun JudgementLayer(
         keeps = keeps,
         sizePercent = sizePercent,
         posPercent = posPercent,
-        frame = if (flashes.isEmpty()) 0 else frameState.value,
+        frame = if (flashes.isEmpty()) 0 else frameState.frame,
         tiltTrack = tiltTrack,
         trackTiltDeg = trackTiltDeg,
         laneCoverPercent = laneCoverPercent,
@@ -4421,38 +3763,23 @@ private fun judgementColor(grade: String): Color = when (grade) {
  else -> Color(0xFFE35B5B)
 }
 
-/** Debug-mode overlay: exact chart time/frame for capture alignment, pause control, and a
- * snapshot dump button. The dump is the renderer-owner's own JSON (scene + diagnostics);
- * files land in `files/debug-dumps/` and are pulled with adb run-as or the device-files shell. */
+/** Debug clock and optional snapshot dump. The controls node exclusively owns pause. */
 @Composable
-private fun DebugOverlay(
+internal fun DebugOverlay(
     phase: Phase,
-    clockState: State<HudClock>,
-    modifier: Modifier = Modifier,
+    clockState: GameplayFrame,
+    allowDump: Boolean,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<UiText?>(null) }
     Column(
-        modifier = modifier.padding(8.dp),
+        modifier = Modifier.padding(4.dp),
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         DebugClockText(clockState, phase)
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            OutlinedButton(
-                onClick = {
-                    if (phase == Phase.PLAYING) RbPlayer.nativePause() else RbPlayer.nativeResume()
-                },
-            ) {
-                Icon(
-                    imageVector = if (phase == Phase.PLAYING) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = stringResource(
-                        if (phase == Phase.PLAYING) R.string.common_pause else R.string.common_resume,
-                    ),
-                    modifier = Modifier.size(14.dp),
-                )
-            }
+        if (allowDump) {
             OutlinedButton(
                 onClick = {
                     scope.launch {
@@ -4495,10 +3822,9 @@ private fun DebugOverlay(
 }
 
 @Composable
-private fun DebugClockText(clockState: State<HudClock>, phase: Phase) {
-    val clock = clockState.value
+private fun DebugClockText(clock: GameplayFrame, phase: Phase) {
     Text(
-        "t=${formatHudTime(clock.timeMillis)} f=${clock.frame} $phase",
+        "t=${formatHudTime(clock.timeMs.toLong())} f=${clock.frame} ${clock.refreshHz}Hz $phase",
         color = Color(0xFF80FF80),
         fontFamily = FontFamily.Monospace,
         fontSize = 12.sp,

@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bp_edit">現在のレイアウトを編集</string>
+    <string name="bp_save">保存</string>
+    <string name="bp_lock">固定</string>
+    <string name="bp_unlock">固定解除</string>
+    <string name="bp_hide">非表示</string>
+    <string name="bp_show">表示</string>
+    <string name="bp_reset_node">パーツを戻す</string>
+    <string name="bp_style">スタイル</string>
+    <string name="bp_field">フィールド基準</string>
+    <string name="bp_anchor">アンカー</string>
+    <string name="bp_origin">原点</string>
+    <string name="bp_preview">長押しでプレビュー</string>
+    <string name="bp_failed">保存に失敗しました。空き容量を確認してください。</string>
+    <string name="bp_nodes">パーツ</string>
+    <string name="bp_snap">吸着</string>
+    <string name="bp_grid">グリッド</string>
+    <string name="bp_text">文字を追加</string>
+    <string name="bp_reset">初期配置に戻す</string>
+    <string name="bp_cancel">キャンセル</string>
+    <string name="bp_portrait">縦画面</string>
+    <string name="bp_landscape">横画面</string>
+    <string name="bp_dual">対戦</string>
+    <string name="bp_vertical">縦並び</string>
+    <string name="bp_enabled">有効</string>
+    <string name="bp_compact">コンパクト</string>
+    <string name="bp_sample">見本レイアウト</string>
+    <string-array name="bp_widget_names">
+        <item>スコア</item>
+        <item>相手スコア</item>
+        <item>コンボ</item>
+        <item>相手コンボ</item>
+        <item>達成率とランク</item>
+        <item>クリア・ライフ</item>
+        <item>リフレクゲージ</item>
+        <item>相手ゲージ</item>
+        <item>判定数</item>
+        <item>タイミングバー</item>
+        <item>タイミング表示</item>
+        <item>判定文字</item>
+        <item>曲情報</item>
+        <item>曲の進行</item>
+        <item>有効なMod</item>
+        <item>一時停止と設定</item>
+        <item>パフォーマンス</item>
+        <item>タイトルと曲数</item>
+        <item>検索と絞り込み</item>
+        <item>難易度</item>
+        <item>フォルダ</item>
+        <item>選曲グリッド</item>
+        <item>スクロールバー</item>
+        <item>曲の詳細</item>
+        <item>決定</item>
+        <item>設定</item>
+        <item>ジャケットと記録</item>
+        <item>ハイスピード</item>
+        <item>カラー</item>
+        <item>ゲージ設定</item>
+        <item>Mod概要</item>
+        <item>設定タブ</item>
+        <item>操作ボタン</item>
+        <item>準備をスキップ</item>
+        <item>リザルト見出し</item>
+        <item>曲バナー</item>
+        <item>クリア状態</item>
+        <item>ランク</item>
+        <item>成績カード</item>
+        <item>相手成績</item>
+        <item>判定内訳</item>
+        <item>スキルと収集</item>
+        <item>タイミング概要</item>
+        <item>分析と履歴</item>
+        <item>テキスト</item>
+    </string-array>
+</resources>

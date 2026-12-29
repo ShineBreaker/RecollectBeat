@@ -1,0 +1,241 @@
+package io.recollectbeat.player
+
+import android.content.Context
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import org.json.JSONObject
+import java.io.File
+
+private val LocalLayout = compositionLocalOf<StudioScene?> { null }
+private val liveGameplay = mutableStateListOf<StudioScene>()
+private var layoutRevision by mutableIntStateOf(0)
+
+internal class StudioSlot(val body: @Composable () -> Unit) {
+    var base by mutableStateOf<StudioRect?>(null)
+}
+
+internal class StudioScene(val profile: String, val file: File, initial: StudioPlan) {
+    val screen = profile.substringBefore('.')
+    var plan by mutableStateOf(initial)
+    var safe by mutableStateOf(StudioRect(0f, 0f, 360f, 720f))
+    var field by mutableStateOf(safe.field())
+    var root by mutableStateOf(androidx.compose.ui.geometry.Offset.Zero)
+    val slots = mutableStateMapOf<String, StudioSlot>()
+    var samples by mutableStateOf<Map<String, StudioRect>>(emptyMap())
+    var editing by mutableStateOf(false)
+    var moving by mutableStateOf<String?>(null)
+    var grid by mutableIntStateOf(0)
+    val bases by derivedStateOf {
+        buildMap {
+            putAll(samples)
+            for ((id, slot) in slots) slot.base?.let { put(id, it) }
+            for (id in plan.entries.keys) if (id.startsWith("custom_widget:")) {
+                put(id, StudioRect(safe.cx - 60, safe.cy - 16, 120f, 32f))
+            }
+        }
+    }
+    // Keep navigation and action targets in the host hit-test plane when other
+    // widgets are raised over them. A pristine page never leaves its native flow.
+    fun promoted(id: String): Boolean = id in plan.entries || (plan.entries.isNotEmpty() && when (id) {
+        "settings_button", "controls_bar", "command_bar", "difficulty_rail", "folder_breadcrumb" -> true
+        "decide_action" -> "detail_panel" !in plan.entries
+        "action_buttons" -> screen == "result" || "tab_panel" in plan.entries
+        else -> false
+    })
+
+    // Measured positions, not the HUD clock or text, invalidate the solver.
+    val placements by derivedStateOf {
+        if (!editing && plan.entries.isEmpty()) emptyMap() else
+            studioSolve(plan, safe, field.takeIf { screen == "gameplay" }, bases, moving, grid)
+    }
+
+    fun save(): Boolean = runCatching {
+        // A workshop viewport is fitted inside the current window and may represent
+        // the opposite orientation. Persist its offsets proportionally, not as device dp.
+        val output = if (samples.isEmpty()) plan else plan.copy(entries = plan.entries.mapValues { (_, spec) ->
+            if (spec.anchor == null || spec.field || spec.fractional) spec
+            else spec.copy(fractional = true, dx = spec.dx / safe.w, dy = spec.dy / safe.h)
+        })
+        val document = output.json()
+        require(document.toString().toByteArray().size <= 524288)
+        file.atomicJson(document)
+        layoutRevision++
+    }.isSuccess
+}
+
+private fun readPlan(context: Context, file: File, ref: String, profile: String): StudioPlan {
+    fun parse(source: File) = runCatching {
+        if (source.length() !in 1..524288) return@runCatching null
+        StudioPlan.read(source.readText(), profile)
+    }.getOrNull()
+    return parse(file) ?: ref.takeIf { it.isNotBlank() }?.let { SkinStudio.asset(context, it) }?.let(::parse) ?: StudioPlan()
+}
+
+@Composable
+internal fun rememberStudioScene(profile: String): StudioScene {
+    val context = LocalContext.current
+    val revision = SkinStudio.revision
+    val ref = remember(revision, profile) {
+        SkinStudio.active(context).optJSONObject("layouts")?.optString(profile.substringBefore('.')).orEmpty()
+    }
+    return remember(profile, ref, revision, layoutRevision) {
+        val file = studioLayoutFile(UserDataStorage.directory(context), profile, ref)
+        StudioScene(profile, file, readPlan(context, file, ref, profile))
+    }
+}
+
+@Composable
+internal fun studioContext(screen: String): String {
+    val context = LocalContext.current
+    if ('.' in screen) return screen
+    val dual = screen == "gameplay" && remember(context) { PlayerSettings.load(context).dualPlay }
+    return when {
+        dual -> "gameplay.dual"
+        isLandscapeScreen() -> "$screen.landscape"
+        else -> "$screen.portrait"
+    }
+}
+
+@Composable
+internal fun studioLiveScene(screen: String): StudioScene? = LocalLayout.current?.takeIf { it.screen == screen }
+    ?: liveGameplay.lastOrNull()?.takeIf { screen == "gameplay" }
+
+@Composable
+internal fun studioMoved(id: String): Boolean = LocalLayout.current?.promoted(id) == true
+
+@Composable
+internal fun studioWidgetProps(id: String): JSONObject? {
+    val scene = LocalLayout.current ?: return null
+    val spec = scene.plan.entries[id] ?: return null
+    val caption = id == "judgement_caption_anchor"
+    val rect = if (caption) scene.placements[id]?.rect else null
+    return remember(spec, rect, scene.field) {
+        JSONObject(spec.props).apply {
+            if (rect != null) {
+                if (spec.anchor != null || spec.dy != 0f) {
+                    put("pos_fraction", ((rect.cy - scene.field.y) / scene.field.h).coerceIn(0f, 1f))
+                }
+                if (spec.sx != 1f || !has("scale")) put("scale", spec.sx)
+            }
+        }
+    }
+}
+
+/** A moved widget leaves its slot in the native page flow. Its actual content (including
+ * remembered state and pointer handlers) moves above scroll/clip ancestors in the host. */
+@Composable
+internal fun StudioNode(screen: String, id: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val scene = LocalLayout.current
+    if (scene == null || scene.screen != screen.substringBefore('.')) {
+        Box(modifier) { content() }
+        return
+    }
+    val latest by rememberUpdatedState(content)
+    val slot = remember(scene, id) { StudioSlot(movableContentOf { latest() }) }
+    DisposableEffect(scene, id) {
+        scene.slots[id] = slot
+        onDispose { if (scene.slots[id] === slot) scene.slots.remove(id) }
+    }
+    val density = LocalDensity.current.density
+    val root = scene.root
+    val base = slot.base
+    val promoted = scene.promoted(id) && scene.placements[id] != null && base != null
+    Box(modifier, propagateMinConstraints = true) {
+        Box(Modifier.onGloballyPositioned { coordinates ->
+            val p = (coordinates.positionInRoot() - root) / density
+            val size = coordinates.size
+            if (size.width > 0 && size.height > 0) {
+                slot.base = StudioRect(p.x, p.y, size.width / density, size.height / density)
+            }
+        }) {
+            if (promoted) Spacer(Modifier.size(base.w.dp, base.h.dp)) else slot.body()
+        }
+    }
+}
+
+@Composable
+internal fun StudioPlaced(id: String, p: StudioPlacement, base: StudioRect, body: @Composable () -> Unit) {
+    if (!p.visible) return
+    val rect = p.rect
+    // Reflow grid and dashboard content; the READY strip computes its own intrinsic
+    // height from the tab typography, so scale that axis around its center instead.
+    val size = when (id) {
+        "tab_panel" -> rect.copy(h = base.h)
+        in studioBoxes -> rect
+        else -> base
+    }
+    val safety = when (id) {
+        "settings_button", "action_buttons", "controls_bar", "decide_action" -> 7500f
+        "command_bar", "difficulty_rail", "folder_breadcrumb", "tab_panel", "quick_scrollbar" -> 5000f
+        "detail_panel" -> 3000f
+        "song_grid" -> 1000f
+        else -> 0f
+    }
+    Box(
+        Modifier.zIndex(1001f + safety + p.z)
+            .absoluteOffset((rect.cx - size.w / 2).dp, (rect.cy - size.h / 2).dp)
+            .requiredSize(size.w.dp, size.h.dp)
+            .graphicsLayer {
+                scaleX = rect.w / size.w
+                scaleY = rect.h / size.h
+                rotationZ = p.angle
+                alpha = p.alpha
+            },
+    ) { body() }
+}
+
+@Composable
+internal fun StudioLayoutHost(screen: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val scene = rememberStudioScene(studioContext(screen))
+    val density = LocalDensity.current.density
+    val padding = screenSafePadding()
+    val inset = scene.screen != "ready"
+    var open by remember { mutableStateOf(false) }
+    if (scene.screen == "gameplay") DisposableEffect(scene) {
+        liveGameplay.add(scene)
+        onDispose { liveGameplay.remove(scene) }
+    }
+    CompositionLocalProvider(LocalLayout provides scene) {
+        Box(modifier.onGloballyPositioned { c ->
+            scene.root = c.positionInRoot()
+            val w = c.size.width / density
+            val h = c.size.height / density
+            val full = StudioRect(0f, 0f, w, h)
+            scene.field = full.field()
+            scene.safe = if (inset) StudioRect(
+                padding.start.value, padding.top.value,
+                (w - padding.start.value - padding.end.value).coerceAtLeast(1f),
+                (h - padding.top.value - padding.bottom.value).coerceAtLeast(1f),
+            ) else full
+        }) {
+            content()
+            for ((id, p) in scene.placements) {
+                if (!scene.promoted(id)) continue
+                val base = scene.bases[id] ?: continue
+                key(id) {
+                    if (id.startsWith("custom_widget:")) {
+                        val text = JSONObject(scene.plan[id].props).optString("text")
+                        StudioPlaced(id, p, base) { Text(text, color = GameTheme.GoldBright, maxLines = 1) }
+                    } else {
+                        val slot = scene.slots[id]
+                        if (slot != null) StudioPlaced(id, p, base, slot.body)
+                    }
+                }
+            }
+            if (scene.screen != "gameplay") {
+                if (open) StudioEditor(scene.screen) { open = false }
+                else StudioEntry(Modifier.align(Alignment.TopEnd).zIndex(10000f)) { open = true }
+            }
+        }
+    }
+}

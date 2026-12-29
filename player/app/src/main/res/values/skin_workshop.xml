@@ -1,0 +1,112 @@
+<resources>
+    <string name="skin_workshop">皮肤工坊</string>
+    <string name="skin_mix">混搭</string>
+    <string name="skin_presets">预设</string>
+    <string name="skin_packs">包库</string>
+    <string name="skin_layouts">布局</string>
+    <string name="skin_builtin">内置</string>
+    <string name="skin_off">关闭</string>
+    <string name="skin_save">保存当前组合</string>
+    <string name="skin_name">预设名称</string>
+    <string name="skin_scope">选择要替换的部分</string>
+    <string name="skin_all">全部</string>
+    <string name="skin_clear">清空选择</string>
+    <string name="skin_load">应用</string>
+    <string name="skin_undo">回滚</string>
+    <string name="skin_share">分享</string>
+    <string name="skin_export">导出</string>
+    <string name="skin_assets">附带所引用的完整包（仅限可分享素材）</string>
+    <string name="skin_import">导入皮肤或预设 ZIP</string>
+    <string name="skin_draft">当前组合</string>
+    <string name="skin_disable">停用</string>
+    <string name="skin_enable">启用</string>
+    <string name="skin_remove">删除预设</string>
+    <string name="skin_parameters">组件参数</string>
+    <string name="skin_reset">重置参数</string>
+    <string name="skin_theme">配色与字体</string>
+    <string name="skin_edit">编辑布局</string>
+    <string name="skin_done">已完成</string>
+    <string name="skin_in_use">使用中</string>
+    <string name="skin_empty">还没有导入皮肤。可在包库导入，也可先调整内置组件。</string>
+    <string name="skin_restore">切回内置</string>
+    <string name="skin_group">整类切换</string>
+    <string name="skin_side">对手击打帧表</string>
+    <string name="skin_same">跟随本地</string>
+    <string name="skin_missing">缺少资源包</string>
+    <string-array name="skin_groups">
+        <item>音符外观</item>
+        <item>长按与滑键</item>
+        <item>判定线与辅助</item>
+        <item>场地与背景</item>
+        <item>判定样式</item>
+        <item>击打与舞台特效</item>
+        <item>音效与语音</item>
+        <item>界面与布局</item>
+    </string-array>
+    <string-array name="skin_screens">
+        <item>游玩</item>
+        <item>选曲</item>
+        <item>准备</item>
+        <item>结算</item>
+    </string-array>
+    <string-array name="skin_slots">
+        <item>普通与金球</item>
+        <item>TOP 球</item>
+        <item>垂直音符</item>
+        <item>普通长按</item>
+        <item>切换长按</item>
+        <item>折线滑键</item>
+        <item>宽滑键</item>
+        <item>同时押与连接</item>
+        <item>主判定线</item>
+        <item>TOP 判定环</item>
+        <item>引导与挡板</item>
+        <item>背景</item>
+        <item>底板与车道</item>
+        <item>场地外框</item>
+        <item>判定文字</item>
+        <item>普通击打</item>
+        <item>持续火花</item>
+        <item>宽滑击打</item>
+        <item>失误与受击</item>
+        <item>反射与撞墙</item>
+        <item>过场演出</item>
+        <item>打击音</item>
+        <item>特殊音效</item>
+        <item>提示语音</item>
+        <item>界面音效</item>
+        <item>仪表风格</item>
+        <item>界面贴图</item>
+        <item>四屏布局</item>
+    </string-array>
+    <string-array name="skin_params">
+        <item>大小</item>
+        <item>像素倍率</item>
+        <item>条身宽度</item>
+        <item>混合方式</item>
+        <item>判定线高度</item>
+        <item>采样</item>
+        <item>不透明度</item>
+        <item>投影</item>
+        <item>增益</item>
+        <item>对齐</item>
+        <item>偏移毫秒</item>
+        <item>亮度</item>
+        <item>底板透明度</item>
+        <item>判定字位置</item>
+        <item>隐藏车道装饰</item>
+        <item>独占特效</item>
+        <item>角度旋转</item>
+        <item>光束</item>
+        <item>触发震动</item>
+        <item>减少闪光</item>
+        <item>判定字动画</item>
+        <item>仪表风格</item>
+        <item>发光强度</item>
+        <item>判定环转速</item>
+        <item>跳过开场动画</item>
+        <item>背景遮罩</item>
+        <item>面板透明度</item>
+    </string-array>
+    <string name="skin_image">导入散图到指定槽位</string>
+</resources>

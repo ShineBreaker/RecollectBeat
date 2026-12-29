@@ -116,6 +116,7 @@ fun PlayfieldPreviewStage(
     fillHeight: Boolean = false,
 ) {
     val skin = rememberPlayfieldSkin()
+    val preview = skin?.preview
     val isPhone = PlayerSettings.isPhoneDevice(LocalConfiguration.current.smallestScreenWidthDp)
     val stageBg = rememberStageAnimTexture("gmbg", settings.backgroundStyle)
     val stageFrame = rememberStageAnimTexture("gmframe", settings.frameStyle)
@@ -290,9 +291,9 @@ fun PlayfieldPreviewStage(
                 val lineLocal = PlayfieldProjection.LINE_1P
                 val lineRival = 204f
                 val lineTop = 871f
-                val captionFrac = previewCaptionYFraction(settings.judgeTextPos)
+                val captionFrac = preview?.captionPosition?.coerceIn(0f, 1f) ?: previewCaptionYFraction(settings.judgeTextPos)
                 val captionLogicalY = lineLocal + (lineTop - lineLocal) * captionFrac
-                val captionScale = (settings.judgeTextSize / 100f).coerceIn(0.5f, 2f)
+                val captionScale = (settings.judgeTextSize / 100f * (preview?.captionScale ?: 1f)).coerceIn(0.25f, 4f)
                 val captionPt = proj.logicalToPixel(384f, captionLogicalY)?.let { it.first to (it.second + yOffset) }
                 val capCxPx = captionPt?.first ?: (sw * 0.5f)
                 val capCyPx = captionPt?.second ?: (sh * 0.74f)
@@ -334,6 +335,10 @@ fun PlayfieldPreviewStage(
                     val localTapRole = if (localIsRed) "tap_local" else "tap_opponent"
                     val rivalTapRole = if (rivalIsRed) "tap_local" else "tap_opponent"
 
+                    val clear = phase % 6f >= 3f && skin?.primary?.parsed?.sprites?.containsKey("bg_playfield_clear") == true
+                    val hasBackdrop = skin != null && drawSkinSprite(skin, if (clear) "bg_playfield_clear" else "bg_playfield",
+                        sw / 2f, sh / 2f, sw, sh, alpha = preview?.brightness ?: 1f)
+                    if (clear && skin != null) drawSkinSprite(skin, "bg_clear_eff", sw / 2f, sh / 2f, sw, sh, additive = true)
                     if (proj.isPerspective) {
                         val noteScale = settings.noteScale(isPhone)
                         fun noteDiaAt(ly: Float): Float = 74f * noteScale * sc(ly)
@@ -344,7 +349,7 @@ fun PlayfieldPreviewStage(
                         val farLy = proj.farHorizonLogicalY.coerceAtMost(PlayfieldProjection.BORDER_TOP)
 
                         // 1. Dark night starfield + horizon glow
-                        drawRect(
+                        if (!hasBackdrop && stageBg == null) drawRect(
                             brush = Brush.verticalGradient(
                                 listOf(Color(0xFF070B18), Color(0xFF101A38), Color(0xFF1B2450), Color(0xFF0B1024)),
                                 startY = 0f,
@@ -380,6 +385,7 @@ fun PlayfieldPreviewStage(
                         }
                         drawPath(
                             path = deckPath,
+                            alpha = ((preview?.panelAlpha ?: 0.5f) * 2f).coerceIn(0f, 1f),
                             brush = Brush.linearGradient(
                                 colors = listOf(Color(0x551B2B58), Color(0xD9152144), Color(0xF20E162E)),
                                 start = baseTL,
@@ -388,7 +394,7 @@ fun PlayfieldPreviewStage(
                         )
 
                         // 3. Seven converging lane lines
-                        for (i in 0..6) {
+                        if (preview?.hideLanes != true) for (i in 0..6) {
                             val lx = 14f + i * (740f / 6f)
                             drawLine(
                                 color = Color(0xFFB8D4FF).copy(alpha = if (i == 0 || i == 6) 0.28f else 0.14f),
@@ -452,7 +458,7 @@ fun PlayfieldPreviewStage(
                         val ringDia = noteDiaAt(lineTop) * 1.14f
                         val ringMarkRole = if (localIsRed) "line_top_red_mark_you" else "line_top_blue_mark_you"
                         val ringLineSprite = if (localIsRed) "line_top_red" else "line_top_blue"
-                        val ringRotDeg = -((phase * 60f) % 60f) * (360f / 60f)
+                        val ringRotDeg = -((phase * (preview?.ringSpeed ?: 1f) * 60f) % 60f) * (360f / 60f)
                         ringLxs.forEach { rlx ->
                             val rp = pt(rlx, lineTop)
                             val drew = skin != null && run {
@@ -671,10 +677,13 @@ fun PlayfieldPreviewStage(
                                     val hitAlpha = (1f - spFrac * 0.65f).coerceIn(0f, 1f)
                                     val hp = pt(220f, lineLocal)
                                     val hd = noteDiaAt(lineLocal)
-                                    if (settings.alternateLowerHits) {
+                                    val replaced = drawHitSheet(skin, spFrac, hp.x, hp.y, hd * 2.2f)
+                                    val upper = pt(470f, lineRival)
+                                    if (rivalVisible) drawHitSheet(skin, spFrac, upper.x, upper.y, noteDiaAt(lineRival) * 2.2f, true)
+                                    if (!replaced && settings.alternateLowerHits) {
                                         drawSkinSprite(skin, "slide_burst_flash", hp.x, hp.y, hd * 2.6f, hd * 2.0f, alpha = hitAlpha, additive = true)
                                         drawSkinSprite(skin, "hold_loop_ring", hp.x, hp.y, hd * 2.1f, hd * 2.1f, alpha = hitAlpha * 0.8f, additive = true)
-                                    } else {
+                                    } else if (!replaced) {
                                         drawSkinSprite(skin, "hit_column", hp.x, hp.y - hd * 0.6f, hd * 1.1f, hd * 1.8f, alpha = hitAlpha * 0.75f, additive = true)
                                         drawSkinSprite(skin, "hit_sparks", hp.x, hp.y, hd * 1.8f, hd * 1.9f, alpha = hitAlpha, additive = true, cellCols = 10, cellRows = 3, cellCol = col, cellRow = row)
                                     }
@@ -695,7 +704,7 @@ fun PlayfieldPreviewStage(
                         val rivalVisible = settings.opponentOpacityPercent > 0 || settings.dualPlay
                         val rivalAlpha = if (settings.dualPlay) 0.94f else settings.opponentOpacityPercent / 100f * 0.94f
 
-                        if (stageBg == null) {
+                        if (stageBg == null && !hasBackdrop) {
                             val bgTop = if (settings.backgroundStyle >= 0) Color(0xFF202A52) else Color(0xFF0D1226)
                             val bgBot = if (settings.backgroundStyle >= 0) Color(0xFF1A1E3E) else Color(0xFF151C38)
                             drawRect(brush = Brush.verticalGradient(listOf(bgTop, bgBot, Color(0xFF0B0F1E))))
@@ -709,7 +718,7 @@ fun PlayfieldPreviewStage(
                         val laneSpanL = leftTrackPx.coerceIn(0f, sw * 0.45f)
                         val laneSpanR = rightTrackPx.coerceIn(sw * 0.55f, sw)
                         // Subtle vertical lane dividers
-                        for (i in 1..4) {
+                        if (preview?.hideLanes != true) for (i in 1..4) {
                             val lx = laneSpanL + (laneSpanR - laneSpanL) * (0.09f + i * 0.205f)
                             drawLine(
                                 color = Color.White.copy(alpha = 0.055f),
@@ -767,7 +776,7 @@ fun PlayfieldPreviewStage(
                         val ringXs = listOf(sw * 0.22f, sw * 0.50f, sw * 0.78f)
                         val ringMarkRole = if (localIsRed) "line_top_red_mark_you" else "line_top_blue_mark_you"
                         val ringLineRole = if (localIsRed) "line_top_red" else "line_top_blue"
-                        val ringRotDeg = -((phase * 60f) % 60f) * (360f / 60f)
+                        val ringRotDeg = -((phase * (preview?.ringSpeed ?: 1f) * 60f) % 60f) * (360f / 60f)
                         ringXs.forEach { rx ->
                             val drewRing = skin != null && run {
                                 val p0 = drawSkinSprite(skin, "line_top_parts", rx, ringY, ringDia, ringDia, alpha = 0.92f)
@@ -947,14 +956,15 @@ fun PlayfieldPreviewStage(
                                     val row = frameIdx / 10
                                     val hitAlpha = (1f - spFrac * 0.65f).coerceIn(0f, 1f)
                                     val hitX = chordLeftX
-                                    if (settings.alternateLowerHits) {
+                                    val replaced = drawHitSheet(skin, spFrac, hitX, lowerJudgeY, 48.dp.toPx())
+                                    if (!replaced && settings.alternateLowerHits) {
                                         drawSkinSprite(skin, "slide_burst_flash", hitX, lowerJudgeY, 64.dp.toPx(), 48.dp.toPx(), alpha = hitAlpha, additive = true)
                                         drawSkinSprite(skin, "hold_loop_ring", hitX, lowerJudgeY, 52.dp.toPx(), 52.dp.toPx(), alpha = hitAlpha * 0.8f, additive = true)
-                                    } else {
+                                    } else if (!replaced) {
                                         drawSkinSprite(skin, "hit_column", hitX, lowerJudgeY - 14.dp.toPx(), 26.dp.toPx(), 44.dp.toPx(), alpha = hitAlpha * 0.75f, additive = true)
                                         drawSkinSprite(skin, "hit_sparks", hitX, lowerJudgeY, 44.dp.toPx(), 46.dp.toPx(), alpha = hitAlpha, additive = true, cellCols = 10, cellRows = 3, cellCol = col, cellRow = row)
                                     }
-                                    if (rivalVisible && settings.alternateUpperHits) {
+                                    if (rivalVisible && !drawHitSheet(skin, spFrac, sw * 0.5f, upperJudgeY, 44.dp.toPx(), true) && settings.alternateUpperHits) {
                                         drawSkinSprite(skin, "slide_burst_flash", sw * 0.50f, upperJudgeY, 56.dp.toPx(), 42.dp.toPx(), alpha = hitAlpha * 0.85f, additive = true)
                                     }
                                 }
@@ -1001,7 +1011,7 @@ fun PlayfieldPreviewStage(
                     }
 
                     // Atlas `judge_just_00` above the cover line
-                    if (judgeJustTex == null && skin != null) {
+                    if (preview?.hideCaption != true && judgeJustTex == null && skin != null) {
                         val capW = 60.dp.toPx() * captionScale
                         val capH = 20.dp.toPx() * captionScale
                         drawSkinSprite(skin, "judge_just_00", capCxPx, capCyPx, capW, capH, alpha = 0.94f)
@@ -1017,7 +1027,7 @@ fun PlayfieldPreviewStage(
                 val maxCapTopPx = (sh - with(density) { 28.dp.toPx() }).coerceAtLeast(minCapTopPx)
                 val capTopPx = (capCyPx - halfCapH).coerceIn(minCapTopPx, maxCapTopPx)
                 val capLeftPx = capCxPx - halfCapW
-                if (judgeJustTex != null) {
+                if (preview?.hideCaption != true && judgeJustTex != null) {
                     Image(
                         bitmap = judgeJustTex,
                         contentDescription = null,
@@ -1027,7 +1037,7 @@ fun PlayfieldPreviewStage(
                             .size(width = 74.dp * captionScale, height = 24.dp * captionScale),
                         contentScale = ContentScale.Fit,
                     )
-                } else if (!hasAtlasCaption) {
+                } else if (!hasAtlasCaption && preview?.hideCaption != true) {
                     val captionSp = with(density) { (11.5f * captionScale).coerceIn(7f, 22f).sp }
                     Text(
                         text = "JUST",
@@ -1054,7 +1064,7 @@ fun PlayfieldPreviewStage(
                         contentScale = ContentScale.FillBounds,
                         alpha = 0.72f,
                     )
-                } else if (!proj.isPerspective) {
+                } else if (!proj.isPerspective && preview?.hideFrame != true) {
                     val localAccent = when {
                         settings.dualPlay -> GameTheme.OpponentBlue
                         settings.playColor == PlayColor.Blue -> GameTheme.OpponentBlue

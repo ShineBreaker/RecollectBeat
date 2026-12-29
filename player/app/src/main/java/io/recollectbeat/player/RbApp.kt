@@ -85,9 +85,12 @@ private fun logPreviousExit(context: Application) {
  * right after a skin import.
  */
 @Synchronized
-fun installSkin(context: android.content.Context): String {
-    val directory = java.io.File(skinDir(context), "anim")
-    val atlas = installAtlas(context)
+fun installSkin(context: android.content.Context): String = SkinStudio.start(context)
+
+internal fun installSkin(context: android.content.Context, root: java.io.File): String {
+    val directory = java.io.File(root, "anim")
+    val strict = java.io.File(root, "resolved.json").isFile
+    val atlas = installAtlas(context, root, strict)
     val animation = RbPlayer.nativeLoadAnimations(directory.absolutePath)
         ?: """{"ok":false,"error":"native animation reply unavailable"}"""
     val report = org.json.JSONObject(animation)
@@ -132,10 +135,11 @@ fun installSkin(context: android.content.Context): String {
             reportError = "animation report parse failed: ${error.message}"
         }
     }
+    if (strict) check(report.optBoolean("ok") && reportError == null) { reportError ?: report.toString() }
     return listOfNotNull(atlas.ifEmpty { null }, report.toString(), reportError).joinToString(", ")
 }
 
-private fun installAtlas(context: android.content.Context): String {
+private fun installAtlas(context: android.content.Context, root: java.io.File, strict: Boolean): String {
     // 1. Always install the bundled DESIGN.md v2 atlas as the permanent fallback base so any
     // rejected or partial imported skin still resolves missing roles to the polished built-in
     // theme instead of raw geometric primitives.
@@ -151,13 +155,15 @@ private fun installAtlas(context: android.content.Context): String {
 
     // 2. Layer an imported skin above the built-in base only when both files exist and native
     // validation accepts them.
-    val png = java.io.File(skinDir(context), "atlas.png")
-    val json = java.io.File(skinDir(context), "atlas.json")
+    val png = java.io.File(root, "atlas.png")
+    val json = java.io.File(root, "atlas.json")
+    if (strict) check(png.isFile && json.isFile && org.json.JSONObject(builtinReply).optBoolean("ok")) { builtinReply }
     if (png.isFile && json.isFile) {
         val reply = try {
             RbPlayer.nativeSetSkin(png.readBytes(), json.readBytes().decodeToString())
                 ?: """{"ok":false,"error":"native skin reply unavailable"}"""
         } catch (e: java.io.IOException) {
+            if (strict) throw e
             android.util.Log.w("RecollectBeat", "imported skin unreadable: ${e.message}")
             RbPlayer.nativeClearImportedSkin()
             return "imported unreadable (${e.message}) -> builtin $builtinReply"
@@ -166,6 +172,7 @@ private fun installAtlas(context: android.content.Context): String {
         if (ok) {
             return "imported $reply (builtin fallback ready)"
         }
+        if (strict) error(reply)
         android.util.Log.w("RecollectBeat", "imported skin rejected ($reply), falling back to builtin")
         RbPlayer.nativeClearImportedSkin()
         return "imported rejected ($reply) -> builtin $builtinReply"

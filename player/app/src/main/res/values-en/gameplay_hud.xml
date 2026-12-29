@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hud_edit_current">Edit current HUD</string>
+    <string name="hud_early">Early</string>
+    <string name="hud_late">Late</string>
+    <string name="hud_rival">Rival</string>
+    <string name="hud_caption_position">Judgement</string>
+</resources>

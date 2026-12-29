@@ -118,25 +118,25 @@ import kotlin.math.roundToInt
  */
 object GameTheme {
     // Existing core tokens (values harmonized with DESIGN.md v2)
-    val GoldBright = Color(0xFFE8D29B) // gold_80
-    val Gold = Color(0xFFC7A65E) // gold_60
-    val GoldDim = Color(0xFF94763B) // gold_40
-    val InkLight = Color(0xFFFBF8F1) // surface_low
-    val InkMuted = Color(0xFFB8AD98)
-    val PanelDark = Color(0xE6101528) // NocturneDark @ 90%
-    val PanelDarkSolid = Color(0xFF101528) // NocturneDark
-    val LineGold = Color(0x8CC7A65E) // gold_60 @ 55%
+    val GoldBright get() = skinTokens.color("gold_bright", Color(0xFFE8D29B)) // gold_80
+    val Gold get() = skinTokens.color("accent_primary", Color(0xFFC7A65E)) // gold_60
+    val GoldDim get() = skinTokens.color("gold_dim", Color(0xFF94763B)) // gold_40
+    val InkLight get() = skinTokens.color("ink_primary", Color(0xFFFBF8F1)) // surface_low
+    val InkMuted get() = skinTokens.color("ink_muted", Color(0xFFB8AD98))
+    val PanelDark get() = skinTokens.color("surface_card", Color(0xE6101528)) // NocturneDark @ 90%
+    val PanelDarkSolid get() = skinTokens.color("surface_card", Color(0xFF101528)) // NocturneDark
+    val LineGold get() = skinTokens.color("accent_primary", Color(0x8CC7A65E)) // gold_60 @ 55%
 
     /** Ink for text painted on the light parchment textures (cards, detail panel). */
     val ArcadeInk = Color(0xFF262018) // on_surface
 
     // Nocturne glass surfaces
-    val NocturneDeep = Color(0xFF0B0F1E)
-    val NocturneDark = Color(0xFF101528)
-    val NocturneMid = Color(0xFF151B32)
-    val NocturneLight = Color(0xFF1D2440)
-    val GlassCard = Color(0xCC141B30)
-    val GlassCardElevated = Color(0xE01A223D)
+    val NocturneDeep get() = skinTokens.color("surface_deep", Color(0xFF0B0F1E))
+    val NocturneDark get() = skinTokens.color("surface_card", Color(0xFF101528))
+    val NocturneMid get() = skinTokens.color("surface_elevated", Color(0xFF151B32))
+    val NocturneLight get() = skinTokens.color("surface_elevated", Color(0xFF1D2440))
+    val GlassCard get() = skinTokens.color("surface_card", Color(0xCC141B30))
+    val GlassCardElevated get() = skinTokens.color("surface_elevated", Color(0xE01A223D))
     val GlassTrack = Color(0x990A0E1B)
 
     // Cotton parchment
@@ -152,25 +152,25 @@ object GameTheme {
     // Liquid Glass Jewels
     val AmethystRim = Color(0xFFF5DBFF)
     val AmethystLight = Color(0xFFB866EB)
-    val AmethystCore = Color(0xFF8A34C9)
+    val AmethystCore get() = skinTokens.color("accent_primary", Color(0xFF8A34C9))
     val AmethystDeep = Color(0xFF541B87)
 
     val SapphireRim = Color(0xFFD6EEFF)
     val SapphireLight = Color(0xFF4DA3F5)
-    val SapphireCore = Color(0xFF2472D4)
+    val SapphireCore get() = skinTokens.color("accent_secondary", Color(0xFF2472D4))
     val SapphireDeep = Color(0xFF14438A)
 
     // Playfield semantic hues
-    val LocalPink = Color(0xFFED2B84)
-    val LocalPinkLight = Color(0xFFFF70B0)
-    val OpponentBlue = Color(0xFF1894EC)
-    val OpponentBlueLight = Color(0xFF62C8FF)
-    val TopEmerald = Color(0xFF27BA50)
-    val TopEmeraldLight = Color(0xFF6EE87C)
+    val LocalPink get() = skinTokens.color("local_color", Color(0xFFED2B84))
+    val LocalPinkLight get() = skinTokens.color("local_color", Color(0xFFFF70B0))
+    val OpponentBlue get() = skinTokens.color("opponent_color", Color(0xFF1894EC))
+    val OpponentBlueLight get() = skinTokens.color("opponent_color", Color(0xFF62C8FF))
+    val TopEmerald get() = skinTokens.color("top_color", Color(0xFF27BA50))
+    val TopEmeraldLight get() = skinTokens.color("top_color", Color(0xFF6EE87C))
     val DoujiGold = Color(0xFFE8A620)
     val DoujiGoldLight = Color(0xFFFFD65C)
     val SwitchViolet = Color(0xFF8C3CD6)
-    val DangerRed = Color(0xFFD93B40)
+    val DangerRed get() = skinTokens.color("danger_color", Color(0xFFD93B40))
 }
 
 /** Difficulty visual triplet synchronized with DESIGN.md §2.5 and tokens.py. */
@@ -184,37 +184,37 @@ data class DifficultyVisual(
 fun difficultyVisual(diff: String): DifficultyVisual = when (diff) {
     "b" -> DifficultyVisual(
         light = Color(0xFF7FE092),
-        core = Color(0xFF2E9E4C),
+        core = skinTokens.color(diff, Color(0xFF2E9E4C)),
         deep = Color(0xFF18632D),
         shortTag = "BSC",
     )
     "m" -> DifficultyVisual(
         light = Color(0xFFFFD375),
-        core = Color(0xFFDE8A1F),
+        core = skinTokens.color(diff, Color(0xFFDE8A1F)),
         deep = Color(0xFF8C4E0B),
         shortTag = "MED",
     )
     "h" -> DifficultyVisual(
         light = Color(0xFFFF8E8E),
-        core = Color(0xFFD93B40),
+        core = skinTokens.color(diff, Color(0xFFD93B40)),
         deep = Color(0xFF85191F),
         shortTag = "HRD",
     )
     "s" -> DifficultyVisual(
         light = Color(0xFF4DA3F5),
-        core = Color(0xFF2472D4),
+        core = skinTokens.color(diff, Color(0xFF2472D4)),
         deep = Color(0xFF14438A),
         shortTag = "SPC",
     )
     "w" -> DifficultyVisual(
         light = Color(0xFFDCA8FF),
-        core = Color(0xFF9342CC),
+        core = skinTokens.color(diff, Color(0xFF9342CC)),
         deep = Color(0xFF521B80),
         shortTag = "WH",
     )
     else -> DifficultyVisual(
         light = Color(0xFFFF8E8E),
-        core = Color(0xFFD93B40),
+        core = skinTokens.color(diff, Color(0xFFD93B40)),
         deep = Color(0xFF85191F),
         shortTag = diff.uppercase().take(3),
     )
@@ -235,7 +235,10 @@ fun rankColor(rankIndex: Int): Color = when (rankIndex) {
 /** Serif display face for the whole UI: the bundled LXGW Neo ZhiSong (霞鹜新致宋,
  * IPA Font License — license in assets/fonts/IPA-LXGWNeoZhiSong.txt). The platform serif
  * falls back to a sans design for CJK glyphs, which the arcade look cannot afford. */
-val GameSerif: FontFamily by lazy {
+val GameSerif: FontFamily get() = skinTokens.serif ?: bundledSerif
+val GameNumeric: FontFamily get() = skinTokens.numeric ?: GameSerif
+
+private val bundledSerif by lazy {
     FontFamily(Font(R.font.game_serif))
 }
 
@@ -425,7 +428,7 @@ fun SubtleDivider(modifier: Modifier = Modifier) {
 
 /** Elevated Nocturne glass modal shell with a whisper-thin champagne hairline (reserved for floating dialogs/panels). */
 fun Modifier.goldFrame(corner: Dp = 16.dp): Modifier {
-    val shape = RoundedCornerShape(corner)
+    val shape = RoundedCornerShape(skinTokens.cardCorner ?: corner)
     return this
         .clip(shape)
         .background(
@@ -438,7 +441,7 @@ fun Modifier.goldFrame(corner: Dp = 16.dp): Modifier {
             shape,
         )
         .border(
-            width = 0.75.dp,
+            width = skinTokens.borderWidth ?: 0.75.dp,
             brush = Brush.verticalGradient(
                 listOf(
                     GameTheme.GoldBright.copy(alpha = 0.36f),
@@ -613,6 +616,8 @@ fun HorizontalNinePatchImage(
     capFraction: Float = SKIN_BUTTON_CAP_FRACTION,
 ) {
     Canvas(modifier) {
+        val slice = skinSlice(bitmap)
+        if (slice != null && drawSkinSlices(bitmap, slice, alpha)) return@Canvas
         val geometry = computeHorizontalSliceGeometry(
             srcWidth = bitmap.width,
             srcHeight = bitmap.height,
@@ -696,7 +701,7 @@ fun GameSkinButton(
                 alpha = if (enabled) 1f else 0.4f,
             )
         } else {
-            val shape = RoundedCornerShape(32.dp)
+            val shape = RoundedCornerShape(skinTokens.buttonCorner ?: 32.dp)
             Box(
                 Modifier
                     .fillMaxSize()
@@ -723,7 +728,7 @@ fun GameSkinButton(
                 fontFamily = GameSerif,
                 fontWeight = FontWeight.Bold,
                 fontStyle = if (emphasized) FontStyle.Italic else FontStyle.Normal,
-                shadow = Shadow(
+                shadow = if (!skinTokens.shadows) null else Shadow(
                     color = Color(0xCC0B0F1E),
                     offset = Offset(0f, 2f),
                     blurRadius = 6f,
@@ -759,7 +764,7 @@ fun GameGlassButton(
         animationSpec = spring(stiffness = Spring.StiffnessHigh),
         label = "glassButtonScale",
     )
-    val shape = RoundedCornerShape(corner)
+    val shape = RoundedCornerShape(skinTokens.buttonCorner ?: corner)
     val fillBrush = when (tone) {
         GlassTone.Amethyst -> Brush.verticalGradient(
             listOf(GameTheme.AmethystLight.copy(alpha = 0.92f), GameTheme.AmethystCore, GameTheme.AmethystDeep),
@@ -822,7 +827,7 @@ fun GameGlassButton(
             .clip(shape)
             .background(effectiveFill, shape)
             .then(
-                if (tone != GlassTone.GoldOutline) Modifier.border(0.75.dp, rimBrush, shape)
+                if (tone != GlassTone.GoldOutline) Modifier.border(skinTokens.borderWidth ?: 0.75.dp, rimBrush, shape)
                 else Modifier,
             )
             .clickable(
@@ -853,7 +858,7 @@ fun GameGlassButton(
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontFamily = GameSerif,
                         fontWeight = FontWeight.Bold,
-                        shadow = if (tone != GlassTone.GoldOutline && tone != GlassTone.Parchment) {
+                        shadow = if (skinTokens.shadows && tone != GlassTone.GoldOutline && tone != GlassTone.Parchment) {
                             Shadow(Color(0x990B0F1E), Offset(0f, 1.5f), 4f)
                         } else {
                             null
@@ -1137,15 +1142,16 @@ fun GameSectionCard(
     trailing: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(skinTokens.cardCorner ?: 16.dp)
     Box(modifier.fillMaxWidth()) {
         Spacer(
             Modifier
                 .matchParentSize()
                 .clip(shape)
-                .background(Color(0xA6141C34))
+                .background(skinTokens.color("surface_card", Color(0xA6141C34)).copy(alpha = skinTokens.panelAlpha ?: 0.65f))
                 .fadingEdges(horizontal = 12.dp, vertical = 12.dp),
         )
+        SkinPanelImage("section_card", Modifier.matchParentSize().clip(shape))
         Column(
             modifier = Modifier
                 .fillMaxWidth()
