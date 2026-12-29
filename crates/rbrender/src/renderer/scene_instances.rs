@@ -4,9 +4,7 @@
 //! needed to turn one playback scene into ordered draw instances, so scene interpretation does not
 //! become renderer state.
 
-use rbviewer_core::layout::{
-    PlayfieldPerspective, PlayfieldProjection, BORDER_TOP, BORDER_X, PLAY_H, PLAY_W,
-};
+use rbviewer_core::layout::{PlayfieldPerspective, PlayfieldProjection, BORDER_X, PLAY_H, PLAY_W};
 use rbviewer_core::{Scene, SceneFlashlight, SceneJudgeOutline};
 use rustc_hash::FxHashMap;
 
@@ -17,7 +15,8 @@ use super::primitives::{
 };
 use super::skin::HotRole;
 use super::{
-    ColorSpace, Instance, Skin, VisualStyle, PROJ_NO_HORIZON_FADE, PROJ_PLANAR, PROJ_RUNWAY_FADE,
+    ColorSpace, Instance, Skin, VisualStyle, PROJ_LANE_COVER_CLIP, PROJ_NO_HORIZON_FADE,
+    PROJ_PLANAR,
 };
 
 pub(super) struct SceneInstanceBuilder {
@@ -113,6 +112,7 @@ impl SceneInstanceBuilder {
                 if !visible_stable {
                     self.rebuild_visible_notes(&scene.notes);
                 }
+                let start = out.len();
                 push_chain_links(
                     out,
                     scene,
@@ -122,8 +122,12 @@ impl SceneInstanceBuilder {
                     &self.chain_note_indices[0],
                     &self.chain_note_indices[1],
                 );
+                tag_lane_cover_clip(&mut out[start..]);
             }
+            let start = out.len();
             clips.reflec_flights(out, scene, skin, surface_srgb);
+            tag_lane_cover_clip(&mut out[start..]);
+            let start = out.len();
             if let Some(beam_rgb) = style.beam_color {
                 for group in &mut self.beam_groups[..self.beam_group_indices.len()] {
                     group.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -133,6 +137,7 @@ impl SceneInstanceBuilder {
                     group.clear();
                 }
             }
+            tag_lane_cover_clip(&mut out[start..]);
         }
         if style.judge_area_overlay && !scene.hide_judge_overlays {
             for zone in &scene.judge_zones {
@@ -147,6 +152,7 @@ impl SceneInstanceBuilder {
                 if note.opacity() <= 0.0 && !note.waiting {
                     continue;
                 }
+                let start = out.len();
                 push_note(
                     out,
                     note,
@@ -166,9 +172,11 @@ impl SceneInstanceBuilder {
                         style.multi_fx,
                     );
                 }
+                tag_lane_cover_clip(&mut out[start..]);
             }
             for &index in &self.collection_note_indices {
                 let note = &scene.notes[index];
+                let start = out.len();
                 super::notes::push_collection_marks(
                     out,
                     note,
@@ -178,7 +186,9 @@ impl SceneInstanceBuilder {
                     style.object_scale_base,
                     surface_srgb,
                 );
+                tag_lane_cover_clip(&mut out[start..]);
             }
+            let start = out.len();
             super::reflec::particles(
                 out,
                 &scene.reflec_particles,
@@ -186,8 +196,10 @@ impl SceneInstanceBuilder {
                 skin,
                 surface_srgb,
             );
+            tag_lane_cover_clip(&mut out[start..]);
         }
         for impact in &scene.impacts {
+            let start = out.len();
             clips.impact(
                 out,
                 impact,
@@ -195,21 +207,22 @@ impl SceneInstanceBuilder {
                 skin,
                 surface_srgb,
             );
+            if impact.upper {
+                tag_lane_cover_clip(&mut out[start..]);
+            }
         }
         if let Some(cover_y) = perspective.cover_bottom_y() {
-            push_lane_cover(
-                out,
-                cover_y,
-                proj.is_perspective,
-                proj.far_horizon_logical_y,
-                surface_srgb,
-            );
+            push_lane_cover(out, cover_y, surface_srgb);
         }
         if let Some(fl) = scene.flashlight {
             push_flashlight(out, fl, surface_srgb);
         }
         for caption in &scene.captions {
+            let start = out.len();
             clips.caption(out, scene, caption, style.caption_layout, skin);
+            if caption.upper {
+                tag_lane_cover_clip(&mut out[start..]);
+            }
         }
         clips.stage_overlays(
             out,
@@ -258,70 +271,23 @@ fn push_flashlight(out: &mut Vec<Instance>, fl: SceneFlashlight, surface_srgb: C
     });
 }
 
-/// Lane cover mask and Liquid Glass lower edge above `cover_y`.
+/// Line-only lane cover marker above `cover_y`.
 ///
-/// `proj_mode` uses `PROJ_PLANAR | PROJ_NO_HORIZON_FADE` so the cover hugs the tilted trapezoid
-/// in 3D (and the flat board in 2D) without being eaten by the horizon fade; the main mask
-/// body also carries `PROJ_RUNWAY_FADE` so its far extension dissolves into the night sky.
-fn push_lane_cover(
-    out: &mut Vec<Instance>,
-    cover_y: f32,
-    is_perspective: bool,
-    far_horizon_y: f32,
-    surface_srgb: ColorSpace,
-) {
-    const NOCTURNE_MASK: [f32; 4] = [0.043, 0.059, 0.118, 0.94];
-    // Covers the 798 px judgement-line layers with 3 px margin per side.
-    const COVER_MASK_W: f32 = 804.0;
+/// `proj_mode` uses `PROJ_PLANAR | PROJ_NO_HORIZON_FADE` so the line hugs the tilted
+/// trapezoid in 3D (and the flat board in 2D) without being eaten by the horizon fade; note
+/// geometry is clipped above the same edge in the fragment shader.
+fn push_lane_cover(out: &mut Vec<Instance>, cover_y: f32, surface_srgb: ColorSpace) {
     const GOLD_80: [f32; 3] = [0.910, 0.824, 0.608];
     const GOLD_98: [f32; 3] = [1.000, 0.984, 0.941];
     let mode = PROJ_PLANAR | PROJ_NO_HORIZON_FADE;
-    let mask_mode = mode | PROJ_RUNWAY_FADE;
-    let top_y = if is_perspective {
-        far_horizon_y.min(BORDER_TOP - 240.0)
-    } else {
-        0.0
-    };
-    let span = (cover_y - top_y).max(1.0);
     let line_w = PLAY_W - 2.0 * BORDER_X;
-
-    // Frosted Nocturne body down to the cover edge.
-    push_rect(
-        out,
-        PLAY_W * 0.5,
-        top_y + span * 0.5,
-        COVER_MASK_W,
-        span,
-        0.0,
-        NOCTURNE_MASK,
-        surface_srgb,
-    );
-    if let Some(inst) = out.last_mut() {
-        inst.proj_mode = mask_mode;
-    }
-
-    // 24 px micro-gradient transition into the cover's lower edge.
-    push_rect(
-        out,
-        PLAY_W * 0.5,
-        cover_y - 12.0,
-        COVER_MASK_W,
-        24.0,
-        0.0,
-        [GOLD_80[0], GOLD_80[1], GOLD_80[2], 0.14],
-        surface_srgb,
-    );
-    if let Some(inst) = out.last_mut() {
-        inst.flags = 2;
-        inst.proj_mode = mode;
-    }
 
     // Lower edge line: soft additive halo, GOLD_80 rail, GOLD_98 bright core.
     for (h, r, rgb, a, additive) in [
-        (24.0, 12.0, GOLD_80, 0.10, true),
-        (10.0, 5.0, GOLD_80, 0.22, true),
-        (4.0, 2.0, GOLD_80, 0.88, false),
-        (1.8, 0.9, GOLD_98, 0.95, false),
+        (20.0, 10.0, GOLD_80, 0.12, true),
+        (8.0, 4.0, GOLD_80, 0.28, true),
+        (3.6, 1.8, GOLD_80, 0.90, false),
+        (1.6, 0.8, GOLD_98, 0.96, false),
     ] {
         push_rect(
             out,
@@ -337,6 +303,12 @@ fn push_lane_cover(
             inst.flags = if additive { 8 } else { 0 };
             inst.proj_mode = mode;
         }
+    }
+}
+
+fn tag_lane_cover_clip(instances: &mut [Instance]) {
+    for instance in instances {
+        instance.proj_mode |= PROJ_LANE_COVER_CLIP;
     }
 }
 

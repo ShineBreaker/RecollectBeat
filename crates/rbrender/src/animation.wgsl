@@ -13,6 +13,8 @@ struct VertexOut {
     @location(0) uv: vec2<f32>,
     @location(1) mult: vec4<f32>,
     @location(2) add: vec4<f32>,
+    @location(3) logical_y: f32,
+    @location(4) @interpolate(flat) proj_bits: u32,
 };
 
 @vertex
@@ -36,11 +38,29 @@ fn vs_main(@location(0) position_uv: vec4<f32>, @location(1) mult: vec4<f32>,
         0.0,
         dot(globals.row2.xyz, p),
     ) * w;
-    return VertexOut(clip, uv, mult * tint, add * tint);
+    return VertexOut(clip, uv, mult * tint, add * tint, logical.y, radius_transform.w);
 }
 
 fn source_color(in: VertexOut) -> vec4<f32> {
-    return clamp(textureSample(image, image_sampler, in.uv) * in.mult + in.add, vec4(0.0), vec4(1.0));
+    var c = clamp(textureSample(image, image_sampler, in.uv) * in.mult + in.add, vec4<f32>(0.0), vec4<f32>(1.0));
+    let apply_runway_fade = globals.screen_info.y > 0.5
+        && (in.proj_bits & 0xffu) != 2u
+        && ((in.proj_bits & 256u) == 0u || (in.proj_bits & 512u) != 0u);
+    if (apply_runway_fade) {
+        let fade = smoothstep(globals.screen_info.z, globals.row1.w, in.logical_y);
+        if (fade <= 0.001) {
+            discard;
+        }
+        c.a *= fade;
+    }
+    if (globals.screen_info.w > 0.5 && (in.proj_bits & 1024u) != 0u) {
+        let cover_fade = smoothstep(globals.row2.w, globals.row2.w + 18.0, in.logical_y);
+        if (cover_fade <= 0.001) {
+            discard;
+        }
+        c.a *= cover_fade;
+    }
+    return c;
 }
 
 @fragment

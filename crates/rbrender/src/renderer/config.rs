@@ -16,11 +16,124 @@ impl Renderer {
         self.alternate_hits = [lower, upper];
     }
 
-    /// Stage background movie index (`gmbg_00..02`); `u32::MAX` means none (plain panel).
+    /// Stage background movie index (`gmbg_00..02`); `u32::MAX` means none (plain panel),
+    /// and [`crate::COVER_BACKGROUND_STYLE`] selects the uploaded cover texture.
     pub fn set_background_style(&mut self, style: u32) {
         self.background_style = style;
     }
 
+    /// Uploads RGBA8 cover pixels as the fullscreen background texture. Zero width or height
+    /// clears the cover. Pixels are expected in RGBA byte order matching `width * height * 4`.
+    pub fn set_cover_background(
+        &mut self,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+    ) -> Result<(), String> {
+        if width == 0 || height == 0 {
+            self.clear_cover_background();
+            return Ok(());
+        }
+        let limit = self.device.limits().max_texture_dimension_2d;
+        if width > limit || height > limit {
+            return Err(format!(
+                "cover {width}x{height} exceeds device texture limit {limit}"
+            ));
+        }
+        let expected = u64::from(width)
+            .checked_mul(u64::from(height))
+            .and_then(|v| v.checked_mul(4))
+            .ok_or_else(|| "cover extent overflow".to_owned())?;
+        if pixels.len() as u64 != expected {
+            return Err(format!(
+                "cover pixels length {} != expected {expected}",
+                pixels.len()
+            ));
+        }
+        let format = if self.surface_srgb.is_srgb() {
+            wgpu::TextureFormat::Rgba8UnormSrgb
+        } else {
+            wgpu::TextureFormat::Rgba8Unorm
+        };
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("rbviewer cover background"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        self.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            pixels,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width * 4),
+                rows_per_image: Some(height),
+            },
+            texture.size(),
+        );
+        let view = texture.create_view(&Default::default());
+        let bind_group = create_bind_group(
+            &self.device,
+            &self.bind_group_layout,
+            &self.globals,
+            &self.sampler,
+            &view,
+            &self.lettering,
+            &self.white_view,
+        );
+        self.cover_texture = Some(texture);
+        self.cover_bind_group = Some(bind_group);
+        self.cover_size = [width, height];
+        Ok(())
+    }
+
+    pub fn clear_cover_background(&mut self) {
+        self.cover_texture = None;
+        self.cover_bind_group = None;
+        self.cover_size = [0, 0];
+    }
+
+    /// Multiplier applied to background RGB (`0.0..=1.0`, default `1.0`): cover texture when
+    /// active, otherwise the default night-sky backdrop. Notes, judge lines and HUD are unaffected.
+    pub fn set_background_brightness(&mut self, brightness: f32) {
+        self.background_brightness = if brightness.is_finite() {
+            brightness.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+    }
+
+    /// Sets the stage panel to semi-transparent black with the given alpha (`0.0..=1.0`).
+    pub fn set_stage_opacity(&mut self, opacity: f32) {
+        self.stage_panel_opacity = Some(if opacity.is_finite() {
+            opacity.clamp(0.0, 1.0)
+        } else {
+            0.5
+        });
+    }
+
+    /// Sets whether the in-field score/combo/gauge HUD is hidden by the renderer.
+    pub fn set_hide_field_hud(&mut self, hide: bool) {
+        self.hide_field_hud = hide;
+    }
+
+    /// Whether the in-field score/combo/gauge HUD is currently hidden.
+    pub fn hide_field_hud(&self) -> bool {
+        self.hide_field_hud
+    }
     /// Stage frame movie index (`gmframe_00..05`); `u32::MAX` means no frame overlay.
     pub fn set_frame_style(&mut self, style: u32) {
         self.frame_style = style;
@@ -141,24 +254,29 @@ impl Renderer {
 
     /// Android supplies text when the active atlas lacks the five labels or digit set.
     pub fn draws_judge_counts(&self) -> bool {
-        self.skin_enabled && self.skin.as_ref().is_some_and(|skin| skin.has_counter_row)
+        visible_judge_counts(
+            self.hide_field_hud,
+            self.skin_enabled && self.skin.as_ref().is_some_and(|skin| skin.has_counter_row),
+        )
     }
 
     /// Local score and combo rows supplied by the active atlas.
     pub fn score_rows(&self, unbroken: UnbrokenState) -> (bool, bool) {
-        self.skin
-            .as_ref()
-            .filter(|_| self.skin_enabled)
-            .map_or((false, false), |skin| {
-                skin.score_panel.local_rows(
-                    if self.half_red.1 {
-                        Palette::Red
-                    } else {
-                        Palette::Blue
-                    },
-                    unbroken,
-                )
-            })
+        let rows =
+            self.skin
+                .as_ref()
+                .filter(|_| self.skin_enabled)
+                .map_or((false, false), |skin| {
+                    skin.score_panel.local_rows(
+                        if self.half_red.1 {
+                            Palette::Red
+                        } else {
+                            Palette::Blue
+                        },
+                        unbroken,
+                    )
+                });
+        visible_score_rows(self.hide_field_hud, rows)
     }
 
     pub fn backend(&self) -> &str {
@@ -560,5 +678,32 @@ impl Renderer {
             .get(&(role as u32))
             .filter(|_| self.animations_enabled)
             .map_or(0, animation::AnimationLayer::duration)
+    }
+}
+
+fn visible_judge_counts(hide_field_hud: bool, available: bool) -> bool {
+    !hide_field_hud && available
+}
+
+fn visible_score_rows(hide_field_hud: bool, rows: (bool, bool)) -> (bool, bool) {
+    if hide_field_hud {
+        (false, false)
+    } else {
+        rows
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{visible_judge_counts, visible_score_rows};
+
+    #[test]
+    fn hide_field_hud_suppresses_score_in_field_combo_in_field_and_counts_in_field() {
+        assert_eq!(visible_score_rows(true, (true, true)), (false, false));
+        assert_eq!(visible_score_rows(true, (true, false)), (false, false));
+        assert_eq!(visible_score_rows(false, (true, false)), (true, false));
+        assert!(!visible_judge_counts(true, true));
+        assert!(visible_judge_counts(false, true));
+        assert!(!visible_judge_counts(false, false));
     }
 }

@@ -13,7 +13,12 @@ pub mod animation;
 mod renderer;
 
 pub use renderer::{validate_skin_manifest, MovieSurface, MultiFx, Renderer};
+
 use std::fmt;
+
+/// Stage background style selecting fullscreen cover art (`-2` on the Android JNI side).
+/// `u32::MAX` (`-1`) keeps the plain panel and other values keep imported `gmbg` movies.
+pub const COVER_BACKGROUND_STYLE: u32 = u32::MAX - 1;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FeatureState {

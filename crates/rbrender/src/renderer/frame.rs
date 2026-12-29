@@ -9,7 +9,12 @@ impl Renderer {
         let mut frame_diagnostics = FrameDiagnostics::default();
         let proj = self.playfield_projection();
         let effective_perspective = self.effective_perspective();
-        let globals = globals_for_projection(&proj, self.config.width, self.config.height);
+        let globals = globals_for_projection(
+            &proj,
+            self.config.width,
+            self.config.height,
+            effective_perspective.cover_bottom_y(),
+        );
         let (scale, offset) = view_transform_fit(self.config.width, self.config.height, self.fit);
         let y_top = ((1.0 - offset[1]) / scale[1]).min(0.0);
         let y_bottom = ((-1.0 - offset[1]) / scale[1]).max(PLAY_H);
@@ -24,8 +29,10 @@ impl Renderer {
                     .any(|r| self.animations.contains_key(&(r as u32)))
             };
         self.outer_frame_instances.clear();
+        let cover_style = self.background_style == crate::COVER_BACKGROUND_STYLE;
+        let cover_draw = cover_style && self.cover_bind_group.is_some();
         let beat_pulse = scene.map_or(1.0, |s| s.beat_pulse);
-        if proj.is_perspective || self.config.width > self.config.height {
+        if !cover_draw && (proj.is_perspective || self.config.width > self.config.height) {
             // Full-bleed immersive sky covers the wings and letterbox margins without seams.
             stage_frame::push_immersive_background(
                 &mut self.outer_frame_instances,
@@ -33,7 +40,7 @@ impl Renderer {
                 beat_pulse,
                 self.surface_srgb,
             );
-        } else {
+        } else if !cover_draw {
             stage_frame::push_outer_extension(
                 &mut self.outer_frame_instances,
                 (y_top, y_bottom),
@@ -43,6 +50,13 @@ impl Renderer {
                 self.surface_srgb,
             );
         }
+        if !cover_draw && (self.background_brightness - 1.0).abs() > f32::EPSILON {
+            for instance in &mut self.outer_frame_instances {
+                instance.color[0] *= self.background_brightness;
+                instance.color[1] *= self.background_brightness;
+                instance.color[2] *= self.background_brightness;
+            }
+        }
         self.instance_buffer.advance_slot();
         self.instance_buffer.clear();
         let mut ready_range = 0..0;
@@ -51,7 +65,7 @@ impl Renderer {
             let skin = self.skin.as_ref().filter(|_| self.skin_enabled);
             let geo = scene.map(|scene| scene.geo).unwrap_or_default();
             let background = scene
-                .filter(|_| self.animations_enabled)
+                .filter(|_| self.animations_enabled && !cover_style)
                 .and_then(|s| BackgroundMovie::select(s, self.background_style, &self.animations));
             self.background_cache.prepare(
                 opponent,
@@ -66,6 +80,7 @@ impl Renderer {
                 background,
                 proj.is_perspective,
                 proj.far_horizon_logical_y,
+                self.stage_panel_opacity,
             );
             instances.extend_from_slice(self.background_cache.instances());
             let line_alpha = scene.map_or([1.0; 2], |s| {
@@ -116,45 +131,47 @@ impl Renderer {
             };
             let bar_x = self.hard_bar_swing.at(shake);
             if let Some(scene) = scene {
-                if hard {
-                    clips.hard_hud(
-                        instances,
-                        scene,
-                        skin,
-                        self.half_red,
-                        if scene.score_readouts[1].is_some() {
-                            opponent
-                        } else {
-                            OpponentVisibility::Hidden
-                        },
-                        hud_x,
-                        bar_x,
-                        self.surface_srgb,
-                    );
-                } else {
-                    if let Some(sk) = skin {
-                        sk.score_panel.draw(
+                if !self.hide_field_hud {
+                    if hard {
+                        clips.hard_hud(
                             instances,
                             scene,
-                            sk,
+                            skin,
                             self.half_red,
+                            if scene.score_readouts[1].is_some() {
+                                opponent
+                            } else {
+                                OpponentVisibility::Hidden
+                            },
+                            hud_x,
+                            bar_x,
+                            self.surface_srgb,
+                        );
+                    } else {
+                        if let Some(sk) = skin {
+                            sk.score_panel.draw(
+                                instances,
+                                scene,
+                                sk,
+                                self.half_red,
+                                hud_x,
+                                self.surface_srgb,
+                            );
+                        }
+                        clips.gauges(
+                            instances,
+                            scene,
+                            skin,
+                            self.half_red,
+                            if scene.score_readouts[1].is_some() {
+                                opponent
+                            } else {
+                                OpponentVisibility::Hidden
+                            },
                             hud_x,
                             self.surface_srgb,
                         );
                     }
-                    clips.gauges(
-                        instances,
-                        scene,
-                        skin,
-                        self.half_red,
-                        if scene.score_readouts[1].is_some() {
-                            opponent
-                        } else {
-                            OpponentVisibility::Hidden
-                        },
-                        hud_x,
-                        self.surface_srgb,
-                    );
                 }
                 let wanted = hard && scene.life[0].danger();
                 let (alpha, effect_alpha) = self.danger.advance(
@@ -326,6 +343,16 @@ impl Renderer {
                 bytemuck::cast_slice(&self.outer_frame_gpu_instances[..count]),
             );
         }
+        if cover_draw {
+            let quad = background::build_cover_quad(
+                self.cover_size,
+                [self.config.width, self.config.height],
+                self.background_brightness,
+            );
+            let gpu = GpuInstance::from(&quad);
+            self.queue
+                .write_buffer(&self.cover_instance_buffer, 0, bytemuck::bytes_of(&gpu));
+        }
         let background_len = self.background_cache.len();
         self.instance_buffer
             .upload_dynamic(&mut self.staging_belt, &mut encoder, background_len);
@@ -347,6 +374,15 @@ impl Renderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
+            if cover_draw {
+                if let Some(cover_bg) = self.cover_bind_group.as_ref() {
+                    pass.set_scissor_rect(0, 0, self.config.width, self.config.height);
+                    pass.set_pipeline(&self.pipeline);
+                    pass.set_vertex_buffer(0, self.cover_instance_buffer.slice(..));
+                    pass.set_bind_group(0, cover_bg, &[]);
+                    pass.draw(0..6, 0..1);
+                }
+            }
             if !self.outer_frame_instances.is_empty() {
                 let outer_count = self.outer_frame_instances.len().min(64) as u32;
                 pass.set_scissor_rect(0, 0, self.config.width, self.config.height);

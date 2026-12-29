@@ -96,8 +96,8 @@ fn chain_indices_preserve_scene_order_per_colour() {
 }
 
 #[test]
-fn lane_cover_emits_between_impacts_and_flashlight_only_when_open() {
-    use crate::renderer::{PROJ_NO_HORIZON_FADE, PROJ_PLANAR, PROJ_RUNWAY_FADE};
+fn lane_cover_draws_only_the_four_line_strokes_at_the_cover_edge() {
+    use crate::renderer::{PROJ_NO_HORIZON_FADE, PROJ_PLANAR};
     use rbviewer_core::scene::{ImpactKind, SceneImpact};
 
     let mut play = Playback::from_json(
@@ -121,10 +121,10 @@ fn lane_cover_emits_between_impacts_and_flashlight_only_when_open() {
     });
     scene.hide_notes = true;
     scene.hide_lane_guide = true;
+    scene.hide_judge_overlays = true;
 
-    let mask_color = [0.043, 0.059, 0.118, 0.94];
+    let line_w = PLAY_W - 2.0 * BORDER_X;
     let mode = PROJ_PLANAR | PROJ_NO_HORIZON_FADE;
-    let mask_mode = mode | PROJ_RUNWAY_FADE;
     let build = |perspective: PlayfieldPerspective, size: (u32, u32)| {
         let view = PlayfieldView {
             width: size.0,
@@ -148,11 +148,8 @@ fn lane_cover_emits_between_impacts_and_flashlight_only_when_open() {
         (out, proj, eff)
     };
 
-    // Closed cover (ratio 0) emits no cover mask in either 2D or 3D.
+    // Closed cover emits nothing; landscape 2D still honours a positive ratio.
     let (closed_2d, _, _) = build(PlayfieldPerspective::default(), (1920, 1080));
-    assert!(!closed_2d.iter().any(|i| i.color == mask_color));
-
-    // Landscape 2D still honours a positive lane_cover ratio.
     let ratio_2d = PlayfieldPerspective {
         enabled: false,
         lane_cover: 0.25,
@@ -160,70 +157,369 @@ fn lane_cover_emits_between_impacts_and_flashlight_only_when_open() {
     };
     let (with_2d, proj_2d, eff_2d) = build(ratio_2d, (1920, 1080));
     assert!(!proj_2d.is_perspective);
-    let pos = with_2d
-        .iter()
-        .position(|i| i.color == mask_color)
-        .expect("2D lane cover mask");
-    let cover_y = eff_2d.cover_bottom_y().unwrap();
-    let body = &with_2d[pos];
-    assert_eq!(body.proj_mode, mask_mode);
-    assert_eq!(with_2d[pos + 1].proj_mode, mode);
-    for edge in &with_2d[pos + 2..pos + 6] {
-        assert_eq!(edge.proj_mode, mode);
-    }
-    assert_eq!(body.half[0], 402.0);
-    assert_eq!(with_2d[pos + 1].half[0], 402.0);
-    assert_eq!(with_2d[pos + 2].half[0], (768.0 - 2.0 * 36.0) * 0.5);
-    assert_eq!(body.center[1] - body.half[1], 0.0);
-    assert!((body.center[1] + body.half[1] - cover_y).abs() < 1e-3);
-
-    // Draw order: identical to the no-cover build with 6 instances spliced at pos,
-    // sitting after impacts and before the flashlight curtain.
-    let (without, _, _) = build(
+    let (without_2d, _, _) = build(
         PlayfieldPerspective {
             lane_cover: 0.0,
             ..ratio_2d
         },
         (1920, 1080),
     );
-    assert_eq!(with_2d.len(), without.len() + 6);
-    assert_eq!(with_2d[..pos], without[..pos]);
-    assert_eq!(with_2d[pos + 6..], without[pos..]);
-    assert!(with_2d[pos + 6..]
+    assert_eq!(closed_2d, without_2d);
+    assert_eq!(with_2d.len(), without_2d.len() + 4);
+
+    let cover_y = eff_2d.cover_bottom_y().unwrap();
+    let pos = with_2d
+        .iter()
+        .position(|i| i.center == [PLAY_W * 0.5, cover_y] && i.half[0] == line_w * 0.5)
+        .expect("2D cover line");
+    assert_eq!(with_2d[..pos], without_2d[..pos]);
+    assert_eq!(with_2d[pos + 4..], without_2d[pos..]);
+    assert!(with_2d[pos + 4..]
         .iter()
         .any(|i| i.flags & crate::renderer::FLASHLIGHT_MASK != 0));
-    assert!(!without[..pos]
+    assert!(!without_2d[..pos]
         .iter()
         .any(|i| i.flags & crate::renderer::FLASHLIGHT_MASK != 0));
     assert!(pos > 0);
 
-    // 3D perspective starts the mask at the clamped runway top and skips default canopy.
+    let expected = [
+        (10.0, 10.0, [0.910, 0.824, 0.608, 0.12], 8),
+        (4.0, 4.0, [0.910, 0.824, 0.608, 0.28], 8),
+        (1.8, 1.8, [0.910, 0.824, 0.608, 0.90], 0),
+        (0.8, 0.8, [1.000, 0.984, 0.941, 0.96], 0),
+    ];
+    for (line, (half_y, radius, color, flags)) in with_2d[pos..pos + 4].iter().zip(expected) {
+        assert_eq!(line.center, [PLAY_W * 0.5, cover_y]);
+        assert_eq!(line.half, [line_w * 0.5, half_y]);
+        assert_eq!(line.radius, radius);
+        assert_eq!(line.color, color);
+        assert_eq!(line.flags, flags);
+        assert_eq!(line.proj_mode, mode);
+    }
+    // No opaque curtain, mask slab or 24 px gradient survives the line-only cover.
+    assert!(!with_2d.iter().any(|i| {
+        i.color == [0.043, 0.059, 0.118, 0.94]
+            || i.color == [0.910, 0.824, 0.608, 0.14]
+            || i.half[0] == 402.0
+    }));
+
+    // 3D perspective draws the same four line strokes at the cover edge.
     let ratio_3d = PlayfieldPerspective {
         enabled: true,
         tilt_deg: 45.0,
         lane_cover: 0.25,
         ..PlayfieldPerspective::default()
     };
-    let (with_3d, proj_3d, _) = build(ratio_3d, (1920, 1080));
+    let (with_3d, proj_3d, eff_3d) = build(ratio_3d, (1920, 1080));
     assert!(proj_3d.is_perspective);
+    let (without_3d, _, _) = build(
+        PlayfieldPerspective {
+            lane_cover: 0.0,
+            ..ratio_3d
+        },
+        (1920, 1080),
+    );
+    assert_eq!(with_3d.len(), without_3d.len() + 4);
+    let cover_y3 = eff_3d.cover_bottom_y().unwrap();
     let pos3 = with_3d
         .iter()
-        .position(|i| i.color == mask_color)
-        .expect("3D lane cover mask");
-    let body3 = &with_3d[pos3];
-    assert_eq!(body3.proj_mode, mask_mode);
+        .position(|i| i.center == [PLAY_W * 0.5, cover_y3] && i.half[0] == line_w * 0.5)
+        .expect("3D cover line");
+    assert_eq!(with_3d[..pos3], without_3d[..pos3]);
+    assert_eq!(with_3d[pos3 + 4..], without_3d[pos3..]);
+    assert!(pos3 > 0);
+    for line in &with_3d[pos3..pos3 + 4] {
+        assert_eq!(line.center, [PLAY_W * 0.5, cover_y3]);
+        assert_eq!(line.half[0], line_w * 0.5);
+        assert_eq!(line.proj_mode, mode);
+    }
+    assert!(!with_3d.iter().any(|i| {
+        i.color == [0.043, 0.059, 0.118, 0.94]
+            || i.color == [0.910, 0.824, 0.608, 0.14]
+            || i.half[0] == 402.0
+    }));
+}
+
+#[test]
+fn lane_cover_clip_tags_note_gameplay_only() {
+    use crate::renderer::PROJ_LANE_COVER_CLIP;
+    use rbviewer_core::scene::{
+        Grade, ImpactKind, Kind, ReflecFlight, ReflecParticle, SceneCaption, SceneImpact,
+        StageDamage, WallReflection,
+    };
+
+    let mut play = Playback::from_json(
+        include_str!("../../../../../viewer/tests/fixtures/synthetic.json"),
+        Options {
+            mode: Mode::Preview,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    play.advance_to(1.0).unwrap();
+    let source = play.scene();
+    let base = source.notes.first().cloned().expect("visible notes");
+    let mut notes = Vec::new();
+    for (index, kind, x, y) in [
+        (900_u32, Kind::Tap, 260.0, 600.0),
+        (901, Kind::Long, 340.0, 620.0),
+        (902, Kind::Slider, 420.0, 640.0),
+        (903, Kind::SwitchLong, 500.0, 660.0),
+        (904, Kind::Slide, 580.0, 680.0),
+    ] {
+        let mut note = base.clone();
+        note.index = index;
+        note.kind = kind.code();
+        note.head_kind = kind;
+        note.local = true;
+        note.red = true;
+        note.top = false;
+        note.route_side = 1;
+        note.waiting = false;
+        note.age = 20;
+        note.c0 = 30;
+        note.gold = false;
+        note.display_alpha = 1.0;
+        note.visibility_alpha = 1.0;
+        note.hidden_target_y = None;
+        note.tint = None;
+        note.x = x;
+        note.y = y;
+        note.target_x = 384;
+        note.chain_next = -1;
+        note.simultaneous_ring = false;
+        note.switch_rings.clear();
+        note.switch_chain.clear();
+        note.switch_marks.clear();
+        note.slider_chain.clear();
+        note.slider_entry_y = None;
+        note.collection_head = None;
+        note.collection_points.clear();
+        note.body_steps = 0;
+        note.body_px = 0.0;
+        note.body_visible_px = 0.0;
+        note.tail_pos = None;
+        note.tail_angle = 0.0;
+        note.switch_points.clear();
+        note.switch_point_kept.clear();
+        note.head_kept = None;
+        note.hold_beat_steps = 0.0;
+        note.body_failed = false;
+        note.body_angle = 0.0;
+        note.light_age = None;
+        note.switch_on_age = None;
+        note.switch_off_age = 0;
+        note.switch_on = false;
+        match kind {
+            Kind::Long => {
+                note.body_steps = 30;
+                note.body_px = 180.0;
+                note.body_visible_px = 180.0;
+                note.tail_pos = Some((x, y - 100.0));
+                note.body_window_steps = 30.0;
+            }
+            Kind::SwitchLong => {
+                note.body_steps = 20;
+                note.switch_chain = vec![(x, y), (x, y - 90.0), (x, y - 180.0)];
+                note.switch_marks = vec![Some((x, y - 90.0)), Some((x, y - 180.0))];
+                note.switch_points = vec![10, 20];
+                note.switch_point_kept = vec![None; 2];
+                note.light_age = Some(10);
+            }
+            Kind::Slider => {
+                note.slider_chain = vec![
+                    rbviewer_core::scene::SliderVertex {
+                        x,
+                        y,
+                        dir: Some(rbviewer_core::scene::SliderDir::Up),
+                        visible: true,
+                    },
+                    rbviewer_core::scene::SliderVertex {
+                        x,
+                        y: y - 160.0,
+                        dir: None,
+                        visible: true,
+                    },
+                ];
+            }
+            Kind::Slide => note.slide_variant = 2,
+            Kind::Tap => {}
+        }
+        notes.push(note);
+    }
+    notes[0].chain_next = 901;
+    notes[0].simultaneous_ring = true;
+    notes[1].collection_head = Some(0);
+
+    let mut full = source;
+    full.notes = notes;
+    full.hide_notes = false;
+    full.hide_lane_guide = false;
+    full.hide_judge_overlays = false;
+    full.top_assists = vec![TopAssist::from_countdown(58, 1, PlayfieldHalf::Lower).unwrap()];
+    full.judge_zones = vec![SceneJudgeZone {
+        upper: false,
+        top: false,
+        rect: [254, 514, 893, 1303],
+    }];
+    full.judge_outlines = vec![SceneJudgeOutline {
+        long: true,
+        rect: [240, 528, 882, 1314],
+    }];
+    full.wall_reflections = vec![WallReflection {
+        x: 100,
+        y: 1098,
+        red: true,
+        age: 5,
+    }];
+    full.reflec_flights = vec![ReflecFlight {
+        x: 200,
+        y: 500,
+        angle: 0.0,
+        age: 5,
+        red: true,
+        top: false,
+    }];
+    full.reflec_particles = vec![ReflecParticle {
+        x: 210,
+        y: 510,
+        start: 0,
+        variant: 0,
+        red: true,
+    }];
+    full.impacts = vec![SceneImpact {
+        kind: ImpactKind::Hit,
+        age: 5,
+        upper: false,
+        x: 384,
+        y: 1098,
+    }];
+    full.stage_damage = [Some(StageDamage { age: 5, red: true }), None];
+    full.flashlight = Some(SceneFlashlight {
+        lower_reveal_y: 1000.0,
+        upper_reveal_y: None,
+        feather: 40.0,
+    });
+    full.captions = vec![SceneCaption {
+        grade: Grade::Just,
+        note: 900,
+        frame: full.frame - 1,
+        column: 0,
+        upper: false,
+        top: false,
+    }];
+
+    let perspective = PlayfieldPerspective {
+        enabled: false,
+        lane_cover: 0.25,
+        ..PlayfieldPerspective::default()
+    };
+    let view = PlayfieldView {
+        width: 1080,
+        height: 2340,
+        fit: rbviewer_core::layout::Fit::Letterbox,
+        perspective,
+    };
+    let proj = view.projection();
+    let style = visual_style(true, true, Some([1.0, 0.2, 0.6]));
+    let build = |scene: &Scene| {
+        let mut out = Vec::new();
+        SceneInstanceBuilder::new().push_scene_instances(
+            &mut out,
+            scene,
+            ColorSpace::Linear,
+            None,
+            NoteClips(None),
+            style,
+            view.perspective,
+            &proj,
+        );
+        out
+    };
+    let full_out = build(&full);
+    let mut hidden = full.clone();
+    hidden.hide_notes = true;
+    let hidden_out = build(&hidden);
+    let tagged = full_out
+        .iter()
+        .filter(|i| i.proj_mode & PROJ_LANE_COVER_CLIP != 0)
+        .count();
+    assert!(tagged > 0, "note gameplay instances carry the clip flag");
+    let untagged: Vec<Instance> = full_out
+        .iter()
+        .filter(|i| i.proj_mode & PROJ_LANE_COVER_CLIP == 0)
+        .copied()
+        .collect();
     assert_eq!(
-        body3.center[1] - body3.half[1],
-        proj_3d
-            .far_horizon_logical_y
-            .min(rbviewer_core::layout::BORDER_TOP - 240.0)
+        untagged, hidden_out,
+        "only note gameplay and opponent overlays are tagged; local impacts, captions, cover line and background stay untagged"
     );
-    assert!(with_3d
+    assert!(hidden_out
         .iter()
-        .all(|i| !(i.color == [0.051, 0.071, 0.141, 0.94])));
-    assert!(closed_2d
+        .all(|i| i.proj_mode & PROJ_LANE_COVER_CLIP == 0));
+    assert!(full_out.len() > hidden_out.len());
+}
+
+#[test]
+fn lane_cover_clip_tags_only_opponent_impacts_and_captions() {
+    use crate::renderer::PROJ_LANE_COVER_CLIP;
+    use rbviewer_core::scene::{Grade, ImpactKind, SceneCaption, SceneImpact};
+
+    let mut scene = scene_with(Vec::new());
+    scene.frame = 60;
+    let impact = |upper| SceneImpact {
+        kind: ImpactKind::Hit,
+        age: 5,
+        upper,
+        x: 384,
+        y: if upper { 204 } else { 1098 },
+    };
+    let caption = |upper| SceneCaption {
+        grade: Grade::Just,
+        note: 0,
+        frame: 59,
+        column: 0,
+        upper,
+        top: false,
+    };
+    let build = |impacts: Vec<SceneImpact>, captions: Vec<SceneCaption>| {
+        let mut scoped = scene.clone();
+        scoped.impacts = impacts;
+        scoped.captions = captions;
+        build_instances(&scoped, None, visual_style(false, false, None))
+    };
+    let bare = build(Vec::new(), Vec::new());
+    let local = build(vec![impact(false)], vec![caption(false)]);
+    let upper = build(vec![impact(true)], vec![caption(true)]);
+    assert!(local.len() > bare.len());
+    assert!(upper.len() > bare.len());
+    let local_extra = &local[..local.len() - bare.len()];
+    let upper_extra = &upper[..upper.len() - bare.len()];
+    assert_eq!(&local[local.len() - bare.len()..], bare.as_slice());
+    assert_eq!(&upper[upper.len() - bare.len()..], bare.as_slice());
+    assert!(local_extra
         .iter()
-        .any(|i| i.color == [0.051, 0.071, 0.141, 0.94]));
+        .all(|i| i.proj_mode & PROJ_LANE_COVER_CLIP == 0));
+    assert!(upper_extra
+        .iter()
+        .all(|i| i.proj_mode & PROJ_LANE_COVER_CLIP != 0));
+
+    let both = build(
+        vec![impact(false), impact(true)],
+        vec![caption(false), caption(true)],
+    );
+    let untagged: Vec<Instance> = both
+        .iter()
+        .filter(|i| i.proj_mode & PROJ_LANE_COVER_CLIP == 0)
+        .copied()
+        .collect();
+    let tagged: Vec<Instance> = both
+        .iter()
+        .filter(|i| i.proj_mode & PROJ_LANE_COVER_CLIP != 0)
+        .copied()
+        .collect();
+    assert_eq!(untagged, local);
+    assert_eq!(tagged, upper_extra);
 }
 
 #[test]

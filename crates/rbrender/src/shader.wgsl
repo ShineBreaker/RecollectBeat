@@ -5,11 +5,11 @@
 // The same pipeline is used on WebGL2 in the browser and on Vulkan/GLES in the Android build.
 
 struct Globals {
-    // Homography rows: clip.xy / clip.w = projected NDC; row2.xyzw = (h20, h21, h22, horizon_fade_span).
+    // Homography rows: clip.xy / clip.w = projected NDC; row2.xyzw = (h20, h21, h22, lane_cover_y).
     row0: vec4<f32>,
     row1: vec4<f32>,
     row2: vec4<f32>,
-    // [aspect (W/H), is_perspective (0 or 1), runway_fade_top_y, 0].
+    // [aspect (W/H), is_perspective (0 or 1), runway_fade_top_y, lane_cover_active].
     screen_info: vec4<f32>,
 };
 
@@ -261,21 +261,25 @@ fn quad_color(in: VertexOut) -> vec4<f32> {
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     var c = quad_color(in);
-    // Smooth horizon fade-in on planar note/ribbon geometry above BORDER_TOP.
-    if (globals.row2.w > 0.5 && (in.proj_bits & 256u) == 0u && (in.proj_bits & 0xffu) != 2u) {
-        let fade = smoothstep(globals.row1.w - globals.row2.w, globals.row1.w, in.logical_y);
-        if (fade <= 0.001) {
-            discard;
-        }
-        c.a *= fade;
-    }
-    // Alpha-fade the far runway between its projective top edge and BORDER_TOP.
-    if (globals.screen_info.y > 0.5 && (in.proj_bits & 512u) != 0u) {
+    // One dissolve curve for the whole 3D field: the runway, its rails and every note
+    // geometry share the far horizon fade instead of a separate hard cutoff.
+    let apply_runway_fade = globals.screen_info.y > 0.5
+        && (in.proj_bits & 0xffu) != 2u
+        && ((in.proj_bits & 256u) == 0u || (in.proj_bits & 512u) != 0u);
+    if (apply_runway_fade) {
         let fade = smoothstep(globals.screen_info.z, globals.row1.w, in.logical_y);
         if (fade <= 0.001) {
             discard;
         }
         c.a *= fade;
+    }
+    // Lane cover hides note geometry above the cover line while keeping the stage and cover art visible.
+    if (globals.screen_info.w > 0.5 && (in.proj_bits & 1024u) != 0u) {
+        let cover_fade = smoothstep(globals.row2.w, globals.row2.w + 18.0, in.logical_y);
+        if (cover_fade <= 0.001) {
+            discard;
+        }
+        c.a *= cover_fade;
     }
     // Keep the destination colour for additive atlas parts (AFP blend 8).
     let alpha = select(c.a, 0.0, (in.flags & 8u) != 0u);

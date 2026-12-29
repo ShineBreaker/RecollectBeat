@@ -297,6 +297,9 @@ pub struct GameState {
     pub reflec_launches: [u32; 2],
     pub reflec_limit: [u32; 2],
     pub gauge: [i32; 2],
+    /// HARD/HP life readouts per side in tenths (0 local, 1 rival).
+    #[serde(skip)]
+    pub life: [rbsim::Life; 2],
     pub achievement: f32,
     pub opponent_achievement: f32,
     pub normal_clear: bool,

@@ -251,6 +251,7 @@ impl Renderer {
         );
         let instance_buffer = InstanceBuffer::new(&device, INITIAL_INSTANCE_CAPACITY);
         let outer_frame_buffer = create_instance_staging_buffer(&device, 64);
+        let cover_instance_buffer = create_instance_staging_buffer(&device, 1);
         let staging_belt = StagingBelt::new(device.clone(), STAGING_CHUNK_SIZE);
         let batch_vertex_buffers = std::array::from_fn(|_| {
             create_batch_vertex_buffer(&device, INITIAL_BATCH_VERTEX_CAPACITY)
@@ -342,6 +343,12 @@ impl Renderer {
             peak_frame_instances: 0,
             frame_diagnostics: FrameDiagnostics::default(),
             background_cache: BackgroundCache::new(),
+            cover_instance_buffer,
+            cover_texture: None,
+            cover_bind_group: None,
+            cover_size: [0, 0],
+            background_brightness: 1.0,
+            stage_panel_opacity: None,
             scene_instances: SceneInstanceBuilder::new(),
             skin: None,
             primary_skin: None,
@@ -366,6 +373,7 @@ impl Renderer {
             ring_xs: vec![128.0, 384.0, 640.0],
             half_red: (false, true),
             beam_color: Some([1.0, 0.78, 0.20]),
+            hide_field_hud: false,
             diagnostics,
         })
     }

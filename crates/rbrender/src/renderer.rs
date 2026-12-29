@@ -79,9 +79,9 @@ struct Globals {
     row0: [f32; 4],
     /// Homography row 1: [h10, h11, h12, horizon_top_y]
     row1: [f32; 4],
-    /// Homography row 2: [h20, h21, h22, horizon_fade_span]
+    /// Homography row 2: [h20, h21, h22, lane_cover_y]
     row2: [f32; 4],
-    /// [aspect (W/H), is_perspective (0.0 or 1.0), runway_fade_top_y, 0.0]
+    /// [aspect (W/H), is_perspective (0.0 or 1.0), runway_fade_top_y, lane_cover_active]
     screen_info: [f32; 4],
 }
 
@@ -91,6 +91,7 @@ pub(super) const PROJ_SCREEN_ORTHO: u32 = 2;
 pub(super) const PROJ_UPRIGHT_TEXT: u32 = 3;
 pub(super) const PROJ_NO_HORIZON_FADE: u32 = 1 << 8;
 pub(super) const PROJ_RUNWAY_FADE: u32 = 1 << 9;
+pub(super) const PROJ_LANE_COVER_CLIP: u32 = 1 << 10;
 pub(super) const PROJ_MODE_MASK: u32 = 0xff;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -145,7 +146,10 @@ struct Instance {
 
 const _: () = assert!(PROJ_NO_HORIZON_FADE & PROJ_MODE_MASK == 0);
 const _: () = assert!(PROJ_RUNWAY_FADE & PROJ_MODE_MASK == 0);
+const _: () = assert!(PROJ_LANE_COVER_CLIP & PROJ_MODE_MASK == 0);
 const _: () = assert!(PROJ_RUNWAY_FADE & PROJ_NO_HORIZON_FADE == 0);
+const _: () = assert!(PROJ_LANE_COVER_CLIP & PROJ_NO_HORIZON_FADE == 0);
+const _: () = assert!(PROJ_LANE_COVER_CLIP & PROJ_RUNWAY_FADE == 0);
 
 const INSTANCE_ATTRS: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![
     0 => Float32x4, 1 => Uint32x4, 2 => Uint32x4
@@ -351,6 +355,15 @@ pub struct Renderer {
     outer_frame_instances: Vec<Instance>,
     outer_frame_gpu_instances: Vec<GpuInstance>,
     outer_frame_buffer: wgpu::Buffer,
+    cover_instance_buffer: wgpu::Buffer,
+    cover_texture: Option<wgpu::Texture>,
+    cover_bind_group: Option<wgpu::BindGroup>,
+    cover_size: [u32; 2],
+    background_brightness: f32,
+    /// Stage panel alpha override in `[0, 1]` (`None` keeps the built-in panel colour).
+    stage_panel_opacity: Option<f32>,
+    /// Suppress the in-field score/combo/gauge HUD; the client draws its own HUD instead.
+    hide_field_hud: bool,
     staging_belt: StagingBelt,
     batch_buckets: HashMap<BatchKey, BatchBucket>,
     batch_vertices: Vec<crate::animation::Vertex>,
@@ -463,12 +476,21 @@ pub(super) fn projection_for(
     .projection()
 }
 
-fn globals_for_projection(proj: &PlayfieldProjection, width: u32, height: u32) -> Globals {
+fn globals_for_projection(
+    proj: &PlayfieldProjection,
+    width: u32,
+    height: u32,
+    lane_cover_y: Option<f32>,
+) -> Globals {
     let m = &proj.homography;
     let runway_top_y = if proj.is_perspective {
         proj.far_horizon_logical_y.min(BORDER_TOP - 240.0)
     } else {
         0.0
+    };
+    let (cover_y, cover_active) = match lane_cover_y {
+        Some(y) => (y, 1.0),
+        None => (0.0, 0.0),
     };
     Globals {
         row0: [m[0][0], m[0][1], m[0][2], proj.upright_squash_y],
@@ -478,17 +500,12 @@ fn globals_for_projection(proj: &PlayfieldProjection, width: u32, height: u32) -
             m[1][2],
             if proj.is_perspective { BORDER_TOP } else { 0.0 },
         ],
-        row2: [
-            m[2][0],
-            m[2][1],
-            m[2][2],
-            if proj.is_perspective { 84.0 } else { 0.0 },
-        ],
+        row2: [m[2][0], m[2][1], m[2][2], cover_y],
         screen_info: [
             width.max(1) as f32 / height.max(1) as f32,
             if proj.is_perspective { 1.0 } else { 0.0 },
             runway_top_y,
-            0.0,
+            cover_active,
         ],
     }
 }
@@ -517,7 +534,7 @@ mod perspective_tests {
         ] {
             let proj = projection_for(w, h, fit, PlayfieldPerspective::default(), false);
             assert!(!proj.is_perspective);
-            let g = globals_for_projection(&proj, w, h);
+            let g = globals_for_projection(&proj, w, h, None);
             let m = &proj.homography;
             assert_eq!(g.row0, [m[0][0], 0.0, m[0][2], 1.0]);
             assert_eq!(g.row1, [0.0, m[1][1], m[1][2], 0.0]);
@@ -544,14 +561,15 @@ mod perspective_tests {
         let tilted = projection_for(1920, 1080, Fit::WidthFirst, stored, false);
         assert!(tilted.is_perspective);
         assert_eq!(tilted.scissor_rect(), (0, 0, 1920, 1080));
-        let g3d = globals_for_projection(&tilted, 1920, 1080);
+        let cover_y = stored.cover_bottom_y();
+        let g3d = globals_for_projection(&tilted, 1920, 1080, cover_y);
         assert_eq!(
             g3d.screen_info,
             [
                 1920.0 / 1080.0,
                 1.0,
                 tilted.far_horizon_logical_y.min(BORDER_TOP - 240.0),
-                0.0,
+                1.0,
             ]
         );
         // A small tilt puts the horizon above the 240 px runway clamp.
@@ -563,10 +581,14 @@ mod perspective_tests {
         let shallow_proj = projection_for(1600, 720, Fit::WidthFirst, shallow, false);
         assert!(shallow_proj.is_perspective);
         assert!(shallow_proj.far_horizon_logical_y > BORDER_TOP - 240.0);
-        let shallow_globals = globals_for_projection(&shallow_proj, 1600, 720);
+        let shallow_globals =
+            globals_for_projection(&shallow_proj, 1600, 720, shallow.cover_bottom_y());
         assert_eq!(shallow_globals.screen_info[2], BORDER_TOP - 240.0);
+        assert_eq!(shallow_globals.screen_info[3], 0.0);
+        assert_eq!(shallow_globals.row2[3], 0.0);
         assert_eq!(g3d.row1[3], BORDER_TOP);
-        assert_eq!(g3d.row2[3], 84.0);
+        assert_eq!(g3d.row2[3], cover_y.unwrap());
+        assert_eq!(g3d.screen_info[3], 1.0);
         assert_eq!(g3d.row0[3], tilted.upright_squash_y);
 
         for player_side in [0u8, 1, 2, 3] {
@@ -591,6 +613,44 @@ mod perspective_tests {
                 assert!(!proj.is_perspective);
             }
         }
+    }
+
+    #[test]
+    fn lane_cover_globals_use_the_cover_edge_in_both_projections() {
+        let flat = PlayfieldPerspective {
+            enabled: false,
+            lane_cover: 0.25,
+            ..PlayfieldPerspective::default()
+        };
+        let flat_proj = projection_for(1920, 1080, Fit::WidthFirst, flat, false);
+        assert!(!flat_proj.is_perspective);
+        let flat_y = flat.cover_bottom_y().unwrap();
+        let covered = globals_for_projection(&flat_proj, 1920, 1080, flat.cover_bottom_y());
+        assert_eq!(covered.row1[3], 0.0);
+        assert_eq!(covered.screen_info[2], 0.0);
+        assert_eq!(covered.row2[3], flat_y);
+        assert_eq!(covered.screen_info[3], 1.0);
+
+        let tilted = PlayfieldPerspective {
+            enabled: true,
+            lane_cover: 0.4,
+            ..PlayfieldPerspective::default()
+        };
+        let tilted_proj = projection_for(1920, 1080, Fit::WidthFirst, tilted, false);
+        let tilted_y = tilted.cover_bottom_y().unwrap();
+        let covered = globals_for_projection(&tilted_proj, 1920, 1080, tilted.cover_bottom_y());
+        assert_eq!(covered.row1[3], BORDER_TOP);
+        assert_eq!(covered.row2[3], tilted_y);
+        assert_eq!(covered.screen_info[3], 1.0);
+
+        let closed = PlayfieldPerspective {
+            lane_cover: 0.0,
+            ..tilted
+        };
+        let closed_proj = projection_for(1920, 1080, Fit::WidthFirst, closed, false);
+        let clear = globals_for_projection(&closed_proj, 1920, 1080, closed.cover_bottom_y());
+        assert_eq!(clear.row2[3], 0.0);
+        assert_eq!(clear.screen_info[3], 0.0);
     }
 }
 

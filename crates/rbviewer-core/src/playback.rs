@@ -452,6 +452,7 @@ impl Playback {
             reflec_launches: [players[0].reflec_launches, players[1].reflec_launches],
             reflec_limit: [players[0].reflec_limit, players[1].reflec_limit],
             gauge: [players[0].gauge, players[1].gauge],
+            life: [players[0].life, players[1].life],
             achievement: players[0].achievement(),
             opponent_achievement: players[1].achievement(),
             // Non-zero gauge rules clear while the HARD life is still positive (both

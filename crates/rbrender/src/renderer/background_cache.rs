@@ -65,6 +65,7 @@ struct BackgroundKey {
     decor: crate::FeatureState,
     is_perspective: bool,
     far_horizon_y: f32,
+    stage_panel_opacity: Option<f32>,
 }
 
 impl BackgroundKey {
@@ -81,6 +82,7 @@ impl BackgroundKey {
         decor: crate::FeatureState,
         is_perspective: bool,
         far_horizon_y: f32,
+        stage_panel_opacity: Option<f32>,
     ) -> Self {
         Self {
             show_opponent,
@@ -96,6 +98,7 @@ impl BackgroundKey {
             decor,
             is_perspective,
             far_horizon_y,
+            stage_panel_opacity,
         }
     }
 }
@@ -133,6 +136,7 @@ impl BackgroundCache {
         movie: Option<BackgroundMovie>,
         is_perspective: bool,
         far_horizon_y: f32,
+        stage_panel_opacity: Option<f32>,
     ) {
         let key = BackgroundKey::new(
             show_opponent,
@@ -143,6 +147,7 @@ impl BackgroundCache {
             decor,
             is_perspective,
             far_horizon_y,
+            stage_panel_opacity,
         );
         if self.key != Some(key) {
             self.instances.clear();
@@ -161,6 +166,9 @@ impl BackgroundCache {
                 let panel = self.instances[0];
                 self.instances[0].color = [0.0, 0.0, 0.0, 1.0];
                 self.instances.insert(1, panel);
+            } else if let Some(alpha) = stage_panel_opacity {
+                // Black semi-transparent stage panel lets the fullscreen cover show through.
+                self.instances[0].color = [0.0, 0.0, 0.0, alpha];
             }
             self.key = Some(key);
             self.dirty = [true; BUFFER_SLOTS];
@@ -238,6 +246,7 @@ mod tests {
                 None,
                 persp,
                 far_y,
+                None,
             );
         };
 
@@ -258,5 +267,39 @@ mod tests {
             cache.instances()[0].center[1] - cache.instances()[0].half[1],
             -900.0
         );
+    }
+
+    #[test]
+    fn stage_panel_opacity_recolors_only_the_stage_panel() {
+        let mut cache = BackgroundCache::new();
+        let geo = SceneGeo::default();
+        cache.prepare(
+            crate::OpponentVisibility::Hidden,
+            geo,
+            ColorSpace::Linear,
+            crate::FeatureState::Disabled,
+            crate::FeatureState::Enabled,
+            None,
+            false,
+            BORDER_TOP,
+            Some(0.55),
+        );
+        assert_eq!(cache.instances()[0].color, [0.0, 0.0, 0.0, 0.55]);
+        // Lane guides and hairlines keep their authored colours.
+        assert!(cache.instances()[1..].iter().any(|i| i.color[3] < 0.2));
+
+        // None restores the built-in opaque panel colour on rebuild.
+        cache.prepare(
+            crate::OpponentVisibility::Hidden,
+            geo,
+            ColorSpace::Linear,
+            crate::FeatureState::Disabled,
+            crate::FeatureState::Enabled,
+            None,
+            false,
+            BORDER_TOP,
+            None,
+        );
+        assert_eq!(cache.instances()[0].color, [0.063, 0.082, 0.157, 1.0]);
     }
 }

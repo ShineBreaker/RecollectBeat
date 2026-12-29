@@ -432,6 +432,11 @@ mod tests {
             crate::renderer::PROJ_UPRIGHT_TEXT,
             crate::renderer::PROJ_UPRIGHT | crate::renderer::PROJ_NO_HORIZON_FADE,
             crate::renderer::PROJ_UPRIGHT_TEXT | crate::renderer::PROJ_NO_HORIZON_FADE,
+            crate::renderer::PROJ_PLANAR | crate::renderer::PROJ_LANE_COVER_CLIP,
+            crate::renderer::PROJ_UPRIGHT
+                | crate::renderer::PROJ_NO_HORIZON_FADE
+                | crate::renderer::PROJ_LANE_COVER_CLIP,
+            crate::renderer::PROJ_PLANAR | crate::renderer::PROJ_RUNWAY_FADE,
         ] {
             let instance = Instance {
                 proj_mode: bits,

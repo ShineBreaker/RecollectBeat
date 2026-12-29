@@ -351,6 +351,40 @@ fn build_background_2d(
     }
 }
 
+/// Fullscreen cover-fit quad (`background-size: cover`): covers the entire surface in
+/// NDC via `PROJ_SCREEN_ORTHO` with symmetric UV cropping so the artwork never stretches.
+pub(super) fn build_cover_quad(image: [u32; 2], screen: [u32; 2], brightness: f32) -> Instance {
+    let image_aspect = image[0].max(1) as f32 / image[1].max(1) as f32;
+    let screen_aspect = screen[0].max(1) as f32 / screen[1].max(1) as f32;
+    let (u0, u1, v0, v1) = if image_aspect > screen_aspect {
+        let crop = (1.0 - screen_aspect / image_aspect) * 0.5;
+        (crop, 1.0 - crop, 0.0, 1.0)
+    } else {
+        let crop = (1.0 - image_aspect / screen_aspect) * 0.5;
+        (0.0, 1.0, crop, 1.0 - crop)
+    };
+    let b = if brightness.is_finite() {
+        brightness.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    Instance {
+        center: [0.5, 0.5],
+        half: [0.5, 0.5],
+        color: [b, b, b, 1.0],
+        radius: 0.0,
+        uv_min: [u0, v0],
+        uv_max: [u1, v1],
+        flags: 1,
+        rotation_sin: 0.0,
+        rotation_cos: 1.0,
+        animation_id: 0,
+        animation_tick: 0,
+        proj_mode: super::PROJ_SCREEN_ORTHO,
+        perspective: [0.0; 2],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -579,5 +613,35 @@ mod tests {
             // The far runway now dissolves through shader alpha; no opaque overlay mask remains.
             assert!(out.iter().all(|i| i.flags != 2));
         }
+    }
+
+    #[test]
+    fn cover_quad_crops_symmetrically_without_stretching() {
+        // Landscape screen (16:9) with a square cover: full width, symmetric vertical crop.
+        let landscape = build_cover_quad([1000, 1000], [1920, 1080], 1.0);
+        assert_eq!(landscape.center, [0.5, 0.5]);
+        assert_eq!(landscape.half, [0.5, 0.5]);
+        assert_eq!(landscape.proj_mode, super::super::PROJ_SCREEN_ORTHO);
+        assert_eq!(landscape.flags, 1);
+        assert!((landscape.uv_min[0]).abs() < 1e-6);
+        assert!((landscape.uv_max[0] - 1.0).abs() < 1e-6);
+        assert!(landscape.uv_min[1] > 0.0 && landscape.uv_max[1] < 1.0);
+        let v_sum = landscape.uv_min[1] + landscape.uv_max[1];
+        assert!((v_sum - 1.0).abs() < 1e-6);
+        let v_span = landscape.uv_max[1] - landscape.uv_min[1];
+        assert!((v_span - 9.0 / 16.0).abs() < 1e-5);
+
+        // Portrait screen (9:16) with a square cover: full height, symmetric horizontal crop.
+        let portrait = build_cover_quad([1000, 1000], [1080, 1920], 0.4);
+        assert_eq!(portrait.color, [0.4, 0.4, 0.4, 1.0]);
+        assert!((portrait.uv_min[1]).abs() < 1e-6 && (portrait.uv_max[1] - 1.0).abs() < 1e-6);
+        let u_span = portrait.uv_max[0] - portrait.uv_min[0];
+        assert!((u_span - 9.0 / 16.0).abs() < 1e-5);
+        assert!((portrait.uv_min[0] + portrait.uv_max[0] - 1.0).abs() < 1e-6);
+
+        // Brightness is clamped into [0, 1] and non-finite falls back to 1.0.
+        assert_eq!(build_cover_quad([64, 64], [64, 64], 2.0).color[0], 1.0);
+        assert_eq!(build_cover_quad([64, 64], [64, 64], -1.0).color[0], 0.0);
+        assert_eq!(build_cover_quad([64, 64], [64, 64], f32::NAN).color[0], 1.0);
     }
 }
