@@ -183,6 +183,18 @@ impl Song {
         }
     }
 
+    fn start_frame(&self, rate: u32) -> u64 {
+        // FollowRate renders by inverting the tempo map rather than by testing lead_frames.
+        // At a fractional lead, rounding down can still put that frame before chart zero.
+        if let SongPlayback::FollowRate { tempo, lead_s } = self.playback {
+            let real_s = self.lead_frames as f64 / f64::from(rate);
+            if tempo.chart_at_real_from(-lead_s, real_s) < 0.0 {
+                return self.lead_frames.saturating_add(1);
+            }
+        }
+        self.lead_frames
+    }
+
     fn sample(&self, frame: usize, channel: usize) -> f32 {
         let channels = usize::from(self.channels);
         let index = frame * channels + channel;
@@ -467,6 +479,49 @@ impl Mixer {
         let Some(samples) = self.prepare_sfx(sfx) else {
             return;
         };
+        self.enqueue_one_shot(samples, gain, start_frame);
+    }
+
+    /// Queue a cue after installing the song and before starting the transport. Both the
+    /// tempo-adjusted lead and the converted voice length are in actual output frames.
+    /// A cue longer than the available lead loses its head, never its aligned tail.
+    pub fn schedule_start_cue(
+        &self,
+        sfx: Arc<Pcm>,
+        gain: f32,
+        end_at_song_start: bool,
+        offset_ms: i32,
+    ) {
+        let Some(mut samples) = self.prepare_sfx(sfx) else {
+            return;
+        };
+        let offset = (f64::from(offset_ms) * f64::from(self.rate) / 1000.0).round() as i64;
+        let start = if end_at_song_start {
+            let Some(lead) = self
+                .song
+                .lock()
+                .ok()
+                .and_then(|s| s.as_ref().map(|song| song.start_frame(self.rate)))
+            else {
+                return;
+            };
+            let end = lead.saturating_add_signed(offset);
+            if end == 0 {
+                return;
+            }
+            let channels = usize::from(self.channels);
+            let frames = (samples.len() / channels) as u64;
+            if frames > end {
+                samples = Arc::new(samples[(frames - end) as usize * channels..].to_vec());
+            }
+            end.saturating_sub(frames)
+        } else {
+            offset.max(0) as u64
+        };
+        self.enqueue_one_shot(samples, gain, start);
+    }
+
+    fn enqueue_one_shot(&self, samples: Arc<Vec<f32>>, gain: f32, start_frame: u64) {
         let frames = samples.len() / usize::from(self.channels);
         if frames == 0 {
             return;

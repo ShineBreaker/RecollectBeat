@@ -117,6 +117,60 @@ fn pause_preserves_loops_and_scheduled_events_for_resume() {
 }
 
 #[test]
+fn start_cue_uses_converted_frames_and_freezes_with_the_song() {
+    let mixer = Mixer::new(1000, 1);
+    let install = || {
+        mixer.set_song_with_tempo(
+            pcm(1000, 1, vec![0.5; 8]),
+            0.0184, // 9.2 frames at this tempo; frame ten is the first non-negative one.
+            TempoMap::constant(2.0),
+            PitchMode::FollowRate,
+        );
+        // Three stereo frames become six mono frames. Song starts at output frame ten.
+        mixer.schedule_start_cue(pcm(500, 2, vec![0.25; 6]), 0.5, true, 0);
+        mixer.play();
+    };
+    install();
+    let mut first = [0.0; 6];
+    mixer.render(&mut first);
+    assert_eq!(
+        first,
+        [0.0, 0.0, 0.0, 0.0, 0.125_f32.tanh(), 0.125_f32.tanh()]
+    );
+    mixer.pause();
+    let mut block = [1.0; 5];
+    mixer.render(&mut block);
+    assert_eq!(block, [0.0; 5]);
+    mixer.play();
+    mixer.render(&mut block);
+    assert_eq!(block[..4], [0.125_f32.tanh(); 4]);
+    assert_eq!(block[4], 0.5_f32.tanh());
+
+    install();
+    mixer.render(&mut first);
+    mixer.stop();
+    install();
+    let mut restarted = [0.0; 11];
+    mixer.render(&mut restarted);
+    assert_eq!(restarted[..6], first);
+    assert_eq!(restarted[6..], block);
+}
+
+#[test]
+fn start_cue_trims_only_the_head_and_obeys_signed_offsets() {
+    let mixer = Mixer::new(1000, 1);
+    mixer.set_song(pcm(1000, 1, vec![0.0; 8]), 0.003);
+    mixer.schedule_start_cue(pcm(1000, 1, vec![0.8, 0.3, 0.1, 0.2]), 1.0, true, -1);
+    mixer.schedule_start_cue(pcm(1000, 1, vec![0.4]), 1.0, true, 2);
+    mixer.schedule_start_cue(pcm(1000, 1, vec![0.6]), 1.0, false, 5);
+    mixer.schedule_start_cue(pcm(1000, 1, vec![0.9]), 1.0, true, -4);
+    mixer.play();
+    let mut out = [0.0; 7];
+    mixer.render(&mut out);
+    assert_eq!(out, [0.1, 0.2, 0.0, 0.0, 0.4, 0.6, 0.0].map(f32::tanh));
+}
+
+#[test]
 fn song_starts_after_lead_and_position_advances() {
     let mixer = Mixer::new(1000, 1);
     mixer.set_song(pcm(1000, 1, vec![1.0; 10]), 0.1);
