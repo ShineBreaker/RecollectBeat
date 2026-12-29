@@ -8,7 +8,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -78,6 +77,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
@@ -86,7 +86,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
@@ -103,11 +102,14 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlin.math.roundToInt
 
 /**
  * Shared visual language aligned with DESIGN.md v2 (`scripts/art/tokens.py`):
@@ -551,6 +553,109 @@ fun OrnamentDivider(modifier: Modifier = Modifier) {
     }
 }
 
+const val SKIN_BUTTON_CAP_FRACTION = 0.245f
+
+internal data class HorizontalSliceGeometry(
+    val srcCapWidth: Int,
+    val srcCenterWidth: Int,
+    val dstTop: Int,
+    val dstHeight: Int,
+    val dstCapWidth: Int,
+    val dstCenterWidth: Int,
+)
+
+internal fun computeHorizontalSliceGeometry(
+    srcWidth: Int,
+    srcHeight: Int,
+    dstWidth: Int,
+    dstHeight: Int,
+    capFraction: Float = SKIN_BUTTON_CAP_FRACTION,
+): HorizontalSliceGeometry? {
+    if (srcWidth <= 0 || srcHeight <= 0 || dstWidth <= 0 || dstHeight <= 0) return null
+    val srcCap = (srcWidth * capFraction.coerceIn(0.05f, 0.45f)).roundToInt()
+        .coerceIn(1, (srcWidth / 2).coerceAtLeast(1))
+    val srcCenter = (srcWidth - 2 * srcCap).coerceAtLeast(0)
+    val idealDstCap = (srcCap * (dstHeight.toFloat() / srcHeight)).roundToInt().coerceAtLeast(1)
+    return if (dstWidth >= 2 * idealDstCap && srcCenter > 0) {
+        HorizontalSliceGeometry(
+            srcCapWidth = srcCap,
+            srcCenterWidth = srcCenter,
+            dstTop = 0,
+            dstHeight = dstHeight,
+            dstCapWidth = idealDstCap,
+            dstCenterWidth = dstWidth - 2 * idealDstCap,
+        )
+    } else {
+        val dstCapWidth = (dstWidth / 2).coerceAtLeast(1)
+        val fittedHeight = (dstCapWidth * (srcHeight.toFloat() / srcCap)).roundToInt()
+            .coerceIn(1, dstHeight)
+        HorizontalSliceGeometry(
+            srcCapWidth = srcCap,
+            srcCenterWidth = srcCenter,
+            dstTop = (dstHeight - fittedHeight) / 2,
+            dstHeight = fittedHeight,
+            dstCapWidth = dstCapWidth,
+            dstCenterWidth = dstWidth - 2 * dstCapWidth,
+        )
+    }
+}
+
+/**
+ * Draws [bitmap] as a horizontal 3-slice: the left/right caps keep their 1:1 aspect ratio and
+ * only the straight middle strip stretches. Slices meet on integer pixel boundaries so there is
+ * no seam or gap.
+ */
+@Composable
+fun HorizontalNinePatchImage(
+    bitmap: ImageBitmap,
+    modifier: Modifier = Modifier,
+    alpha: Float = 1f,
+    capFraction: Float = SKIN_BUTTON_CAP_FRACTION,
+) {
+    Canvas(modifier) {
+        val geometry = computeHorizontalSliceGeometry(
+            srcWidth = bitmap.width,
+            srcHeight = bitmap.height,
+            dstWidth = size.width.roundToInt(),
+            dstHeight = size.height.roundToInt(),
+            capFraction = capFraction,
+        ) ?: return@Canvas
+        val dstCap = geometry.dstCapWidth
+        val dstCenter = geometry.dstCenterWidth
+        val dstTop = geometry.dstTop
+        val dstSliceHeight = geometry.dstHeight
+        drawImage(
+            image = bitmap,
+            srcOffset = IntOffset(0, 0),
+            srcSize = IntSize(geometry.srcCapWidth, bitmap.height),
+            dstOffset = IntOffset(0, dstTop),
+            dstSize = IntSize(dstCap, dstSliceHeight),
+            alpha = alpha,
+            filterQuality = FilterQuality.High,
+        )
+        if (dstCenter > 0 && geometry.srcCenterWidth > 0) {
+            drawImage(
+                image = bitmap,
+                srcOffset = IntOffset(geometry.srcCapWidth, 0),
+                srcSize = IntSize(geometry.srcCenterWidth, bitmap.height),
+                dstOffset = IntOffset(dstCap, dstTop),
+                dstSize = IntSize(dstCenter, dstSliceHeight),
+                alpha = alpha,
+                filterQuality = FilterQuality.High,
+            )
+        }
+        drawImage(
+            image = bitmap,
+            srcOffset = IntOffset(geometry.srcCapWidth + geometry.srcCenterWidth, 0),
+            srcSize = IntSize(geometry.srcCapWidth, bitmap.height),
+            dstOffset = IntOffset(dstCap + dstCenter, dstTop),
+            dstSize = IntSize(dstCap, dstSliceHeight),
+            alpha = alpha,
+            filterQuality = FilterQuality.High,
+        )
+    }
+}
+
 /**
  * Button in the DECIDE skin (`main_decide_bt_base`): purple-gold capsule with text overlay.
  * Falls back to a gold-outlined jewel button when the asset is unavailable.
@@ -585,11 +690,9 @@ fun GameSkinButton(
         contentAlignment = Alignment.Center,
     ) {
         if (base != null) {
-            Image(
+            HorizontalNinePatchImage(
                 bitmap = base,
-                contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Fit,
                 alpha = if (enabled) 1f else 0.4f,
             )
         } else {

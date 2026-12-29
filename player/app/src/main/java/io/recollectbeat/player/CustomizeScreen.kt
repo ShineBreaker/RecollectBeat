@@ -451,11 +451,9 @@ private fun CloseStudioButton(
                 .clickable(onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
-            Image(
+            HorizontalNinePatchImage(
                 bitmap = art,
-                contentDescription = label,
                 modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Fit,
             )
             Text(
                 text = label,

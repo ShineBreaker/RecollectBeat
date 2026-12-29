@@ -2046,11 +2046,9 @@ private fun DetailPanel(
             contentAlignment = Alignment.Center,
         ) {
             if (decideBase != null) {
-                Image(
+                HorizontalNinePatchImage(
                     bitmap = decideBase,
-                    contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Fit,
                     alpha = if (song != null && diff != null) 1f else 0.4f,
                 )
             }
@@ -2863,11 +2861,9 @@ private fun LandscapeDetailStage(
             contentAlignment = Alignment.Center,
         ) {
             if (decideBase != null) {
-                Image(
+                HorizontalNinePatchImage(
                     bitmap = decideBase,
-                    contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.FillBounds,
                 )
             } else {
                 Box(

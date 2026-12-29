@@ -3122,7 +3122,10 @@ internal fun ReadyPanel(
                         .clickable(onClick = onBack),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Image(closeBtnArt, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    HorizontalNinePatchImage(
+                        bitmap = closeBtnArt,
+                        modifier = Modifier.fillMaxSize(),
+                    )
                     Text(
                         stringResource(R.string.common_back),
                         style = MaterialTheme.typography.labelLarge.copy(
@@ -3147,21 +3150,20 @@ internal fun ReadyPanel(
                     Modifier
                         .weight(1f)
                         .height(44.dp)
-                        .clip(decideShape)
+                        .then(if (decideBtnArt != null) Modifier else Modifier.clip(decideShape))
                         .clickable(onClick = onPlay),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (decideBtnArt != null) {
-                        Image(
-                            decideBtnArt,
-                            null,
-                            Modifier.fillMaxSize(),
-                            contentScale = ContentScale.FillBounds,
+                        HorizontalNinePatchImage(
+                            bitmap = decideBtnArt,
+                            modifier = Modifier.fillMaxSize(),
                         )
                     } else {
                         Box(
                             Modifier
                                 .fillMaxSize()
+                                .clip(decideShape)
                                 .background(
                                     Brush.verticalGradient(
                                         listOf(GameTheme.AmethystLight, GameTheme.AmethystCore, GameTheme.AmethystDeep),
