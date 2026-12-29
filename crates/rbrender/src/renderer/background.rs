@@ -118,7 +118,7 @@ pub(super) fn build_background(
 
     // 3D tilted track: extend from the far horizon down past the bottom deck so the
     // homography maps the runway onto a seamless trapezoid that dissolves into the night sky.
-    let far_mode = super::PROJ_PLANAR | super::PROJ_NO_HORIZON_FADE;
+    let far_mode = super::PROJ_PLANAR | super::PROJ_NO_HORIZON_FADE | super::PROJ_RUNWAY_FADE;
     let top_y = far_horizon_y.min(BORDER_TOP - 240.0);
     let line_local = geo.line_local as f32;
     let entry_local = geo.entry_local as f32;
@@ -238,24 +238,6 @@ pub(super) fn build_background(
             [0.55, 0.62, 0.78, 0.10],
             surface_srgb,
         );
-    }
-
-    // Far-horizon dissolve mask: opaque NocturneDeep at top_y, clear at BORDER_TOP.
-    // With rotation = PI, `flags = 2` maps full alpha to the quad's top edge and 0 to its bottom.
-    push_rotated_rect(
-        out,
-        PLAY_W * 0.5,
-        (top_y + BORDER_TOP) * 0.5,
-        PLAY_W,
-        BORDER_TOP - top_y,
-        0.0,
-        [0.043, 0.059, 0.118, 1.0],
-        surface_srgb,
-        std::f32::consts::PI,
-    );
-    if let Some(inst) = out.last_mut() {
-        inst.flags = 2;
-        inst.proj_mode = far_mode;
     }
 }
 
@@ -475,7 +457,7 @@ mod tests {
     }
 
     #[test]
-    fn perspective_background_extends_track_rails_and_horizon_mask() {
+    fn perspective_background_extends_track_rails_with_alpha_runway_fade() {
         let geo = SceneGeo::default();
         for (far_y, expected_top) in [(-600.0, -600.0), (40.0, BORDER_TOP - 240.0)] {
             let mut out = Vec::new();
@@ -490,18 +472,20 @@ mod tests {
                 far_y,
             );
             let far_flag = super::super::PROJ_NO_HORIZON_FADE;
+            let runway_flag = super::super::PROJ_RUNWAY_FADE;
+            let runway_mode = super::super::PROJ_PLANAR | far_flag | runway_flag;
             let panel = &out[0];
             assert_eq!(panel.center[1] - panel.half[1], expected_top);
             assert_eq!(panel.center[1] + panel.half[1], BORDER_BOTTOM + 140.0);
             assert_eq!(panel.color, [0.055, 0.075, 0.148, 0.88]);
-            assert_eq!(panel.proj_mode & far_flag, far_flag);
+            assert_eq!(panel.proj_mode, runway_mode);
 
             // Seven lane dividers from top_y to BORDER_BOTTOM.
             for (k, lane) in out.iter().skip(1).take(7).enumerate() {
                 assert_eq!(lane.center[0], 96.0 + 96.0 * k as f32);
                 assert_eq!(lane.center[1] - lane.half[1], expected_top);
                 assert_eq!(lane.center[1] + lane.half[1], BORDER_BOTTOM);
-                assert_eq!(lane.proj_mode & far_flag, far_flag);
+                assert_eq!(lane.proj_mode, runway_mode);
             }
 
             // Liquid Glass outer rails on both BORDER_X sides with additive glow and bright core.
@@ -516,15 +500,11 @@ mod tests {
                 assert!(rails.len() >= 4);
                 assert!(rails.iter().any(|i| i.flags & 8 != 0));
                 assert!(rails.iter().any(|i| i.flags & 8 == 0 && i.color[3] >= 0.8));
+                assert!(rails.iter().all(|i| i.proj_mode == runway_mode));
             }
 
-            // Final overlay dissolves the far runway into NocturneDeep.
-            let mask = out.last().unwrap();
-            assert_eq!(mask.flags, 2);
-            assert_eq!(mask.proj_mode & far_flag, far_flag);
-            assert_eq!(mask.center[1] - mask.half[1], expected_top);
-            assert_eq!(mask.center[1] + mask.half[1], BORDER_TOP);
-            assert!(mask.rotation_cos < -0.99);
+            // The far runway now dissolves through shader alpha; no opaque overlay mask remains.
+            assert!(out.iter().all(|i| i.flags != 2));
         }
     }
 }

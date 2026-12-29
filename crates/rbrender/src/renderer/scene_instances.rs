@@ -4,7 +4,9 @@
 //! needed to turn one playback scene into ordered draw instances, so scene interpretation does not
 //! become renderer state.
 
-use rbviewer_core::layout::{PlayfieldPerspective, PlayfieldProjection, BORDER_X, PLAY_H, PLAY_W};
+use rbviewer_core::layout::{
+    PlayfieldPerspective, PlayfieldProjection, BORDER_TOP, BORDER_X, PLAY_H, PLAY_W,
+};
 use rbviewer_core::{Scene, SceneFlashlight, SceneJudgeOutline};
 use rustc_hash::FxHashMap;
 
@@ -14,7 +16,9 @@ use super::primitives::{
     encode, push_bound_sprite_rotated, push_rect, push_rotated_rect, push_rotated_rect_trig,
 };
 use super::skin::HotRole;
-use super::{ColorSpace, Instance, Skin, VisualStyle, PROJ_NO_HORIZON_FADE, PROJ_PLANAR};
+use super::{
+    ColorSpace, Instance, Skin, VisualStyle, PROJ_NO_HORIZON_FADE, PROJ_PLANAR, PROJ_RUNWAY_FADE,
+};
 
 pub(super) struct SceneInstanceBuilder {
     visible_notes: FxHashMap<u32, usize>,
@@ -257,7 +261,8 @@ fn push_flashlight(out: &mut Vec<Instance>, fl: SceneFlashlight, surface_srgb: C
 /// Lane cover mask and Liquid Glass lower edge above `cover_y`.
 ///
 /// `proj_mode` uses `PROJ_PLANAR | PROJ_NO_HORIZON_FADE` so the cover hugs the tilted trapezoid
-/// in 3D (and the flat board in 2D) without being eaten by the horizon fade.
+/// in 3D (and the flat board in 2D) without being eaten by the horizon fade; the main mask
+/// body also carries `PROJ_RUNWAY_FADE` so its far extension dissolves into the night sky.
 fn push_lane_cover(
     out: &mut Vec<Instance>,
     cover_y: f32,
@@ -266,10 +271,17 @@ fn push_lane_cover(
     surface_srgb: ColorSpace,
 ) {
     const NOCTURNE_MASK: [f32; 4] = [0.043, 0.059, 0.118, 0.94];
+    // Covers the 798 px judgement-line layers with 3 px margin per side.
+    const COVER_MASK_W: f32 = 804.0;
     const GOLD_80: [f32; 3] = [0.910, 0.824, 0.608];
     const GOLD_98: [f32; 3] = [1.000, 0.984, 0.941];
     let mode = PROJ_PLANAR | PROJ_NO_HORIZON_FADE;
-    let top_y = if is_perspective { far_horizon_y } else { 0.0 };
+    let mask_mode = mode | PROJ_RUNWAY_FADE;
+    let top_y = if is_perspective {
+        far_horizon_y.min(BORDER_TOP - 240.0)
+    } else {
+        0.0
+    };
     let span = (cover_y - top_y).max(1.0);
     let line_w = PLAY_W - 2.0 * BORDER_X;
 
@@ -278,14 +290,14 @@ fn push_lane_cover(
         out,
         PLAY_W * 0.5,
         top_y + span * 0.5,
-        PLAY_W,
+        COVER_MASK_W,
         span,
         0.0,
         NOCTURNE_MASK,
         surface_srgb,
     );
     if let Some(inst) = out.last_mut() {
-        inst.proj_mode = mode;
+        inst.proj_mode = mask_mode;
     }
 
     // 24 px micro-gradient transition into the cover's lower edge.
@@ -293,7 +305,7 @@ fn push_lane_cover(
         out,
         PLAY_W * 0.5,
         cover_y - 12.0,
-        PLAY_W,
+        COVER_MASK_W,
         24.0,
         0.0,
         [GOLD_80[0], GOLD_80[1], GOLD_80[2], 0.14],

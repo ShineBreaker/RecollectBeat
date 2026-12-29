@@ -1,5 +1,7 @@
 use super::*;
 
+// On wasm32, wgpu bind groups are single-threaded (not Send/Sync), so Arc only shares them locally.
+#[cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
 fn upload_atlas_texture(
     renderer: &crate::renderer::Renderer,
     plan: &AtlasPlan,

@@ -201,42 +201,57 @@ pub(super) fn push_immersive_background(
     let local_rgb = side_rgb(half_red.1);
     let rival_rgb = side_rgb(half_red.0);
 
-    let mut push_screen =
-        |cx: f32, cy: f32, w: f32, h: f32, flip: bool, color: [f32; 4], flags: u32| {
-            push_rect(out, cx, cy, w, h, 0.0, color, surface_srgb);
-            if let Some(inst) = out.last_mut() {
-                inst.flags = flags;
-                inst.proj_mode = super::PROJ_SCREEN_ORTHO;
-                inst.rotation_sin = 0.0;
-                inst.rotation_cos = if flip { -1.0 } else { 1.0 };
-            }
-        };
+    let mut push_screen = |cx: f32,
+                           cy: f32,
+                           w: f32,
+                           h: f32,
+                           rotation_sin: f32,
+                           rotation_cos: f32,
+                           color: [f32; 4],
+                           flags: u32| {
+        push_rect(out, cx, cy, w, h, 0.0, color, surface_srgb);
+        if let Some(inst) = out.last_mut() {
+            inst.flags = flags;
+            inst.proj_mode = super::PROJ_SCREEN_ORTHO;
+            inst.rotation_sin = rotation_sin;
+            inst.rotation_cos = rotation_cos;
+        }
+    };
 
     // 1. Solid NocturneDeep base covering the entire physical surface (no edge AA seam).
-    push_screen(0.5, 0.5, 1.0, 1.0, false, NOCTURNE_DEEP, 64);
+    push_screen(0.5, 0.5, 1.0, 1.0, 0.0, 1.0, NOCTURNE_DEEP, 64);
 
     // 2. Soft vertical starry-sky gradient: deeper zenith, faint indigo lift toward the runway.
-    push_screen(0.5, 0.5, 1.0, 1.3, false, [0.075, 0.105, 0.225, 0.52], 2);
+    push_screen(0.5, 0.5, 1.0, 1.3, 0.0, 1.0, [0.075, 0.105, 0.225, 0.52], 2);
     // Faint cool horizon bloom just above the runway so the far track melts into the sky.
     push_screen(
         0.5,
         0.22,
-        0.92,
+        1.0,
         0.42,
-        false,
+        0.0,
+        1.0,
         rgba(OPPONENT_BLUE, 0.035),
         2 | 8,
     );
 
-    // 3. Side Liquid Glass ambience washes: wide low-alpha tapers per wing, gently breathing.
-    for (cx, rgb, strength) in [(0.14, rival_rgb, 0.042), (0.86, local_rgb, 0.052)] {
-        for (w, k) in [(0.42, 0.55), (0.24, 1.0)] {
+    // 3. Side Liquid Glass ambience washes: full-height quarter-turned tapers whose local +y
+    // points at the nearest screen edge, so the shader fades them smoothly to zero toward the
+    // centre without any rectangular seam, gently breathing with the beat.
+    for (left, rgb, strength) in [(true, rival_rgb, 0.042), (false, local_rgb, 0.052)] {
+        for (span, k) in [(0.46, 0.55), (0.26, 1.0)] {
+            let (cx, rotation_sin) = if left {
+                (span * 0.5, -1.0)
+            } else {
+                (1.0 - span * 0.5, 1.0)
+            };
             push_screen(
                 cx,
                 0.5,
-                w,
-                1.35,
-                true,
+                1.0,
+                span,
+                rotation_sin,
+                0.0,
                 rgba(rgb, (strength + 0.03 * pulse) * k),
                 2 | 8,
             );
@@ -547,5 +562,32 @@ mod tests {
         assert_eq!((x0, x1, y0, y1), (0.0, 1.0, 0.0, 1.0));
         // Side washes breathe with beat_pulse while the base stays fixed.
         assert!(low.iter().zip(&high).any(|(a, b)| b.color[3] > a.color[3]));
+        // Axis-aligned layers span the full screen width (no vertical cutoff), while the
+        // quarter-turned wings cover the full height and brighten from x=0 / x=1 inward.
+        let (mut left_wings, mut right_wings) = (0, 0);
+        for inst in &low[1..] {
+            let (x0, x1, y0, y1) = bounds(inst);
+            if inst.rotation_cos.abs() < 1e-6 {
+                assert!(inst.rotation_sin.abs() > 0.99);
+                assert!(y0 <= 0.0 && y1 >= 1.0, "wing spans full height: {y0}..{y1}");
+                if inst.center[0] < 0.5 {
+                    left_wings += 1;
+                    assert!(x0.abs() < 1e-6 && x1 > x0, "left wing hugs x=0: {x0}..{x1}");
+                } else {
+                    right_wings += 1;
+                    assert!(
+                        (x1 - 1.0).abs() < 1e-6 && x1 > x0,
+                        "right wing hugs x=1: {x0}..{x1}"
+                    );
+                }
+            } else {
+                assert_eq!((inst.rotation_sin, inst.rotation_cos), (0.0, 1.0));
+                assert!(
+                    x0 <= 0.0 && x1 >= 1.0,
+                    "axis-aligned layer must span full width: {x0}..{x1}"
+                );
+            }
+        }
+        assert_eq!((left_wings, right_wings), (2, 2));
     }
 }

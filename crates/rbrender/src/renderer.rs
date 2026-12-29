@@ -81,7 +81,7 @@ struct Globals {
     row1: [f32; 4],
     /// Homography row 2: [h20, h21, h22, horizon_fade_span]
     row2: [f32; 4],
-    /// [aspect (W/H), is_perspective (0.0 or 1.0), 0.0, 0.0]
+    /// [aspect (W/H), is_perspective (0.0 or 1.0), runway_fade_top_y, 0.0]
     screen_info: [f32; 4],
 }
 
@@ -90,6 +90,7 @@ pub(super) const PROJ_UPRIGHT: u32 = 1;
 pub(super) const PROJ_SCREEN_ORTHO: u32 = 2;
 pub(super) const PROJ_UPRIGHT_TEXT: u32 = 3;
 pub(super) const PROJ_NO_HORIZON_FADE: u32 = 1 << 8;
+pub(super) const PROJ_RUNWAY_FADE: u32 = 1 << 9;
 pub(super) const PROJ_MODE_MASK: u32 = 0xff;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -143,6 +144,8 @@ struct Instance {
 }
 
 const _: () = assert!(PROJ_NO_HORIZON_FADE & PROJ_MODE_MASK == 0);
+const _: () = assert!(PROJ_RUNWAY_FADE & PROJ_MODE_MASK == 0);
+const _: () = assert!(PROJ_RUNWAY_FADE & PROJ_NO_HORIZON_FADE == 0);
 
 const INSTANCE_ATTRS: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![
     0 => Float32x4, 1 => Uint32x4, 2 => Uint32x4
@@ -462,6 +465,11 @@ pub(super) fn projection_for(
 
 fn globals_for_projection(proj: &PlayfieldProjection, width: u32, height: u32) -> Globals {
     let m = &proj.homography;
+    let runway_top_y = if proj.is_perspective {
+        proj.far_horizon_logical_y.min(BORDER_TOP - 240.0)
+    } else {
+        0.0
+    };
     Globals {
         row0: [m[0][0], m[0][1], m[0][2], proj.upright_squash_y],
         row1: [
@@ -479,7 +487,7 @@ fn globals_for_projection(proj: &PlayfieldProjection, width: u32, height: u32) -
         screen_info: [
             width.max(1) as f32 / height.max(1) as f32,
             if proj.is_perspective { 1.0 } else { 0.0 },
-            0.0,
+            runway_top_y,
             0.0,
         ],
     }
@@ -537,7 +545,26 @@ mod perspective_tests {
         assert!(tilted.is_perspective);
         assert_eq!(tilted.scissor_rect(), (0, 0, 1920, 1080));
         let g3d = globals_for_projection(&tilted, 1920, 1080);
-        assert_eq!(g3d.screen_info, [1920.0 / 1080.0, 1.0, 0.0, 0.0]);
+        assert_eq!(
+            g3d.screen_info,
+            [
+                1920.0 / 1080.0,
+                1.0,
+                tilted.far_horizon_logical_y.min(BORDER_TOP - 240.0),
+                0.0,
+            ]
+        );
+        // A small tilt puts the horizon above the 240 px runway clamp.
+        let shallow = PlayfieldPerspective {
+            enabled: true,
+            tilt_deg: 1.0,
+            ..PlayfieldPerspective::default()
+        };
+        let shallow_proj = projection_for(1600, 720, Fit::WidthFirst, shallow, false);
+        assert!(shallow_proj.is_perspective);
+        assert!(shallow_proj.far_horizon_logical_y > BORDER_TOP - 240.0);
+        let shallow_globals = globals_for_projection(&shallow_proj, 1600, 720);
+        assert_eq!(shallow_globals.screen_info[2], BORDER_TOP - 240.0);
         assert_eq!(g3d.row1[3], BORDER_TOP);
         assert_eq!(g3d.row2[3], 84.0);
         assert_eq!(g3d.row0[3], tilted.upright_squash_y);

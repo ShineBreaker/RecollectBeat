@@ -9,7 +9,7 @@ struct Globals {
     row0: vec4<f32>,
     row1: vec4<f32>,
     row2: vec4<f32>,
-    // [aspect (W/H), is_perspective (0 or 1), 0, 0].
+    // [aspect (W/H), is_perspective (0 or 1), runway_fade_top_y, 0].
     screen_info: vec4<f32>,
 };
 
@@ -264,6 +264,14 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     // Smooth horizon fade-in on planar note/ribbon geometry above BORDER_TOP.
     if (globals.row2.w > 0.5 && (in.proj_bits & 256u) == 0u && (in.proj_bits & 0xffu) != 2u) {
         let fade = smoothstep(globals.row1.w - globals.row2.w, globals.row1.w, in.logical_y);
+        if (fade <= 0.001) {
+            discard;
+        }
+        c.a *= fade;
+    }
+    // Alpha-fade the far runway between its projective top edge and BORDER_TOP.
+    if (globals.screen_info.y > 0.5 && (in.proj_bits & 512u) != 0u) {
+        let fade = smoothstep(globals.screen_info.z, globals.row1.w, in.logical_y);
         if (fade <= 0.001) {
             discard;
         }

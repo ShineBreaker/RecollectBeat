@@ -97,7 +97,7 @@ fn chain_indices_preserve_scene_order_per_colour() {
 
 #[test]
 fn lane_cover_emits_between_impacts_and_flashlight_only_when_open() {
-    use crate::renderer::{PROJ_NO_HORIZON_FADE, PROJ_PLANAR};
+    use crate::renderer::{PROJ_NO_HORIZON_FADE, PROJ_PLANAR, PROJ_RUNWAY_FADE};
     use rbviewer_core::scene::{ImpactKind, SceneImpact};
 
     let mut play = Playback::from_json(
@@ -124,6 +124,7 @@ fn lane_cover_emits_between_impacts_and_flashlight_only_when_open() {
 
     let mask_color = [0.043, 0.059, 0.118, 0.94];
     let mode = PROJ_PLANAR | PROJ_NO_HORIZON_FADE;
+    let mask_mode = mode | PROJ_RUNWAY_FADE;
     let build = |perspective: PlayfieldPerspective, size: (u32, u32)| {
         let view = PlayfieldView {
             width: size.0,
@@ -165,7 +166,14 @@ fn lane_cover_emits_between_impacts_and_flashlight_only_when_open() {
         .expect("2D lane cover mask");
     let cover_y = eff_2d.cover_bottom_y().unwrap();
     let body = &with_2d[pos];
-    assert_eq!(body.proj_mode, mode);
+    assert_eq!(body.proj_mode, mask_mode);
+    assert_eq!(with_2d[pos + 1].proj_mode, mode);
+    for edge in &with_2d[pos + 2..pos + 6] {
+        assert_eq!(edge.proj_mode, mode);
+    }
+    assert_eq!(body.half[0], 402.0);
+    assert_eq!(with_2d[pos + 1].half[0], 402.0);
+    assert_eq!(with_2d[pos + 2].half[0], (768.0 - 2.0 * 36.0) * 0.5);
     assert_eq!(body.center[1] - body.half[1], 0.0);
     assert!((body.center[1] + body.half[1] - cover_y).abs() < 1e-3);
 
@@ -189,7 +197,7 @@ fn lane_cover_emits_between_impacts_and_flashlight_only_when_open() {
         .any(|i| i.flags & crate::renderer::FLASHLIGHT_MASK != 0));
     assert!(pos > 0);
 
-    // 3D perspective starts the mask at far_horizon_logical_y and skips default canopy.
+    // 3D perspective starts the mask at the clamped runway top and skips default canopy.
     let ratio_3d = PlayfieldPerspective {
         enabled: true,
         tilt_deg: 45.0,
@@ -203,9 +211,12 @@ fn lane_cover_emits_between_impacts_and_flashlight_only_when_open() {
         .position(|i| i.color == mask_color)
         .expect("3D lane cover mask");
     let body3 = &with_3d[pos3];
+    assert_eq!(body3.proj_mode, mask_mode);
     assert_eq!(
         body3.center[1] - body3.half[1],
-        proj_3d.far_horizon_logical_y
+        proj_3d
+            .far_horizon_logical_y
+            .min(rbviewer_core::layout::BORDER_TOP - 240.0)
     );
     assert!(with_3d
         .iter()
