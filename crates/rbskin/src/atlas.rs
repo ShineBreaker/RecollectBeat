@@ -36,6 +36,91 @@ struct Piece {
     names: Vec<String>,
     source: Rect,
     image: usize,
+    extent: [u32; 2],
+}
+
+// Only backdrop art may be reduced: digits, guides and frame grids keep their exact pixels.
+// Halve the largest candidate first; common one-page selections never take this path.
+fn fit(pieces: &mut [Piece], limit: u32) -> Result<(Vec<Rect>, u32, u32), String> {
+    loop {
+        pieces.sort_by_key(|p| {
+            (
+                std::cmp::Reverse(p.extent[1]),
+                std::cmp::Reverse(p.extent[0]),
+            )
+        });
+        if let Some(result) = (64..limit)
+            .step_by(128)
+            .chain([limit])
+            .filter_map(|width| place(pieces, width, limit))
+            .min_by_key(|(_, w, h)| w * h)
+        {
+            return Ok(result);
+        }
+        let Some(piece) = pieces
+            .iter_mut()
+            .filter(|p| {
+                p.names.iter().all(|n| {
+                    matches!(
+                        n.as_str(),
+                        "bg_playfield" | "bg_playfield_clear" | "bg_clear_eff"
+                    )
+                }) && p.extent.into_iter().max().is_some_and(|v| v > 256)
+            })
+            .max_by_key(|p| p.extent[0] * p.extent[1])
+        else {
+            return Err(format!(
+                "active atlas exceeds {limit}px or 16 MP; select smaller resources"
+            ));
+        };
+        piece.extent = piece.extent.map(|s| s.div_ceil(2));
+    }
+}
+
+fn sample(image: &Image, x: u32, y: u32) -> [u8; 4] {
+    let i = (y * image.w + x) as usize * image.channels;
+    if image.channels == 4 {
+        [
+            image.pixels[i],
+            image.pixels[i + 1],
+            image.pixels[i + 2],
+            image.pixels[i + 3],
+        ]
+    } else {
+        let gray = image.pixels[i];
+        [gray, gray, gray, image.pixels[i + 1]]
+    }
+}
+
+fn filtered(image: &Image, src: Rect, dst: Rect, x: u32, y: u32) -> [u8; 4] {
+    if src.w == dst.w && src.h == dst.h {
+        return sample(image, src.x + x, src.y + y);
+    }
+    let span = |n: u32, input: u32, output: u32| {
+        let start = |i: u32| (u64::from(i) * u64::from(input) / u64::from(output)) as u32;
+        start(n)..start(n + 1)
+    };
+    let mut sum = [0_u64; 4];
+    let mut count = 0;
+    for sy in span(y, src.h, dst.h) {
+        for sx in span(x, src.w, dst.w) {
+            let pixel = sample(image, src.x + sx, src.y + sy);
+            let alpha = u64::from(pixel[3]);
+            for c in 0..3 {
+                sum[c] += u64::from(pixel[c]) * alpha;
+            }
+            sum[3] += alpha;
+            count += 1;
+        }
+    }
+    let mut out = [0; 4];
+    if let Some(alpha) = std::num::NonZeroU64::new(sum[3]) {
+        for c in 0..3 {
+            out[c] = ((sum[c] + sum[3] / 2) / alpha) as u8;
+        }
+        out[3] = ((sum[3] + count / 2) / count) as u8;
+    }
+    out
 }
 
 fn decode(bytes: &[u8]) -> Result<Image, String> {
@@ -110,7 +195,7 @@ fn place(pieces: &[Piece], width: u32, limit: u32) -> Option<(Vec<Rect>, u32, u3
     let (mut x, mut y, mut bottom, mut right) = (0, 0, 1, 1);
     let mut result = Vec::with_capacity(pieces.len());
     for piece in pieces {
-        let Rect { w, h, .. } = piece.source;
+        let [w, h] = piece.extent;
         let dx = w + 2 * BORDER;
         let dy = h + 2 * BORDER;
         if dx > width {
@@ -140,18 +225,12 @@ fn place(pieces: &[Piece], width: u32, limit: u32) -> Option<(Vec<Rect>, u32, u3
 }
 
 fn blit(image: &Image, src: Rect, pixels: &mut [u8], stride: u32, dst: Rect) {
-    for dy in 0..src.h + 2 * BORDER {
-        let sy = src.y + dy.saturating_sub(BORDER).min(src.h - 1);
-        for dx in 0..src.w + 2 * BORDER {
-            let sx = src.x + dx.saturating_sub(BORDER).min(src.w - 1);
-            let i = (sy * image.w + sx) as usize * image.channels;
+    for dy in 0..dst.h + 2 * BORDER {
+        let sy = dy.saturating_sub(BORDER).min(dst.h - 1);
+        for dx in 0..dst.w + 2 * BORDER {
+            let sx = dx.saturating_sub(BORDER).min(dst.w - 1);
             let j = ((dst.y - BORDER + dy) * stride + dst.x - BORDER + dx) as usize * 4;
-            if image.channels == 4 {
-                pixels[j..j + 4].copy_from_slice(&image.pixels[i..i + 4]);
-            } else {
-                let gray = image.pixels[i];
-                pixels[j..j + 4].copy_from_slice(&[gray, gray, gray, image.pixels[i + 1]]);
-            }
+            pixels[j..j + 4].copy_from_slice(&filtered(image, src, dst, sx, sy));
         }
     }
 }
@@ -208,20 +287,14 @@ pub fn compile_atlas(
             pieces.push(Piece {
                 names,
                 source,
+                extent: [source.w, source.h],
                 image: sources.len(),
             });
         }
         sources.push(bytes);
     }
-    pieces.sort_by_key(|p| (std::cmp::Reverse(p.source.h), std::cmp::Reverse(p.source.w)));
-    let (positions, w, h) = (64..limit)
-        .step_by(128)
-        .chain([limit])
-        .filter_map(|width| place(&pieces, width, limit))
-        .min_by_key(|(_, w, h)| w * h)
-        .ok_or_else(|| {
-            format!("active atlas exceeds {limit}px or 16 MP; select smaller resources")
-        })?;
+    let (positions, w, h) = fit(&mut pieces, limit)?;
+    let mut warnings = Vec::new();
     let mut pixels = vec![0; (w * h * 4) as usize];
     let mut rects = Dict::new();
     let mut roles = Dict::new();
@@ -249,6 +322,22 @@ pub fn compile_atlas(
                     metric.insert(key.into(), v.clone());
                 }
             }
+            if (dst.w, dst.h) != (piece.source.w, piece.source.h) {
+                let dpi = metric
+                    .get("dpi_scale")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(1.0);
+                metric.entry("logical_size").or_insert_with(|| {
+                    json!([
+                        f64::from(piece.source.w) / dpi,
+                        f64::from(piece.source.h) / dpi
+                    ])
+                });
+                warnings.push(format!(
+                    "{name}: downsampled {}x{} to {}x{}",
+                    piece.source.w, piece.source.h, dst.w, dst.h
+                ));
+            }
             if !metric.is_empty() {
                 metrics.insert(name, Value::Object(metric));
             }
@@ -260,7 +349,11 @@ pub fn compile_atlas(
             blit(&image, src, &mut pixels, w, dst);
         }
     }
-    let manifest=json!({"atlas":{"width":w,"height":h},"sprites":rects,"roles":roles,"metrics":metrics,"components":components}).to_string();
+    let manifest = json!({
+        "atlas": {"width":w, "height":h}, "sprites":rects, "roles":roles,
+        "metrics":metrics, "components":components, "warnings":warnings
+    })
+    .to_string();
     Ok(CompiledAtlas {
         png: encode(&pixels, w, h)?,
         manifest,

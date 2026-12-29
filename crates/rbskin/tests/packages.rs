@@ -20,6 +20,41 @@ fn demo() -> Value {
     ],"presets":[{"id":"both","slots":{"note.tap":"@self#heads","stage.judge_line":"line"},"layouts":{"result":"layout.json"},"theme":"theme.json"}]}})
 }
 #[test]
+fn large_background_is_filtered_without_moving_its_logical_edges() {
+    let source = image(512, 2, &[255, 0, 0, 255, 0, 255, 0, 0].repeat(512));
+    let plan = json!({"sprites":{
+        "bg_playfield":{"pack":"a","src":"sky.png","dpi_scale":2},
+        "bg_playfield_clear":{"pack":"a","src":"sky.png","logical_size":[96,48]}
+    }});
+    let out = compile_atlas(&plan.to_string(), 300, |_, _| Ok(source.clone())).unwrap();
+    let meta: Value = serde_json::from_str(&out.manifest).unwrap();
+    assert_eq!(meta["atlas"]["width"], 260);
+    assert_eq!(
+        meta["sprites"]["bg_playfield"],
+        meta["sprites"]["bg_playfield_clear"]
+    );
+    assert_eq!(
+        meta["metrics"]["bg_playfield"]["logical_size"],
+        json!([256.0, 1.0])
+    );
+    assert_eq!(
+        meta["metrics"]["bg_playfield_clear"]["logical_size"],
+        json!([96, 48])
+    );
+    assert_eq!(meta["warnings"].as_array().unwrap().len(), 2);
+    let mut reader = png::Decoder::new(Cursor::new(out.png)).read_info().unwrap();
+    let mut data = vec![0; reader.output_buffer_size().unwrap()];
+    reader.next_frame(&mut data).unwrap();
+    assert!(data
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .all(|c| *c == [255, 0, 0, 128]));
+    let digits = json!({"sprites":{"hud_digits":{"pack":"a","src":"hud.png"}}});
+    assert!(compile_atlas(&digits.to_string(), 300, |_, _| Ok(source.clone())).is_err());
+}
+
+#[test]
 fn split_sheets_and_cue_overrides_are_shared_between_hosts() {
     let pack = |id: &str| {
         json!({"id":id,"files":["hit.png","cue.ogg"],"manifest":{"id":id,"schema_version":2,"components":[
