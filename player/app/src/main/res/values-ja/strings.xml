@@ -290,6 +290,9 @@
     <string name="result_timing_current">現在のオフセット%1$d ms</string>
     <string name="result_timing_summary_only">このプレイの提案はありません</string>
     <string name="result_timing_dismissed">キャリブレーション提案を無視しました</string>
+    <string name="result_tab_overview">概要</string>
+    <string name="result_tab_timing">タイミング</string>
+    <string name="result_tab_profile">譜面と履歴</string>
 
     <!-- Customize Studio & redesigned UI -->
     <string name="settings_section_notes">ノーツと判定文字</string>

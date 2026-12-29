@@ -290,6 +290,9 @@
     <string name="result_timing_current">当前偏移 %1$d ms</string>
     <string name="result_timing_summary_only">本局暂无校准建议</string>
     <string name="result_timing_dismissed">已忽略校准建议</string>
+    <string name="result_tab_overview">总览</string>
+    <string name="result_tab_timing">时序分析</string>
+    <string name="result_tab_profile">谱面与历史</string>
 
     <!-- Customize Studio & redesigned UI -->
     <string name="settings_section_notes">音符与判定文字</string>

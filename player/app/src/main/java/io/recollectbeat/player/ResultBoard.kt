@@ -1,5 +1,18 @@
 package io.recollectbeat.player
 
+import android.graphics.Bitmap
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
+import java.nio.ByteBuffer
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -150,100 +163,68 @@ internal fun ResultBoard(
         persist && !state.unranked && Records.submit(context, entry.id, song.difficulty, state.score, state.resultRate, state.judgeAreaPercent)
     }
     val bgArt = uiBitmap("bg_select")
-    BoxWithConstraints(
-        Modifier.fillMaxSize().background(GameTheme.NocturneDeep),
-    ) {
-        val unit = minOf(maxWidth / 768, maxHeight / 1360)
-        val boardH = unit * 1360
-        val slackV = (maxHeight - boardH).coerceAtLeast(0.dp)
-        // Full-bleed backdrop spanning edge-to-edge on tall full-screen phones (eliminating dark
-        // top/bottom letterbox bars) while keeping the 768x1360 interactive layout pixel-exact.
-        if (bgArt != null) {
-            Image(
-                bgArt,
-                null,
-                Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                alpha = 0.86f,
-            )
-        }
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to Color(0xCC0B0F1E),
-                        0.16f to Color(0x4D0D1224),
-                        0.50f to Color(0x140E1428),
-                        0.84f to Color(0x520D1224),
-                        1.0f to Color(0xD40B0F1E),
-                    ),
-                ),
-        )
-        val landscape = isLandscapeScreen()
-        if (!landscape && slackV > 16.dp) {
-            ResultFramingTrim(
-                slack = slackV * 0.5f,
-                modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
-                bottom = false,
-            )
-            ResultFramingTrim(
-                slack = slackV * 0.5f,
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
-                bottom = true,
-            )
-        }
-        if (landscape) {
-            val safe = screenSafePadding()
-            val availW = (maxWidth - safe.start - safe.end).coerceAtLeast(1.dp)
-            val availH = (maxHeight - safe.top - safe.bottom).coerceAtLeast(1.dp)
-            val hasLowerPanel = state.collection != null || (timing != null && panel != TimingPanelState.Hidden)
-            val logicalBoardH = if (hasLowerPanel) 1360f else 1055f
-            val unitL = minOf((availW * 0.48f) / 768, availH / logicalBoardH)
-            Row(
-                Modifier
-                    .fillMaxSize()
-                    .padding(start = safe.start, end = safe.end, top = safe.top, bottom = safe.bottom),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ResultBoardCanvas(
-                    unit = unitL,
-                    showScrollHint = false,
-                    modifier = Modifier.weight(0.48f).fillMaxHeight(),
-                    logicalBoardH = logicalBoardH,
-                    state = state,
-                    entry = entry,
-                    song = song,
-                    sfx = sfx,
-                    onExit = onExit,
-                    settings = settings,
-                    numberTick = numberTick,
-                    newRecord = newRecord,
-                    timing = timing,
-                    panel = panel,
-                    onPendingTarget = { pendingTarget = it },
-                    onDismissPanel = { dismissed = true },
-                )
-                Column(
-                    Modifier
-                        .weight(0.52f)
-                        .fillMaxHeight()
-                        .fadingVerticalScroll(),
-                ) {
-        ResultDetailPage(
-            modifier = Modifier,
+    if (isLandscapeScreen()) {
+        LandscapeResultScreen(
+            state = state,
+            entry = entry,
+            song = song,
+            sfx = sfx,
+            onExit = onExit,
+            timing = timing,
+            panel = panel,
+            settings = settings,
             report = report,
-            failed = reportFailed,
-            title = song.title,
-            difficulty = song.difficulty,
+            reportFailed = reportFailed,
+            numberTick = numberTick,
+            newRecord = newRecord,
             history = runHistory,
             historyFailed = historyFailed,
-            compact = true,
+            onPendingTarget = { pendingTarget = it },
+            onDismissPanel = { dismissed = true },
         )
-                }
+    } else {
+        BoxWithConstraints(
+            Modifier.fillMaxSize().background(GameTheme.NocturneDeep),
+        ) {
+            val unit = minOf(maxWidth / 768, maxHeight / 1360)
+            val boardH = unit * 1360
+            val slackV = (maxHeight - boardH).coerceAtLeast(0.dp)
+            // Full-bleed backdrop spanning edge-to-edge on tall full-screen phones (eliminating dark
+            // top/bottom letterbox bars) while keeping the 768x1360 interactive layout pixel-exact.
+            if (bgArt != null) {
+                Image(
+                    bgArt,
+                    null,
+                    Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                    alpha = 0.86f,
+                )
             }
-        } else {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Color(0xCC0B0F1E),
+                            0.16f to Color(0x4D0D1224),
+                            0.50f to Color(0x140E1428),
+                            0.84f to Color(0x520D1224),
+                            1.0f to Color(0xD40B0F1E),
+                        ),
+                    ),
+            )
+            if (slackV > 16.dp) {
+                ResultFramingTrim(
+                    slack = slackV * 0.5f,
+                    modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
+                    bottom = false,
+                )
+                ResultFramingTrim(
+                    slack = slackV * 0.5f,
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                    bottom = true,
+                )
+            }
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -268,14 +249,14 @@ internal fun ResultBoard(
                     onDismissPanel = { dismissed = true },
                 )
 
-        ResultDetailPage(
-            report = report,
-            failed = reportFailed,
-            title = song.title,
-            difficulty = song.difficulty,
-            history = runHistory,
-            historyFailed = historyFailed,
-        )
+                ResultDetailPage(
+                    report = report,
+                    failed = reportFailed,
+                    title = song.title,
+                    difficulty = song.difficulty,
+                    history = runHistory,
+                    historyFailed = historyFailed,
+                )
             }
         }
     }
@@ -311,6 +292,1512 @@ internal fun ResultBoard(
                 fontFamily = GameSerif,
                 color = GameTheme.InkLight,
             )
+        }
+    }
+}
+
+private val LandscapeBarTrack = Color(0x9919233E)
+private val LandscapeTileSurface = Color(0x66121A34)
+
+private fun decodeBlurredCoverBitmap(file: File, checkActive: () -> Unit): ImageBitmap? {
+    val rgba = try {
+        CoverArtCache(384).load(file, 14, checkActive)
+    } catch (error: Exception) {
+        if (error is CancellationException) throw error
+        return null
+    } ?: return null
+    return try {
+        val bitmap = Bitmap.createBitmap(rgba.width, rgba.height, Bitmap.Config.ARGB_8888)
+        bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(rgba.pixels))
+        bitmap.asImageBitmap()
+    } catch (_: Exception) {
+        null
+    }
+}
+
+@Composable
+private fun LandscapeResultScreen(
+    state: HudState,
+    entry: SongEntry,
+    song: SongInfo,
+    sfx: SfxPlayer?,
+    onExit: () -> Unit,
+    timing: TimingState?,
+    panel: TimingPanelState,
+    settings: PlayerSettings,
+    report: RunReport?,
+    reportFailed: Boolean,
+    numberTick: Int,
+    newRecord: Boolean,
+    history: RunHistory?,
+    historyFailed: Boolean,
+    onPendingTarget: (Int?) -> Unit,
+    onDismissPanel: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val local = remember(state) { ResultValues.local(state) }
+    val skill = remember(entry.id, song.difficulty, state.resultStartNs) {
+        Records.skill(context, entry, song.difficulty, state)
+    }
+    val activeMods = remember(state.mods) { state.mods.mapNotNull { ModId.fromWireId(it) } }
+    val dv = difficultyVisual(song.difficulty)
+    val safe = screenSafePadding()
+    val button = uiBitmap("main_decide_bt_base", "result")
+    val backButton = uiBitmap("select_close_bt", "result") ?: button
+    val fallbackBackdrop = uiBitmap("bg_select")
+    var tab by remember(state.resultStartNs) { mutableStateOf(0) }
+    var sharing by remember { mutableStateOf(false) }
+    var blurredCover by remember(entry.coverFile) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(entry.coverFile) {
+        val file = entry.coverFile
+        if (file == null) {
+            blurredCover = null
+            return@LaunchedEffect
+        }
+        blurredCover = withContext(Dispatchers.Default) {
+            decodeBlurredCoverBitmap(file) { ensureActive() }
+        }
+    }
+    val back = {
+        sfx?.play("back")
+        RbPlayer.nativeStop()
+        onExit()
+    }
+    val retry: () -> Unit = {
+        sfx?.play("confirm")
+        RbPlayer.nativeStop()
+        RbPlayer.nativePlay()
+    }
+    fun share(image: Boolean) {
+        val current = report ?: return
+        if (sharing) return
+        sharing = true
+        scope.launch {
+            try {
+                shareReport(context, song.title, current, image)
+            } finally {
+                sharing = false
+            }
+        }
+    }
+    BackHandler(onBack = back)
+
+    Box(Modifier.fillMaxSize().background(GameTheme.NocturneDeep)) {
+        val backdrop = blurredCover ?: fallbackBackdrop
+        if (backdrop != null) {
+            Image(backdrop, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color(0xB8070B17),
+                        0.55f to Color(0x9E0A1020),
+                        1.0f to Color(0xCC060914),
+                    ),
+                ),
+        )
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(
+                    start = safe.start + 18.dp,
+                    end = safe.end + 18.dp,
+                    top = safe.top + 8.dp,
+                    bottom = safe.bottom + 10.dp,
+                ),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            LandscapeHeader(
+                state = state,
+                song = song,
+                dv = dv,
+                activeMods = activeMods,
+                settings = settings,
+                report = report,
+                sharing = sharing,
+                onSharePng = { share(true) },
+                onShareJson = { share(false) },
+            )
+            Row(
+                Modifier.fillMaxWidth().weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                LandscapeHeroColumn(
+                    modifier = Modifier.weight(0.41f).fillMaxHeight(),
+                    state = state,
+                    entry = entry,
+                    dv = dv,
+                    local = local,
+                    skill = skill,
+                    newRecord = newRecord,
+                    numberTick = numberTick,
+                    report = report,
+                    retry = retry,
+                    back = back,
+                    button = button,
+                    backButton = backButton,
+                )
+                LandscapeDashboard(
+                    modifier = Modifier.weight(0.59f).fillMaxHeight(),
+                    tab = tab,
+                    onTab = { tab = it },
+                    state = state,
+                    local = local,
+                    numberTick = numberTick,
+                    report = report,
+                    reportFailed = reportFailed,
+                    history = history,
+                    historyFailed = historyFailed,
+                    timing = timing,
+                    panel = panel,
+                    settings = settings,
+                    onPendingTarget = onPendingTarget,
+                    onDismissPanel = onDismissPanel,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LandscapeHeader(
+    state: HudState,
+    song: SongInfo,
+    dv: DifficultyVisual,
+    activeMods: List<ModId>,
+    settings: PlayerSettings,
+    report: RunReport?,
+    sharing: Boolean,
+    onSharePng: () -> Unit,
+    onShareJson: () -> Unit,
+) {
+    val headerShadow = Shadow(Color(0xAA000000), Offset(0f, 1.5f), 6f)
+    val failureLabel = when (state.failureReason) {
+        "sudden_death" -> stringResource(R.string.mod_failure_sudden_death)
+        "perfect" -> stringResource(R.string.mod_failure_perfect)
+        else -> null
+    }
+    Row(
+        Modifier.fillMaxWidth().height(38.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(dv.core.copy(alpha = 0.88f))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            ) {
+                Text(
+                    "${dv.shortTag} ${song.level ?: "?"}",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = GameSerif,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        lineHeight = 12.sp,
+                    ),
+                    color = GameTheme.Gold98,
+                    maxLines = 1,
+                )
+            }
+            Text(
+                song.title,
+                modifier = Modifier.weight(1f, fill = false),
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontFamily = GameSerif,
+                    fontWeight = FontWeight.Bold,
+                    shadow = headerShadow,
+                ),
+                color = GameTheme.Gold98,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                "${song.artist} · BPM ${song.bpm}",
+                modifier = Modifier.widthIn(max = 220.dp),
+                style = MaterialTheme.typography.bodySmall.copy(shadow = headerShadow),
+                color = GameTheme.InkMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (state.autoplay && ModId.AUTOPLAY !in activeMods) {
+                LandscapeTagPill(stringResource(R.string.play_autoplay_tag), Color(0x4AE8D29B), GameTheme.Gold98)
+            }
+            if (state.unranked && !state.autoplay) {
+                LandscapeTagPill(stringResource(R.string.play_ready_unranked_tag), Color(0x40FF70B0), GameTheme.LocalPinkLight)
+            }
+            if (state.judgeAreaPercent != 100) {
+                LandscapeTagPill(stringResource(R.string.result_judge_area, state.judgeAreaPercent), Color(0x3DC7A65E), GameTheme.GoldBright)
+            }
+            if (failureLabel != null) {
+                LandscapeTagPill(failureLabel, Color(0x55D93B40), Color(0xFFFF8A99))
+            }
+            if (activeMods.isNotEmpty()) {
+                ActiveModBadges(
+                    mods = activeMods,
+                    config = settings.mods,
+                    rateLabel = state.modsRateLabel,
+                    maxVisible = 3,
+                    compact = true,
+                )
+            }
+            if (report != null) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LandscapeActionPill(stringResource(R.string.analysis_share_png), !sharing, onSharePng)
+                    LandscapeActionPill(stringResource(R.string.analysis_share_json), !sharing, onShareJson)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LandscapeTagPill(text: String, fill: Color, ink: Color) {
+    Box(
+        Modifier.clip(RoundedCornerShape(7.dp)).background(fill).padding(horizontal = 6.dp, vertical = 2.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            color = ink,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = GameSerif,
+                fontWeight = FontWeight.Bold,
+                fontSize = 10.sp,
+                lineHeight = 11.sp,
+            ),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun LandscapeActionPill(label: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .height(30.dp)
+            .clip(RoundedCornerShape(15.dp))
+            .background(Color(0x6E141D36))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = if (enabled) GameTheme.Gold98 else GameTheme.InkMuted.copy(alpha = 0.5f),
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontFamily = GameSerif,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp,
+            ),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun LandscapeStatusPill(text: String, fill: Color, ink: Color) {
+    Box(
+        Modifier.clip(RoundedCornerShape(7.dp)).background(fill).padding(horizontal = 8.dp, vertical = 3.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            color = ink,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontFamily = GameSerif,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.sp,
+                lineHeight = 12.sp,
+                letterSpacing = 0.3.sp,
+            ),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun LandscapeHeroColumn(
+    modifier: Modifier,
+    state: HudState,
+    entry: SongEntry,
+    dv: DifficultyVisual,
+    local: ResultValues,
+    skill: Records.Skill,
+    newRecord: Boolean,
+    numberTick: Int,
+    report: RunReport?,
+    retry: () -> Unit,
+    back: () -> Unit,
+    button: ImageBitmap?,
+    backButton: ImageBitmap?,
+) {
+    Column(modifier, verticalArrangement = Arrangement.SpaceBetween) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .size(106.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(LandscapeTileSurface),
+            ) {
+                val cover = remember(entry.coverFile) { entry.coverFile?.let(::decodeCover) } ?: uiBitmap("mj_none")
+                if (cover != null) {
+                    Image(cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                }
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(dv.core),
+                )
+            }
+            Column(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                val rankKey = local.rank.uppercase(Locale.ROOT)
+                val rankColor = when (rankKey) {
+                    "S", "AAA+", "AAA" -> GameTheme.GoldBright
+                    "AA", "A" -> GameTheme.LocalPinkLight
+                    else -> Color(0xFFD6ECFF)
+                }
+                val rankShadow = when (rankKey) {
+                    "S", "AAA+", "AAA" -> Color(0x88FFC55A)
+                    "AA", "A" -> Color(0x88FF4FA0)
+                    else -> Color(0x662E74B8)
+                }
+                Text(
+                    local.rank,
+                    style = TextStyle(
+                        fontFamily = GameSerif,
+                        fontWeight = FontWeight.Bold,
+                        fontStyle = FontStyle.Italic,
+                        fontSize = 54.sp,
+                        lineHeight = 56.sp,
+                        shadow = Shadow(rankShadow, Offset(0f, 3f), 18f),
+                    ),
+                    color = rankColor,
+                    maxLines = 1,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val clear = state.normalClear
+                    LandscapeStatusPill(
+                        text = stringResource(if (clear) R.string.analysis_clear else R.string.analysis_failed),
+                        fill = if (clear) Color(0x4038D996) else Color(0x44EF5368),
+                        ink = if (clear) Color(0xFF7EF2BE) else Color(0xFFFF8A99),
+                    )
+                    if (newRecord) {
+                        LandscapeStatusPill("NEW RECORD", Color(0x4AE8D29B), GameTheme.Gold98)
+                    }
+                }
+            }
+        }
+        val achievementRate = report?.achievement?.div(100.0) ?: (local.rate / 100.0)
+        val progress = if (report?.gapBasisPoints != null && report.gapBasisPoints > 0) {
+            (report.achievement.toFloat() / report.gapBasisPoints).coerceIn(0f, 1f)
+        } else {
+            (achievementRate / 100.0).toFloat().coerceIn(0f, 1f)
+        }
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0x880C1225))
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column {
+                    Text(
+                        "SCORE",
+                        color = GameTheme.GoldBright.copy(alpha = 0.8f),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = GameSerif,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp,
+                            letterSpacing = 1.2.sp,
+                        ),
+                    )
+                    Text(
+                        String.format(Locale.ROOT, "%07d", resultCount(local.score, numberTick)),
+                        color = GameTheme.Gold98,
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontFamily = GameSerif,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 30.sp,
+                            lineHeight = 32.sp,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        maxLines = 1,
+                    )
+                }
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                    Text(
+                        "RATE",
+                        color = GameTheme.GoldBright.copy(alpha = 0.8f),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = GameSerif,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp,
+                            letterSpacing = 1.2.sp,
+                        ),
+                    )
+                    Text(
+                        "${formatDecimal(achievementRate)}%",
+                        color = GameTheme.GoldBright,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = GameSerif,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 22.sp,
+                            lineHeight = 24.sp,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        maxLines = 1,
+                    )
+                }
+            }
+            Canvas(Modifier.fillMaxWidth().height(6.dp)) {
+                val corner = CornerRadius(size.height / 2f)
+                drawRoundRect(LandscapeBarTrack, cornerRadius = corner)
+                val width = size.width * progress
+                if (width > 0f) {
+                    drawRoundRect(
+                        brush = Brush.horizontalGradient(listOf(GameTheme.LocalPinkLight, GameTheme.GoldBright), endX = width),
+                        size = Size(width, size.height),
+                        cornerRadius = corner,
+                    )
+                }
+            }
+            report?.gapRank?.let { target ->
+                var expanded by remember(report) { mutableStateOf(false) }
+                val gap = ((report.gapBasisPoints ?: 0) - report.achievement) / 100.0
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { expanded = !expanded }
+                        .padding(vertical = 1.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        stringResource(R.string.analysis_rank_gap, target, report.gapWeight ?: 0) + " · +${formatDecimal(gap)}%",
+                        modifier = Modifier.weight(1f),
+                        color = GameTheme.GoldBright,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = GameSerif,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        if (expanded) "▴" else "▾",
+                        color = GameTheme.GoldBright,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+                if (expanded) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val labels = listOf("GREAT", "GOOD", "MISS")
+                        report.conversions.forEachIndexed { index, count ->
+                            Text(
+                                "${labels[index]}→JUST ×${count ?: "—"}",
+                                color = GameTheme.InkLight,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = GameSerif,
+                                    fontSize = 10.sp,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                LandscapeMetric("MAX COMBO", "${resultCount(local.maxCombo, numberTick)} / ${local.judgementUnits}", Modifier.weight(1f))
+                LandscapeMetric("JUST REFLEC", "${resultCount(local.reflecLaunches, numberTick)} / ${local.reflecLimit}", Modifier.weight(1f))
+                if (skill.chart != null || skill.total > 0) {
+                    LandscapeMetric(
+                        label = "SKILL",
+                        value = "${skill.chart?.let { formatDecimal(it / 10.0) } ?: "—"} / ${formatDecimal(skill.total / 10.0)}",
+                        modifier = Modifier.weight(1f),
+                        highlight = skill.chartUp || skill.totalUp,
+                    )
+                }
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            GameSkinButton(stringResource(R.string.common_retry), retry, Modifier.weight(1f).height(44.dp), base = button)
+            GameSkinButton(stringResource(R.string.common_back), back, Modifier.weight(1f).height(44.dp), base = backButton)
+        }
+    }
+}
+
+@Composable
+private fun LandscapeMetric(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    highlight: Boolean = false,
+) {
+    Column(modifier) {
+        Text(
+            label,
+            color = GameTheme.GoldBright.copy(alpha = 0.75f),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = GameSerif,
+                fontWeight = FontWeight.Bold,
+                fontSize = 10.sp,
+                letterSpacing = 0.8.sp,
+            ),
+            maxLines = 1,
+        )
+        Text(
+            value,
+            color = if (highlight) GameTheme.GoldBright else GameTheme.Gold98,
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontFamily = GameSerif,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                lineHeight = 18.sp,
+                fontFeatureSettings = "tnum",
+            ),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun LandscapeDashboard(
+    modifier: Modifier,
+    tab: Int,
+    onTab: (Int) -> Unit,
+    state: HudState,
+    local: ResultValues,
+    numberTick: Int,
+    report: RunReport?,
+    reportFailed: Boolean,
+    history: RunHistory?,
+    historyFailed: Boolean,
+    timing: TimingState?,
+    panel: TimingPanelState,
+    settings: PlayerSettings,
+    onPendingTarget: (Int?) -> Unit,
+    onDismissPanel: () -> Unit,
+) {
+    val tabs = listOf(
+        stringResource(R.string.result_tab_overview),
+        stringResource(R.string.result_tab_timing),
+        stringResource(R.string.result_tab_profile),
+    )
+    Column(
+        modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color(0x880B1020))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        LandscapeTabStrip(tabs, tab, onTab)
+        when (tab) {
+            0 -> LandscapeOverviewTab(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                state = state,
+                local = local,
+                numberTick = numberTick,
+                report = report,
+                history = history,
+                historyFailed = historyFailed,
+                timing = timing,
+                panel = panel,
+                settings = settings,
+                onPendingTarget = onPendingTarget,
+                onDismissPanel = onDismissPanel,
+            )
+            1 -> LandscapeTimingTab(
+                modifier = Modifier.weight(1f).fillMaxWidth().fadingVerticalScroll(),
+                report = report,
+                reportFailed = reportFailed,
+            )
+            else -> LandscapeProfileTab(
+                modifier = Modifier.weight(1f).fillMaxWidth().fadingVerticalScroll(),
+                report = report,
+                reportFailed = reportFailed,
+                history = history,
+                historyFailed = historyFailed,
+                collection = state.collection,
+            )
+        }
+    }
+}
+
+@Composable
+private fun LandscapeTabStrip(tabs: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0x66060914))
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        tabs.forEachIndexed { index, label ->
+            val active = index == selected
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(26.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(if (active) Color(0xFF1D2847) else Color.Transparent)
+                    .clickable { onSelect(index) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label,
+                    color = if (active) GameTheme.GoldBright else GameTheme.InkMuted,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = GameSerif,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LandscapeOverviewTab(
+    modifier: Modifier,
+    state: HudState,
+    local: ResultValues,
+    numberTick: Int,
+    report: RunReport?,
+    history: RunHistory?,
+    historyFailed: Boolean,
+    timing: TimingState?,
+    panel: TimingPanelState,
+    settings: PlayerSettings,
+    onPendingTarget: (Int?) -> Unit,
+    onDismissPanel: () -> Unit,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LandscapeJudgementRows(local, numberTick)
+        Row(
+            Modifier.fillMaxWidth().weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            LandscapeLeftOverviewTile(
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                state = state,
+                local = local,
+                timing = timing,
+            )
+            LandscapeRightOverviewTile(
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                timing = timing,
+                panel = panel,
+                settings = settings,
+                report = report,
+                history = history,
+                historyFailed = historyFailed,
+                onPendingTarget = onPendingTarget,
+                onDismissPanel = onDismissPanel,
+            )
+        }
+    }
+}
+
+@Composable
+private fun LandscapeJudgementRows(local: ResultValues, numberTick: Int) {
+    val labels = listOf(
+        R.string.analysis_just,
+        R.string.analysis_great,
+        R.string.analysis_good,
+        R.string.analysis_keep,
+        R.string.analysis_miss,
+    )
+    val colors = listOf(
+        Color(0xFF70D6A4),
+        Color(0xFF67B9ED),
+        Color(0xFFE8C55A),
+        Color(0xFFB8E36B),
+        Color(0xFFFF6E7E),
+    )
+    val total = local.counts.sum().coerceAtLeast(1)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        local.counts.forEachIndexed { index, target ->
+            val shown = resultCount(target, numberTick)
+            val pct = shown * 100.0 / total
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    stringResource(labels[index]),
+                    modifier = Modifier.width(54.dp),
+                    color = colors[index],
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = GameSerif,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                    ),
+                    maxLines = 1,
+                )
+                Canvas(Modifier.weight(1f).height(10.dp)) {
+                    val corner = CornerRadius(size.height / 2f)
+                    drawRoundRect(LandscapeBarTrack, cornerRadius = corner)
+                    val width = size.width * (shown.toFloat() / total)
+                    if (width > 0f) {
+                        drawRoundRect(colors[index], size = Size(width, size.height), cornerRadius = corner)
+                    }
+                }
+                Text(
+                    "$shown · ${formatDecimal(pct)}%",
+                    modifier = Modifier.width(98.dp),
+                    color = GameTheme.InkLight,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = GameSerif,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LandscapeLeftOverviewTile(
+    modifier: Modifier,
+    state: HudState,
+    local: ResultValues,
+    timing: TimingState?,
+) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(LandscapeTileSurface)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        val rival = state.rival
+        val collection = state.collection
+        when {
+            rival != null -> {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        "RIVAL",
+                        modifier = Modifier.weight(1f),
+                        color = GameTheme.GoldBright.copy(alpha = 0.8f),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = GameSerif,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp,
+                            letterSpacing = 0.8.sp,
+                        ),
+                    )
+                    val outcome = when {
+                        local.score > rival.score -> Triple("WIN", Color(0x4038D996), Color(0xFF7EF2BE))
+                        local.score < rival.score -> Triple("LOSE", Color(0x44EF5368), Color(0xFFFF8A99))
+                        else -> Triple("DRAW", Color(0x4AE8D29B), GameTheme.GoldBright)
+                    }
+                    LandscapeStatusPill(outcome.first, outcome.second, outcome.third)
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text("", modifier = Modifier.width(68.dp))
+                    Text(
+                        "YOU",
+                        modifier = Modifier.weight(1f),
+                        color = GameTheme.InkMuted,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif, fontSize = 9.sp, letterSpacing = 0.6.sp),
+                        textAlign = TextAlign.End,
+                    )
+                    Text(
+                        "RIVAL",
+                        modifier = Modifier.weight(1f),
+                        color = GameTheme.InkMuted,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif, fontSize = 9.sp, letterSpacing = 0.6.sp),
+                        textAlign = TextAlign.End,
+                    )
+                    Text(
+                        "Δ",
+                        modifier = Modifier.width(40.dp),
+                        color = GameTheme.InkMuted,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif, fontSize = 9.sp),
+                        textAlign = TextAlign.End,
+                    )
+                }
+                val scoreDelta = local.score - rival.score
+                LandscapeCompareRow("RANK", local.rank, rival.rank, "")
+                LandscapeCompareRow(
+                    "SCORE",
+                    local.score.toString(),
+                    rival.score.toString(),
+                    when {
+                        scoreDelta > 0 -> "+$scoreDelta"
+                        scoreDelta < 0 -> "$scoreDelta"
+                        else -> "±0"
+                    },
+                )
+                LandscapeCompareRow("RATE", "${formatDecimal(local.rate / 100.0)}%", "${formatDecimal(rival.rate / 100.0)}%", "")
+                LandscapeCompareRow("MAX COMBO", local.maxCombo.toString(), rival.maxCombo.toString(), "")
+                if (collection != null) LandscapeCollectionFooter(collection)
+            }
+            collection != null -> LandscapeJustCollection(collection, Modifier.fillMaxWidth())
+            timing != null && timing.samples > 0 -> {
+                Text(
+                    "TIMING",
+                    color = GameTheme.GoldBright.copy(alpha = 0.8f),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = GameSerif,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp,
+                        letterSpacing = 0.8.sp,
+                    ),
+                )
+                LandscapeTimingStackedBar(timing.early, timing.onTime, timing.late, Modifier.fillMaxWidth().height(8.dp))
+                Text(
+                    stringResource(R.string.result_timing_counts, timing.early, timing.onTime, timing.late),
+                    color = GameTheme.InkLight,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif, fontFeatureSettings = "tnum"),
+                )
+                Text(
+                    "${stringResource(R.string.result_timing_avg, formatSignedMs(timing.meanMs))} · ${stringResource(R.string.result_timing_median, formatSignedMs(timing.medianMs))}",
+                    color = GameTheme.InkMuted,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif, fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            else -> Text(
+                stringResource(R.string.analysis_timing_none),
+                color = GameTheme.InkMuted,
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = GameSerif),
+            )
+        }
+    }
+}
+
+@Composable
+private fun LandscapeCompareRow(label: String, local: String, rival: String, delta: String) {
+    val valueStyle = MaterialTheme.typography.labelMedium.copy(
+        fontFamily = GameSerif,
+        fontWeight = FontWeight.Bold,
+        fontSize = 12.sp,
+        fontFeatureSettings = "tnum",
+    )
+    val deltaColor = when {
+        delta.startsWith("+") -> Color(0xFF7EF2BE)
+        delta.startsWith("-") -> Color(0xFFFF8A99)
+        else -> GameTheme.InkMuted
+    }
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            label,
+            modifier = Modifier.width(68.dp),
+            color = GameTheme.InkMuted,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = GameSerif,
+                fontWeight = FontWeight.Bold,
+                fontSize = 9.sp,
+                letterSpacing = 0.3.sp,
+            ),
+            maxLines = 1,
+        )
+        Text(local, modifier = Modifier.weight(1f), color = GameTheme.Gold98, style = valueStyle, textAlign = TextAlign.End, maxLines = 1)
+        Text(rival, modifier = Modifier.weight(1f), color = GameTheme.InkLight, style = valueStyle, textAlign = TextAlign.End, maxLines = 1)
+        Text(
+            delta,
+            modifier = Modifier.width(40.dp),
+            color = deltaColor,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = GameSerif,
+                fontWeight = FontWeight.Bold,
+                fontSize = 10.sp,
+                fontFeatureSettings = "tnum",
+            ),
+            textAlign = TextAlign.End,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun LandscapeCollectionFooter(totals: ResultCollection) {
+    val style = MaterialTheme.typography.labelSmall.copy(
+        fontFamily = GameSerif,
+        fontWeight = FontWeight.Bold,
+        fontSize = 10.sp,
+        fontFeatureSettings = "tnum",
+    )
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text("JC", color = GameTheme.GoldBright, style = style)
+        Text("${totals.just[0]}/${totals.total[0]}", color = GameTheme.LocalPinkLight, style = style)
+        Text("·", color = GameTheme.InkMuted, style = style)
+        Text("${totals.just[1]}/${totals.total[1]}", color = GameTheme.OpponentBlueLight, style = style)
+    }
+}
+
+@Composable
+private fun LandscapeJustCollection(totals: ResultCollection, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "JUST COLLECTION",
+                modifier = Modifier.weight(1f),
+                color = GameTheme.GoldBright.copy(alpha = 0.8f),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = GameSerif,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 10.sp,
+                    letterSpacing = 0.8.sp,
+                ),
+            )
+            if (totals.showGain) {
+                Text(
+                    "+${totals.gained}",
+                    color = Color(0xFF7EF2BE),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = GameSerif,
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                )
+            }
+        }
+        LandscapeCollectionBar("RED", totals.just[0], totals.total[0], GameTheme.LocalPinkLight)
+        LandscapeCollectionBar("BLUE", totals.just[1], totals.total[1], GameTheme.OpponentBlueLight)
+        LandscapeCollectionBar("TOTAL", totals.just.sum(), totals.total.sum(), GameTheme.GoldBright)
+    }
+}
+
+@Composable
+private fun LandscapeCollectionBar(label: String, just: Int, total: Int, accent: Color) {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            label,
+            modifier = Modifier.width(40.dp),
+            color = accent,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = GameSerif,
+                fontWeight = FontWeight.Bold,
+                fontSize = 9.sp,
+            ),
+            maxLines = 1,
+        )
+        Canvas(Modifier.weight(1f).height(6.dp)) {
+            val corner = CornerRadius(size.height / 2f)
+            drawRoundRect(LandscapeBarTrack, cornerRadius = corner)
+            val width = size.width * (just.toFloat() / total.coerceAtLeast(1))
+            if (width > 0f) drawRoundRect(accent, size = Size(width, size.height), cornerRadius = corner)
+        }
+        Text(
+            "$just / $total",
+            modifier = Modifier.width(76.dp),
+            color = GameTheme.InkLight,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = GameSerif,
+                fontWeight = FontWeight.Bold,
+                fontFeatureSettings = "tnum",
+            ),
+            textAlign = TextAlign.End,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun LandscapeTimingStackedBar(
+    early: Int,
+    onTime: Int,
+    late: Int,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier.clip(RoundedCornerShape(3.dp)).background(LandscapeBarTrack)) {
+        Canvas(Modifier.fillMaxSize()) {
+            val total = (early + onTime + late).coerceAtLeast(1)
+            val unit = size.width / total
+            if (early > 0) drawRect(Color(0xFF67B9ED), Offset(0f, 0f), Size(unit * early, size.height))
+            if (onTime > 0) drawRect(Color(0xFF70D6A4), Offset(unit * early, 0f), Size(unit * onTime, size.height))
+            if (late > 0) drawRect(Color(0xFFEF7886), Offset(unit * (early + onTime), 0f), Size(unit * late, size.height))
+        }
+    }
+}
+
+@Composable
+private fun LandscapeCompactButton(
+    label: String,
+    modifier: Modifier = Modifier,
+    fill: Color,
+    ink: Color,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier
+            .height(28.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(fill)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = ink,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontFamily = GameSerif,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.sp,
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun LandscapeRightOverviewTile(
+    modifier: Modifier,
+    timing: TimingState?,
+    panel: TimingPanelState,
+    settings: PlayerSettings,
+    report: RunReport?,
+    history: RunHistory?,
+    historyFailed: Boolean,
+    onPendingTarget: (Int?) -> Unit,
+    onDismissPanel: () -> Unit,
+) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(LandscapeTileSurface)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        if (timing != null && panel != TimingPanelState.Hidden) {
+            val status = when (panel) {
+                TimingPanelState.Hidden, TimingPanelState.SummaryOnly ->
+                    stringResource(R.string.result_timing_summary_only)
+                TimingPanelState.Dismissed -> stringResource(R.string.result_timing_dismissed)
+                TimingPanelState.NoAudio -> stringResource(R.string.result_timing_no_audio)
+                TimingPanelState.MixedOffset -> stringResource(R.string.result_timing_mixed_offset)
+                TimingPanelState.Insufficient ->
+                    stringResource(R.string.result_timing_insufficient, timing.samples, timing.minSamples)
+                is TimingPanelState.Applied -> stringResource(R.string.result_timing_applied, panel.offsetMs)
+                is TimingPanelState.Limited -> stringResource(R.string.result_timing_limited, panel.rawOffsetMs)
+                is TimingPanelState.Ok -> stringResource(R.string.result_timing_ok)
+                is TimingPanelState.Ready ->
+                    stringResource(R.string.result_timing_suggestion, panel.targetOffsetMs, panel.currentOffsetMs, timing.samples)
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    stringResource(R.string.result_timing_title),
+                    modifier = Modifier.weight(1f),
+                    color = GameTheme.GoldBright,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = GameSerif,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0x33E8D29B))
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        "${settings.audioOffsetMs} ms",
+                        color = GameTheme.Gold98,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = GameSerif,
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        maxLines = 1,
+                    )
+                }
+            }
+            Text(
+                status,
+                color = if (panel is TimingPanelState.Ready) GameTheme.GoldBright else GameTheme.InkMuted,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontFamily = GameSerif,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                ),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                "${stringResource(R.string.result_timing_avg, formatSignedMs(timing.meanMs))} · ${stringResource(R.string.result_timing_median, formatSignedMs(timing.medianMs))} · n=${timing.samples}",
+                color = GameTheme.InkMuted,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = GameSerif,
+                    fontSize = 10.sp,
+                    fontFeatureSettings = "tnum",
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            LandscapeTimingStackedBar(timing.early, timing.onTime, timing.late, Modifier.fillMaxWidth().height(6.dp))
+            Text(
+                stringResource(R.string.result_timing_counts, timing.early, timing.onTime, timing.late),
+                color = GameTheme.InkLight,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = GameSerif,
+                    fontSize = 10.sp,
+                    fontFeatureSettings = "tnum",
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (panel is TimingPanelState.Ready) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LandscapeCompactButton(
+                        label = stringResource(R.string.result_timing_apply),
+                        modifier = Modifier.weight(1f),
+                        fill = Color(0x3DE8D29B),
+                        ink = GameTheme.Gold98,
+                        onClick = { onPendingTarget(panel.targetOffsetMs) },
+                    )
+                    LandscapeCompactButton(
+                        label = stringResource(R.string.result_timing_dismiss),
+                        modifier = Modifier.weight(1f),
+                        fill = Color(0x2619233E),
+                        ink = GameTheme.InkMuted,
+                        onClick = onDismissPanel,
+                    )
+                }
+            }
+        } else if (report != null && report.timingSamples > 0) {
+            Text(
+                "TIMING",
+                color = GameTheme.GoldBright.copy(alpha = 0.8f),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = GameSerif,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 10.sp,
+                    letterSpacing = 0.8.sp,
+                ),
+            )
+            Text(
+                "${stringResource(R.string.result_timing_avg, formatSignedMs(report.timingMeanMs))} · ${stringResource(R.string.result_timing_median, formatSignedMs(report.timingMedianMs))} · n=${report.timingSamples}",
+                color = GameTheme.InkMuted,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = GameSerif,
+                    fontSize = 10.sp,
+                    fontFeatureSettings = "tnum",
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            LandscapeTimingStackedBar(report.timingEarly, report.timingOnTime, report.timingLate, Modifier.fillMaxWidth().height(6.dp))
+            Text(
+                stringResource(R.string.result_timing_counts, report.timingEarly, report.timingOnTime, report.timingLate),
+                color = GameTheme.InkLight,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = GameSerif,
+                    fontSize = 10.sp,
+                    fontFeatureSettings = "tnum",
+                ),
+                maxLines = 1,
+            )
+        } else {
+            LandscapeHistorySummary(report, history, historyFailed)
+        }
+    }
+}
+
+@Composable
+private fun LandscapeHistorySummary(report: RunReport?, history: RunHistory?, historyFailed: Boolean) {
+    Text(
+        "HISTORY",
+        color = GameTheme.GoldBright.copy(alpha = 0.8f),
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontFamily = GameSerif,
+            fontWeight = FontWeight.Bold,
+            fontSize = 10.sp,
+            letterSpacing = 0.8.sp,
+        ),
+    )
+    when {
+        historyFailed -> Text(
+            stringResource(R.string.analysis_history_error),
+            color = Color(0xFFEF7886),
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = GameSerif),
+            maxLines = 2,
+        )
+        history == null -> Text(
+            stringResource(R.string.analysis_history_loading),
+            color = GameTheme.InkMuted,
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = GameSerif),
+        )
+        history.matching.isEmpty() -> Text(
+            stringResource(R.string.analysis_history_empty),
+            color = GameTheme.InkMuted,
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = GameSerif),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        else -> {
+            val bestScore = history.matching.maxOf(SavedRun::score)
+            val bestRate = history.matching.maxOf(SavedRun::achievement)
+            Text(
+                stringResource(R.string.analysis_history_best, history.matching.size, bestScore, formatDecimal(bestRate / 100.0)),
+                color = GameTheme.GoldBright,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontFamily = GameSerif,
+                    fontWeight = FontWeight.Bold,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (report != null) {
+                Text(
+                    stringResource(R.string.analysis_history_delta, report.score - bestScore, formatSignedDecimal((report.achievement - bestRate) / 100.0)),
+                    color = GameTheme.InkLight,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = GameSerif,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (history.matching.size > 1) ReportHistoryLine(history.matching)
+        }
+    }
+}
+
+@Composable
+private fun LandscapeTimingTab(modifier: Modifier, report: RunReport?, reportFailed: Boolean) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (report == null) {
+            Text(
+                stringResource(if (reportFailed) R.string.analysis_unavailable else R.string.analysis_loading),
+                color = GameTheme.InkMuted,
+                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
+            )
+            return@Column
+        }
+        AnalysisSectionTitle(stringResource(R.string.analysis_timing), compact = true)
+        if (report.timingSamples > 0) {
+            ReportTimingBars(report.buckets)
+            LandscapeTimingStackedBar(report.timingEarly, report.timingOnTime, report.timingLate, Modifier.fillMaxWidth().height(8.dp))
+            Text(
+                stringResource(
+                    R.string.analysis_timing_summary,
+                    report.timingSamples,
+                    formatDecimal(report.timingMeanMs),
+                    formatDecimal(report.timingMedianMs),
+                    report.timingEarly,
+                    report.timingOnTime,
+                    report.timingLate,
+                ),
+                color = GameTheme.InkLight,
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = GameSerif),
+            )
+        } else {
+            Text(
+                stringResource(R.string.analysis_timing_none),
+                color = GameTheme.InkMuted,
+                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
+            )
+        }
+        AnalysisSectionTitle(stringResource(R.string.analysis_miss_map), compact = true)
+        var selected by remember(report) { mutableStateOf(report.lossBySection.firstOrNull()) }
+        ReportLossTimeline(report, selected) { selected = it }
+        AnalysisSectionTitle(stringResource(R.string.analysis_sections), compact = true)
+        (listOfNotNull(selected) + report.lossBySection).distinct().forEach { index ->
+            report.sections.getOrNull(index)?.let { section ->
+                Text(
+                    stringResource(
+                        R.string.analysis_section_row,
+                        section.startMs / 8000 + 1,
+                        section.startMs / 1000,
+                        section.lostWeight,
+                        (section.accuracy * 100).roundToInt(),
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { selected = index }
+                        .padding(vertical = 4.dp, horizontal = 4.dp),
+                    color = if (index == selected) GameTheme.GoldBright else GameTheme.InkLight,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = GameSerif),
+                )
+            }
+        }
+        AnalysisSectionTitle(stringResource(R.string.analysis_kinds), compact = true)
+        ReportBreakdownBars(
+            labels = listOf(
+                R.string.analysis_tap,
+                R.string.analysis_long,
+                R.string.analysis_slide,
+                R.string.analysis_switch_long,
+            ),
+            counters = report.byKind,
+        )
+        AnalysisSectionTitle(stringResource(R.string.analysis_sides), compact = true)
+        ReportBreakdownBars(
+            labels = listOf(R.string.analysis_side_zero, R.string.analysis_side_one),
+            counters = report.bySide,
+        )
+        ReportBreakdownBars(
+            labels = listOf(R.string.analysis_bottom, R.string.analysis_top),
+            counters = report.byPosition,
+        )
+    }
+}
+
+@Composable
+private fun LandscapeProfileTab(
+    modifier: Modifier,
+    report: RunReport?,
+    reportFailed: Boolean,
+    history: RunHistory?,
+    historyFailed: Boolean,
+    collection: ResultCollection?,
+) {
+    val context = LocalContext.current
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (report == null) {
+            Text(
+                stringResource(if (reportFailed) R.string.analysis_unavailable else R.string.analysis_loading),
+                color = GameTheme.InkMuted,
+                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
+            )
+            return@Column
+        }
+        AnalysisSectionTitle(stringResource(R.string.analysis_chart_profile), compact = true)
+        Text(
+            stringResource(R.string.analysis_chart_profile_note),
+            color = GameTheme.InkMuted,
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = GameSerif),
+        )
+        ChartProfileBars(report.chartAxes, context)
+        if (report.chartTags.isNotEmpty()) {
+            Text(
+                report.chartTags.joinToString(" · ") { tag -> context.getString(chartTagLabel(tag)) },
+                color = GameTheme.GoldBright,
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = GameSerif),
+            )
+        }
+        AnalysisSectionTitle(stringResource(R.string.analysis_history), compact = true)
+        when {
+            historyFailed -> Text(
+                stringResource(R.string.analysis_history_error),
+                color = Color(0xFFEF7886),
+                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
+            )
+            history == null -> Text(
+                stringResource(R.string.analysis_history_loading),
+                color = GameTheme.InkMuted,
+                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
+            )
+            history.matching.isEmpty() -> Text(
+                stringResource(R.string.analysis_history_empty),
+                color = GameTheme.InkMuted,
+                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
+            )
+            else -> {
+                val bestScore = history.matching.maxOf(SavedRun::score)
+                val bestRate = history.matching.maxOf(SavedRun::achievement)
+                Text(
+                    stringResource(R.string.analysis_history_best, history.matching.size, bestScore, formatDecimal(bestRate / 100.0)),
+                    color = GameTheme.GoldBright,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
+                )
+                Text(
+                    stringResource(R.string.analysis_history_delta, report.score - bestScore, formatSignedDecimal((report.achievement - bestRate) / 100.0)),
+                    color = GameTheme.InkLight,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = GameSerif),
+                )
+                ReportHistoryLine(history.matching)
+                if (history.changedChartRuns > 0) {
+                    Text(
+                        stringResource(R.string.analysis_history_changed, history.changedChartRuns),
+                        color = GameTheme.InkMuted,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = GameSerif),
+                    )
+                }
+            }
+        }
+        if (collection != null) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(LandscapeTileSurface)
+                    .padding(12.dp),
+            ) {
+                LandscapeJustCollection(collection)
+            }
         }
     }
 }

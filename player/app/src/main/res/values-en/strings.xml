@@ -293,6 +293,9 @@
     <string name="result_timing_current">Current offset %1$d ms</string>
     <string name="result_timing_summary_only">No calibration suggestion for this run</string>
     <string name="result_timing_dismissed">Calibration suggestion dismissed</string>
+    <string name="result_tab_overview">Overview</string>
+    <string name="result_tab_timing">Timing</string>
+    <string name="result_tab_profile">Profile &amp; History</string>
 
     <!-- Customize Studio & redesigned UI -->
     <string name="settings_section_notes">Notes &amp; Captions</string>
