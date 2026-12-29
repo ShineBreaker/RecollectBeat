@@ -7,7 +7,7 @@
 
 use rbsim::Grade;
 use rbtime::{Anchor, ClockModel, MonotonicNs};
-use rbviewer_core::layout::{playfield_to_logical_clamped_fit, playfield_to_logical_fit, Fit};
+use rbviewer_core::layout::{Fit, PlayfieldPerspective, PlayfieldProjection, PlayfieldView};
 use rbviewer_core::playback::{
     CollectionDisplay, BUILTIN_READY_FRAMES, CHART_PREROLL_FRAMES, STAGE_ENTRY_FRAMES,
 };
@@ -282,6 +282,7 @@ pub struct Session {
     phase: Phase,
     result: Option<FinishedResult>,
     surface: (u32, u32),
+    perspective: PlayfieldPerspective,
     /// Chart time from the clock model, including the lead-in that lies before the playable
     /// span (`Playback::advance_to` clamps its own cursor, so it cannot report this).
     chart_t: Option<f64>,
@@ -556,6 +557,7 @@ impl Session {
             phase: Phase::Ready,
             result: None,
             surface: (1, 1),
+            perspective: PlayfieldPerspective::default(),
             chart_t: None,
             render_scene: None,
             telemetry: TouchTelemetry::default(),
@@ -601,6 +603,26 @@ impl Session {
 
     pub fn set_surface(&mut self, width: u32, height: u32) {
         self.surface = (width.max(1), height.max(1));
+    }
+
+    pub fn set_perspective(&mut self, perspective: PlayfieldPerspective) {
+        self.perspective = perspective.sanitized();
+    }
+
+    /// Logical/surface projection matching `Renderer::playfield_projection` (WidthFirst fit,
+    /// dual-play 2D fallback, landscape letterbox rule).
+    fn playfield_projection(&self) -> PlayfieldProjection {
+        let effective = PlayfieldPerspective {
+            enabled: self.perspective.enabled && self.player_side() != 2,
+            ..self.perspective
+        };
+        PlayfieldView {
+            width: self.surface.0,
+            height: self.surface.1,
+            fit: Fit::WidthFirst,
+            perspective: effective,
+        }
+        .projection()
     }
 
     pub fn set_rival_sfx_enabled(&mut self, enabled: bool) {
@@ -813,15 +835,13 @@ impl Session {
         if self.phase != Phase::Playing || self.replay_events.is_some() {
             return;
         }
-        let (width, height) = self.surface;
-        // Must match the renderer's fit — the shell sets WidthFirst on phones.
-        let logical = playfield_to_logical_fit(raw.x, raw.y, width, height, Fit::WidthFirst);
-        let (x, y) = match logical {
-            Some(point) => point,
-            None if matches!(raw.action, TouchAction::Move | TouchAction::Up) => {
-                playfield_to_logical_clamped_fit(raw.x, raw.y, width, height, Fit::WidthFirst)
-            }
-            None => return,
+        let proj = self.playfield_projection();
+        let (x, y) = match raw.action {
+            TouchAction::Down => match proj.pixel_to_logical(raw.x, raw.y) {
+                Some(point) => point,
+                None => return,
+            },
+            TouchAction::Move | TouchAction::Up => proj.pixel_to_logical_clamped(raw.x, raw.y),
         };
         let Some(time_s) = self
             .clock

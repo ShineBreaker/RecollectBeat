@@ -779,3 +779,234 @@ fn nightcore_installs_bpm_beat_schedule_on_audio_sink() {
     assert_eq!(beats[2].1, rbsim::runtime::NIGHTCORE_CLAP);
     assert_eq!(beats[3].1, rbsim::runtime::NIGHTCORE_HAT);
 }
+
+fn chart_with_notes(notes: Vec<serde_json::Value>) -> rbchart::Chart {
+    let count = notes.len();
+    let chart = serde_json::json!({
+        "header": 1179009618u32,
+        "type": 20,
+        "startbpm": 120.0,
+        "length": 6000,
+        "numnotes": count,
+        "numbpmchanges": 0,
+        "numgeneratednotes": count,
+        "numsopoints": 0,
+        "notes": notes,
+        "bpmchanges": [],
+        "sopoints": []
+    });
+    rbchart::Chart::from_json(&chart.to_string()).unwrap()
+}
+
+fn projection_for(
+    width: u32,
+    height: u32,
+    perspective: PlayfieldPerspective,
+) -> PlayfieldProjection {
+    PlayfieldView {
+        width,
+        height,
+        fit: Fit::WidthFirst,
+        perspective,
+    }
+    .projection()
+}
+
+fn state_hits(session: &Session) -> (u64, u64) {
+    let state: serde_json::Value = serde_json::from_str(&session.state_json().unwrap()).unwrap();
+    let hits = ["just", "great", "good"]
+        .iter()
+        .map(|key| state[*key].as_u64().unwrap())
+        .sum();
+    (hits, state["miss"].as_u64().unwrap())
+}
+
+#[test]
+fn tilted_landscape_touch_hits_judge_line_and_top_notes() {
+    let perspective = PlayfieldPerspective {
+        enabled: true,
+        ..PlayfieldPerspective::default()
+    };
+    assert_eq!(perspective.tilt_deg, 45.0);
+    let proj = projection_for(1600, 720, perspective);
+    let flat = projection_for(1600, 720, PlayfieldPerspective::default());
+    assert!(proj.is_perspective);
+
+    for (label, note) in [("judge-line", note_json(0, 3)), ("top", note_json(1, 0))] {
+        let mut session = Session::with_setup(
+            loaded(chart_with(120.0, note)),
+            setup(0, AutoPlay::Off),
+            |_| Box::new(SilentSink::new(48_000)),
+        )
+        .unwrap();
+        session.set_surface(1600, 720);
+        session.set_perspective(perspective);
+        session.play(0).unwrap();
+
+        let index = session.first_local_note().expect("a local note");
+        let (lx, ly) = session.target_point(index).unwrap();
+        let arrival = session.arrival_time_s(index);
+        let event_time_ns = ((session.lead_s + arrival) * 1e9).round() as i64;
+        let [px, py] = proj.logical_to_pixel(lx as f32, ly as f32).unwrap();
+        assert_ne!(
+            flat.pixel_to_logical(px, py),
+            Some((lx, ly)),
+            "{label}: a flat mapping would miss the tilted touch point"
+        );
+
+        session.push_touch(RawTouch {
+            pointer: 1,
+            action: TouchAction::Down,
+            x: px,
+            y: py,
+            event_time_ns,
+        });
+
+        let down = session
+            .input_trace
+            .iter()
+            .find(|event| event.pointer == 1)
+            .expect("press recorded in trace");
+        assert_eq!((down.x, down.y), (lx, ly), "{label} inverse projection");
+
+        let now = ((session.lead_s + arrival + 0.1) * 1e9).round() as u128;
+        session.advance(now).unwrap();
+        assert_eq!(
+            state_hits(&session),
+            (1, 0),
+            "{label} note must hit at its tilted screen position"
+        );
+    }
+}
+
+#[test]
+fn landscape_2d_width_first_uses_letterbox_to_hit_upper_and_lower_halves() {
+    let perspective = PlayfieldPerspective::default();
+    let proj = projection_for(1600, 720, perspective);
+    assert!(!proj.is_perspective);
+    let [origin_x, origin_y] = proj.logical_to_pixel(0.0, 0.0).unwrap();
+    assert!((origin_x - (1600.0 - 768.0 * 720.0 / 1360.0) * 0.5).abs() < 1e-3);
+    assert!(origin_y.abs() < 1e-3);
+
+    let mut upper = note_json(0, 2);
+    upper["side"] = 0.into();
+    let mut lower = note_json(0, 4);
+    lower["starttime"] = 600.into();
+    lower["side"] = 1.into();
+    lower["id"] = 1.into();
+    lower["chainid"] = 1.into();
+    let chart = chart_with_notes(vec![upper, lower]);
+
+    let mut options = setup(0, AutoPlay::Off);
+    options.player_side = 2;
+    let mut session = Session::with_setup(loaded(chart), options, |_| {
+        Box::new(SilentSink::new(48_000))
+    })
+    .unwrap();
+    session.set_surface(1600, 720);
+    session.set_perspective(perspective);
+    session.play(0).unwrap();
+
+    for (index, pointer) in [(0_usize, 1_u32), (1, 2)] {
+        let (lx, ly) = session.target_point(index).unwrap();
+        let arrival = session.arrival_time_s(index);
+        let event_time_ns = ((session.lead_s + arrival) * 1e9).round() as i64;
+        let [px, py] = proj.logical_to_pixel(lx as f32, ly as f32).unwrap();
+        session.push_touch(RawTouch {
+            pointer: pointer as i32,
+            action: TouchAction::Down,
+            x: px,
+            y: py,
+            event_time_ns,
+        });
+        let down = session
+            .input_trace
+            .iter()
+            .find(|event| event.pointer == pointer)
+            .expect("press recorded in trace");
+        assert_eq!((down.x, down.y), (lx, ly));
+    }
+    assert!(
+        session.target_point(0).unwrap().1 < 500,
+        "first note sits on the upper judge line"
+    );
+    assert!(
+        session.target_point(1).unwrap().1 > 900,
+        "second note sits on the lower judge line"
+    );
+
+    let second_arrival = session.arrival_time_s(1);
+    let now = ((session.lead_s + second_arrival + 0.1) * 1e9).round() as u128;
+    session.advance(now).unwrap();
+    assert_eq!(state_hits(&session), (2, 0));
+}
+
+#[test]
+fn dual_play_perspective_stays_flat_2d_for_inverse_touch() {
+    let perspective = PlayfieldPerspective {
+        enabled: true,
+        tilt_deg: 45.0,
+        lane_cover: 0.3,
+        scene_scale: 1.1,
+    };
+    let tilted = projection_for(1600, 720, perspective);
+    assert!(tilted.is_perspective);
+
+    let mut upper = note_json(0, 2);
+    upper["side"] = 0.into();
+    let mut lower = note_json(0, 4);
+    lower["starttime"] = 600.into();
+    lower["side"] = 1.into();
+    lower["id"] = 1.into();
+    lower["chainid"] = 1.into();
+    let chart = chart_with_notes(vec![upper, lower]);
+
+    let mut options = setup(0, AutoPlay::Off);
+    options.player_side = 2;
+    let mut session = Session::with_setup(loaded(chart), options, |_| {
+        Box::new(SilentSink::new(48_000))
+    })
+    .unwrap();
+    session.set_surface(1600, 720);
+    session.set_perspective(perspective);
+
+    let proj = session.playfield_projection();
+    assert_eq!(
+        proj,
+        projection_for(
+            1600,
+            720,
+            PlayfieldPerspective {
+                enabled: false,
+                ..perspective
+            }
+        )
+    );
+    assert!(!proj.is_perspective);
+
+    session.play(0).unwrap();
+    for (index, pointer) in [(0_usize, 1_u32), (1, 2)] {
+        let (lx, ly) = session.target_point(index).unwrap();
+        let arrival = session.arrival_time_s(index);
+        let event_time_ns = ((session.lead_s + arrival) * 1e9).round() as i64;
+        let [px, py] = proj.logical_to_pixel(lx as f32, ly as f32).unwrap();
+        session.push_touch(RawTouch {
+            pointer: pointer as i32,
+            action: TouchAction::Down,
+            x: px,
+            y: py,
+            event_time_ns,
+        });
+        let down = session
+            .input_trace
+            .iter()
+            .find(|event| event.pointer == pointer)
+            .expect("press recorded in trace");
+        assert_eq!((down.x, down.y), (lx, ly));
+    }
+
+    let second_arrival = session.arrival_time_s(1);
+    let now = ((session.lead_s + second_arrival + 0.1) * 1e9).round() as u128;
+    session.advance(now).unwrap();
+    assert_eq!(state_hits(&session), (2, 0));
+}

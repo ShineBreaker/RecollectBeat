@@ -100,6 +100,14 @@ object RbPlayer {
     external fun nativeSetBigbangShake(enabled: Boolean)
     external fun nativeSetBeam(enabled: Boolean, r: Int, g: Int, b: Int)
 
+    /** Tilted-track perspective settings (enable, tilt 0..60 deg, lane cover 0..70%, scene scale 0.50..1.25); live-applied. */
+    external fun nativeSetPerspective(
+        enabled: Boolean,
+        tiltDeg: Float,
+        laneCoverPercent: Float,
+        sceneScale: Float,
+    )
+
     external fun nativePause()
 
     external fun nativeResume()

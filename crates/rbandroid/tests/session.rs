@@ -1416,35 +1416,39 @@ fn resume_rebases_the_clock_on_the_first_measured_anchor() {
 }
 
 #[test]
-fn touches_are_mapped_through_the_width_first_fit_and_judged_in_their_step() {
-    let dir =
-        write_song_dir("touches_are_mapped_through_the_width_first_fit_and_judged_in_their_step");
+fn touches_are_mapped_through_the_landscape_letterbox_and_judged_in_their_step() {
+    let dir = write_song_dir(
+        "touches_are_mapped_through_the_landscape_letterbox_and_judged_in_their_step",
+    );
     let loaded = song::load_dir(&dir, "m").unwrap();
     let mut session = Session::new(loaded, 1, 1.0, Box::new(SilentSink::new(48_000))).unwrap();
-    // A 1536x1360 surface (wider than the field aspect): the width-first fit scales by width
-    // (2x) and keeps the logical bottom row flush with the surface bottom, so the field is
-    // x = 0..1536 and logical y appears at 2y - 1483 physical.
+    // A 1536x1360 surface is landscape, where WidthFirst resolves to Letterbox (scale 1,
+    // x = 384..1152 centred, y = logical y). Touch inverse mapping follows the same projection.
     session.set_surface(1536, 1360);
     let clock = FakeClock(AtomicU64::new(0));
     session.play(clock.now_ns()).unwrap();
-
-    // Width-first fills the exact width, so no point is outside horizontally; the mapping
-    // itself is verified by the hit below. A release outside the field is still kept so
-    // nothing stays held — covered by the same path since the crop zone is logical-inside.
     let _ = session.pending_touches();
+
+    let proj = rbviewer_core::layout::PlayfieldView {
+        width: 1536,
+        height: 1360,
+        fit: rbviewer_core::layout::Fit::WidthFirst,
+        perspective: rbviewer_core::layout::PlayfieldPerspective::default(),
+    }
+    .projection();
+    assert!(!proj.is_perspective);
 
     let index = session.first_local_note().expect("a local object");
     let (tx, ty) = session.target_point(index).unwrap();
     let arrival = session.arrival_time_s(index);
     // Play started at monotonic 0, so chart time `arrival` is monotonic LEAD_S + arrival.
     let event_time_ns = ((session::LEAD_S + arrival) * 1e9) as i64;
-    let scale = 1536.0f32 / 768.0;
-    let oy = 1360.0 - 1360.0 * scale;
+    let [px, py] = proj.logical_to_pixel(tx as f32, ty as f32).unwrap();
     session.push_touch(input::RawTouch {
         pointer: 1,
         action: input::TouchAction::Down,
-        x: tx as f32 * scale,
-        y: ty as f32 * scale + oy,
+        x: px,
+        y: py,
         event_time_ns,
     });
     assert_eq!(session.pending_touches(), 1);

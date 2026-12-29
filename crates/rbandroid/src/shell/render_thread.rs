@@ -41,6 +41,7 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
         }
 
         let mut touched = false;
+        let mut perspective_dirty = false;
         loop {
             match rx.try_recv() {
                 Ok(Command::SetSurface(Some(window))) => {
@@ -80,6 +81,9 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                 Ok(Command::SetSurfaceSize(width, height)) => {
                     if let Some(current) = presenter.as_mut() {
                         current.set_surface_size(width, height);
+                    }
+                    if let Some(active) = session.as_mut() {
+                        active.set_surface(width, height);
                     }
                 }
                 Ok(Command::SetCardSurface {
@@ -278,6 +282,12 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                                 );
                             }
                             fresh.set_sfx_config(sfx_config());
+                            fresh.set_perspective(
+                                VISUAL_CONFIG
+                                    .lock()
+                                    .map(|guard| guard.perspective)
+                                    .unwrap_or_default(),
+                            );
                             if let Some(current) = presenter.as_mut() {
                                 current.attach_session(&mut fresh);
                             }
@@ -437,6 +447,18 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                             .renderer
                             .set_beam_color(if enabled { Some(color) } else { None });
                     }
+                }
+                Ok(Command::SetPerspective(perspective)) => {
+                    if let Ok(mut guard) = VISUAL_CONFIG.lock() {
+                        guard.perspective = perspective;
+                    }
+                    if let Some(current) = presenter.as_mut() {
+                        current.renderer.set_perspective(perspective);
+                    }
+                    if let Some(active) = session.as_mut() {
+                        active.set_perspective(perspective);
+                    }
+                    perspective_dirty = true;
                 }
                 Ok(Command::SetSfxConfig(config)) => {
                     if let Ok(mut guard) = SFX_CONFIG.lock() {
@@ -630,9 +652,16 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
             }
         }
 
-        if let Ok(frame_time) = u128::try_from(FRAME_TIME_NS.swap(-1, Ordering::Relaxed)) {
+        // A perspective change redraws on this wake-up even without a vsync timestamp (e.g.
+        // while paused or in Ready); an in-flight choreographer callback still owns `posted`.
+        let vsync_time = u128::try_from(FRAME_TIME_NS.swap(-1, Ordering::Relaxed)).ok();
+        if let Some(frame_time) =
+            vsync_time.or_else(|| perspective_dirty.then(|| monotonic.now_ns()))
+        {
             if let Some((_, p)) = card.as_mut() {
-                p.posted = false;
+                if vsync_time.is_some() {
+                    p.posted = false;
+                }
                 plates.retain(|_, plate| match plate.present(p, frame_time) {
                     Ok(()) => true,
                     Err(e) => {
@@ -642,7 +671,9 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                 });
             }
             if let (Some(current), Some(active)) = (presenter.as_mut(), session.as_mut()) {
-                current.posted = false;
+                if vsync_time.is_some() {
+                    current.posted = false;
+                }
                 let (width, height) = current.size();
                 active.set_surface(width, height);
                 // Frame time and DAC anchors share CLOCK_MONOTONIC. Sampling the
@@ -745,7 +776,9 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                     state_built_at = Some(frame_time);
                 }
             } else if let Some(current) = presenter.as_mut() {
-                current.posted = false;
+                if vsync_time.is_some() {
+                    current.posted = false;
+                }
                 current.render(None, RenderOpponentVisibility::Hidden);
             }
         }

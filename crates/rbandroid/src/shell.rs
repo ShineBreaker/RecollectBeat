@@ -20,6 +20,9 @@ use rbrender::{
     OpponentVisibility as RenderOpponentVisibility, Renderer,
 };
 use rbtime::{MonotonicClock, SystemMonotonic};
+use rbviewer_core::layout::{
+    PlayfieldPerspective, DEFAULT_SCENE_SCALE, DEFAULT_TILT_DEG, MIN_LANE_COVER,
+};
 use rbviewer_core::Scene;
 
 use crate::audio;
@@ -80,6 +83,8 @@ pub enum Command {
         enabled: bool,
         color: [f32; 3],
     },
+    /// Tilted-track perspective settings (presentation + touch inverse mapping).
+    SetPerspective(PlayfieldPerspective),
     /// Compressed built-in note/judgement skin (permanent fallback beneath any imported skin).
     SetBuiltinSkin(Box<SkinSource>),
     /// Compressed note/judgement skin; decoded only while uploading to a presenter.
@@ -204,6 +209,7 @@ impl Default for VisualConfig {
             bigbang_shake: true,
             beam_enabled: true,
             beam_color: [1.0, 0.78, 0.20],
+            perspective: PlayfieldPerspective::default(),
         }
     }
 }
@@ -223,6 +229,7 @@ pub struct VisualConfig {
     pub bigbang_shake: bool,
     pub beam_enabled: bool,
     pub beam_color: [f32; 3],
+    pub perspective: PlayfieldPerspective,
 }
 
 static VISUAL_CONFIG: Mutex<VisualConfig> = Mutex::new(VisualConfig {
@@ -238,6 +245,12 @@ static VISUAL_CONFIG: Mutex<VisualConfig> = Mutex::new(VisualConfig {
     bigbang_shake: true,
     beam_enabled: true,
     beam_color: [1.0, 0.78, 0.20],
+    perspective: PlayfieldPerspective {
+        enabled: false,
+        tilt_deg: DEFAULT_TILT_DEG,
+        lane_cover: MIN_LANE_COVER,
+        scene_scale: DEFAULT_SCENE_SCALE,
+    },
 });
 // Note: field order above matches the struct declaration; both mirror `VisualConfig::default`.
 
@@ -295,6 +308,15 @@ fn install_visual_config(presenter: &mut Presenter) {
         .renderer
         .set_background_style(config.background_style);
     presenter.renderer.set_frame_style(config.frame_style);
+    presenter.renderer.set_perspective(config.perspective);
+    presenter
+        .renderer
+        .set_beam_color(config.beam_enabled.then_some(config.beam_color));
+}
+
+/// Live-applies tilted-track perspective settings on the render thread.
+pub fn set_perspective(perspective: PlayfieldPerspective) {
+    send(Command::SetPerspective(perspective));
 }
 
 fn install_skin(presenter: &mut Presenter) {

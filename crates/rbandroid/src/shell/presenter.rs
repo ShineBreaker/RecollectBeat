@@ -193,6 +193,7 @@ impl Presenter {
         };
         self.renderer.set_ring_xs(rings);
         self.renderer.set_player_side(session.player_side());
+        session.set_perspective(self.renderer.perspective());
     }
 
     pub(super) fn post_frame(&mut self, choreographer: *mut AChoreographer) {

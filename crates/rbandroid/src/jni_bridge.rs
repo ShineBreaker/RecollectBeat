@@ -647,6 +647,26 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetBeam<'local>(
     shell::send(Command::SetBeam { enabled, color });
 }
 
+/// Tilted-track perspective settings (`lane_cover_percent` is 0..70, `scene_scale` 0.50..1.25).
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetPerspective<'local>(
+    _env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    enabled: jboolean,
+    tilt_deg: jfloat,
+    lane_cover_percent: jfloat,
+    scene_scale: jfloat,
+) {
+    let perspective = rbviewer_core::layout::PlayfieldPerspective {
+        enabled,
+        tilt_deg,
+        lane_cover: lane_cover_percent / 100.0,
+        scene_scale,
+    }
+    .sanitized();
+    shell::set_perspective(perspective);
+}
+
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetHitStyles<'local>(
     _env: EnvUnowned<'local>,
