@@ -69,6 +69,90 @@ internal fun SkinMixer(
     val slots = profile.skinMap("slots")
     val previewSkin = rememberPlayfieldSkin()
     if (packs.isEmpty()) Text(stringResource(R.string.skin_empty), color = GameTheme.InkMuted)
+    val barPreset = presets.firstOrNull {
+        it.skinMap("profile").skinMap("slots").optString("note.tap").startsWith("$BUILTIN_BAR_PACK#")
+    }?.skinMap("profile")
+    if (barPreset != null) {
+        val isRoundNotes = noteSkinSlots.all { slots.optString(it, DEFAULT_SKIN).let { r -> r.isEmpty() || r == DEFAULT_SKIN } }
+        val isBarNotes = noteSkinSlots.all { slots.optString(it, "").startsWith("$BUILTIN_BAR_PACK#") }
+        val barRef = barPreset.skinMap("slots").optString("note.tap")
+        val barComponent = parts["note.tap"]?.firstOrNull { it.first == barRef }?.second
+        GameSectionCard(stringResource(R.string.skin_note_shape)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    Triple(true, isRoundNotes, stringResource(R.string.skin_note_shape_round)),
+                    Triple(false, isBarNotes, stringResource(R.string.skin_note_shape_bar)),
+                ).forEach { (round, selected, label) ->
+                    val shape = RoundedCornerShape(12.dp)
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .clip(shape)
+                            .background(
+                                if (selected) GameTheme.AmethystCore.copy(alpha = 0.44f) else Color(0xFF13192E),
+                                shape,
+                            )
+                            .clickable(enabled = !selected) {
+                                apply(
+                                    if (round) applySkinScope(profile, JSONObject(), noteSkinSlots)
+                                    else applySkinScope(profile, barPreset, noteSkinSlots),
+                                )
+                            },
+                    ) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(vertical = 10.dp, horizontal = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            SkinSpriteTile(
+                                slot = "note.tap",
+                                ref = if (round) DEFAULT_SKIN else barRef,
+                                component = if (round) null else barComponent,
+                                selected = selected,
+                                showBadge = false,
+                                width = 72.dp,
+                                height = 40.dp,
+                                containerColor = Color.Transparent,
+                            )
+                            Text(
+                                label,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = GameSerif,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                ),
+                                color = if (selected) GameTheme.Gold98 else GameTheme.InkMuted,
+                                maxLines = 1,
+                            )
+                        }
+                        if (selected) {
+                            Box(
+                                Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(4.dp)
+                                    .size(14.dp)
+                                    .background(GameTheme.GoldBright, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = GameTheme.NocturneDeep,
+                                    modifier = Modifier.size(10.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (!isRoundNotes && !isBarNotes) {
+                Text(
+                    stringResource(R.string.skin_note_shape_custom),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = GameSerif),
+                    color = GameTheme.InkMuted,
+                )
+            }
+        }
+    }
     skinGroups.forEachIndexed { index, group ->
         val visualSlots = group.filter { isVisualSkinSlot(it) }
         val toggleGroup = { expanded = if (index == expanded) -1 else index }

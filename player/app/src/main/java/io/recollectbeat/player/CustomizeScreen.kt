@@ -62,7 +62,6 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,7 +88,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import java.io.File
 import kotlin.math.roundToInt
 
@@ -858,99 +856,6 @@ private fun DisplayTabContent(
         title = stringResource(R.string.settings_section_notes),
         icon = Icons.Rounded.AutoAwesome,
     ) {
-        // Built-in note shape selector backed directly by SkinStudio's v2 skin system.
-        val noteScope = rememberCoroutineScope()
-        val skinRev = SkinStudio.revision
-        val activeSkin = remember(skinRev) { SkinStudio.active(context) }
-        val skinProfile = remember(skinRev) { SkinStudio.profile() }
-        val barPack = remember(activeSkin) {
-            activeSkin.skinItems("catalog").firstOrNull { it.optString("id") == BUILTIN_BAR_PACK }
-        }
-        val barPreset = remember(barPack) {
-            barPack?.skinItems("presets")?.firstOrNull { it.optString("id") == BUILTIN_BAR_PRESET }
-        }
-        val barTapComponent = remember(activeSkin, barPack) {
-            activeSkin.skinMap("components").optJSONObject("note.tap")
-                ?.takeIf { it.optString("pack") == BUILTIN_BAR_PACK }
-                ?: barPack?.skinItems("components")?.firstOrNull { it.optString("slot") == "note.tap" }
-        }
-        val activeNoteSlots = skinProfile.skinMap("slots")
-        val isRoundNotes = noteSkinSlots.all { activeNoteSlots.optString(it, DEFAULT_SKIN).let { r -> r.isEmpty() || r == DEFAULT_SKIN } }
-        val isBarNotes = noteSkinSlots.all { activeNoteSlots.optString(it, "").startsWith("$BUILTIN_BAR_PACK#") }
-        var switchingShape by remember { mutableStateOf(false) }
-        if (barPreset != null) {
-            Text(
-                stringResource(R.string.skin_note_shape),
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontFamily = GameSerif,
-                    fontWeight = FontWeight.SemiBold,
-                ),
-                color = GameTheme.InkLight,
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(
-                    Triple(true, isRoundNotes, stringResource(R.string.skin_note_shape_round)),
-                    Triple(false, isBarNotes, stringResource(R.string.skin_note_shape_bar)),
-                ).forEach { (round, selected, label) ->
-                    val shape = RoundedCornerShape(10.dp)
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(shape)
-                            .background(
-                                if (selected) GameTheme.AmethystCore.copy(alpha = 0.52f) else Color(0x66090D1A),
-                                shape,
-                            )
-                            .clickable(enabled = !switchingShape && !selected) {
-                                sfx?.play("cycle")
-                                switchingShape = true
-                                val target = if (round) JSONObject() else barPreset
-                                noteScope.launch {
-                                    try {
-                                        withContext(Dispatchers.IO) {
-                                            SkinStudio.apply(context, applySkinScope(skinProfile, target, noteSkinSlots))
-                                        }
-                                    } finally {
-                                        switchingShape = false
-                                    }
-                                }
-                            }
-                            .padding(vertical = 8.dp, horizontal = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        SkinSpriteTile(
-                            slot = "note.tap",
-                            ref = if (round) DEFAULT_SKIN else "$BUILTIN_BAR_PACK#tap",
-                            component = if (round) null else barTapComponent,
-                            selected = selected,
-                            showBadge = false,
-                            width = 68.dp,
-                            height = 38.dp,
-                            containerColor = Color.Transparent,
-                        )
-                        Text(
-                            label,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = GameSerif,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                            ),
-                            color = if (selected) GameTheme.Gold98 else GameTheme.InkMuted,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-            if (!isRoundNotes && !isBarNotes) {
-                Text(
-                    stringResource(R.string.skin_note_shape_custom),
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = GameSerif),
-                    color = GameTheme.InkMuted,
-                )
-            }
-            SubtleDivider(Modifier.padding(vertical = 2.dp))
-        }
-
         // Note size buttons (-3..+2 on phones, -3..+1 on tablets) using real skin note sprites
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
