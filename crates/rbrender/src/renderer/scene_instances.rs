@@ -23,7 +23,38 @@ pub(super) struct SceneInstanceRanges {
     pub ready: std::ops::Range<u32>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Quality {
+    Full,
+    ReducedAnim,
+    MinimalFx,
+    Survival,
+}
+
+impl Quality {
+    pub(super) fn decor_tick(self, tick: i32) -> i32 {
+        match self {
+            Self::Full => tick,
+            Self::ReducedAnim => tick & !1,
+            Self::MinimalFx | Self::Survival => 0,
+        }
+    }
+}
+
+impl super::Renderer {
+    /// 仅调整装饰的求值和绘制，不改变场景时间、判定区域或玩法可见性。
+    pub fn set_quality_level(&mut self, level: u8) {
+        self.scene_instances.quality = match level {
+            0 => Quality::Full,
+            1 => Quality::ReducedAnim,
+            2 => Quality::MinimalFx,
+            _ => Quality::Survival,
+        };
+    }
+}
+
 pub(super) struct SceneInstanceBuilder {
+    pub(super) quality: Quality,
     visible_notes: FxHashMap<u32, usize>,
     visible_note_indices: Vec<u32>,
     beam_group_indices: FxHashMap<(u8, bool, i32), usize>,
@@ -35,6 +66,7 @@ pub(super) struct SceneInstanceBuilder {
 impl SceneInstanceBuilder {
     pub(super) fn new() -> Self {
         Self {
+            quality: Quality::Full,
             visible_notes: FxHashMap::default(),
             visible_note_indices: Vec::new(),
             beam_group_indices: FxHashMap::default(),
@@ -85,8 +117,12 @@ impl SceneInstanceBuilder {
         } else {
             super::style::rgb(&params["beam_color"]).or(style.beam_color)
         };
-        clips.stage_damage(out, scene.stage_damage, skin, surface_srgb);
-        let reflec = !super::style::disabled(skin, "fx.reflec_flight");
+        let simplified = self.quality >= Quality::MinimalFx;
+        let survival = self.quality == Quality::Survival;
+        if !simplified {
+            clips.stage_damage(out, scene.stage_damage, skin, surface_srgb);
+        }
+        let reflec = !simplified && !super::style::disabled(skin, "fx.reflec_flight");
         if !scene.hide_notes && reflec {
             for &flash in &scene.wall_reflections {
                 clips.wall_reflection(out, flash);
@@ -145,7 +181,9 @@ impl SceneInstanceBuilder {
                 tag_lane_cover_clip(&mut out[start..]);
             }
             let start = out.len();
-            clips.reflec_flights(out, scene, skin, style.half_red.0, surface_srgb);
+            if !simplified {
+                clips.reflec_flights(out, scene, skin, style.half_red.0, surface_srgb);
+            }
             tag_lane_cover_clip(&mut out[start..]);
             let start = out.len();
             if let Some(beam_rgb) = beam_color {
@@ -213,7 +251,24 @@ impl SceneInstanceBuilder {
             }
             tag_lane_cover_clip(&mut out[start..]);
         }
-        for impact in &scene.impacts {
+        // 场景按生成顺序保存击打效果。按半场取最新四个，保留原本的叠加顺序。
+        let mut discard = [0usize; 2];
+        if self.quality == Quality::MinimalFx {
+            for impact in &scene.impacts {
+                discard[usize::from(impact.upper)] += 1;
+            }
+            discard = discard.map(|n| n.saturating_sub(4));
+        }
+        for impact in scene
+            .impacts
+            .iter()
+            .take(if survival { 0 } else { usize::MAX })
+        {
+            let older = &mut discard[usize::from(impact.upper)];
+            if *older != 0 {
+                *older -= 1;
+                continue;
+            }
             let start = out.len();
             clips.impact(
                 out,
@@ -250,6 +305,7 @@ impl SceneInstanceBuilder {
             out,
             scene,
             style.frame_style,
+            self.quality,
             skin,
             style.half_red,
             style.show_opponent,

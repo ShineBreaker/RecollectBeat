@@ -112,6 +112,7 @@ impl<'a> NoteClips<'a> {
         out: &mut Vec<Instance>,
         scene: &Scene,
         frame_style: u32,
+        quality: super::scene_instances::Quality,
         skin: Option<&Skin>,
         half_red: (bool, bool),
         show_opponent: crate::OpponentVisibility,
@@ -192,6 +193,9 @@ impl<'a> NoteClips<'a> {
         }
         // `u32::MAX` is the picker's default built-in frame; numbered styles draw the
         // imported `gmframe` animation when present and otherwise yield to the built-in frame.
+        if quality == super::scene_instances::Quality::Survival {
+            return builtin_ready;
+        }
         let mut drew_imported_frame = false;
         if frame_style != u32::MAX {
             let role = Role::STAGE_FRAMES
@@ -204,7 +208,7 @@ impl<'a> NoteClips<'a> {
                     out,
                     Role::FrameDown,
                     (layer.origin[0] - 15. + w * 0.5, layer.origin[1] + h * 0.5),
-                    scene.stage_tick,
+                    quality.decor_tick(scene.stage_tick),
                     1.,
                     0.,
                     1.,
@@ -221,7 +225,7 @@ impl<'a> NoteClips<'a> {
                     out,
                     role,
                     (x - 15.0 + w * 0.5, y + h * 0.5),
-                    scene.stage_tick,
+                    quality.decor_tick(scene.stage_tick),
                     1.0,
                     0.0,
                     1.0,

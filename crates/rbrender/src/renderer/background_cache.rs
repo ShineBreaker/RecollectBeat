@@ -14,7 +14,7 @@ use super::{ColorSpace, Instance};
 pub(super) struct BackgroundMovie {
     role: Role,
     size: [f32; 2],
-    tick: i32,
+    pub(super) tick: i32,
     percent: u8,
     mode: u32,
 }

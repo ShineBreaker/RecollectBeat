@@ -925,6 +925,61 @@ fn build_instances(scene: &Scene, skin: Option<&Skin>, style: VisualStyle) -> Ve
 }
 
 #[test]
+fn survival_keeps_note_geometry_and_drops_impact_work() {
+    use rbviewer_core::scene::{ImpactKind, SceneImpact};
+    let mut play = Playback::from_json(
+        include_str!("../../../../../viewer/tests/fixtures/synthetic.json"),
+        Options {
+            mode: Mode::Preview,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    play.advance_to(1.0).unwrap();
+    let mut scene = play.scene();
+    assert!(!scene.notes.is_empty());
+    scene.impacts.clear();
+    let skin = Skin::builtin();
+    let draw = |scene: &Scene, quality| {
+        let mut builder = SceneInstanceBuilder::new();
+        builder.quality = quality;
+        let mut out = Vec::new();
+        builder.push_scene_instances(
+            &mut out,
+            scene,
+            ColorSpace::Linear,
+            Some(&skin),
+            NoteClips(None),
+            visual_style(false, false, None),
+            PlayfieldPerspective::default(),
+            &flat_projection(),
+        );
+        out.into_iter()
+            .map(|i| (i.center, i.half, i.uv_min, i.uv_max))
+            .collect::<Vec<_>>()
+    };
+    let clean = draw(&scene, Quality::Survival);
+    assert!(!clean.is_empty());
+    let impact = SceneImpact {
+        kind: ImpactKind::Hit,
+        age: 5,
+        upper: false,
+        x: 384,
+        y: 1098,
+    };
+    scene.impacts = vec![impact; 4];
+    let capped = draw(&scene, Quality::MinimalFx);
+    scene.impacts.resize(64, impact);
+    let full = draw(&scene, Quality::Full);
+    assert!(full.len() > capped.len());
+    assert_eq!(draw(&scene, Quality::MinimalFx), capped);
+    assert_eq!(draw(&scene, Quality::Survival), clean);
+    assert!(full.starts_with(&clean));
+    assert_eq!(Quality::ReducedAnim.decor_tick(17), 16);
+    assert_eq!(Quality::MinimalFx.decor_tick(17), 0);
+}
+
+#[test]
 fn invisible_scene_emits_only_captions_and_stage_overlays() {
     let mut play = Playback::from_json(
         include_str!("../../../../../viewer/tests/fixtures/synthetic.json"),

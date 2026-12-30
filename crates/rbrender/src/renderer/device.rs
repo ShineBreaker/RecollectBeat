@@ -231,6 +231,16 @@ impl Renderer {
             &lettering,
             &white_view,
         );
+        let hud_font = hud_font_texture(
+            &device,
+            &queue,
+            &bind_group_layout,
+            &globals,
+            &sampler,
+            &lettering,
+            &white_view,
+            surface_srgb,
+        );
         let ready_view = lettering_view(
             &device,
             &queue,
@@ -351,6 +361,9 @@ impl Renderer {
             cover_size: [0, 0],
             hud_under_quads: Vec::new(),
             hud_under_textures: HashMap::new(),
+            hud_font,
+            gameplay_hud: None,
+            hud_glyphs: hud_native::HudGlyphCache::default(),
             background_brightness: 1.0,
             stage_panel_opacity: None,
             scene_instances: SceneInstanceBuilder::new(),
@@ -395,6 +408,61 @@ async fn request_adapter(
             ..Default::default()
         })
         .await
+}
+
+/// Built-in HUD font atlas: RGBA8 straight-alpha white ink in `hud_font::ATLAS_SIZE`. It is bound
+/// through its own bind group so `nativeClearHudUnder` never drops it.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "The bind group needs the shared globals, sampler, lettering and fallback views."
+)]
+fn hud_font_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    layout: &wgpu::BindGroupLayout,
+    globals: &wgpu::Buffer,
+    sampler: &wgpu::Sampler,
+    lettering: &wgpu::TextureView,
+    fallback: &wgpu::TextureView,
+    srgb: ColorSpace,
+) -> Option<hud_under::HudUnderTexture> {
+    let [width, height] = hud_font::ATLAS_SIZE;
+    let pixels = hud_font::build_atlas();
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("rbviewer hud font"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: if srgb.is_srgb() {
+            wgpu::TextureFormat::Rgba8UnormSrgb
+        } else {
+            wgpu::TextureFormat::Rgba8Unorm
+        },
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    queue.write_texture(
+        texture.as_image_copy(),
+        &pixels,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(width * 4),
+            rows_per_image: Some(height),
+        },
+        texture.size(),
+    );
+    let view = texture.create_view(&Default::default());
+    let bind_group =
+        create_bind_group(device, layout, globals, sampler, &view, lettering, fallback);
+    Some(hud_under::HudUnderTexture {
+        texture,
+        bind_group,
+    })
 }
 
 pub(super) fn create_white_texture(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Texture {

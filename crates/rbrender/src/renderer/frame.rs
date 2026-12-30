@@ -46,15 +46,20 @@ impl Renderer {
             };
         self.outer_frame_instances.clear();
         let cover_style = self.background_style == crate::COVER_BACKGROUND_STYLE;
-        let cover_draw = cover_style && self.cover_bind_group.is_some();
+        let quality = self.scene_instances.quality;
+        let survival = quality == scene_instances::Quality::Survival;
+        let cover_draw = !survival && cover_style && self.cover_bind_group.is_some();
         let backdrop = style::component(skin, "stage.backdrop");
-        let field_visible = backdrop::field_visible(cover_draw, backdrop);
+        let field_visible = !survival && backdrop::field_visible(cover_draw, backdrop);
         let params = &backdrop["params"];
         let strength = style::number(&params["beat_pulse_strength"])
             .unwrap_or(1.)
             .clamp(0., 4.);
         let beat_pulse = scene.map_or(1.0, |s| 1. + (s.beat_pulse - 1.) * strength);
-        if !cover_draw && (proj.is_perspective || self.config.width > self.config.height) {
+        if !survival
+            && !cover_draw
+            && (proj.is_perspective || self.config.width > self.config.height)
+        {
             // Full-bleed immersive sky covers the wings and letterbox margins without seams.
             stage_frame::push_immersive_background(
                 &mut self.outer_frame_instances,
@@ -62,7 +67,7 @@ impl Renderer {
                 beat_pulse,
                 self.surface_srgb,
             );
-        } else if !cover_draw {
+        } else if !survival && !cover_draw {
             stage_frame::push_outer_extension(
                 &mut self.outer_frame_instances,
                 (y_top, y_bottom),
@@ -91,7 +96,10 @@ impl Renderer {
             let background = scene
                 .filter(|_| self.animations_enabled && field_visible)
                 .and_then(|s| {
-                    BackgroundMovie::select(s, background_style, &self.animations, studio)
+                    let mut movie =
+                        BackgroundMovie::select(s, background_style, &self.animations, studio)?;
+                    movie.tick = quality.decor_tick(movie.tick);
+                    Some(movie)
                 });
             self.background_cache.prepare(
                 opponent,
@@ -202,10 +210,22 @@ impl Renderer {
                     clips.danger_wash(instances, effect_alpha, self.surface_srgb);
                 }
             }
-            // Behind-notes HUD snapshots sit under the top rings so the rings still draw over
-            // them, matching the arcade layering.
+            // Behind-notes HUD entries sit under the top rings so the rings still draw over
+            // them, matching the arcade layering. Native widgets expand from the latest HudFrame
+            // here, so neither the layout JSON nor any bitmap is re-sent during play.
             let hud_start = instances.len() as u32;
-            hud_under::push_hud_under(instances, &self.hud_under_quads);
+            {
+                let frame = self.gameplay_hud.as_ref();
+                let mut ctx = hud_native::HudContext {
+                    frame,
+                    skin,
+                    width: self.config.width as f32,
+                    height: self.config.height as f32,
+                    srgb: self.surface_srgb,
+                    glyphs: &mut self.hud_glyphs,
+                };
+                hud_native::push_hud_layer(instances, &self.hud_under_quads, &mut ctx);
+            }
             hud_under_range = hud_start..instances.len() as u32;
             let pulse = scene.map_or(1.0, |s| s.beat_pulse);
             for (upper, y, red) in [
@@ -227,7 +247,7 @@ impl Renderer {
                     &self.ring_xs,
                     skin,
                     clips,
-                    tick,
+                    quality.decor_tick(tick),
                     pulse,
                     self.surface_srgb,
                 );
@@ -563,7 +583,17 @@ impl Renderer {
                         end,
                         ..
                     } => {
-                        let Some(hud) = self.hud_under_textures.get(id) else {
+                        // `HUD_ATLAS_ID` binds the active skin atlas + lettering (native widget
+                        // shapes and skin sprites); `hud_font::TEXTURE_ID` binds the built-in
+                        // bitmap font; every other id is an uploaded layout snapshot.
+                        let bind_group = if *id == hud_under::HUD_ATLAS_ID {
+                            Some(&self.bind_group)
+                        } else if *id == hud_font::TEXTURE_ID {
+                            self.hud_font.as_ref().map(|font| &font.bind_group)
+                        } else {
+                            self.hud_under_textures.get(id).map(|hud| &hud.bind_group)
+                        };
+                        let Some(bind_group) = bind_group else {
                             continue;
                         };
                         if start >= end {
@@ -578,7 +608,7 @@ impl Renderer {
                             }
                         };
                         pass.set_vertex_buffer(0, buffer);
-                        pass.set_bind_group(0, &hud.bind_group, &[]);
+                        pass.set_bind_group(0, bind_group, &[]);
                         pass.draw(0..6, *start..*end);
                         pass.set_scissor_rect(sx, sy, sw, sh);
                         quads_active = false;

@@ -41,6 +41,8 @@ mod finish_burst;
 mod finish_text;
 mod hit;
 mod hold;
+mod hud_font;
+mod hud_native;
 mod hud_under;
 mod instance_buffer;
 mod judgement;
@@ -365,9 +367,15 @@ pub struct Renderer {
     cover_bind_group: Option<wgpu::BindGroup>,
     cover_size: [u32; 2],
     /// Normalized screen-space quads drawn after lane guides and before notes.
-    hud_under_quads: Vec<hud_under::HudUnderQuad>,
+    hud_under_quads: Vec<hud_under::HudUnderEntry>,
     /// Uploaded RGBA snapshots keyed by the layout widget id.
     hud_under_textures: HashMap<u32, hud_under::HudUnderTexture>,
+    /// Built-in HUD bitmap font bound under [`hud_font::TEXTURE_ID`].
+    hud_font: Option<hud_under::HudUnderTexture>,
+    /// Latest gameplay HUD snapshot fed by the platform; the native widget layer reads it.
+    gameplay_hud: Option<rbviewer_core::hud::HudFrame>,
+    /// Skin glyph/role lookups cached across frames.
+    hud_glyphs: hud_native::HudGlyphCache,
     background_brightness: f32,
     /// Stage panel alpha override in `[0, 1]` (`None` keeps the built-in panel colour).
     stage_panel_opacity: Option<f32>,

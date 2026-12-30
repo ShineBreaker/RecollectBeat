@@ -197,17 +197,27 @@ impl Renderer {
         self.hud_under_textures.remove(&id);
     }
 
-    /// Replaces the normalized screen-space HUD quads from the JSON array contract:
-    /// `[{"id":1,"x":0.1,"y":0.2,"w":0.3,"h":0.1,"angle":0,"alpha":1}]`. `x`/`y` are the
-    /// top-left corner in `0..1` screen coordinates (origin top-left, y down), `w`/`h` are
-    /// fractions of the screen, `angle` is degrees clockwise and `alpha` is clamped to `0..1`.
-    /// Invalid input is rejected and leaves the previously installed quads untouched.
+    /// Replaces the normalized screen-space HUD entries from the JSON array contract:
+    /// `[{"id":1,"x":0.1,"y":0.2,"w":0.3,"h":0.1,"angle":0,"alpha":1}]` for uploaded snapshots and
+    /// `[{"widget":"score","x":0.1,"y":0.2,"w":0.3,"h":0.1,"angle":0,"alpha":1,"style":"arcade_bitmap"}]`
+    /// for the twelve natively drawn components. `x`/`y` are the top-left corner in `0..1` screen
+    /// coordinates (origin top-left, y down), `w`/`h` are fractions of the screen, `angle` is
+    /// degrees clockwise and `alpha` is clamped to `0..1`. Invalid input is rejected and leaves
+    /// the previously installed entries untouched.
     pub fn set_hud_under_quads_json(&mut self, json: &str) -> Result<(), String> {
         self.hud_under_quads = hud_under::parse_hud_under_quads(json)?;
         Ok(())
     }
 
-    /// Clears both behind-notes HUD quads and uploaded snapshots.
+    /// Feeds the latest gameplay HUD snapshot. The native behind-notes widget layer reads values
+    /// and shake offsets from it every frame, so the platform calls this once per frame before
+    /// [`Renderer::render`] instead of pushing per-frame quad JSON.
+    pub fn set_gameplay_hud(&mut self, frame: &rbviewer_core::hud::HudFrame) {
+        self.gameplay_hud = Some(*frame);
+    }
+
+    /// Clears both behind-notes HUD entries and uploaded snapshots. The built-in HUD font stays
+    /// resident because it is not owned by the layout.
     pub fn clear_hud_under(&mut self) {
         self.hud_under_quads.clear();
         self.hud_under_textures.clear();
@@ -488,6 +498,8 @@ impl Renderer {
 
     fn rebuild_active_skin(&mut self) {
         self.background_cache.invalidate();
+        // 皮肤图集换了，之前解析好的 HUD 字形角色作废。
+        self.hud_glyphs.invalidate();
         let (primary_view, fallback_view, merged) = match (&self.primary_skin, &self.fallback_skin)
         {
             (Some(primary), fallback) => {
