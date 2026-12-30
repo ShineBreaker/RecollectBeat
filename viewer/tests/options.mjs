@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_MODE,
   controlsFromSnapshot,
+  legacyFallMod,
   normalizeGauge,
   normalizeHiSpeed,
   normalizeMode,
+  parseFallMode,
   parseMode,
   parseSeed,
   readOptions,
@@ -41,6 +43,12 @@ function modesAndSpeed() {
   assert.equal(normalizeGauge(undefined), 'standard');
   assert.equal(normalizeFallMode('vertical'), 'vertical');
   assert.equal(normalizeFallMode('unknown'), 'arcade');
+  assert.equal(parseFallMode('vertical'), 'vertical');
+  assert.equal(parseFallMode('arcade'), 'arcade');
+  assert.equal(parseFallMode('unknown'), null);
+  assert.equal(legacyFallMod('vertical'), 'straight_fall');
+  assert.equal(legacyFallMod('arcade'), null);
+  assert.equal(legacyFallMod('unknown'), null);
 }
 
 function controls() {
@@ -67,7 +75,8 @@ function controls() {
       gauge: 'hard',
     },
   );
-  assert.equal(readOptions({ seed: '1', side: 0, opponent: false, mode: 'auto', hiSpeed: 1, fallMode: 'vertical' }).fallMode, 'vertical');
+  assert.equal(readOptions({ seed: '1', side: 0, opponent: false, mode: 'auto', hiSpeed: 1, fallMode: 'vertical' }).fallMode, undefined);
+  assert.equal(controlsFromSnapshot({ seed_hex: '', player_side: 0, show_opponent: false, mode: 'auto', hi_speed: 1, gauge: 'standard', fall_mode: 'vertical' }).fallMode, undefined);
 }
 
 seeds();

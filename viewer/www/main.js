@@ -44,7 +44,7 @@ import { TimelineView } from './timeline-view.mjs';
 import { LibraryView } from './library-view.mjs';
 import { AudioView } from './audio-view.mjs';
 import { TimingRunState, TimingView } from './timing-view.mjs';
-import { normalizeGauge, normalizeMode } from './options.mjs';
+import { legacyFallMod, normalizeFallMode, normalizeGauge, normalizeMode } from './options.mjs';
 import { OptionsView } from './options-view.mjs';
 import {
   TempoMap,
@@ -52,6 +52,7 @@ import {
   fromModsSnapshot,
   parseModsUrlParam,
   toModsSnapshot,
+  toggleMod,
 } from './mods.mjs';
 import { ModsView } from './mods-view.mjs';
 import { LayoutView } from './layout-view.mjs';
@@ -277,19 +278,18 @@ const optionsView = new OptionsView({
     showOpponent: $('showOpponent'),
     hiSpeed: $('hiSpeed'),
     gauge: $('gaugeMode'),
-    fallMode: $('fallMode'),
     seed: $('seed'),
     reroll: $('reroll'),
     useSkin: $('useSkin'),
   },
   onOptionsChange: () => applyOptions(),
-  onFallModeChange: () => applyFallMode(),
   onSkinChange: enabled => skins.run(() => skins.enable(enabled)).catch(skinError),
 });
 const modsView = new ModsView({
   controls: {
     grid: $('modsGrid'),
     summary: $('modsSummary'),
+    multiplier: $('modsMultiplier'),
     unranked: $('modsUnranked'),
     clear: $('modsClear'),
     swapNote: $('modsSwapNote'),
@@ -689,9 +689,15 @@ async function main() {
         if (Number.isFinite(hs) && hs >= 1 && hs <= 3) values.hiSpeed = hs;
       }
       if (gauge != null) values.gauge = normalizeGauge(gauge);
-      if (fallMode != null) values.fallMode = fallMode;
       optionsView.setValues(values);
-      return applyOptions();
+      const loaded = await applyOptions();
+      if (fallMode != null) {
+        const wantStraightFall = normalizeFallMode(fallMode) === 'vertical';
+        if (modState.enabled.has('straight_fall') !== wantStraightFall) {
+          return applyMods(toggleMod(modState, 'straight_fall').state);
+        }
+      }
+      return loaded;
     },
     setTime(t) {
       stopClock();
@@ -817,8 +823,16 @@ async function handleUrlParams() {
     libraryView.render();
   }
   await applyOptions();
-  if (route.mods != null || route.modrate != null) {
-    applyMods(parseModsUrlParam(route.mods, route.modrate));
+  if (route.mods != null || route.modrate != null || legacyFallMod(route.fall)) {
+    let nextMods =
+      route.mods != null || route.modrate != null
+        ? parseModsUrlParam(route.mods, route.modrate)
+        : modState;
+    const legacyMod = legacyFallMod(route.fall);
+    if (legacyMod && !nextMods.enabled.has(legacyMod)) {
+      nextMods = toggleMod(nextMods, legacyMod).state;
+    }
+    applyMods(nextMods);
   }
 
   try {
@@ -1415,14 +1429,13 @@ async function applyOptions() {
     inputOverflow = false;
     replayEvents = null;
     state.viewer.setGaugeMode(options.gauge);
-    let loaded = state.viewer.setOptions(
+    const loaded = state.viewer.setOptions(
       options.seed,
       options.side,
       options.opponent,
       options.mode,
       options.hiSpeed,
     );
-    loaded = state.viewer.setFallMode(options.fallMode);
     state.viewer.setSpeed(state.speed);
     syncModsFromLoadedOptions(loaded.options, { restart: false });
     if (state.loaded) {
@@ -1524,19 +1537,6 @@ function applyMods(nextState) {
     updateHud();
   }
   return loaded;
-}
-
-function applyFallMode() {
-  if (!state.viewer) return;
-  try {
-    const loaded = state.viewer.setFallMode(optionsView.read().fallMode);
-    if (state.loaded) {
-      applyLoaded(loaded);
-      updateHud();
-    }
-  } catch (error) {
-    setStatus('error.settings_apply_failed', { reason: errorDescriptor(error) }, true, true);
-  }
 }
 
 function updateModeUi() {

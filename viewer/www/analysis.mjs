@@ -1,5 +1,6 @@
 import { t } from './i18n.mjs';
 import { DIFF_NAMES } from './library.mjs';
+import { MODS, formatMultiplier } from './mods.mjs';
 
 const colors = ['#763292','#105875','#ba4310','#387016','#b31e58'];
 const pct = n => (n / 100).toFixed(2) + '%';
@@ -16,6 +17,49 @@ function el(tag, text) {
   const node = document.createElement(tag);
   if (text != null) node.textContent = text;
   return node;
+}
+
+const MOD_BY_ID = new Map(MODS.map((mod) => [mod.id, mod]));
+
+function reportModIds(report) {
+  return Array.isArray(report?.mods?.enabled) ? report.mods.enabled : [];
+}
+
+function reportMultiplier(report) {
+  const value = report?.scoreMultiplier;
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function reportModSummary(report) {
+  const ids = reportModIds(report);
+  const multiplier = reportMultiplier(report);
+  const showMultiplier = multiplier !== null && (ids.length > 0 || Math.abs(multiplier - 1) > 1e-9);
+  if (ids.length === 0 && !showMultiplier) return '';
+  const parts = [];
+  if (ids.length > 0) parts.push(ids.map((id) => MOD_BY_ID.get(id)?.code ?? id).join(' '));
+  if (showMultiplier) parts.push(formatMultiplier(multiplier));
+  return ' · ' + parts.join(' · ');
+}
+
+function appendReportMods(parent, report) {
+  const ids = reportModIds(report);
+  const multiplier = reportMultiplier(report);
+  const showMultiplier = multiplier !== null && (ids.length > 0 || Math.abs(multiplier - 1) > 1e-9);
+  if (ids.length === 0 && !showMultiplier) return;
+  const row = el('div');
+  row.className = 'analysis-mods';
+  for (const id of ids) {
+    const pill = el('span', MOD_BY_ID.get(id)?.code ?? id);
+    pill.className = 'analysis-mod-pill';
+    pill.title = t(`mods.item.${id}.name`);
+    row.append(pill);
+  }
+  if (showMultiplier) {
+    const pill = el('span', `${t('mods.multiplier')} ${formatMultiplier(multiplier)}`);
+    pill.className = 'analysis-mult-pill';
+    row.append(pill);
+  }
+  parent.append(row);
 }
 
 export function retain(rows, report) {
@@ -134,6 +178,7 @@ function radar(keys, series) {
 
 function result(parent, report, jump, replay) {
   parent.append(el('h3',[report.rank,pct(report.achievementBasisPoints),report.score,'×'+report.maxCombo,report.clear ? 'CLEAR' : 'FAILED'].join(' · ')));
+  appendReportMods(parent, report);
   const gap = report.rankGap;
   if (gap) parent.append(el('p','→ '+gap.nextRank+' '+pct(gap.nextBasisPoints)+' · Δ'+gap.weightNeeded+' · '+
     ['great','good','miss'].map(key => key.toUpperCase()+'→JUST '+(gap[key+'ToJust'] ?? '—')).join(' / ')));
@@ -222,7 +267,7 @@ function history(parent,runs,jump,replay) {
   const picker = el('select');
   const panel = el('div');
   picker.append(new Option('—',''));
-  runs.forEach((run,index) => picker.append(new Option(new Date(run.savedAt).toLocaleString()+' · '+pct(run.achievementBasisPoints),index)));
+  runs.forEach((run,index) => picker.append(new Option(new Date(run.savedAt).toLocaleString()+' · '+pct(run.achievementBasisPoints)+reportModSummary(run),index)));
   picker.onchange = () => {
     panel.replaceChildren();
     if (picker.value !== '') result(panel,runs[picker.value],jump,replay);

@@ -408,6 +408,9 @@ body.library-collapsed .library { transform: translateX(calc(-100% - 24px)); }
 .analysis-compare[aria-pressed="true"] { background: #e6d7a5; font-weight: 700; }
 .analysis-compare:disabled { opacity: .62; cursor: default; }
 .analysis-result { margin-top: 16px; padding-top: 12px; border-top: 2px solid var(--gold); }
+.analysis-mods { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 6px 0 8px; }
+.analysis-mod-pill, .analysis-mult-pill { display: inline-flex; align-items: center; padding: 1px 6px; border: 1px solid rgba(107, 68, 35, .35); border-radius: 999px; background: rgba(255, 250, 232, .8); color: var(--ink); font-family: var(--mono); font-size: 10px; font-weight: 700; }
+.analysis-mult-pill { border-color: rgba(132, 34, 152, .35); background: rgba(132, 34, 152, .08); color: var(--purple-deep); }
 .analysis-result table { width: 100%; border-collapse: collapse; font: 12px var(--mono); }
 .analysis-result th, .analysis-result td { padding: 4px; border-bottom: 1px solid rgba(107, 68, 35, .24); text-align: right; }
 .analysis-result th:first-child { text-align: left; }
@@ -1232,6 +1235,12 @@ kbd {
   color: #4a2e12;
   font-weight: 700;
 }
+.mods-multiplier {
+  color: var(--purple-deep);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
 .mods-unranked-pill {
   display: inline-flex;
   align-items: center;
@@ -1290,6 +1299,12 @@ kbd {
   font-weight: 700;
   color: #4a2e12;
 }
+.mods-detail-mult {
+  color: var(--purple-deep);
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
 .mods-detail-desc {
   color: var(--ink-soft);
 }
@@ -1325,7 +1340,7 @@ kbd {
 .mod-group[data-category="reduction"] .mod-group-title::before { background: #37a337; }
 .mod-group[data-category="increase"] .mod-group-title::before { background: #c22525; }
 .mod-group[data-category="automation"] .mod-group-title::before { background: #d01080; }
-.mod-group[data-category="conversion"] .mod-group-title::before { background: #a03cc8; }
+.mod-group[data-category="custom"] .mod-group-title::before { background: #a03cc8; }
 .mod-group[data-category="fun"] .mod-group-title::before { background: #c8860a; }
 .mod-chips {
   display: flex;
@@ -1336,6 +1351,7 @@ kbd {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  flex-wrap: wrap;
   min-height: 30px;
   padding: 4px 10px 4px 5px;
   border: 1.5px solid rgba(107, 68, 35, .42);
@@ -1365,10 +1381,12 @@ kbd {
   letter-spacing: .02em;
 }
 .mod-chip .mod-name { white-space: nowrap; }
+.mod-chip .mod-mult { color: var(--ink-soft); font-size: 9.5px; font-weight: 700; white-space: nowrap; }
+.mod-chip.on .mod-mult { color: #ffe9b0; opacity: .92; }
 .mod-chip.cat-reduction { border-color: rgba(55, 163, 55, .55); }
 .mod-chip.cat-increase { border-color: rgba(194, 37, 37, .5); }
 .mod-chip.cat-automation { border-color: rgba(208, 16, 128, .5); }
-.mod-chip.cat-conversion { border-color: rgba(160, 60, 200, .55); }
+.mod-chip.cat-custom { border-color: rgba(160, 60, 200, .55); }
 .mod-chip.cat-fun { border-color: rgba(200, 134, 10, .6); }
 .mod-chip.conflict {
   border-style: dashed;
@@ -1389,7 +1407,7 @@ kbd {
 .mod-chip.on.cat-reduction { border-color: #8fce7a; }
 .mod-chip.on.cat-increase { border-color: #ef9b8e; }
 .mod-chip.on.cat-automation { border-color: #f08cc0; }
-.mod-chip.on.cat-conversion { border-color: #d2a0f0; }
+.mod-chip.on.cat-custom { border-color: #d2a0f0; }
 .mod-chip.on.cat-fun { border-color: var(--gold-bright); }
 .mods-rate-panel {
   margin: 0 0 10px;
@@ -1465,12 +1483,17 @@ kbd {
 .hud-mod-pill.cat-reduction { border-color: #8fce7a; color: #d7ffd0; }
 .hud-mod-pill.cat-increase { border-color: #ef9b8e; color: #ffd9d4; }
 .hud-mod-pill.cat-automation { border-color: #f08cc0; color: #ffd7eb; }
-.hud-mod-pill.cat-conversion { border-color: #d2a0f0; color: #efdcff; }
+.hud-mod-pill.cat-custom { border-color: #d2a0f0; color: #efdcff; }
 .hud-mod-pill.cat-fun { border-color: var(--gold-bright); color: #fff0c0; }
 .hud-unranked {
   border-color: rgba(208, 160, 255, .65);
   background: rgba(92, 26, 128, .8);
   color: #f0dcff;
+}
+.hud-mult-pill {
+  border-color: rgba(240, 212, 137, .75);
+  background: rgba(92, 58, 18, .82);
+  color: #ffe9b0;
 }
 .hud-fail-pill {
   border-color: #ff9f90;

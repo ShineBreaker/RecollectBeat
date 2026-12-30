@@ -8,10 +8,19 @@ import {
   clearMods,
   createModState,
   formatModsUrlParam,
+  formatMultiplier,
+  formatMultiplierRange,
   fromModsSnapshot,
+  isUnranked,
   parseModsUrlParam,
   rateLabel,
+  rateMultiplier,
+  scoreMultiplier,
+  scoreMultiplierAtRate,
+  scoreMultiplierRange,
   setModRate,
+  singleModMultiplier,
+  staticScoreMultiplier,
   toModsSnapshot,
   toggleMod,
   wsolaStretchChannels,
@@ -20,6 +29,7 @@ import {
 const MOD_IDS = [
   'easy',
   'half_time',
+  'straight_fall',
   'double_time',
   'nightcore',
   'hard_rock',
@@ -31,6 +41,7 @@ const MOD_IDS = [
   'autoplay',
   'relax',
   'custom_speed',
+  'infinite_just_reflec',
   'muted',
   'synesthesia',
   'wind_up',
@@ -42,10 +53,10 @@ function descriptors() {
     'reduction',
     'increase',
     'automation',
-    'conversion',
+    'custom',
     'fun',
   ]);
-  assert.equal(MODS.length, 17);
+  assert.equal(MODS.length, 19);
   assert.deepEqual(MODS.map((mod) => mod.id), MOD_IDS);
   const codes = new Set();
   for (const mod of MODS) {
@@ -82,6 +93,9 @@ function descriptors() {
   assert.equal(MODS.find((mod) => mod.id === 'half_time').defaultPitch, 'preserve');
   assert.equal(MODS.find((mod) => mod.id === 'double_time').defaultPitch, 'preserve');
   assert.equal(MODS.find((mod) => mod.id === 'custom_speed').defaultPitch, 'preserve');
+  assert.equal(MODS.find((mod) => mod.id === 'straight_fall').category, 'reduction');
+  assert.equal(MODS.find((mod) => mod.id === 'infinite_just_reflec').category, 'custom');
+  assert.equal(MODS.find((mod) => mod.id === 'custom_speed').category, 'custom');
   assert.equal(DEFAULT_RATES.half_time.rate, 0.75);
   assert.equal(DEFAULT_RATES.double_time.rate, 1.5);
   assert.equal(DEFAULT_RATES.nightcore.rate, 1.5);
@@ -247,6 +261,93 @@ function urls() {
     toggleMod(createModState(), 'half_time').state,
   ));
   assert.deepEqual(formatModsUrlParam(createModState()), { mods: '', modrate: null });
+  const extra = parseModsUrlParam('easy,straight_fall,infinite_just_reflec', null);
+  assert.deepEqual(toModsSnapshot(extra).enabled, ['easy', 'straight_fall', 'infinite_just_reflec']);
+  assert.equal(formatModsUrlParam(extra).mods, 'easy,straight_fall,infinite_just_reflec');
+  for (const id of MOD_IDS) {
+    const single = toggleMod(createModState(), id).state;
+    const params = formatModsUrlParam(single);
+    assert.deepEqual(
+      toModsSnapshot(parseModsUrlParam(params.mods, params.modrate)),
+      toModsSnapshot(single),
+      `url roundtrip ${id}`,
+    );
+  }
+}
+
+function multipliers() {
+  const close = (a, b) => Math.abs(a - b) <= 1e-9;
+  for (const [rate, expected] of [
+    [0.2, 0.2],
+    [0.5, 0.2],
+    [0.75, 0.55],
+    [1, 1],
+    [1.5, 1.23],
+    [2, 1.46],
+    [2.5, 1.46],
+  ]) {
+    assert.ok(close(rateMultiplier(rate), expected), `rate ${rate}`);
+  }
+  assert.equal(rateMultiplier(Number.NaN), 1);
+  assert.equal(rateMultiplier(Number.POSITIVE_INFINITY), 1);
+  let previous = rateMultiplier(0.5);
+  for (let rate = 0.51; rate <= 2; rate += 0.01) {
+    const next = rateMultiplier(rate);
+    assert.ok(next >= previous, `rate multiplier is monotonic at ${rate}`);
+    previous = next;
+  }
+
+  const empty = createModState();
+  assert.equal(staticScoreMultiplier(empty), 1);
+  assert.equal(scoreMultiplier(empty), 1);
+  assert.deepEqual(scoreMultiplierRange(empty), [1, 1]);
+  assert.equal(formatMultiplier(1), '×1.00');
+  assert.equal(formatMultiplierRange(empty), '×1.00');
+  assert.equal(isUnranked(empty), false);
+  for (const id of MOD_IDS) {
+    assert.equal(isUnranked(toggleMod(empty, id).state), id === 'autoplay', `unranked ${id}`);
+  }
+
+  const easy = toggleMod(empty, 'easy').state;
+  assert.equal(staticScoreMultiplier(easy), 0.8);
+  assert.equal(formatMultiplierRange(easy), '×0.80');
+  assert.equal(singleModMultiplier(easy, 'easy'), 0.8);
+  assert.equal(singleModMultiplier(empty, 'straight_fall'), 0.85);
+  assert.equal(singleModMultiplier(empty, 'infinite_just_reflec'), 0.85);
+  assert.equal(singleModMultiplier(empty, 'autoplay'), 1);
+  assert.equal(singleModMultiplier(empty, 'not_a_mod'), 1);
+  assert.equal(staticScoreMultiplier(toggleMod(toggleMod(empty, 'hidden').state, 'hard_rock').state), 1.04 * 1.09);
+
+  const half = toggleMod(empty, 'half_time').state;
+  assert.ok(close(scoreMultiplier(half), 0.55));
+  assert.equal(formatMultiplierRange(half), '×0.55');
+  assert.ok(close(singleModMultiplier(empty, 'half_time'), 0.55));
+  const double = toggleMod(empty, 'double_time').state;
+  assert.ok(close(scoreMultiplier(double), 1.23));
+  assert.ok(close(singleModMultiplier(empty, 'double_time'), 1.23));
+  const combined = toggleMod(easy, 'half_time').state;
+  assert.ok(close(scoreMultiplier(combined), 0.8 * 0.55));
+  assert.ok(close(scoreMultiplierAtRate(easy, 0.75), 0.44));
+
+  const up = toggleMod(empty, 'wind_up').state;
+  const upRange = scoreMultiplierRange(up);
+  assert.ok(close(upRange[0], 1) && close(upRange[1], 1.23));
+  assert.ok(close(scoreMultiplier(up), (1 + 1.23) / 2));
+  assert.equal(formatMultiplierRange(up), '×1.00→1.23');
+  const down = toggleMod(empty, 'wind_down').state;
+  const downRange = scoreMultiplierRange(down);
+  assert.ok(close(downRange[0], 1) && close(downRange[1], 0.55));
+  assert.equal(formatMultiplierRange(down), '×1.00→0.55');
+
+  let floor = toggleMod(empty, 'easy').state;
+  for (const id of ['straight_fall', 'relax', 'infinite_just_reflec', 'synesthesia', 'half_time']) {
+    floor = toggleMod(floor, id).state;
+  }
+  floor = setModRate(floor, { rate: 0.5 });
+  assert.ok(close(staticScoreMultiplier(floor), 0.8 * 0.85 * 0.1 * 0.85 * 0.8));
+  assert.equal(scoreMultiplierAtRate(floor, 0.5), 0.01);
+  assert.equal(scoreMultiplier(floor), 0.01);
+  assert.deepEqual(scoreMultiplierRange(floor), [0.01, 0.01]);
 }
 
 function tempoMaps() {
@@ -430,6 +531,7 @@ descriptors();
 toggleAndConflicts();
 rateParametersAndSnapshots();
 urls();
+multipliers();
 tempoMaps();
 wsola();
 console.log('viewer mods tests passed');

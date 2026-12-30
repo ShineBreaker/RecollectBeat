@@ -1,6 +1,6 @@
 // Pure play-mod domain model, tempo mapping and WSOLA time stretch for the browser viewer.
 //
-// This module is DOM-free. The wasm binding validates the same 17-mod snapshot; this module owns
+// This module is DOM-free. The wasm binding validates the same 19-mod snapshot; this module owns
 // the UI state shape, conflict swapping, rate parameter rules, URL encoding and the closed-form
 // tempo map used by the audio engine and transport clock.
 
@@ -8,7 +8,7 @@ export const MOD_CATEGORIES = Object.freeze([
   'reduction',
   'increase',
   'automation',
-  'conversion',
+  'custom',
   'fun',
 ]);
 
@@ -37,6 +37,14 @@ export const MODS = Object.freeze([
     isRate: true,
     defaultPitch: 'preserve',
     conflicts: Object.freeze(RATE_CONFLICTS.filter((id) => id !== 'half_time')),
+  },
+  {
+    id: 'straight_fall',
+    code: 'SF',
+    category: 'reduction',
+    isRate: false,
+    defaultPitch: 'preserve',
+    conflicts: Object.freeze([]),
   },
   {
     id: 'double_time',
@@ -121,10 +129,18 @@ export const MODS = Object.freeze([
   {
     id: 'custom_speed',
     code: 'CS',
-    category: 'conversion',
+    category: 'custom',
     isRate: true,
     defaultPitch: 'preserve',
     conflicts: Object.freeze(RATE_CONFLICTS.filter((id) => id !== 'custom_speed')),
+  },
+  {
+    id: 'infinite_just_reflec',
+    code: 'IJ',
+    category: 'custom',
+    isRate: false,
+    defaultPitch: 'preserve',
+    conflicts: Object.freeze([]),
   },
   {
     id: 'muted',
@@ -324,6 +340,93 @@ function resolvedRateConfig(state, descriptor) {
   }
   const rate = Number(entry.rate ?? defaults.rate);
   return { rate, initial: rate, final_rate: rate };
+}
+
+const STATIC_SCORE_MULTIPLIERS = Object.freeze({
+  easy: 0.8,
+  straight_fall: 0.85,
+  hard_rock: 1.09,
+  sudden_death: 1.0,
+  perfect: 1.0,
+  hidden: 1.04,
+  invisible: 1.25,
+  flashlight: 1.2,
+  autoplay: 1.0,
+  relax: 0.1,
+  infinite_just_reflec: 0.85,
+  muted: 1.0,
+  synesthesia: 0.8,
+});
+
+export function isUnranked(state) {
+  return Boolean(state?.enabled?.has('autoplay'));
+}
+
+/// Per-note score factor for a playback rate. Rates outside 0.50..2.00 are clamped and
+/// non-finite values fall back to 1.00, matching rbsim::mods::rate_multiplier.
+export function rateMultiplier(rate) {
+  const value = Number(rate);
+  if (!Number.isFinite(value)) return 1.0;
+  const clamped = Math.min(2.0, Math.max(0.5, value));
+  if (clamped <= 0.75) return 0.2 + ((clamped - 0.5) / 0.25) * 0.35;
+  if (clamped < 1.0) return 0.55 + ((clamped - 0.75) / 0.25) * 0.45;
+  if (clamped === 1.0) return 1.0;
+  return 1.0 + (clamped - 1.0) * 0.46;
+}
+
+export function staticScoreMultiplier(state) {
+  let multiplier = 1.0;
+  for (const [id, factor] of Object.entries(STATIC_SCORE_MULTIPLIERS)) {
+    if (state?.enabled?.has(id)) multiplier *= factor;
+  }
+  return Math.max(0.01, multiplier);
+}
+
+export function scoreMultiplierAtRate(state, rate) {
+  return Math.max(0.01, staticScoreMultiplier(state) * rateMultiplier(rate));
+}
+
+export function scoreMultiplier(state) {
+  const active = activeRateMod(state);
+  if (!active) return staticScoreMultiplier(state);
+  if (isRampMod(active.id)) {
+    const [start, end] = scoreMultiplierRange(state);
+    return (start + end) * 0.5;
+  }
+  const config = resolvedRateConfig(state, active);
+  return scoreMultiplierAtRate(state, config.rate);
+}
+
+export function scoreMultiplierRange(state) {
+  const active = activeRateMod(state);
+  if (active && isRampMod(active.id)) {
+    const config = resolvedRateConfig(state, active);
+    return [
+      scoreMultiplierAtRate(state, config.initial),
+      scoreMultiplierAtRate(state, config.final_rate),
+    ];
+  }
+  const multiplier = scoreMultiplier(state);
+  return [multiplier, multiplier];
+}
+
+export function singleModMultiplier(state, id) {
+  if (!MODS_BY_ID.has(id)) return 1.0;
+  return scoreMultiplier({
+    enabled: new Set([id]),
+    rates: cloneRates(state?.rates ?? DEFAULT_RATES),
+  });
+}
+
+export function formatMultiplier(value) {
+  const number = Number(value);
+  return `×${(Number.isFinite(number) ? number : 1.0).toFixed(2)}`;
+}
+
+export function formatMultiplierRange(state) {
+  const [start, end] = scoreMultiplierRange(state);
+  if (Math.abs(start - end) <= 1e-9) return formatMultiplier(start);
+  return `${formatMultiplier(start)}→${end.toFixed(2)}`;
 }
 
 export function rateLabel(state) {

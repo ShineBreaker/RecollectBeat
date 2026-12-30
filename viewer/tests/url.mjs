@@ -14,6 +14,7 @@ function parse() {
     speed: '1.5',
     hiSpeed: 2.5,
     gauge: null,
+    fall: null,
     mods: 'easy,half_time',
     modrate: '0.75',
     filters: { query: 'foo bar', version: '6', diff: 't4', sort: 'new' },
@@ -35,6 +36,10 @@ function preserveInvalidAndMissingValues() {
   assert.equal(route.mods, null);
   assert.equal(route.modrate, null);
   assert.equal(parseViewerUrl('https://example.test/viewer?gauge=bogus').gauge, null);
+  assert.equal(parseViewerUrl('https://example.test/viewer?fall=vertical').fall, 'vertical');
+  assert.equal(parseViewerUrl('https://example.test/viewer?fall=arcade').fall, 'arcade');
+  assert.equal(parseViewerUrl('https://example.test/viewer?fall=bogus').fall, null);
+  assert.equal(route.fall, null);
   assert.equal(route.time, 0);
   assert.equal(route.side, null);
   assert.equal(route.filtersChanged, false);

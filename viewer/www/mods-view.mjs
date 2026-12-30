@@ -12,8 +12,13 @@ import {
   activeRateMod,
   clearMods,
   createModState,
+  formatMultiplier,
+  formatMultiplierRange,
+  isUnranked,
   rateLabel,
+  scoreMultiplierRange,
   setModRate,
+  singleModMultiplier,
   toggleMod,
 } from './mods.mjs';
 
@@ -86,13 +91,16 @@ export class ModsView {
         code.textContent = descriptor.code;
         const name = doc.createElement('span');
         name.className = 'mod-name';
+        const mult = doc.createElement('span');
+        mult.className = 'mod-mult mono';
         button.appendChild(code);
         button.appendChild(name);
+        button.appendChild(mult);
         button.addEventListener('click', () => this.toggle(descriptor.id));
         button.addEventListener('mouseenter', () => this.previewMod(descriptor.id));
         button.addEventListener('focus', () => this.previewMod(descriptor.id));
         chips.appendChild(button);
-        this.chips.set(descriptor.id, { button, code, name, descriptor });
+        this.chips.set(descriptor.id, { button, code, name, mult, descriptor });
       }
       group.appendChild(chips);
       grid.appendChild(group);
@@ -140,6 +148,18 @@ export class ModsView {
     return t(`mods.item.${id}.name`);
   }
 
+  singleModifierLabel(id) {
+    if (id === 'autoplay') return t('mods.unranked_chip');
+    const descriptor = MODS.find((mod) => mod.id === id);
+    if (descriptor?.isRate) {
+      return formatMultiplierRange({
+        enabled: new Set([id]),
+        rates: this.state?.rates ?? DEFAULT_RATES,
+      });
+    }
+    return formatMultiplier(singleModMultiplier(this.state, id));
+  }
+
   render() {
     this.renderGrid();
     this.renderSummary();
@@ -162,10 +182,14 @@ export class ModsView {
       entry.button.classList.toggle('on', enabled);
       entry.button.classList.toggle('conflict', !enabled && conflicts);
       entry.button.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+      const multiplierLabel = this.singleModifierLabel(id);
       entry.button.title =
-        t(`mods.item.${id}.desc`) + (!enabled && conflicts ? ` · ${t('mods.conflict_hint')}` : '');
+        t(`mods.item.${id}.desc`) +
+        ` · ${t('mods.multiplier')} ${multiplierLabel}` +
+        (!enabled && conflicts ? ` · ${t('mods.conflict_hint')}` : '');
       entry.code.textContent = entry.descriptor.code;
       entry.name.textContent = this.nameOf(id);
+      entry.mult.textContent = multiplierLabel;
     }
   }
 
@@ -176,9 +200,12 @@ export class ModsView {
         count === 0 ? t('mods.summary_none') : t('mods.summary_active', { count });
       this.controls.summary.classList.toggle('active', count > 0);
     }
+    if (this.controls.multiplier) {
+      this.controls.multiplier.textContent = `${t('mods.multiplier')} ${formatMultiplierRange(this.state)}`;
+    }
     if (this.controls.unranked) {
       this.controls.unranked.textContent = t('mods.unranked');
-      this.controls.unranked.classList.toggle('hidden', count === 0);
+      this.controls.unranked.classList.toggle('hidden', !isUnranked(this.state));
     }
     if (this.controls.clear) this.controls.clear.disabled = count === 0;
     if (this.controls.swapNote) {
@@ -223,8 +250,15 @@ export class ModsView {
         ? ` · ${t('mods.conflict_hint')}`
         : '';
     desc.textContent = `${t(`mods.item.${focus.id}.desc`)}${conflictNote}`;
+    const mult = doc.createElement('span');
+    mult.className = 'mods-detail-mult mono';
+    mult.textContent =
+      focus.id === 'autoplay'
+        ? t('mods.unranked_chip')
+        : `${t('mods.multiplier')} ${this.singleModifierLabel(focus.id)}`;
     detail.appendChild(badge);
     detail.appendChild(title);
+    detail.appendChild(mult);
     detail.appendChild(desc);
   }
 
@@ -378,6 +412,7 @@ export class ModsView {
         : failure === 'sudden_death'
           ? 'mods.failure.sudden_death'
           : null;
+    const unranked = isUnranked(this.state);
     if (enabled.length === 0 && !failureKey) {
       hudEl.classList.add('hidden');
       return;
@@ -399,11 +434,21 @@ export class ModsView {
       fail.textContent = t(failureKey);
       hudEl.appendChild(fail);
     }
-    if (enabled.length > 0) {
-      const unranked = doc.createElement('span');
-      unranked.className = 'hud-mod-pill hud-unranked';
-      unranked.textContent = t('mods.unranked');
-      hudEl.appendChild(unranked);
+    const [multiplierStart, multiplierEnd] = scoreMultiplierRange(this.state);
+    const hasMultiplier =
+      Math.abs(multiplierStart - 1) > 1e-9 || Math.abs(multiplierEnd - 1) > 1e-9;
+    if (!unranked && hasMultiplier) {
+      const multiplier = doc.createElement('span');
+      multiplier.className = 'hud-mod-pill hud-mult-pill';
+      multiplier.textContent = formatMultiplierRange(this.state);
+      multiplier.title = t('mods.multiplier');
+      hudEl.appendChild(multiplier);
+    }
+    if (unranked) {
+      const pill = doc.createElement('span');
+      pill.className = 'hud-mod-pill hud-unranked';
+      pill.textContent = t('mods.unranked');
+      hudEl.appendChild(pill);
     }
   }
 }

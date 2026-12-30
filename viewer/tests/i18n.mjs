@@ -335,11 +335,27 @@ function viewSwitchingAndPersistence() {
   assert.equal(fallback.locale, 'en');
 }
 
+function modCopy() {
+  assert.equal(t('mods.category.custom', {}, 'zh-CN'), '自定义');
+  assert.equal(t('mods.category.custom', {}, 'en'), 'Custom');
+  assert.equal(t('mods.category.custom', {}, 'ja'), 'カスタム');
+  for (const locale of LOCALES) {
+    assert.equal(t('mods.item.straight_fall.name', {}, locale), 'Straight Fall');
+    assert.equal(t('mods.item.infinite_just_reflec.name', {}, locale), 'Infinite JUST REFLEC');
+    assert.equal(t('mods.multiplier', {}, locale) !== '', true);
+    assert.doesNotMatch(
+      t('mods.item.infinite_just_reflec.desc', {}, locale),
+      /不计记录|unranked|記録対象外/i,
+    );
+  }
+}
+
 preferenceAndLocaleResolution();
 dictionaryIntegrity();
 htmlReferencesExist();
 formattingAndFallback();
 copyRules();
+modCopy();
 viewSwitchingAndPersistence();
 setLocale('zh-CN');
 console.log('viewer i18n tests passed');

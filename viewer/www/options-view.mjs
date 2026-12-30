@@ -11,10 +11,9 @@ const HI_SPEEDS = Object.freeze(
 );
 
 export class OptionsView {
-  constructor({ controls, onOptionsChange, onFallModeChange = onOptionsChange, onSkinChange, cryptoRef = globalThis.crypto }) {
+  constructor({ controls, onOptionsChange, onSkinChange, cryptoRef = globalThis.crypto }) {
     this.controls = controls;
     this.onOptionsChange = onOptionsChange;
-    this.onFallModeChange = onFallModeChange;
     this.onSkinChange = onSkinChange;
     this.crypto = cryptoRef;
   }
@@ -28,11 +27,9 @@ export class OptionsView {
       this.controls.showOpponent,
       this.controls.hiSpeed,
       this.controls.gauge,
-      this.controls.fallMode,
     ]) {
       if (!control) continue;
-      control.addEventListener('change', () =>
-        control === this.controls.fallMode ? this.onFallModeChange() : this.onOptionsChange());
+      control.addEventListener('change', () => this.onOptionsChange());
     }
     this.controls.useSkin.addEventListener('change', () => {
       this.onSkinChange(this.controls.useSkin.checked);
@@ -60,7 +57,6 @@ export class OptionsView {
       hiSpeed: this.controls.hiSpeed.value,
       gauge: this.controls.gauge.value,
     };
-    if (this.controls.fallMode) fields.fallMode = this.controls.fallMode.value;
     return readOptions(fields);
   }
 
@@ -75,7 +71,6 @@ export class OptionsView {
     if (values.mode != null) this.controls.mode.value = values.mode;
     if (values.hiSpeed != null) this.controls.hiSpeed.value = String(values.hiSpeed);
     if (values.gauge != null) this.controls.gauge.value = values.gauge;
-    if (values.fallMode != null && this.controls.fallMode) this.controls.fallMode.value = values.fallMode;
   }
 
   gauge() {

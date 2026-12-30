@@ -20,6 +20,8 @@ assert.equal(retain([], report(9012))[0].achievementBasisPoints, 9012);
 const oldReplay = report(9200, { score: 123, inputs: [{ id: 1, kind: 'down', x: 0.5, y: 0.5, time: 1 }] });
 const replayRetention = retain([...Array.from({ length: 20 }, (_, i) => report(8000 - i, { score: i })), oldReplay], report(7000, { score: 999 }));
 assert.deepEqual(replayRetention.find(item => item.achievementBasisPoints === 9200).inputs, []);
+const infiniteJr = report(9300, { score: 15000, mods: { enabled: ['infinite_just_reflec'] }, scoreMultiplier: 0.85 });
+assert.equal(retain([], infiniteJr)[0], infiniteJr);
 
 assert.deepEqual(TIMELINE_TYPES, ['tap', 'long', 'slide', 'slider', 'switchLong']);
 assert.equal(new Set(TIMELINE_COLORS).size, 5);

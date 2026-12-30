@@ -13,9 +13,18 @@ export const DEFAULT_GAUGE = 'standard';
 export const FALL_MODES = Object.freeze(['arcade', 'vertical']);
 export const DEFAULT_FALL_MODE = 'arcade';
 
-export function normalizeFallMode(value, fallback = DEFAULT_FALL_MODE) {
+export function parseFallMode(value) {
   const mode = String(value ?? '');
-  return FALL_MODES.includes(mode) ? mode : fallback;
+  return FALL_MODES.includes(mode) ? mode : null;
+}
+
+export function normalizeFallMode(value, fallback = DEFAULT_FALL_MODE) {
+  return parseFallMode(value) ?? fallback;
+}
+
+// Legacy `?fall=vertical` links predate straight_fall becoming a play mod.
+export function legacyFallMod(value) {
+  return parseFallMode(value) === 'vertical' ? 'straight_fall' : null;
 }
 
 export function parseGauge(value) {
@@ -62,7 +71,6 @@ export function readOptions(fields) {
     hiSpeed: normalizeHiSpeed(fields.hiSpeed),
     gauge: normalizeGauge(fields.gauge),
   };
-  if (fields.fallMode !== undefined) options.fallMode = normalizeFallMode(fields.fallMode);
   return options;
 }
 
@@ -75,6 +83,5 @@ export function controlsFromSnapshot(snapshot) {
     hiSpeed: String(snapshot.hi_speed ?? DEFAULT_HI_SPEED),
     gauge: normalizeGauge(snapshot.gauge),
   };
-  if (snapshot.fall_mode !== undefined) options.fallMode = normalizeFallMode(snapshot.fall_mode);
   return options;
 }

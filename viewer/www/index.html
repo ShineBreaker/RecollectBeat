@@ -311,14 +311,6 @@
                 <option value="preview" data-i18n="settings.mode_preview">静态预览</option>
               </select>
             </div>
-            <div class="crow">
-              <label for="fallMode" class="cname" data-i18n="settings.fall_mode">下落 Mod</label>
-              <select id="fallMode" class="cinput short">
-                <option value="arcade" selected data-i18n="settings.fall_arcade">Arcade</option>
-                <option value="vertical" data-i18n="settings.fall_vertical">Vertical</option>
-              </select>
-              <span class="cnote" data-i18n="settings.fall_hint">Vertical 仅改变音符显示轨迹</span>
-            </div>
             <p id="modeHint" class="hint"></p>
             <div class="crow">
               <label for="seed" class="cname" data-i18n="settings.seed">随机种子</label>
@@ -335,6 +327,7 @@
             <div class="mods-summary-row">
               <div class="mods-summary-meta">
                 <span id="modsSummary" class="cnote"></span>
+                <span id="modsMultiplier" class="mods-multiplier mono"></span>
                 <span id="modsUnranked" class="mods-unranked-pill hidden" data-i18n="mods.unranked">UNRANKED</span>
               </div>
               <button id="modsClear" class="pill pill-small" type="button" data-i18n="mods.clear">清空 Mod</button>
