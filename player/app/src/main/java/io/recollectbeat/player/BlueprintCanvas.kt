@@ -65,7 +65,7 @@ internal class Blueprint(val scene: StudioScene) {
 
     fun edit(block: (StudioSpec) -> StudioSpec) {
         val id = selected ?: return
-        val spec = scene.plan[id]
+        val spec = scene.spec(id)
         if (!spec.locked) apply(scene.plan.changed(id, block(spec)))
     }
 
@@ -93,7 +93,7 @@ internal class Blueprint(val scene: StudioScene) {
     fun batch(
         before: StudioPlan, placements: Map<String, StudioPlacement>,
         action: StudioAlignment? = null, delta: Offset = Offset.Zero,
-    ): StudioPlan = before.arrange(selection, placements, scene.safe, scene.field, action, delta)
+    ): StudioPlan = before.arrange(selection, placements, scene.safe, scene.field, action, delta, scene::spec)
 }
 
 internal enum class StudioAlignment(val horizontal: Boolean, val fraction: Float?) {
@@ -108,15 +108,17 @@ internal enum class StudioAlignment(val horizontal: Boolean, val fraction: Float
 internal fun StudioPlan.arrange(
     selection: Set<String>, placements: Map<String, StudioPlacement>, safe: StudioRect, field: StudioRect,
     action: StudioAlignment? = null, delta: Offset = Offset.Zero,
+    specOf: (String) -> StudioSpec = { this[it] },
 ): StudioPlan {
     val nodes = selection.mapNotNull { id ->
         val p = placements[id] ?: return@mapNotNull null
-        if (!p.visible || !this[id].visible || this[id].locked) null else id to p.rect
+        val spec = specOf(id)
+        if (!p.visible || !spec.visible || spec.locked) null else id to p.rect
     }
     if (nodes.size < (action?.minimum ?: 1)) return this
     val updated = entries.toMutableMap()
     fun move(id: String, from: StudioRect, to: StudioRect) {
-        val spec = this[id]
+        val spec = specOf(id)
         if (from != to) updated[id] = spec.at(to, if (spec.field) field else safe)
     }
     if (action == null) {
@@ -213,8 +215,9 @@ internal fun BlueprintCanvas(editor: Blueprint) {
                 .minByOrNull { (_, p) -> p.rect.w * p.rect.h }?.key
             // Defer deselecting a member until up: a drag moves the whole selection.
             if (!multi || id !in alreadySelected) editor.select(id)
-            if (id == null || before[id].locked) return@awaitEachGesture
-            val spec = before[id]
+            if (id == null) return@awaitEachGesture
+            val spec = scene.spec(id)
+            if (spec.locked) return@awaitEachGesture
             val rect = placements[id]?.rect ?: return@awaitEachGesture
             val space = editor.space(spec)
             var aligned = false

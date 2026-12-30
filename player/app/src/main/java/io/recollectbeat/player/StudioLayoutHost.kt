@@ -57,10 +57,19 @@ internal class StudioScene(val profile: String, val file: File, initial: StudioP
         else -> false
     })
 
+    fun defaultBehindNotes(id: String): Boolean = screen == "gameplay" && studioDefaultBehindNotes(id)
+
+    /** Resolved spec for editing: an untouched slot starts from the screen-aware defaults. */
+    fun spec(id: String): StudioSpec = plan.entries[id] ?: StudioSpec(behindNotes = defaultBehindNotes(id))
+
+    fun behindNotes(id: String): Boolean = screen == "gameplay" &&
+        (plan.entries[id]?.behindNotes ?: studioDefaultBehindNotes(id))
+
     // Measured positions, not the HUD clock or text, invalidate the solver.
     val placements by derivedStateOf {
-        if (!editing && plan.entries.isEmpty()) emptyMap() else
-            studioSolve(plan, safe, field.takeIf { screen == "gameplay" }, bases, moving, grid)
+        if (!editing && plan.entries.isEmpty()) {
+            if (screen == "gameplay") bases.mapValues { (_, base) -> StudioPlacement(base) } else emptyMap()
+        } else studioSolve(plan, safe, field.takeIf { screen == "gameplay" }, bases, moving, grid)
     }
 
     fun save(): Boolean = runCatching {
@@ -153,8 +162,10 @@ internal fun StudioNode(screen: String, id: String, modifier: Modifier = Modifie
     val density = LocalDensity.current.density
     val root = scene.root
     val base = slot.base
-    val promoted = scene.promoted(id) && scene.placements[id] != null && base != null
-    val under = scene.screen == "gameplay" && scene.plan[id].behindNotes && !LocalStudioEditing.current
+    val placed = scene.placements[id] != null && base != null
+    val promoted = scene.promoted(id) && placed
+    val under = scene.screen == "gameplay" && scene.behindNotes(id) && !LocalStudioEditing.current
+    val hosted = promoted || (under && placed)
     Box(modifier, propagateMinConstraints = true) {
         Box(Modifier.onGloballyPositioned { coordinates ->
             val p = (coordinates.positionInRoot() - root) / density
@@ -163,7 +174,7 @@ internal fun StudioNode(screen: String, id: String, modifier: Modifier = Modifie
                 slot.base = StudioRect(p.x, p.y, size.width / density, size.height / density)
             }
         }.then(if (under) Modifier.drawWithContent {} else Modifier)) {
-            if (promoted) Spacer(Modifier.size(base.w.dp, base.h.dp)) else slot.body()
+            if (hosted) Spacer(Modifier.size(base.w.dp, base.h.dp)) else slot.body()
         }
     }
 }
@@ -207,7 +218,7 @@ internal fun StudioLayoutHost(
     modifier: Modifier = Modifier,
     editing: Boolean = false,
     hudShake: () -> Float = { 0f },
-    underKey: ((String) -> Any?)? = null,
+    underKey: (@Composable (String) -> Any?)? = null,
     content: @Composable () -> Unit,
 ) {
     val scene = rememberStudioScene(studioContext(screen))
@@ -235,9 +246,9 @@ internal fun StudioLayoutHost(
         }) {
             content()
             for ((id, p) in scene.placements) {
-                if (!scene.promoted(id)) continue
+                val under = scene.screen == "gameplay" && scene.behindNotes(id) && !editing
+                if (!under && !scene.promoted(id)) continue
                 val base = scene.bases[id] ?: continue
-                val under = scene.screen == "gameplay" && scene.plan[id].behindNotes && !editing
                 key(id) {
                     if (id.startsWith("custom_widget:")) {
                         if (under) {

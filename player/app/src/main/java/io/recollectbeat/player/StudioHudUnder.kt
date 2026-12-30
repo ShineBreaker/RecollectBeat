@@ -91,7 +91,7 @@ internal fun StudioUnderNode(
     base: StudioRect,
     scene: StudioScene,
     uploader: StudioUnderUploader,
-    underKey: ((String) -> Any?)?,
+    underKey: (@Composable (String) -> Any?)?,
     body: @Composable () -> Unit,
 ) {
     if (!placement.visible) return
@@ -165,8 +165,7 @@ internal fun hudUnderQuadsJson(scene: StudioScene, hudShake: Float): String {
     val shiftX = if (hudShake.isFinite()) hudShake * unit / vw else 0f
     val entries = scene.placements.entries
         .filter { (id, placement) ->
-            scene.screen == "gameplay" && placement.visible && scene.promoted(id) &&
-                scene.plan[id].behindNotes
+            scene.screen == "gameplay" && placement.visible && scene.behindNotes(id)
         }
         .sortedWith(compareBy({ it.value.z }, { it.key }))
     val array = JSONArray()

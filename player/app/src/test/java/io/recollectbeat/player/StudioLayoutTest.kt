@@ -1,6 +1,7 @@
 package io.recollectbeat.player
 
 import androidx.compose.ui.geometry.Offset
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -193,8 +194,8 @@ class StudioLayoutTest {
         val after = scene.plan
         assertEquals(before["score"], after["score"])
         assertEquals(before["debug_perf"], after["debug_perf"])
-        assertEquals(StudioSpec(anchor = 0, dx = 108f, dy = 128f), after["combo"])
-        assertEquals(StudioSpec(anchor = 0, dx = 153f, dy = 128f), after["song_info"])
+        assertEquals(StudioSpec(anchor = 0, dx = 108f, dy = 128f, behindNotes = true), after["combo"])
+        assertEquals(StudioSpec(anchor = 0, dx = 153f, dy = 128f, behindNotes = true), after["song_info"])
         assertEquals(before, editor.history.undo(after))
         assertFalse(editor.history.canUndo)
         assertEquals(after, editor.history.redo(before))
@@ -253,5 +254,72 @@ class StudioLayoutTest {
         val nonGameplay = StudioPlan(mapOf("song_grid" to spec)).json().toString()
         val select = StudioPlan.read(nonGameplay, "select.portrait")
         assertFalse(select["song_grid"].behindNotes)
+    }
+
+    @Test fun gameplayWidgetsDefaultBehindNotesExceptChromeAndNonGameplay() {
+        val missing = JSONObject()
+        assertTrue(StudioSpec.decode(missing, "score").behindNotes)
+        assertTrue(StudioSpec.decode(missing, "custom_widget:logo").behindNotes)
+        assertFalse(StudioSpec.decode(missing, "controls_bar").behindNotes)
+        assertFalse(StudioSpec.decode(missing, "judgement_caption_anchor").behindNotes)
+        assertFalse(StudioSpec.decode(missing, "brand_header", "select").behindNotes)
+
+        val json = JSONObject().put("widgets", JSONArray()
+            .put(JSONObject().put("type", "score"))
+            .put(JSONObject().put("type", "controls_bar"))
+            .put(JSONObject().put("type", "combo").put("behind_notes", false))
+            .put(JSONObject().put("type", "custom_widget").put("instance_id", "tag")))
+        val play = StudioPlan.read(json.toString(), "gameplay.portrait")
+        assertTrue(play["score"].behindNotes)
+        assertFalse(play["controls_bar"].behindNotes)
+        assertFalse(play["combo"].behindNotes)
+        assertTrue(play["custom_widget:tag"].behindNotes)
+
+        val select = StudioPlan.read(
+            JSONObject().put("widgets", JSONArray()
+                .put(JSONObject().put("type", "brand_header").put("behind_notes", true))
+                .put(JSONObject().put("type", "song_grid").put("behind_notes", true)))
+                .toString(),
+            "select.portrait",
+        )
+        assertFalse(select["brand_header"].behindNotes)
+        assertFalse(select["song_grid"].behindNotes)
+
+        val scene = StudioScene("gameplay.portrait", File("unused"), StudioPlan())
+        assertTrue(scene.behindNotes("score"))
+        assertTrue(scene.behindNotes("custom_widget:tag"))
+        assertFalse(scene.behindNotes("controls_bar"))
+        assertFalse(scene.behindNotes("judgement_caption_anchor"))
+        assertFalse(StudioScene("select.portrait", File("unused"), StudioPlan()).behindNotes("brand_header"))
+
+        for (index in studioPresetNames("gameplay").indices) {
+            val preset = studioPreset("gameplay.portrait", index)
+            for ((id, spec) in preset.entries) {
+                assertEquals(id, studioDefaultBehindNotes(id), spec.behindNotes)
+            }
+        }
+    }
+
+    @Test fun defaultGameplayLayoutBuildsUnderQuadsWithoutChrome() {
+        val scene = StudioScene("gameplay.portrait", File("unused"), StudioPlan())
+        scene.safe = screen
+        scene.viewport = StudioRect(0f, 0f, 720f, 1280f)
+        scene.samples = mapOf(
+            "score" to widget, "controls_bar" to widget, "judgement_caption_anchor" to widget,
+        )
+        val quads = JSONArray(hudUnderQuadsJson(scene, 0f))
+        val ids = (0 until quads.length()).map { quads.getJSONObject(it).getInt("id") }.toSet()
+        assertEquals(setOf(scene.underId("score")), ids)
+    }
+
+    @Test fun defaultGameplayLayoutExposesMeasuredPlacementsForUnderLayer() {
+        val scene = StudioScene("gameplay.portrait", File("unused"), StudioPlan())
+        scene.safe = screen
+        scene.samples = mapOf("score" to widget, "controls_bar" to widget)
+        assertEquals(StudioPlacement(widget), scene.placements["score"])
+        assertEquals(StudioPlacement(widget), scene.placements["controls_bar"])
+        val selectScene = StudioScene("select.portrait", File("unused"), StudioPlan())
+        selectScene.samples = mapOf("brand_header" to widget)
+        assertTrue(selectScene.placements.isEmpty())
     }
 }

@@ -137,7 +137,7 @@ private fun BatchInspector(editor: Blueprint) {
 @Composable
 private fun Inspector(editor: Blueprint, id: String) {
     val scene = editor.scene
-    val spec = scene.plan[id]
+    val spec = scene.spec(id)
     val rect = scene.placements[id]?.rect
     val props = remember(spec.props) { JSONObject(spec.props) }
     Strip {
@@ -172,8 +172,9 @@ private fun Inspector(editor: Blueprint, id: String) {
             if (flag != null) Tool(stringResource(if (flag == "vertical") R.string.bp_vertical else R.string.bp_enabled), props.optBoolean(flag)) {
                 editor.edit { it.copy(props = JSONObject(it.props).put(flag, !props.optBoolean(flag)).toString()) }
             }
-            Tool(stringResource(R.string.bp_behind_notes), spec.behindNotes) {
-                editor.edit { it.copy(behindNotes = !it.behindNotes) }
+            val behind = scene.behindNotes(id)
+            Tool(stringResource(R.string.bp_behind_notes), behind) {
+                editor.edit { it.copy(behindNotes = !behind) }
             }
         }
     }
@@ -232,7 +233,9 @@ private fun Controls(editor: Blueprint, modifier: Modifier, switch: ((String) ->
     fun addSticker(props: JSONObject) {
         val id = "custom_widget:${System.nanoTime()}"
         if (editor.multi) editor.toggleMulti()
-        editor.apply(scene.plan.changed(id, StudioSpec(anchor = 4, origin = 4, props = props.toString())))
+        editor.apply(scene.plan.changed(id, StudioSpec(
+            anchor = 4, origin = 4, props = props.toString(), behindNotes = scene.defaultBehindNotes(id),
+        )))
         editor.selectOnly(id)
         editor.expanded = true
     }

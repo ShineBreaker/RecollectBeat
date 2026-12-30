@@ -31,6 +31,11 @@ internal val studioCritical = setOf(
     "settings_button", "controls_bar", "action_buttons", "decide_action", "tab_panel", "command_bar",
     "difficulty_rail", "song_grid", "detail_panel", // Both detail panes own a nested DECIDE action.
 )
+
+/** Gameplay widgets default behind notes; interactive chrome and the caption anchor stay above. */
+internal fun studioDefaultBehindNotes(id: String): Boolean =
+    id.substringBefore(':') !in studioCritical && id != "judgement_caption_anchor"
+
 internal val studioBoxes = setOf("song_grid", "detail_panel", "tab_panel", "analysis_dashboard", "timing_error_bar", "clear_life_gauge")
 internal val studioAnchors = listOf(
     "top_left", "top_center", "top_right", "center_left", "center", "center_right",
@@ -111,7 +116,7 @@ internal data class StudioSpec(
     }
 
     companion object {
-        fun decode(obj: JSONObject, id: String): StudioSpec {
+        fun decode(obj: JSONObject, id: String, screen: String = "gameplay"): StudioSpec {
             fun anchorIndex(name: String) = studioAnchors.indexOf(obj.optString(name)).takeIf { it >= 0 }
             val critical = id in studioCritical
             return StudioSpec(
@@ -128,7 +133,9 @@ internal data class StudioSpec(
                 sx = obj.axis("scale", 0, 1f).coerceIn(0.1f, 5f), sy = obj.axis("scale", 1, 1f).coerceIn(0.1f, 5f),
                 angle = obj.number("rotation_deg") % 360, alpha = obj.number("alpha", 1f).coerceIn(if (critical) 0.15f else 0f, 1f),
                 z = obj.optInt("z_index").coerceIn(-1000, 1000), visible = critical || obj.optBoolean("visible", true),
-                locked = obj.optBoolean("locked"), behindNotes = obj.optBoolean("behind_notes"),
+                locked = obj.optBoolean("locked"),
+                behindNotes = screen == "gameplay" &&
+                    (if (obj.has("behind_notes")) obj.optBoolean("behind_notes") else studioDefaultBehindNotes(id)),
                 props = obj.optJSONObject("props")?.toString() ?: "{}",
             )
         }
@@ -136,7 +143,9 @@ internal data class StudioSpec(
 }
 
 internal data class StudioPlan(val entries: Map<String, StudioSpec> = emptyMap(), val preset: Int = 0) {
-    operator fun get(id: String) = entries[id] ?: StudioSpec()
+    operator fun get(id: String) = entries[id] ?: StudioSpec(
+        behindNotes = id in studioScreens.getValue("gameplay") && studioDefaultBehindNotes(id),
+    )
     fun changed(id: String, spec: StudioSpec?) = copy(entries = if (spec == null) entries - id else entries + (id to spec))
     fun json() = JSONObject().put("preset", preset).put("widgets", JSONArray(entries.map { (id, spec) -> spec.encode(id) }))
 
@@ -155,8 +164,8 @@ internal data class StudioPlan(val entries: Map<String, StudioSpec> = emptyMap()
                         in studioScreens.getValue(screen) -> type
                         else -> continue
                     }
-                    val spec = StudioSpec.decode(obj, id)
-                    put(id, if (screen == "gameplay") spec else spec.copy(behindNotes = false))
+                    val spec = StudioSpec.decode(obj, id, screen)
+                    put(id, spec)
                 }
             }
             return StudioPlan(entries, (source as? JSONObject)?.optInt("preset") ?: 0)

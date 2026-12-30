@@ -30,6 +30,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
+import java.util.Locale
 import kotlin.math.roundToInt
 
 private const val GAMEPLAY = "gameplay"
@@ -116,6 +117,8 @@ internal fun GameplayHud(
                     hudUnderKey(
                         id, frame, metadata, mods, replaying, drawerOpen, settings, entry, song,
                         red, classic, maxWidth.value, layoutDensity, locale,
+                        debugEnabled = id == "debug_perf" &&
+                            (settings.debugMode || studioWidgetProps(id)?.optBoolean("enabled") == true),
                     )
                 },
             ) {
@@ -263,6 +266,7 @@ private fun hudUnderKey(
     widthDp: Float,
     density: Float,
     locale: String,
+    debugEnabled: Boolean,
 ): List<Any?> {
     val common = listOf(
         classic, settings.showTiming, settings.debugMode, SkinStudio.revision, locale,
@@ -307,9 +311,9 @@ private fun hudUnderKey(
         }
         "active_mods" -> common + listOf(
             mods, replaying, metadata.autoplay, metadata.modsRateLabel ?: "",
-            (frame.rate * 100).toInt(),
+            String.format(Locale.ROOT, "%.2f", frame.rate),
         )
-        "debug_perf" -> common + listOf(
+        "debug_perf" -> if (!debugEnabled) common else common + listOf(
             metadata.phase, frame.timeMs / 100, frame.frame / 8, frame.refreshHz,
         )
         else -> common

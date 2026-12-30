@@ -106,5 +106,8 @@ internal fun studioPreset(profile: String, index: Int): StudioPlan {
             }
         }
     }
-    return StudioPlan(specs, index)
+    val normalized = if (screen == "gameplay") specs.mapValues { (id, spec) ->
+        spec.copy(behindNotes = studioDefaultBehindNotes(id))
+    } else specs
+    return StudioPlan(normalized, index)
 }
