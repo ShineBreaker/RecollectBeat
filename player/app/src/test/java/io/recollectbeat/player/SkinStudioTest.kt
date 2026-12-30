@@ -10,6 +10,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.file.Files
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -401,5 +402,54 @@ class SkinStudioTest {
         assertNull(SkinStudio.backdropImageRef(JSONObject("""{"pack":"sky","backdrop":{"engine":"layered_image"}}""")))
         assertNull(SkinStudio.backdropImageRef(JSONObject("""{"pack":"sky","effect":{"engine":"afp"}}""")))
         assertNull(SkinStudio.backdropImageRef(null))
+    }
+
+    @Test fun symlinkedRootAliasListsDescribesAndImportsPacks() {
+        val real = folder.newFolder("real")
+        val alias = File(folder.root, "alias")
+        Files.createSymbolicLink(alias.toPath(), real.toPath())
+        val pack = File(alias, "skins/builtin-bar")
+        File(real, "skins/builtin-bar/skin.json").apply {
+            parentFile!!.mkdirs()
+            writeText("""{"id":"builtin-bar","schema_version":2}""")
+        }
+        File(real, "skins/builtin-bar/atlas.png").writeText("pixels")
+
+        val listed = pack.skinFiles()
+        assertEquals(listOf("atlas.png", "skin.json"), listed.map { it.relativeTo(pack).path })
+        assertTrue(listed.all { it.path.startsWith(alias.path) })
+        assertEquals("builtin-bar", SkinFiles(alias).descriptor(pack).getString("id"))
+
+        val store = SkinFiles(alias)
+        val imported = store.importZip(
+            ByteArrayInputStream(zip(
+                "skin.json" to """{"id":"demo","schema_version":2}""",
+                "sprites/tap.png" to "pixels",
+            )),
+            validate = {},
+            activate = {},
+        )
+        assertEquals(listOf("demo"), imported.ids)
+        val importedPack = File(store.packs, "demo")
+        assertTrue(importedPack.path.startsWith(alias.path))
+        assertEquals("pixels", skinAsset(store.packs, "demo#sprites/tap.png")?.readText())
+        assertEquals("demo", store.descriptor(importedPack).getString("id"))
+    }
+
+    @Test fun skinFilesRejectsSymlinksEscapingTheBase() {
+        val pack = folder.newFolder("escape-dir-pack")
+        File(pack, "ok.png").writeText("ok")
+        val outside = folder.newFolder("outside")
+        File(outside, "secret.png").writeText("secret")
+        Files.createSymbolicLink(File(pack, "escape").toPath(), outside.toPath())
+        assertTrue(runCatching { pack.skinFiles() }.isFailure)
+    }
+
+    @Test fun skinFilesRejectsFileSymlinksPointingOutsideTheBase() {
+        val pack = folder.newFolder("escape-file-pack")
+        File(pack, "ok.png").writeText("ok")
+        val outside = File(folder.root, "secret.png").apply { writeText("secret") }
+        Files.createSymbolicLink(File(pack, "escape.png").toPath(), outside.toPath())
+        assertTrue(runCatching { pack.skinFiles() }.isFailure)
     }
 }

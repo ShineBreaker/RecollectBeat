@@ -83,13 +83,13 @@ internal fun File.atomicJson(data: JSONObject) {
 }
 
 internal fun File.skinFiles(): List<File> {
-    val base = canonicalFile
-    require(base == absoluteFile)
+    val base = canonicalFile.toPath()
     return walkTopDown().onEnter {
-        require(it.canonicalFile == it.absoluteFile && it.relativeTo(this).path.count { c -> c == '/' } < 16)
+        val canonical = it.canonicalFile.toPath()
+        require(canonical.startsWith(base) && it.relativeTo(this).path.count { c -> c == '/' } < 16)
         true
     }.onFail { _, error -> throw error }.filter { it.isFile }.take(ENTRY_LIMIT + 1).toList().also { files ->
-        require(files.size <= ENTRY_LIMIT && files.all { it.canonicalFile == it.absoluteFile })
+        require(files.size <= ENTRY_LIMIT && files.all { it.canonicalFile.toPath().startsWith(base) })
     }.sortedBy { it.relativeTo(this).path }
 }
 

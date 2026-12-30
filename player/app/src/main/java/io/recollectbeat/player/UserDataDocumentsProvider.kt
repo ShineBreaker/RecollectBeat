@@ -57,7 +57,7 @@ class UserDataDocumentsProvider : DocumentsProvider() {
         return MatrixCursor(DOCUMENT_COLUMNS).apply {
             setNotificationUri(requireContext().contentResolver, childrenUri(parentDocumentId))
             children.asSequence()
-                .filterNot { parentDocumentId == ROOT_ID && UserDataStorage.isRootMetadata(it.name) }
+                .filterNot { parentDocumentId == ROOT_ID && it.name == PROFILE_MARKER }
                 .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
                 .forEach { addDocumentRow(this, it) }
         }
@@ -196,6 +196,7 @@ class UserDataDocumentsProvider : DocumentsProvider() {
 
     companion object {
         const val ROOT_ID = "recollectbeat_data"
+        private const val PROFILE_MARKER = "profileInstalled"
         private val ROOT_COLUMNS = arrayOf(
             DocumentsContract.Root.COLUMN_ROOT_ID,
             DocumentsContract.Root.COLUMN_DOCUMENT_ID,
