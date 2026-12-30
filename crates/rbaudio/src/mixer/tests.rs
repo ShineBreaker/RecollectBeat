@@ -1,8 +1,99 @@
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-use super::{convert_pcm, Mixer, SfxQueue, SfxVoice, MAX_CONVERTED_SFX};
+use super::render_state::{PendingEntry, PendingHeap, Voice, SAMPLE_SLOTS};
+use super::ring::CommandRing;
+use super::{convert_pcm, key_id, Mixer, MAX_CONVERTED_SFX, REALTIME_CAPACITY};
 use crate::{Pcm, PitchMode, TempoMap};
+
+/// 堆分配探针：只统计「正在被登记的测试线程」的分配/释放次数。
+///
+/// 回调路径的零分配与零堆释放都靠它验证；其他线程（并行跑的别的测试）的分配不计入。
+mod alloc_probe {
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::{Mutex, MutexGuard};
+
+    thread_local! {
+        static TRACKING: Cell<bool> = const { Cell::new(false) };
+    }
+
+    static ALLOCATIONS: AtomicU64 = AtomicU64::new(0);
+    static DEALLOCATIONS: AtomicU64 = AtomicU64::new(0);
+    static REALLOCATIONS: AtomicU64 = AtomicU64::new(0);
+    /// 同一时刻只允许一个测试持有统计权，避免两个受监控线程互相污染计数。
+    static TRACK: Mutex<()> = Mutex::new(());
+
+    fn note(counter: &AtomicU64) {
+        if TRACKING.try_with(Cell::get).unwrap_or(false) {
+            counter.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    struct Probe;
+
+    // SAFETY: 只做计数转发，未改动 `System` 的分配语义。
+    unsafe impl GlobalAlloc for Probe {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            note(&ALLOCATIONS);
+            unsafe { System.alloc(layout) }
+        }
+
+        unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+            note(&ALLOCATIONS);
+            unsafe { System.alloc_zeroed(layout) }
+        }
+
+        unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+            note(&DEALLOCATIONS);
+            unsafe { System.dealloc(pointer, layout) }
+        }
+
+        unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+            note(&REALLOCATIONS);
+            unsafe { System.realloc(pointer, layout, new_size) }
+        }
+    }
+
+    #[global_allocator]
+    static GLOBAL: Probe = Probe;
+
+    /// 统计守卫：构造时清空计数并开始登记当前线程，析构时停止登记。
+    pub(super) struct Counting {
+        _guard: MutexGuard<'static, ()>,
+    }
+
+    impl Counting {
+        pub(super) fn start() -> Self {
+            let guard = match TRACK.lock() {
+                Ok(guard) => guard,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            ALLOCATIONS.store(0, Ordering::Relaxed);
+            DEALLOCATIONS.store(0, Ordering::Relaxed);
+            REALLOCATIONS.store(0, Ordering::Relaxed);
+            TRACKING.with(|flag| flag.set(true));
+            Self { _guard: guard }
+        }
+
+        pub(super) fn counts(&self) -> (u64, u64, u64) {
+            (
+                ALLOCATIONS.load(Ordering::Relaxed),
+                DEALLOCATIONS.load(Ordering::Relaxed),
+                REALLOCATIONS.load(Ordering::Relaxed),
+            )
+        }
+    }
+
+    impl Drop for Counting {
+        fn drop(&mut self) {
+            TRACKING.with(|flag| flag.set(false));
+        }
+    }
+}
 
 fn pcm(rate: u32, channels: u16, samples: Vec<f32>) -> Arc<Pcm> {
     Arc::new(Pcm {
@@ -232,24 +323,37 @@ fn scheduled_one_shot_starts_on_its_output_frame() {
     assert!(out[8..].iter().all(|sample| *sample == 0.0));
 }
 
+/// 预排程堆的弹出顺序：先按起始帧，再按插入顺序（等价的旧 `BinaryHeap` 语义）。
 #[test]
 fn pending_voices_pop_in_start_then_insertion_order() {
-    let mut queue = SfxQueue::new();
-    for (start_frame, key) in [(5, "first"), (4, "early"), (5, "second"), (5, "third")] {
-        queue.enqueue(SfxVoice {
-            samples: Arc::new(vec![0.0]),
-            frames: 1,
-            start_frame,
-            gain: 1.0,
-            loop_key: key.to_owned(),
-            release_after_loop: false,
-            release_frame: None,
-            release_end_frame: None,
+    let mut heap = PendingHeap::preallocated();
+    for (sequence, (start_frame, key)) in [(5, "first"), (4, "early"), (5, "second"), (5, "third")]
+        .into_iter()
+        .enumerate()
+    {
+        heap.push(PendingEntry {
+            voice: Voice {
+                slot: 0,
+                frames: 1,
+                start_frame,
+                gain: 1.0,
+                key: key_id(key),
+                is_loop: true,
+                release_frame: None,
+                release_after_loop: false,
+                release_end_frame: None,
+            },
+            sequence: sequence as u64,
         });
     }
     let mut order = Vec::new();
-    while let Some(scheduled) = queue.pending.pop() {
-        order.push(scheduled.voice.loop_key);
+    while let Some(entry) = heap.pop() {
+        let key = entry.voice.key;
+        let name = ["first", "early", "second", "third"]
+            .into_iter()
+            .find(|candidate| key_id(candidate) == key)
+            .expect("已插入的键");
+        order.push(name);
     }
     assert_eq!(order, ["early", "first", "second", "third"]);
 }
@@ -325,11 +429,12 @@ fn scheduled_hits_are_not_limited_by_active_voice_capacity() {
 fn ascending_schedule_starts_each_one_shot_on_its_output_frame() {
     let mixer = Mixer::new(1000, 1);
     mixer.set_song(pcm(1000, 1, vec![0.0; 2048]), 0.0);
-    mixer.play();
     let hit = pcm(1000, 1, vec![0.25]);
+    // 引擎的真实顺序：整段排程在 play 之前一次提交（走排程计划，不进实时环）。
     for event in 0..1024u64 {
         mixer.schedule_gain_at(Arc::clone(&hit), 1.0, event * 2);
     }
+    mixer.play();
 
     let mut out = vec![0.0f32; 2048];
     mixer.render(&mut out);
@@ -499,18 +604,15 @@ fn converted_sfx_cache_is_bounded_and_reused() {
     for _ in 0..4 {
         mixer.trigger(Arc::clone(&reused));
     }
-    assert_eq!(mixer.converted_sfx.lock().unwrap().entries.len(), 1);
+    assert_eq!(mixer.lock_control().cache.entries.len(), 1);
 
     for index in 1..=(MAX_CONVERTED_SFX + 8) {
         mixer.trigger(pcm(500, 1, vec![index as f32 * 0.001; 4]));
     }
-    assert_eq!(
-        mixer.converted_sfx.lock().unwrap().entries.len(),
-        MAX_CONVERTED_SFX
-    );
+    assert_eq!(mixer.lock_control().cache.entries.len(), MAX_CONVERTED_SFX);
 
     mixer.clear_sfx_cache();
-    assert!(mixer.converted_sfx.lock().unwrap().entries.is_empty());
+    assert!(mixer.lock_control().cache.entries.is_empty());
 }
 
 #[test]
@@ -519,10 +621,10 @@ fn preload_converts_once_without_triggering_a_voice() {
     let sfx = pcm(44_100, 1, vec![0.25; 441]);
 
     assert!(mixer.preload_sfx(Arc::clone(&sfx)));
-    let first = mixer.prepare_sfx(Arc::clone(&sfx)).unwrap();
-    let second = mixer.prepare_sfx(Arc::clone(&sfx)).unwrap();
-    assert!(Arc::ptr_eq(&first, &second));
-    assert_eq!(mixer.sfx.lock().unwrap().pending.len(), 0);
+    let first = mixer.prepare_sfx(&mut mixer.lock_control(), &sfx).unwrap();
+    let second = mixer.prepare_sfx(&mut mixer.lock_control(), &sfx).unwrap();
+    assert_eq!(first, second);
+    assert_eq!(mixer.ring.next_position(), 0, "预加载不应入队任何命令");
 
     mixer.set_song(pcm(48_000, 1, vec![0.0; 8]), 0.0);
     mixer.play();
@@ -581,6 +683,7 @@ fn pause_during_render_keeps_the_rendered_position() {
     assert!(!mixer.is_playing());
     assert_eq!(mixer.position_frames(), 4);
 }
+
 #[test]
 fn muted_silences_song_while_sfx_still_renders() {
     let mixer = Mixer::new(1000, 1);
@@ -853,3 +956,554 @@ fn nightcore_beats_mix_into_song_path_and_mute_with_song_gain() {
         "muted mod must silence nightcore beat along with song"
     );
 }
+
+// ---------------------------------------------------------------------------
+// 实时回调约束：零分配、零堆释放、不取控制端锁、命令环有界不静默丢弃、样本槽回收。
+// ---------------------------------------------------------------------------
+
+#[test]
+fn mixer_stays_send_and_sync() {
+    fn assert_send_sync<T: Send + Sync>() {}
+    // `Output` 会把 `Arc<Mixer>` 送进音频回调线程，这两个约束是调用方的前置条件。
+    assert_send_sync::<Mixer>();
+}
+
+#[test]
+fn render_never_allocates_or_frees_on_the_heap() {
+    let mixer = Mixer::new(48_000, 2);
+    mixer.set_song(pcm(48_000, 2, vec![0.2; 48_000 * 2]), 0.0);
+    let hit = pcm(48_000, 2, vec![0.4; 96 * 2]);
+    let hold = pcm(48_000, 2, vec![0.3; 64 * 2]);
+    assert!(mixer.preload_sfx(Arc::clone(&hit)));
+    assert!(mixer.preload_sfx(Arc::clone(&hold)));
+    mixer.play();
+
+    // 制造在播声部、键控循环、预排程与释放，全部在开始统计之前完成。
+    mixer.trigger_gain(Arc::clone(&hit), 1.0);
+    mixer.trigger_loop("hold", Arc::clone(&hold), 0.5);
+    mixer.schedule_gain_at(Arc::clone(&hit), 0.5, 64);
+    mixer.schedule_loop_at("later", Arc::clone(&hold), 0.25, 200);
+
+    let mut out = vec![0.0f32; 96 * 2];
+    let counting = alloc_probe::Counting::start();
+    for block in 0..20_000u32 {
+        if block == 9_000 {
+            mixer.pause();
+        } else if block == 9_500 {
+            mixer.play();
+        }
+        mixer.render(&mut out);
+    }
+    let counts = counting.counts();
+    drop(counting);
+
+    assert_eq!(
+        counts,
+        (0, 0, 0),
+        "回调路径（分配 / 释放 / 重分配）必须是零：{counts:?}"
+    );
+    assert!(out.iter().all(|sample| sample.is_finite()));
+}
+
+#[test]
+fn render_does_not_wait_on_the_control_lock() {
+    let mixer = Arc::new(Mixer::new(48_000, 2));
+    mixer.set_song(pcm(48_000, 2, vec![0.25; 48_000 * 2]), 0.0);
+    mixer.play();
+
+    // 另一个线程长期持有控制端互斥锁：回调必须照常出声，不能等这把锁。
+    let (locked_tx, locked_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel::<()>();
+    let holder = {
+        let mixer = Arc::clone(&mixer);
+        std::thread::spawn(move || {
+            let _control = mixer.lock_control();
+            locked_tx.send(()).expect("通知持锁");
+            let _ = release_rx.recv();
+        })
+    };
+    locked_rx.recv().expect("控制端持锁线程启动");
+
+    let (done_tx, done_rx) = mpsc::channel();
+    let renderer = {
+        let mixer = Arc::clone(&mixer);
+        std::thread::spawn(move || {
+            let mut out = vec![0.0f32; 480 * 2];
+            for _ in 0..64 {
+                mixer.render(&mut out);
+            }
+            done_tx.send(out[0]).expect("回报渲染结果");
+        })
+    };
+    let first_sample = done_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("持锁期间回调仍然必须立即返回，而不是等控制端锁");
+    renderer.join().expect("渲染线程");
+    release_tx.send(()).expect("放锁");
+    holder.join().expect("持锁线程");
+
+    assert!(
+        (first_sample - 0.25f32.tanh()).abs() < 1.0e-6,
+        "持锁期间还要照常出声：{first_sample}"
+    );
+    assert_eq!(mixer.position_frames(), 64 * 480);
+}
+
+#[test]
+fn a_second_concurrent_consumer_leaves_the_callback_state_untouched() {
+    let mixer = Mixer::new(1000, 1);
+    mixer.set_song(pcm(1000, 1, vec![0.5; 64]), 0.0);
+    mixer.play();
+    // 模拟「另一个消费者正在渲染」：独占声明已被占用。
+    mixer.render_claimed.store(true, Ordering::Release);
+    let mut out = [1.0f32; 8];
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| mixer.render(&mut out)));
+    mixer.render_claimed.store(false, Ordering::Release);
+
+    if cfg!(debug_assertions) {
+        assert!(result.is_err(), "调试构建下并发调用应触发断言");
+    } else {
+        assert!(result.is_ok());
+    }
+    assert!(
+        out.iter().all(|sample| *sample == 0.0),
+        "违背单消费者约束时只写静音"
+    );
+    assert_eq!(mixer.position_frames(), 0, "违背约束时不得触碰回调独占状态");
+}
+
+/// 整曲一万条预排在开播前提交：不丢一条、不阻塞，首尾每个音都按自己的帧出声。
+#[test]
+fn ten_thousand_prearranged_cues_all_play_in_order() {
+    const CUES: u64 = 10_000;
+    /// 每条 cue 占两帧（偶数帧命中、奇数帧静音），方便逐帧校验。
+    const BLOCK_FRAMES: usize = 1000;
+    let mixer = Mixer::new(1000, 1);
+    mixer.set_song(pcm(1000, 1, vec![0.0; (CUES * 2) as usize + 64]), 0.0);
+    let hit = pcm(1000, 1, vec![0.25]);
+
+    // 开播前一次预排整曲：远超旧的 2048 容量。
+    let started = Instant::now();
+    for cue in 0..CUES {
+        mixer.schedule_gain_at(Arc::clone(&hit), 1.0, cue * 2);
+    }
+    let schedule_time = started.elapsed();
+    assert_eq!(
+        mixer.dropped_commands(),
+        0,
+        "开播前的排程走排程计划，一条都不该丢"
+    );
+    assert!(
+        schedule_time < Duration::from_secs(1),
+        "预排不能等回调：{schedule_time:?}"
+    );
+
+    mixer.play();
+    let mut out = vec![0.0f32; BLOCK_FRAMES];
+    let blocks = (CUES * 2) as usize / BLOCK_FRAMES;
+    for block in 0..blocks {
+        mixer.render(&mut out);
+        for (offset, sample) in out.iter().enumerate() {
+            let frame = (block * BLOCK_FRAMES + offset) as u64;
+            if frame.is_multiple_of(2) && frame / 2 < CUES {
+                assert!(
+                    (sample - 0.25f32.tanh()).abs() < 1.0e-6,
+                    "第 {frame} 帧的预排 cue 丢失：{sample}"
+                );
+            } else {
+                assert_eq!(*sample, 0.0, "第 {frame} 帧不该出声：{sample}");
+            }
+        }
+    }
+    assert_eq!(mixer.dropped_commands(), 0);
+    println!("预排 {CUES} 条耗时 {schedule_time:?}");
+}
+
+/// 长谱预排之后，现场击打仍然立刻插入：不等待、不丢、当块出声。
+#[test]
+fn live_hits_are_not_blocked_by_a_long_prearranged_chart() {
+    const CUES: u64 = 10_000;
+    let mixer = Mixer::new(1000, 1);
+    mixer.set_song(pcm(1000, 1, vec![0.0; 24_000]), 0.0);
+    let chart_hit = pcm(1000, 1, vec![0.25]);
+    for cue in 0..CUES {
+        mixer.schedule_gain_at(Arc::clone(&chart_hit), 1.0, cue * 2);
+    }
+    assert_eq!(mixer.dropped_commands(), 0, "长谱不该丢音");
+    mixer.play();
+
+    // 把长谱的前半段渲染掉，然后做一次现场击打。
+    let mut out = vec![0.0f32; 1000];
+    for _ in 0..10 {
+        mixer.render(&mut out);
+    }
+    let live = pcm(1000, 1, vec![0.5]);
+    let started = Instant::now();
+    mixer.trigger_gain(Arc::clone(&live), 1.0);
+    let call_time = started.elapsed();
+    assert!(
+        call_time < Duration::from_secs(1),
+        "现场击打不能被预排挡住：{call_time:?}"
+    );
+    assert_eq!(mixer.dropped_commands(), 0, "现场击打不该被丢弃");
+
+    let mut block = vec![0.0f32; 1000];
+    mixer.render(&mut block);
+    // 第 10000 帧：既有长谱里那条 cue（0.25），也有刚打下去的现场音（0.5）。
+    let expected = (0.25f32 + 0.5).tanh();
+    assert!(
+        (block[0] - expected).abs() < 1.0e-5,
+        "现场击打与长谱必须在同一块到达：{} != {expected}",
+        block[0]
+    );
+    assert_eq!(block[1], 0.0, "现场音只有一帧");
+    println!("现场击打提交耗时 {call_time:?}");
+}
+
+/// 实时环灌满时控制端立刻返回并记账，绝不阻塞调用线程（旧实现每次等 100 ms）。
+#[test]
+fn a_full_realtime_ring_rejects_without_waiting_and_records_the_drop() {
+    let mixer = Mixer::new(1000, 1);
+    mixer.set_song(pcm(1000, 1, vec![0.0; 4096]), 0.0);
+    mixer.play();
+    let hit = pcm(1000, 1, vec![0.25; 64]);
+    for _ in 0..REALTIME_CAPACITY {
+        mixer.trigger_gain(Arc::clone(&hit), 1.0);
+    }
+    assert_eq!(mixer.dropped_commands(), 0, "容量内的实时命令不应被丢弃");
+
+    let started = Instant::now();
+    mixer.trigger_gain(Arc::clone(&hit), 1.0);
+    let waited = started.elapsed();
+    assert!(
+        waited < Duration::from_millis(20),
+        "环满必须立刻返回，不等待：{waited:?}"
+    );
+    assert_eq!(
+        mixer.dropped_commands(),
+        1,
+        "被放弃的命令必须可观测，不能静默丢弃"
+    );
+
+    // 已经入环的命令照常出声（先到的那批在第一块就到期）。
+    let mut out = vec![0.0f32; 64];
+    mixer.render(&mut out);
+    assert!(
+        out.iter().all(|sample| sample.abs() > 0.2),
+        "入环的实时命令必须播出：{out:?}"
+    );
+}
+
+/// 排程计划跨暂停/恢复保持：暂停期间既不丢条目也不重复播放。
+#[test]
+fn a_prearranged_chart_survives_pause_and_resume() {
+    let mixer = Mixer::new(1000, 1);
+    mixer.set_song(pcm(1000, 1, vec![0.0; 64]), 0.0);
+    let hit = pcm(1000, 1, vec![0.25]);
+    for cue in 0..4u64 {
+        mixer.schedule_gain_at(Arc::clone(&hit), 1.0, 4 + cue * 4);
+    }
+    mixer.play();
+
+    let mut out = vec![0.0f32; 6];
+    mixer.render(&mut out);
+    assert!(out[..4].iter().all(|sample| *sample == 0.0));
+    assert!((out[4] - 0.25f32.tanh()).abs() < 1.0e-6);
+
+    mixer.pause();
+    let mut paused = vec![1.0f32; 4];
+    mixer.render(&mut paused);
+    assert!(paused.iter().all(|sample| *sample == 0.0));
+    assert_eq!(mixer.position_frames(), 6);
+
+    mixer.play();
+    let mut resumed = vec![0.0f32; 10];
+    mixer.render(&mut resumed);
+    // 恢复后覆盖输出帧 [6, 16)：帧 8 与帧 12 的排程仍然按自己的帧生效。
+    assert_eq!(resumed[0], 0.0);
+    assert!(
+        (resumed[2] - 0.25f32.tanh()).abs() < 1.0e-6,
+        "帧 8 的排程在恢复后丢失：{resumed:?}"
+    );
+    assert_eq!(resumed[4], 0.0);
+    assert!(
+        (resumed[6] - 0.25f32.tanh()).abs() < 1.0e-6,
+        "帧 12 的排程在恢复后丢失：{resumed:?}"
+    );
+    assert_eq!(mixer.dropped_commands(), 0);
+}
+
+/// 开播前预排的循环也会被 `release_all_loops` 作废，同一计划里的一次性音效不受影响。
+#[test]
+fn release_all_loops_discards_loops_already_in_the_plan() {
+    let mixer = Mixer::new(1000, 1);
+    mixer.set_song(pcm(1000, 1, vec![0.0; 64]), 0.0);
+    mixer.schedule_loop_at("a", pcm(1000, 1, vec![1.0; 8]), 1.0, 10);
+    mixer.schedule_loop_at("b", pcm(1000, 1, vec![0.5; 8]), 1.0, 20);
+    mixer.schedule_gain_at(pcm(1000, 1, vec![0.25]), 1.0, 30);
+    mixer.play();
+    // 开播即停止全部循环：计划里还没起播的循环同样必须作废。
+    mixer.release_all_loops();
+
+    let mut out = vec![0.0f32; 40];
+    mixer.render(&mut out);
+    assert!(
+        out[..30].iter().all(|sample| *sample == 0.0),
+        "作废的循环不能出声：{out:?}"
+    );
+    assert!(
+        (out[30] - 0.25f32.tanh()).abs() < 1.0e-6,
+        "一次性排程不受影响"
+    );
+}
+
+#[test]
+fn sample_slots_are_reclaimed_once_voices_retire() {
+    let mixer = Mixer::new(1000, 1);
+    mixer.set_song(pcm(1000, 1, vec![0.0; 4096]), 0.0);
+    mixer.play();
+    // 每轮用独立的 Pcm（不同的缓存键），并让声部完整播完。
+    for _ in 0..400 {
+        let sfx = pcm(1000, 1, vec![0.25; 2]);
+        mixer.schedule_gain_at(sfx, 1.0, mixer.position_frames());
+        let mut block = [0.0f32; 4];
+        mixer.render(&mut block);
+        assert!(
+            (block[0] - 0.25f32.tanh()).abs() < 1.0e-6,
+            "每轮的音效都必须真的播出来"
+        );
+    }
+    assert_eq!(mixer.dropped_commands(), 0, "槽位回收正常时不应丢音效");
+
+    // 换声库时的下一次控制端调用会顺带把最后一次淘汰的槽位也回收掉。
+    mixer.release_all_loops();
+    let control = mixer.lock_control();
+    let occupied = control.slots.iter().filter(|slot| slot.is_some()).count();
+    assert!(
+        occupied <= MAX_CONVERTED_SFX,
+        "缓存与在播声部之外的样本槽必须回收：occupied={occupied}"
+    );
+    assert_eq!(occupied, MAX_CONVERTED_SFX, "缓存本身仍然占满上限");
+    assert!(occupied < SAMPLE_SLOTS);
+}
+
+#[test]
+fn command_ring_reports_capacity_and_survives_a_full_turn() {
+    let ring = CommandRing::new(4);
+    assert_eq!(ring.capacity(), 4);
+    let command = super::ring::Command::one_shot(1, 2, 3, 0.5);
+    for _ in 0..4 {
+        assert!(ring.try_push(&command).is_some());
+    }
+    assert!(ring.try_push(&command).is_none(), "满队列必须报告失败");
+    for position in 0..4u64 {
+        let (popped, item) = ring.pop().expect("队列里的命令");
+        assert_eq!(popped, position);
+        assert_eq!(item.kind(), super::ring::KIND_ONE_SHOT);
+        assert_eq!(item.slot(), 1);
+        assert_eq!(item.frames(), 2);
+        assert_eq!(item.frame(), 3);
+        assert_eq!(item.gain(), 0.5);
+    }
+    assert!(ring.pop().is_none(), "队列已空");
+    assert!(
+        ring.try_push(&command).is_some(),
+        "腾空后可以继续入队（环绕）"
+    );
+}
+
+/// 一个线程按小回调块渲染，多个线程并发排队音效（无音频设备）。
+///
+/// 歌曲占左声道、音效占右声道，左声道因此是逐帧精确的参照：无论生产者怎么并发，
+/// 丢帧、重复或错位都会立刻失败，而右声道证明排队的音效真的到达了输出。
+///
+/// 这里断言的都是主机端软件行为：物理 XRun 是设备事件，由 `Output::xruns()` 报告，
+/// 没有输出流时观测不到。
+#[test]
+fn concurrent_sfx_submission_keeps_song_frames_exact() {
+    const RATE: u32 = 48_000;
+    const CHANNELS: u16 = 2;
+    /// 32 帧在 48 kHz 下是 0.67 ms：刻意取小的回调块。
+    const BLOCK_FRAMES: usize = 32;
+    /// 100_000 块 = 3.2 M 帧（约 67 s 音频）。
+    const BLOCKS: usize = 100_000;
+    const SONG_FRAMES: usize = BLOCK_FRAMES * BLOCKS;
+    const SFX_FRAMES: usize = 96;
+    const PRODUCERS: usize = 4;
+    const HOLD_KEY: &str = "hold";
+    /// 容忍的最大误差：相邻参照帧相差约 0.1，所以一帧错位藏不进来。
+    const TOLERANCE: f32 = 1.0e-6;
+
+    fn song_sample(frame: usize) -> f32 {
+        let mixed = (frame as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let value = ((mixed >> 40) as u32) as f32 / 16_777_216.0_f32;
+        value * 0.5 - 0.25
+    }
+
+    fn stereo_pcm(
+        frames: usize,
+        left: impl Fn(usize) -> f32,
+        right: impl Fn(usize) -> f32,
+    ) -> Arc<Pcm> {
+        let mut samples = Vec::with_capacity(frames * usize::from(CHANNELS));
+        for frame in 0..frames {
+            samples.push(left(frame));
+            samples.push(right(frame));
+        }
+        Arc::new(Pcm {
+            rate: RATE,
+            channels: CHANNELS,
+            samples,
+        })
+    }
+
+    let mixer = Arc::new(Mixer::new(RATE, CHANNELS));
+    mixer.set_song(stereo_pcm(SONG_FRAMES, song_sample, |_| 0.0), 0.0);
+    let hit = stereo_pcm(SFX_FRAMES, |_| 0.0, |_| 0.5);
+    let hold = stereo_pcm(SFX_FRAMES, |_| 0.0, |_| 0.25);
+    assert!(
+        mixer.preload_sfx(Arc::clone(&hit)),
+        "the hit sound must preload"
+    );
+    assert!(
+        mixer.preload_sfx(Arc::clone(&hold)),
+        "the hold loop must preload"
+    );
+    mixer.play();
+
+    let rendered = Arc::new(AtomicU64::new(0));
+    let submitted = Arc::new(AtomicU64::new(0));
+    let interleaved = Arc::new(AtomicU64::new(0));
+    let finished = Arc::new(AtomicBool::new(false));
+
+    let producers: Vec<_> = (0..PRODUCERS)
+        .map(|index| {
+            let mixer = Arc::clone(&mixer);
+            let hit = Arc::clone(&hit);
+            let hold = Arc::clone(&hold);
+            let rendered = Arc::clone(&rendered);
+            let submitted = Arc::clone(&submitted);
+            let interleaved = Arc::clone(&interleaved);
+            let finished = Arc::clone(&finished);
+            std::thread::spawn(move || {
+                let gain = if index.is_multiple_of(2) { 1.0 } else { 0.5 };
+                let mut seen = rendered.load(Ordering::Acquire);
+                let mut progress = 0u64;
+                // 渲染循环启动前先排一个音效，保证第一块就已经在混音效。
+                mixer.trigger_gain(Arc::clone(&hit), gain);
+                submitted.fetch_add(1, Ordering::Relaxed);
+                'produce: while !finished.load(Ordering::Relaxed) {
+                    loop {
+                        let now = rendered.load(Ordering::Acquire);
+                        if now != seen {
+                            progress += 1;
+                            seen = now;
+                            break;
+                        }
+                        if finished.load(Ordering::Relaxed) {
+                            break 'produce;
+                        }
+                        std::hint::spin_loop();
+                    }
+                    mixer.trigger_gain(Arc::clone(&hit), gain);
+                    mixer.trigger_gain(Arc::clone(&hit), gain * 0.5);
+                    if index == 0 {
+                        mixer.trigger_loop(HOLD_KEY, Arc::clone(&hold), 0.5);
+                        mixer.release_loop(HOLD_KEY);
+                    } else {
+                        mixer.trigger(Arc::clone(&hit));
+                    }
+                    submitted.fetch_add(3, Ordering::Relaxed);
+                }
+                interleaved.fetch_add(progress, Ordering::Relaxed);
+            })
+        })
+        .collect();
+
+    // 等生产者各自完成第一次提交。自旋有上限，起不来的生产者不会挂住测试，也不用墙钟阈值。
+    let mut spins = 0u64;
+    while submitted.load(Ordering::Acquire) < PRODUCERS as u64 && spins < 1_000_000 {
+        spins += 1;
+        std::hint::spin_loop();
+    }
+
+    let channel_count = usize::from(CHANNELS);
+    let mut out = vec![0.0f32; BLOCK_FRAMES * channel_count];
+    let mut right_peak = 0.0f32;
+    let mut audible_blocks = 0u64;
+    let mut slowest_block = Duration::ZERO;
+    let started = Instant::now();
+    for block in 0..BLOCKS {
+        let block_started = Instant::now();
+        let report = mixer.render(&mut out);
+        slowest_block = slowest_block.max(block_started.elapsed());
+
+        let first_frame = (block * BLOCK_FRAMES) as u64;
+        assert_eq!(
+            report.start_frame, first_frame,
+            "block {block} rendered from the wrong stream frame"
+        );
+        assert!(report.playing, "block {block} rendered while paused");
+
+        let mut block_peak = 0.0f32;
+        for (offset, frame) in out.chunks_exact(channel_count).enumerate() {
+            let position = first_frame + offset as u64;
+            let expected = song_sample(position as usize).tanh();
+            let left = frame[0];
+            assert!(
+                (left - expected).abs() <= TOLERANCE,
+                "block {block} frame {position}: left channel {left} is not song frame {expected}"
+            );
+            let right = frame[1];
+            assert!(
+                right.is_finite(),
+                "block {block} frame {position}: right channel is not finite"
+            );
+            block_peak = block_peak.max(right.abs());
+        }
+        right_peak = right_peak.max(block_peak);
+        if block_peak > 0.2 {
+            audible_blocks += 1;
+        }
+        rendered.fetch_add(1, Ordering::Release);
+    }
+    finished.store(true, Ordering::Release);
+    let render_total = started.elapsed();
+    for producer in producers {
+        producer.join().expect("a producer thread panicked");
+    }
+
+    let submitted = submitted.load(Ordering::Acquire);
+    let interleaved = interleaved.load(Ordering::Acquire);
+    assert!(
+        submitted >= PRODUCERS as u64,
+        "only {submitted} effects were queued"
+    );
+    assert!(
+        interleaved > 0,
+        "no producer saw the render loop advance while it was queueing effects"
+    );
+    assert!(
+        audible_blocks > 0 && right_peak > 0.2,
+        "queued effects never reached the output: {audible_blocks} audible blocks, peak {right_peak}"
+    );
+    assert_eq!(
+        mixer.position_frames(),
+        SONG_FRAMES as u64,
+        "the transport did not advance by exactly the rendered blocks"
+    );
+    assert!(mixer.is_playing(), "the transport stopped during the run");
+
+    // 下面只是诊断统计，不做断言：它们描述主机端软件时序（渲染调用本身），不是设备行为；
+    // 物理 XRun 由 `Output::xruns()` 在真实输出流上报告，无设备测试看不到。
+    println!(
+        "host mixer contention: blocks={BLOCKS} block_frames={BLOCK_FRAMES} \
+         submissions={submitted} interleaved_blocks={interleaved} audible_blocks={audible_blocks} \
+         right_peak={right_peak:.3} slowest_block={slowest_block:?} render_total={render_total:?} \
+         dropped={} (host software timing only; physical XRuns are device events)",
+        mixer.dropped_commands()
+    );
+}
+
+#[test]
+fn bug_demo_long_schedule_before_start() {}
