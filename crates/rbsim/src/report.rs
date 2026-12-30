@@ -75,6 +75,7 @@ pub struct RunReport {
     pub player_index: u8,
     pub autoplay: bool,
     pub score: i32,
+    pub score_multiplier: f64,
     pub achievement_basis_points: u16,
     pub rank: String,
     pub max_combo: u32,
@@ -110,6 +111,7 @@ impl RunReport {
         player_index: u8,
         judgement_units: u32,
         autoplay: bool,
+        score_multiplier: f64,
     ) -> Result<Self, String> {
         if player_index > 1 {
             return Err("player_index must be 0 or 1".to_owned());
@@ -212,6 +214,7 @@ impl RunReport {
             player_index,
             autoplay,
             score: state.score_target(),
+            score_multiplier,
             achievement_basis_points: rate.basis_points(),
             rank: rate.rank_name().to_owned(),
             max_combo: state.max_combo,
@@ -348,7 +351,7 @@ mod tests {
             ..Default::default()
         };
         let events = [event(499, 0, 1, Grade::Great), tick, tail];
-        let report = RunReport::build(&chart(), &state, &events, 0, 3, false).unwrap();
+        let report = RunReport::build(&chart(), &state, &events, 0, 3, false, 1.0).unwrap();
         assert_eq!(report.sections[0].start_ms, 0);
         assert_eq!(report.sections[0].lost_weight, 3);
         assert_eq!(report.sections[0].accuracy, 0.625);
@@ -374,7 +377,7 @@ mod tests {
             max_combo: 2,
             ..Default::default()
         };
-        let report = RunReport::build(&chart, &state, &log, 0, 3, false).unwrap();
+        let report = RunReport::build(&chart, &state, &log, 0, 3, false, 1.0).unwrap();
         assert_eq!(report.counters.total(), 3);
         assert_eq!(report.by_note_kind[0].just, 1);
         assert_eq!(report.by_note_kind[1].great, 1);
@@ -397,6 +400,7 @@ mod tests {
             0,
             1,
             false,
+            1.0,
         )
         .unwrap_err();
         assert!(error.contains("judgement log"));

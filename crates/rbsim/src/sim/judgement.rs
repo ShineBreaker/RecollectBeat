@@ -60,9 +60,21 @@ impl Sim {
         };
         let tier = self.tiers[note.chart_side_index()];
         let units = self.player_units(player);
+        let score_multiplier = if player == 0 {
+            self.score_multiplier_at(note.arrival())
+        } else {
+            1.0
+        };
         let life_before = self.players[player].life;
         let state = &mut self.players[player];
-        state.apply(grade, bucket, note_duration, kind.judge_kind(), tier);
+        state.apply(
+            grade,
+            bucket,
+            note_duration,
+            kind.judge_kind(),
+            tier,
+            score_multiplier,
+        );
         if player == 0 && state.background_threshold_frame.is_none() && state.achievement() >= 0.7 {
             state.background_threshold_frame = Some(self.frame);
         }

@@ -426,11 +426,18 @@ impl Viewer {
         } else {
             self.options.mode
         };
+        let fall_mode = if mods.straight_fall {
+            FallMode::Vertical
+        } else {
+            FallMode::Arcade
+        };
         let options = Options {
             mode,
             mods,
+            fall_mode,
             ..self.options
-        };
+        }
+        .normalized();
         options.validate().map_err(js_error)?;
         if let Some(playback) = &mut self.playback {
             playback.rebuild(options).map_err(js_error)?;
@@ -449,20 +456,24 @@ impl Viewer {
         Ok(self.loaded_json())
     }
 
-    /// Select the optional note fall projection without changing judgement or chart data.
+    /// Select the optional note fall projection and keep `mods.straight_fall` in sync.
     pub fn set_fall_mode(&mut self, mode: &str) -> Result<String, JsValue> {
         let fall_mode = match mode {
             "arcade" => FallMode::Arcade,
             "vertical" => FallMode::Vertical,
             _ => return Err(js_error(format!("unknown fall mode {mode}"))),
         };
-        if self.options.fall_mode == fall_mode {
+        let straight_fall = fall_mode == FallMode::Vertical;
+        if self.options.fall_mode == fall_mode && self.options.mods.straight_fall == straight_fall {
             return Ok(self.loaded_json());
         }
         if let Some(playback) = &mut self.playback {
             playback.set_fall_mode(fall_mode).map_err(js_error)?;
         }
-        self.options.fall_mode = fall_mode;
+        let mut options = self.options;
+        options.fall_mode = fall_mode;
+        options.mods.straight_fall = straight_fall;
+        self.options = options.normalized();
         self.render();
         Ok(self.loaded_json())
     }

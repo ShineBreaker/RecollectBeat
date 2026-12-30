@@ -72,6 +72,8 @@ pub struct Sim {
     /// Scale of every touch judgement rectangle (`judge::JudgeArea`), a load-time play option.
     judge_area: JudgeArea,
     mods: crate::Mods,
+    /// Chart length in seconds used by WindUp/WindDown per-note scoring.
+    chart_duration_s: f64,
     windows_a: crate::judge::Windows,
     windows_b: crate::judge::Windows,
     mod_failure: Option<crate::ModFailure>,
@@ -145,6 +147,11 @@ impl Sim {
         }
         let windows_a = crate::mods::windows_a(mods);
         let windows_b = crate::mods::windows_b(mods);
+        let chart_duration_s = if runtime.chart_length_ms() > 0 {
+            f64::from(runtime.chart_length_ms()) / 1000.0
+        } else {
+            0.0
+        };
         Sim {
             runtime,
             actors: Vec::new(),
@@ -166,6 +173,7 @@ impl Sim {
             gauge_mode: crate::GaugeMode::default(),
             judge_area: JudgeArea::default(),
             mods,
+            chart_duration_s,
             windows_a,
             windows_b,
             mod_failure: None,
@@ -180,14 +188,44 @@ impl Sim {
     }
 
     pub fn set_mods(&mut self, mods: crate::Mods) {
+        self.infinite_just_reflec = mods.infinite_just_reflec;
         self.mods = mods;
         self.windows_a = crate::mods::windows_a(mods);
         self.windows_b = crate::mods::windows_b(mods);
         self.autoplay = self.autoplay || mods.autoplay;
     }
 
+    /// Chart duration used by ramp rate mods to compute each note's instant rate.
+    pub fn set_chart_duration_s(&mut self, duration_s: f64) {
+        if duration_s.is_finite() && duration_s > 0.0 {
+            self.chart_duration_s = duration_s;
+        }
+    }
+
     pub fn mods(&self) -> crate::Mods {
         self.mods
+    }
+
+    /// Per-note score multiplier for the local player. Ramp rate mods use the note's
+    /// arrival fraction of the chart duration; the opponent stays at 1.0.
+    fn score_multiplier_at(&self, arrival_frame: i32) -> f64 {
+        if let Some(rate) = self.mods.rate {
+            if matches!(
+                rate.kind,
+                crate::RateKind::WindUp | crate::RateKind::WindDown
+            ) {
+                let arrival_s = f64::from(arrival_frame) / 60.0;
+                let frac = if self.chart_duration_s > 0.0 {
+                    (arrival_s / self.chart_duration_s).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                let instant = f64::from(rate.initial)
+                    + (f64::from(rate.final_rate) - f64::from(rate.initial)) * frac;
+                return self.mods.score_multiplier_at_rate(instant);
+            }
+        }
+        self.mods.score_multiplier()
     }
 
     pub fn mod_failure(&self) -> Option<crate::ModFailure> {
@@ -204,6 +242,11 @@ impl Sim {
 
     pub fn set_infinite_just_reflec(&mut self, enabled: bool) {
         self.infinite_just_reflec = enabled;
+        self.mods.infinite_just_reflec = enabled;
+    }
+
+    pub fn infinite_just_reflec(&self) -> bool {
+        self.infinite_just_reflec
     }
 
     pub fn set_opponent_just_reflec(&mut self, enabled: bool) {
@@ -335,7 +378,8 @@ impl Sim {
                         self.players[0].gauge -= 100;
                     }
                     self.players[0].reflec_launches += 1;
-                    self.players[0].score = (self.players[0].score + 10).min(9999);
+                    self.players[0].bonus_score += 10;
+                    self.players[0].refresh_score();
                     continue;
                 }
             }
@@ -454,7 +498,8 @@ impl Sim {
         for (side, slot) in bonus.iter_mut().enumerate() {
             let b = end_bonus(&self.players[side], self.player_units(side));
             *slot = b;
-            self.players[side].score = (self.players[side].score + b).min(9999);
+            self.players[side].bonus_score += b;
+            self.players[side].refresh_score();
             self.players[side].display_bonus = 0;
         }
         bonus

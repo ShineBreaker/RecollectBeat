@@ -1,8 +1,10 @@
 //! Score, gauge and the judgement counters (`CStageInfo`, player struct).
 //!
-//! Score: each judgement adds the weight 6/4/2/1/0 (`DAT_10284578`, JUST/GREAT/GOOD/KEEP/MISS),
-//! capped at 9999. At the end of the song the side whose five counters sum to the chart's total
-//! judgement units receives `min(50, max_combo * 50 / units)` points (ledger ).
+//! Score: each judgement adds the weight 6/4/2/1/0 (`DAT_10284578`, JUST/GREAT/GOOD/KEEP/MISS)
+//! multiplied by the play mods' per-note score multiplier, accumulated at `f64` precision and
+//! rounded to the displayed integer score. The score is not capped. Just Reflec activations
+//! (`+10`) and the end-of-song combo bonus (`min(50, max_combo * 50 / units)`) are added
+//! unscaled.
 //!
 //! Gauge: 0..=500, five display segments. The increment depends on the side's base object count
 //! (`<= 200`, `201..=400`, `>= 401`), and MISS adds too (ledger ). The one exception is the
@@ -214,8 +216,12 @@ pub struct PlayerState {
     pub gauge: i32,
     /// HARD/HP life (rule object `+0x20`); tracked for every gauge rule like the arcade.
     pub life: Life,
-    /// Interface score of this side (`CStageInfo` object), capped at 9999.
+    /// Interface score of this side (`CStageInfo` object); not capped.
     pub score: i32,
+    /// Sum of every judgement's `score_value * multiplier` at high precision.
+    pub note_score_accum: f64,
+    /// Unscaled integer bonuses: Just Reflec activations and the finalized combo bonus.
+    pub bonus_score: i32,
     /// Normal HUD readout (+8/+12 in the score object), including its final roll.
     pub display_score: i32,
     pub(crate) score_rolling: bool,
@@ -232,7 +238,11 @@ pub struct PlayerState {
 impl PlayerState {
     /// Settled score, including the last-unit bonus while the HUD is still rolling.
     pub fn score_target(&self) -> i32 {
-        (self.score + self.display_bonus).min(9999)
+        self.score + self.display_bonus
+    }
+
+    pub(crate) fn refresh_score(&mut self) {
+        self.score = self.note_score_accum.round() as i32 + self.bonus_score;
     }
 
     pub fn achievement(&self) -> f32 {
@@ -274,6 +284,7 @@ impl PlayerState {
         note_duration: crate::NoteDuration,
         judgement_kind: JudgementKind,
         gauge_tier: usize,
+        score_multiplier: f64,
     ) {
         self.counters[grade.index()] += 1;
         self.buckets[bucket.min(7)] += 1;
@@ -285,8 +296,8 @@ impl PlayerState {
             self.combo2 += 1;
             self.max_combo = self.max_combo.max(self.combo);
         }
-        let add = self.score + grade.score_value();
-        self.score = add.min(9999);
+        self.note_score_accum += f64::from(grade.score_value()) * score_multiplier;
+        self.refresh_score();
         let skip_gauge = grade == Grade::Miss
             && (note_duration == crate::NoteDuration::Long || judgement_kind.is_tick());
         if !skip_gauge {
@@ -347,6 +358,7 @@ mod tests {
                 expected
             );
         }
+        assert!(super::skill_tenths(60, 15_000, 605, 605, 551, 16) > 0);
     }
 
     use super::*;
@@ -389,6 +401,7 @@ mod tests {
                 crate::NoteDuration::Brief,
                 JudgementKind::Hit,
                 0,
+                1.0,
             );
         }
         assert_eq!(p.counters[0], 23);
@@ -407,6 +420,7 @@ mod tests {
             crate::NoteDuration::Long,
             JudgementKind::Head,
             0,
+            1.0,
         );
         // tick miss: no gauge, one +0x14 event
         p.apply(
@@ -415,6 +429,7 @@ mod tests {
             crate::NoteDuration::Long,
             JudgementKind::Tick,
             0,
+            1.0,
         );
         // tail miss: no gauge, one +0x14 event
         p.apply(
@@ -423,6 +438,7 @@ mod tests {
             crate::NoteDuration::Long,
             JudgementKind::Tail,
             0,
+            1.0,
         );
         // switch-long head miss is a normal miss for the gauge
         p.apply(
@@ -431,6 +447,7 @@ mod tests {
             crate::NoteDuration::Brief,
             JudgementKind::Head,
             0,
+            1.0,
         );
         assert_eq!(p.counters[4], 4);
         assert_eq!(p.gauge, 5);
@@ -460,6 +477,7 @@ mod tests {
             crate::NoteDuration::Brief,
             JudgementKind::Hit,
             0,
+            1.0,
         );
         assert_eq!(p.life.current, 1300, "a JUST at full life clamps");
         p.apply(
@@ -468,6 +486,7 @@ mod tests {
             crate::NoteDuration::Brief,
             JudgementKind::Hit,
             0,
+            1.0,
         );
         p.apply(
             Grade::Good,
@@ -475,6 +494,7 @@ mod tests {
             crate::NoteDuration::Brief,
             JudgementKind::Hit,
             0,
+            1.0,
         );
         assert_eq!(
             p.life.current, 1280,
@@ -486,6 +506,7 @@ mod tests {
             crate::NoteDuration::Brief,
             JudgementKind::Hit,
             0,
+            1.0,
         );
         assert_eq!(p.life.current, 1230, "MISS costs 5.0");
         assert_eq!(p.life.display(), 123);
@@ -496,6 +517,7 @@ mod tests {
                 crate::NoteDuration::Brief,
                 JudgementKind::Hit,
                 0,
+                1.0,
             );
         }
         assert_eq!(p.life.current, 0);
@@ -512,6 +534,7 @@ mod tests {
             crate::NoteDuration::Long,
             JudgementKind::Tick,
             0,
+            1.0,
         );
         assert_eq!(p.gauge, 0, "the Just Reflec gauge ignores hold ticks");
         assert_eq!(p.life.current, 1250, "HP takes the miss");
@@ -544,5 +567,26 @@ mod tests {
         assert_eq!(GaugeMode::default(), GaugeMode::Standard);
         assert!(!GaugeMode::default().is_hard());
         assert_eq!(GaugeMode::Hard.as_str(), "hard");
+    }
+
+    #[test]
+    fn bonus_points_are_not_scaled_by_the_note_multiplier() {
+        let mut p = PlayerState::default();
+        p.apply(
+            Grade::Just,
+            4,
+            crate::NoteDuration::Brief,
+            JudgementKind::Hit,
+            0,
+            1.25,
+        );
+        assert_eq!(p.score, 8, "7.5 rounds to 8");
+        p.bonus_score += 10;
+        p.refresh_score();
+        assert_eq!(p.score, 18, "7.5 + unscaled Just Reflec bonus 10");
+        p.bonus_score += 50;
+        p.refresh_score();
+        assert_eq!(p.score, 68, "7.5 + unscaled end bonus 50");
+        assert_eq!(p.score_target(), 68);
     }
 }

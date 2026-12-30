@@ -466,6 +466,12 @@ impl Session {
             mods,
         } = setup;
         let mut mods = mods;
+        if fall_mode == rbviewer_core::FallMode::Vertical {
+            mods.straight_fall = true;
+        }
+        if infinite_just_reflec {
+            mods.infinite_just_reflec = true;
+        }
         if autoplay.is_on() {
             mods.autoplay = true;
         }
@@ -475,6 +481,12 @@ impl Session {
         } else {
             Mode::Game
         };
+        let fall_mode = if mods.straight_fall {
+            rbviewer_core::FallMode::Vertical
+        } else {
+            fall_mode
+        };
+        let infinite_just_reflec = mods.infinite_just_reflec;
         let audio_offset_ms = audio_offset_ms.clamp(AUDIO_OFFSET_MIN_MS, AUDIO_OFFSET_MAX_MS);
         // Normal play keeps the arcade's two-sided presentation. creates both
         // `jr_gauge_tubu` and `jr_gauge_rival`, and creates the YOU/RIVAL score
@@ -852,7 +864,6 @@ impl Session {
             time_s,
         };
         if self.playback.options().mode == Mode::Game
-            && !self.playback.infinite_just_reflec()
             && !self.playback.options().mods.unranked()
             && self.input_trace_complete
         {
@@ -938,7 +949,6 @@ impl Session {
             // Just Collection progress or the result would corrupt the player's records.
             if self.replay_events.is_none()
                 && self.playback.options().mode != Mode::Auto
-                && !self.playback.infinite_just_reflec()
                 && !self.playback.options().mods.unranked()
             {
                 if let Some(saved) = &mut self.collection {

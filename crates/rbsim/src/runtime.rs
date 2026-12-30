@@ -88,6 +88,7 @@ pub struct Runtime {
     note_tempos: Vec<BpmPoint>,
     field_tempos: Vec<TempoSegment>,
     geo: Geo,
+    chart_length_ms: u32,
 }
 
 /// Nightcore drum voice codes emitted by [`Runtime::nightcore_beats`].
@@ -97,6 +98,11 @@ pub const NIGHTCORE_CLAP: u8 = 2;
 pub const NIGHTCORE_FINISH: u8 = 3;
 
 impl Runtime {
+    /// Chart duration from the source chart (`Chart::length`), used for rate-mod scoring.
+    pub fn chart_length_ms(&self) -> u32 {
+        self.chart_length_ms
+    }
+
     pub fn notes(&self) -> &[RuntimeNote] {
         &self.notes
     }

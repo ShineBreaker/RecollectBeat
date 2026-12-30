@@ -1159,10 +1159,7 @@ fn hud_under_quads_emit_screen_ortho_instances() {
     let mut out = Vec::new();
     push_hud_under(&mut out, &quads);
     assert_eq!(out.len(), 1);
-    assert_eq!(
-        out[0].proj_mode,
-        crate::renderer::PROJ_SCREEN_ORTHO
-    );
+    assert_eq!(out[0].proj_mode, crate::renderer::PROJ_SCREEN_ORTHO);
     assert_eq!(out[0].center, [0.25, 0.25]);
     assert_eq!(out[0].half, [0.15, 0.05]);
     assert_eq!(out[0].flags, 1);

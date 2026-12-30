@@ -423,6 +423,12 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeLoadSong<'local>(
     if autoplay == JNI_TRUE {
         mods.autoplay = true;
     }
+    if vertical_fall == JNI_TRUE {
+        mods.straight_fall = true;
+    }
+    if infinite_just_reflec == JNI_TRUE {
+        mods.infinite_just_reflec = true;
+    }
     if let Err(error) = mods.validate() {
         return string_error(&mut env, &format!("invalid mods: {error}"));
     }
@@ -567,10 +573,17 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeLoadReplay<'local
     } else {
         0
     };
-    let mods = match rbsim::Mods::from_snapshot(&trace.mods) {
+    let mut mods = match rbsim::Mods::from_snapshot(&trace.mods) {
         Ok(mods) => mods,
         Err(error) => return string_error(&mut env, &format!("invalid mods: {error}")),
     };
+    if trace.fall_mode == "vertical" {
+        mods.straight_fall = true;
+    }
+    mods.infinite_just_reflec |= trace.infinite_just_reflec;
+    if let Err(error) = mods.validate() {
+        return string_error(&mut env, &format!("invalid mods: {error}"));
+    }
     let reply = enqueue_song(
         PathBuf::from(dir),
         difficulty,
@@ -584,7 +597,7 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeLoadReplay<'local
         i32::from(trace.judge_area_percent),
         0,
         trace.fall_mode == "vertical",
-        false,
+        mods.infinite_just_reflec,
         i32::from(trace.opponent_level),
         trace.opponent_just_reflec,
         mods,

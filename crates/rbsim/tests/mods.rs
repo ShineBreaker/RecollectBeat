@@ -569,3 +569,266 @@ fn enabling_autoplay_through_mods_turns_the_simulation_into_autoplay() {
         1
     );
 }
+
+fn autoplay_chart(chart: &Chart, mods: Mods) -> Sim {
+    let runtime = Runtime::build(chart, 1, 0).unwrap();
+    let mut sim = Sim::new_autoplay(runtime, -10);
+    sim.set_mods(mods);
+    sim
+}
+
+fn three_taps() -> Chart {
+    chart(vec![
+        note(0, 0, 1000, 1000, 0, 0, 0, 0),
+        note(1, 0, 1500, 1000, 0, 0, 0, 0),
+        note(2, 0, 2000, 1000, 0, 0, 0, 0),
+    ])
+}
+
+#[test]
+fn hidden_and_hard_rock_accumulate_note_score_fractions() {
+    let close = |a: f64, b: f64| (a - b).abs() < 1e-9;
+    let mut baseline = autoplay_chart(&three_taps(), Mods::default());
+    step_until(&mut baseline, 600);
+    assert_eq!(baseline.players()[0].counters[Grade::Just.index()], 3);
+    assert!(close(baseline.players()[0].note_score_accum, 18.0));
+    assert_eq!(baseline.players()[0].score, 18);
+
+    let mut hidden = autoplay_chart(
+        &three_taps(),
+        Mods {
+            hidden: true,
+            ..Mods::default()
+        },
+    );
+    step_until(&mut hidden, 600);
+    assert!(close(hidden.players()[0].note_score_accum, 18.72));
+    assert_eq!(hidden.players()[0].score, 19);
+
+    let mut hard_rock = autoplay_chart(
+        &three_taps(),
+        Mods {
+            hard_rock: true,
+            ..Mods::default()
+        },
+    );
+    step_until(&mut hard_rock, 600);
+    assert!(close(hard_rock.players()[0].note_score_accum, 19.62));
+    assert_eq!(hard_rock.players()[0].score, 20);
+}
+
+#[test]
+fn unmodded_score_is_the_arcade_sum_and_achievement_ignores_multipliers() {
+    let mut great = sim_for(&single_tap(), Mods::default());
+    press_at_c0(&mut great, 0, 4);
+    assert_eq!(great.players()[0].score, 4);
+    assert_eq!(great.players()[0].note_score_accum, 4.0);
+
+    let mut scaled = sim_for(
+        &single_tap(),
+        Mods {
+            hidden: true,
+            ..Mods::default()
+        },
+    );
+    press_at_c0(&mut scaled, 0, 4);
+    assert!((scaled.players()[0].note_score_accum - 4.16).abs() < 1e-9);
+    assert_eq!(scaled.players()[0].score, 4);
+    assert_eq!(
+        scaled.players()[0].achievement(),
+        great.players()[0].achievement()
+    );
+    assert_eq!(
+        rbsim::ResultRate::from_achievement(scaled.players()[0].achievement()).rank_name(),
+        rbsim::ResultRate::from_achievement(great.players()[0].achievement()).rank_name()
+    );
+}
+
+#[test]
+fn score_can_exceed_the_arcade_9999_cap() {
+    let notes = (0..1700)
+        .map(|i| note(i as u16, 0, 1000, 1000, 0, 0, 0, 0))
+        .collect();
+    let chart = chart(notes);
+    let mut sim = autoplay_chart(
+        &chart,
+        Mods {
+            hidden: true,
+            hard_rock: true,
+            rate: Some(rbsim::RateConfig::custom_speed(1.5)),
+            ..Mods::default()
+        },
+    );
+    step_until(&mut sim, 300);
+    let player = &sim.players()[0];
+    assert_eq!(player.counters[Grade::Just.index()], 1700);
+    assert!(player.score > 9999, "score {}", player.score);
+    let expected_accum = 1700.0 * 6.0 * 1.04 * 1.09 * 1.23;
+    assert!((player.note_score_accum - expected_accum).abs() < 1e-6);
+    let bonus = sim.finalize();
+    assert_eq!(bonus, [50, 0]);
+    assert_eq!(sim.players()[0].score, expected_accum.round() as i32 + 50);
+    assert!(sim.players()[0].score > 9999);
+}
+
+#[test]
+fn end_bonus_is_not_multiplied_and_cpu_stays_at_one_times() {
+    let mut sim = autoplay_chart(
+        &three_taps(),
+        Mods {
+            hidden: true,
+            ..Mods::default()
+        },
+    );
+    step_until(&mut sim, 600);
+    assert_eq!(sim.players()[0].score, 19);
+    assert_eq!(sim.players()[0].score_target(), 69);
+    let bonus = sim.finalize();
+    assert_eq!(bonus, [50, 0]);
+    assert_eq!(sim.players()[0].score, 69);
+
+    let rival_chart = chart(vec![note(0, 1, 1000, 1000, 0, 0, 0x10, 0)]);
+    let mut rival = sim_for(
+        &rival_chart,
+        Mods {
+            hidden: true,
+            rate: Some(rbsim::RateConfig::custom_speed(1.5)),
+            ..Mods::default()
+        },
+    );
+    step_until(&mut rival, 300);
+    assert_eq!(rival.players()[1].counters[Grade::Just.index()], 1);
+    assert_eq!(rival.players()[1].score, 6);
+    assert_eq!(rival.players()[1].note_score_accum, 6.0);
+}
+
+#[test]
+fn ramp_rate_mods_score_notes_by_arrival_instant_rate() {
+    let ramp_chart = |start_ms| chart(vec![note(0, 0, start_ms, 1000, 0, 0, 0, 0)]);
+    let case = |start_ms, rate: rbsim::RateConfig| {
+        let chart = ramp_chart(start_ms);
+        let arrival = Runtime::build(&chart, 1, 0).unwrap().note(0).arrival();
+        let mut sim = autoplay_chart(
+            &chart,
+            Mods {
+                rate: Some(rate),
+                ..Mods::default()
+            },
+        );
+        step_until(&mut sim, arrival + 5);
+        assert_eq!(sim.players()[0].counters[Grade::Just.index()], 1);
+        sim.players()[0].score
+    };
+    let early = 10_000;
+    let late = 50_000;
+    assert_eq!(
+        case(early, rbsim::RateConfig::wind_up(1.0, 1.5)),
+        6,
+        "early wind-up note"
+    );
+    assert_eq!(
+        case(late, rbsim::RateConfig::wind_up(1.0, 1.5)),
+        7,
+        "late wind-up note"
+    );
+    assert_eq!(
+        case(early, rbsim::RateConfig::wind_down(1.5, 1.0)),
+        7,
+        "early wind-down note"
+    );
+    assert_eq!(
+        case(late, rbsim::RateConfig::wind_down(1.5, 1.0)),
+        6,
+        "late wind-down note"
+    );
+    assert_eq!(
+        case(early, rbsim::RateConfig::double_time(1.5)),
+        7,
+        "constant double time"
+    );
+    assert_eq!(
+        case(late, rbsim::RateConfig::double_time(1.5)),
+        7,
+        "constant double time"
+    );
+}
+
+#[test]
+fn just_reflec_bonus_is_not_multiplied() {
+    let mut notes = vec![
+        note(0, 0, 1000, 1000, 0, 0, 0x10, 0),
+        note(1, 1, 1000, 1000, 0, 0, 0x04, 0),
+    ];
+    notes[0].reflectnotes = vec![1];
+    notes[0].numreflectnotes = 1;
+    notes[1].source = 0;
+    let chart = chart(notes);
+    let runtime = Runtime::build(&chart, 1, 0).unwrap();
+    assert!(runtime.note(0).is_local());
+    assert!(!runtime.note(1).is_local());
+    let mut sim = Sim::new(runtime, -10, Box::new(OnTimeOpponent));
+    sim.set_mods(Mods {
+        infinite_just_reflec: true,
+        hidden: true,
+        ..Mods::default()
+    });
+    let arrival = sim.runtime().note(0).arrival();
+    while sim.frame() < arrival - 1 {
+        sim.step(&[]).unwrap();
+    }
+    let (x, y) = sim
+        .actors()
+        .iter()
+        .find(|actor| actor.note_index == 0 && actor.alive)
+        .map(|actor| (actor.x, actor.y))
+        .expect("source actor flying");
+    let hit = Touch {
+        x,
+        y,
+        is_new: true,
+        contact: Some((7, x, y)),
+    };
+    sim.step(&[hit]).unwrap();
+    assert_eq!(sim.players()[0].reflec_launches, 0);
+    let spawn = sim
+        .actors()
+        .iter()
+        .find(|actor| actor.note_index == 1)
+        .expect("reflection child spawned")
+        .spawn_frame;
+    while sim.frame() < spawn + 2 {
+        sim.step(&[]).unwrap();
+    }
+    let swipe = Touch {
+        x: x + 80,
+        y,
+        is_new: false,
+        contact: Some((7, x, y)),
+    };
+    sim.step(&[swipe]).unwrap();
+    let player = &sim.players()[0];
+    assert_eq!(player.reflec_launches, 1, "Just Reflec activated");
+    assert_eq!(player.bonus_score, 10, "JR bonus is unscaled");
+    // hidden (1.04) * infinite_just_reflec (0.85): 6 * 0.884 + unscaled 10.
+    assert!((player.note_score_accum - 5.304).abs() < 1e-9);
+    assert_eq!(player.score, 15, "5.304 rounds to 5 plus unscaled 10");
+}
+
+#[test]
+fn set_mods_can_disable_infinite_just_reflec() {
+    let mut sim = sim_for(&single_tap(), Mods::default());
+    sim.set_mods(Mods {
+        infinite_just_reflec: true,
+        ..Mods::default()
+    });
+    assert!(sim.infinite_just_reflec());
+    assert!(sim.mods().infinite_just_reflec);
+    sim.set_mods(Mods::default());
+    assert!(!sim.infinite_just_reflec());
+    assert!(!sim.mods().infinite_just_reflec);
+    sim.set_infinite_just_reflec(true);
+    assert!(sim.infinite_just_reflec());
+    assert!(sim.mods().infinite_just_reflec);
+    sim.set_mods(Mods::default());
+    assert!(!sim.infinite_just_reflec());
+}

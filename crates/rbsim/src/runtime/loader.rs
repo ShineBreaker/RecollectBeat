@@ -511,6 +511,7 @@ impl Runtime {
             note_tempos,
             field_tempos,
             geo,
+            chart_length_ms: chart.length,
         })
     }
 }

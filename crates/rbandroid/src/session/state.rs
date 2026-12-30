@@ -25,11 +25,7 @@ impl Session {
         let mut report: serde_json::Value =
             serde_json::from_str(&raw).map_err(|error| format!("invalid run report: {error}"))?;
         let options = self.playback.options();
-        if self.replay_events.is_none()
-            && options.mode == Mode::Game
-            && !self.playback.infinite_just_reflec()
-            && !options.mods.unranked()
-        {
+        if self.replay_events.is_none() && options.mode == Mode::Game && !options.mods.unranked() {
             let chart_hash = report
                 .get("chartHash")
                 .and_then(serde_json::Value::as_str)
@@ -47,6 +43,7 @@ impl Session {
                 opponent_opacity_percent: self.playback.opponent_opacity_percent(),
                 fall_mode: options.fall_mode.as_str().to_owned(),
                 judge_area_percent: options.judge_area_percent,
+                infinite_just_reflec: options.mods.infinite_just_reflec,
                 mods: options.mods.to_snapshot(),
                 opponent_level: self.opponent_level,
                 opponent_just_reflec: self.playback.opponent_just_reflec(),
@@ -251,10 +248,10 @@ impl Session {
         state["life_max"] = life_max.into();
         let options = self.playback.options();
         state["gauge_mode"] = options.gauge_mode.as_str().into();
-        state["unranked"] = (options.mode == Mode::Auto
-            || options.mods.unranked()
-            || self.playback.infinite_just_reflec())
-        .into();
+        state["unranked"] = (options.mode == Mode::Auto || options.mods.autoplay).into();
+        state["score_multiplier"] = serde_json::json!(options.mods.score_multiplier());
+        let (start_multiplier, end_multiplier) = options.mods.score_multiplier_range();
+        state["score_multiplier_range"] = serde_json::json!([start_multiplier, end_multiplier]);
         state["mods"] = serde_json::json!(options.mods.enabled_ids());
         state["mods_snapshot"] = serde_json::json!(options.mods.to_snapshot());
         state["failure_reason"] =

@@ -802,7 +802,7 @@ fn sudden_death_fails_local_misses_and_clears_normal_clear() {
     assert!(failed.failed_age().is_some());
     assert!(failed.scene().failed_age.is_some());
     let report = report_value(&failed);
-    assert_eq!(report["unranked"], true);
+    assert_eq!(report["unranked"], false);
     assert_eq!(report["failureReason"], "sudden_death");
     assert_eq!(
         report["mods"]["enabled"],
@@ -848,7 +848,7 @@ fn perfect_fails_on_non_maximum_grades_but_accepts_keeps_and_autoplay() {
         assert!(!state.normal_clear);
         let report = report_value(&playback);
         assert_eq!(report["failureReason"], "perfect");
-        assert_eq!(report["unranked"], true);
+        assert_eq!(report["unranked"], false);
     }
 
     let mut miss = Playback::new(
@@ -1025,4 +1025,61 @@ fn autoplay_and_mods_normalize_into_options_and_reports() {
     playback.run_to_end().unwrap();
     assert_eq!(playback.mod_failure(), None);
     assert_eq!(report_value(&playback)["unranked"], true);
+}
+
+#[test]
+fn straight_fall_and_infinite_just_reflec_track_through_playback() {
+    let mut playback = Playback::new(
+        mod_single_tap(),
+        Options {
+            mods: rbsim::Mods {
+                infinite_just_reflec: true,
+                ..Default::default()
+            },
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    assert!(playback.infinite_just_reflec());
+    assert!(playback.options().mods.infinite_just_reflec);
+    playback.set_infinite_just_reflec(false).unwrap();
+    assert!(!playback.infinite_just_reflec());
+    assert!(!playback.options().mods.infinite_just_reflec);
+    playback.set_fall_mode(FallMode::Vertical).unwrap();
+    assert!(playback.options().mods.straight_fall);
+    assert_eq!(playback.options().fall_mode, FallMode::Vertical);
+    playback.set_fall_mode(FallMode::Arcade).unwrap();
+    assert!(!playback.options().mods.straight_fall);
+    let options = Options {
+        fall_mode: FallMode::Vertical,
+        ..Options::default()
+    };
+    let mut rebuilt = Playback::new(mod_single_tap(), options).unwrap();
+    assert!(rebuilt.options().mods.straight_fall);
+    assert_eq!(rebuilt.options().fall_mode, FallMode::Vertical);
+    rebuilt.rebuild(Options::default()).unwrap();
+    assert!(!rebuilt.options().mods.straight_fall);
+    assert_eq!(rebuilt.options().fall_mode, FallMode::Arcade);
+}
+
+#[test]
+fn run_report_exposes_the_mod_score_multiplier_for_local_only() {
+    let mut playback = Playback::new(
+        mod_single_tap(),
+        Options {
+            mods: rbsim::Mods {
+                hidden: true,
+                ..Default::default()
+            },
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    playback.run_to_end().unwrap();
+    let report = report_value(&playback);
+    assert_eq!(report["unranked"], false);
+    assert!((report["scoreMultiplier"].as_f64().unwrap() - 1.04).abs() < 1e-12);
+    let rival: serde_json::Value =
+        serde_json::from_str(&playback.run_report_json(1).unwrap().unwrap()).unwrap();
+    assert_eq!(rival["scoreMultiplier"], 1.0);
 }

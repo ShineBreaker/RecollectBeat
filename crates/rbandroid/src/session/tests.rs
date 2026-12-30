@@ -320,10 +320,11 @@ fn manual_play_records_frame_level_touches_and_stop_clears_them() {
 }
 
 #[test]
-fn autoplay_and_infinite_just_reflec_do_not_record_inputs() {
-    for autoplay in [AutoPlay::On, AutoPlay::Off] {
+fn autoplay_skips_but_infinite_just_reflec_records_input_trace() {
+    for (autoplay, infinite, records) in [(AutoPlay::On, false, false), (AutoPlay::Off, true, true)]
+    {
         let mut options = setup(0, autoplay);
-        options.infinite_just_reflec = autoplay == AutoPlay::Off;
+        options.infinite_just_reflec = infinite;
         let mut session =
             Session::with_setup(loaded(chart_with(120.0, note_json(0, 3))), options, |_| {
                 Box::new(SilentSink::new(48_000))
@@ -338,8 +339,33 @@ fn autoplay_and_infinite_just_reflec_do_not_record_inputs() {
             y: 700.0,
             event_time_ns: 8_000_000_000,
         });
-        assert!(session.input_trace.is_empty());
+        assert_eq!(session.input_trace.len(), usize::from(records));
+        let state = state_value(&session);
+        assert_eq!(state["unranked"], autoplay == AutoPlay::On);
     }
+    let mut options = setup(0, AutoPlay::Off);
+    options.mods = rbsim::Mods {
+        infinite_just_reflec: true,
+        ..Default::default()
+    };
+    let mut session =
+        Session::with_setup(loaded(chart_with(120.0, note_json(0, 3))), options, |_| {
+            Box::new(SilentSink::new(48_000))
+        })
+        .unwrap();
+    let state = state_value(&session);
+    assert_eq!(state["unranked"], false);
+    assert_eq!(state["mods"], serde_json::json!(["infinite_just_reflec"]));
+    session.set_surface(768, 1366);
+    session.play(0).unwrap();
+    session.push_touch(RawTouch {
+        pointer: 1,
+        action: TouchAction::Down,
+        x: 384.0,
+        y: 700.0,
+        event_time_ns: 8_000_000_000,
+    });
+    assert_eq!(session.input_trace.len(), 1);
 }
 
 #[test]
@@ -361,6 +387,7 @@ fn replay_preloads_its_trace_and_ignores_live_touches() {
         opponent_opacity_percent: 100,
         fall_mode: "arcade".to_owned(),
         judge_area_percent: 100,
+        infinite_just_reflec: false,
         mods: Default::default(),
         opponent_level: 10,
         opponent_just_reflec: true,
@@ -521,7 +548,18 @@ fn rate_mods_drive_chart_time_touches_effects_pause_and_end() {
             "{name}: the on-arrival touch hits JUST: {judged}"
         );
         assert_eq!(judged["miss"], 0, "{name}: no miss: {judged}");
-        assert_eq!(judged["unranked"], true, "{name}");
+        assert_eq!(judged["unranked"], false, "{name}");
+        let expected_multiplier = mods.score_multiplier();
+        let (start_multiplier, end_multiplier) = mods.score_multiplier_range();
+        assert!(
+            (judged["score_multiplier"].as_f64().unwrap() - expected_multiplier).abs() < 1e-12,
+            "{name}: score_multiplier"
+        );
+        assert_eq!(
+            judged["score_multiplier_range"],
+            serde_json::json!([start_multiplier, end_multiplier]),
+            "{name}"
+        );
         assert_eq!(
             judged["mods"],
             serde_json::json!([rate.kind.id()]),
@@ -602,7 +640,7 @@ fn sudden_death_mod_fails_on_a_local_miss() {
     assert!(!session.result_is_clear(), "a failed mod run is not clear");
     let state = state_value(&session);
     assert_eq!(state["failure_reason"], "sudden_death");
-    assert_eq!(state["unranked"], true);
+    assert_eq!(state["unranked"], false);
     assert_eq!(state["mods"], serde_json::json!(["sudden_death"]));
     assert_eq!(state["normal_clear"], false);
 }
@@ -644,7 +682,7 @@ fn perfect_mod_fails_on_a_local_great() {
     session.advance((event_ns as u128) + 100_000_000).unwrap();
     let judged = state_value(&session);
     assert_eq!(judged["great"], 1, "the late touch is a GREAT: {judged}");
-    assert_eq!(judged["unranked"], true);
+    assert_eq!(judged["unranked"], false);
     assert_eq!(judged["mods"], serde_json::json!(["perfect"]));
     session
         .advance(((lead + 5.0) * 1e9).round() as u128)
@@ -653,12 +691,12 @@ fn perfect_mod_fails_on_a_local_great() {
     assert!(!session.result_is_clear());
     let state = state_value(&session);
     assert_eq!(state["failure_reason"], "perfect");
-    assert_eq!(state["unranked"], true);
+    assert_eq!(state["unranked"], false);
     assert_eq!(state["normal_clear"], false);
 }
 
 #[test]
-fn muted_mod_silences_the_song_and_skips_the_input_trace() {
+fn muted_mod_silences_the_song_but_records_the_trace() {
     let muted_log = std::sync::Arc::new(std::sync::Mutex::new(Vec::<bool>::new()));
     let scheduled = std::sync::Arc::new(std::sync::Mutex::new(Vec::<(String, u64)>::new()));
     let sink_muted = std::sync::Arc::clone(&muted_log);
@@ -681,7 +719,8 @@ fn muted_mod_silences_the_song_and_skips_the_input_trace() {
     .unwrap();
     assert_eq!(muted_log.lock().unwrap().as_slice(), &[true]);
     let state = state_value(&session);
-    assert_eq!(state["unranked"], true);
+    assert_eq!(state["unranked"], false);
+    assert_eq!(state["score_multiplier"], 1.0);
     assert_eq!(state["mods"], serde_json::json!(["muted"]));
     assert_eq!(
         state["mods_snapshot"]["enabled"],
@@ -696,10 +735,7 @@ fn muted_mod_silences_the_song_and_skips_the_input_trace() {
         y: 600.0,
         event_time_ns: 8_000_000_000,
     });
-    assert!(
-        session.input_trace.is_empty(),
-        "unranked runs record no trace"
-    );
+    assert_eq!(session.input_trace.len(), 1, "ranked runs record the trace");
 }
 
 #[test]
@@ -1046,4 +1082,121 @@ fn state_json_reports_live_life_life_max_and_gauge_mode() {
     assert_eq!(after["life"], life.current);
     assert_eq!(after["life_max"], life.max);
     assert_eq!(after["gauge_mode"], "hard");
+}
+
+#[test]
+fn non_auto_mods_record_verifiable_input_traces() {
+    let chart = chart_with(120.0, note_json(0, 3));
+    let chart_json = chart.to_json().unwrap();
+    let cases = [
+        (
+            "straight_fall",
+            rbsim::Mods {
+                straight_fall: true,
+                ..Default::default()
+            },
+        ),
+        (
+            "infinite_just_reflec",
+            rbsim::Mods {
+                infinite_just_reflec: true,
+                ..Default::default()
+            },
+        ),
+        (
+            "double_time",
+            rbsim::Mods {
+                rate: Some(rbsim::RateConfig::double_time(1.5)),
+                ..Default::default()
+            },
+        ),
+        (
+            "relax",
+            rbsim::Mods {
+                relax: true,
+                ..Default::default()
+            },
+        ),
+    ];
+    for (name, mods) in cases {
+        let mut options = setup(0, AutoPlay::Off);
+        options.mods = mods;
+        let mut session = Session::with_setup(loaded(chart.clone()), options, |_| {
+            Box::new(SilentSink::new(48_000))
+        })
+        .unwrap();
+        session.set_surface(768, 1366);
+        let initial = state_value(&session);
+        assert_eq!(initial["unranked"], false, "{name}");
+        assert!(initial["score_multiplier"].is_number(), "{name}");
+        assert!(initial["score_multiplier_range"].is_array(), "{name}");
+        session.play(0).unwrap();
+        let lead = -session.chart_time();
+        let touch_ns = ((lead + 1.0) * 1e9).round() as i64;
+        session.push_touch(RawTouch {
+            pointer: 1,
+            action: TouchAction::Down,
+            x: 384.0,
+            y: 600.0,
+            event_time_ns: touch_ns,
+        });
+        session.push_touch(RawTouch {
+            pointer: 1,
+            action: TouchAction::Up,
+            x: 384.0,
+            y: 600.0,
+            event_time_ns: touch_ns + 8_000_000,
+        });
+        assert_eq!(session.input_trace.len(), 2, "{name}");
+        let end_s = session.playback.end_time();
+        session
+            .advance(((lead + end_s + 2.0) * 1e9).round() as u128)
+            .unwrap();
+        assert_eq!(session.phase(), Phase::Ended, "{name}");
+        let state = state_value(&session);
+        assert_eq!(state["unranked"], false, "{name}");
+        let start = state["result_start_ns"].as_u64().unwrap();
+        let report_json = session.finished_report(start).unwrap();
+        let report: serde_json::Value = serde_json::from_str(&report_json).unwrap();
+        assert_eq!(report["unranked"], false, "{name}");
+        assert!(report["scoreMultiplier"].is_number(), "{name}");
+        let trace = report
+            .get("inputTrace")
+            .cloned()
+            .unwrap_or(serde_json::Value::Null);
+        assert!(!trace.is_null(), "{name}: inputTrace recorded");
+        let verdict = rbviewer_core::replay::verify_replay_json(
+            &chart_json,
+            "m",
+            &trace.to_string(),
+            &report_json,
+        )
+        .unwrap();
+        let verdict: serde_json::Value = serde_json::from_str(&verdict).unwrap();
+        assert_eq!(verdict["status"], "verified", "{name}: {verdict}");
+    }
+}
+
+#[test]
+fn autoplay_is_unranked_and_omits_the_input_trace() {
+    let mut session = Session::with_setup(
+        loaded(chart_with(120.0, note_json(0, 3))),
+        setup(0, AutoPlay::On),
+        |_| Box::new(SilentSink::new(48_000)),
+    )
+    .unwrap();
+    session.play(0).unwrap();
+    let lead = -session.chart_time();
+    let end_s = session.playback.end_time();
+    session
+        .advance(((lead + end_s + 2.0) * 1e9).round() as u128)
+        .unwrap();
+    assert_eq!(session.phase(), Phase::Ended);
+    let state = state_value(&session);
+    assert_eq!(state["unranked"], true);
+    let start = state["result_start_ns"].as_u64().unwrap();
+    let report: serde_json::Value =
+        serde_json::from_str(&session.finished_report(start).unwrap()).unwrap();
+    assert_eq!(report["unranked"], true);
+    assert!(report.get("inputTrace").is_none());
 }

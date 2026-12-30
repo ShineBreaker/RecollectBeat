@@ -1,4 +1,4 @@
-//! Play mods: the 17-mod model, its validation, snapshot form and timing windows.
+//! Play mods: the 19-mod model, its validation, snapshot form, scoring multipliers and timing windows.
 
 use serde::{Deserialize, Serialize};
 
@@ -185,12 +185,14 @@ impl ModFailure {
     }
 }
 
-/// The 17 play mods: eleven boolean toggles and at most one rate mod.
+/// The 19 play mods: thirteen boolean toggles and at most one rate mod.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Mods {
     pub easy: bool,
+    pub straight_fall: bool,
     pub hard_rock: bool,
     pub relax: bool,
+    pub infinite_just_reflec: bool,
     pub sudden_death: bool,
     pub perfect: bool,
     pub autoplay: bool,
@@ -202,9 +204,10 @@ pub struct Mods {
     pub rate: Option<RateConfig>,
 }
 
-const MOD_ORDER: [&str; 17] = [
+const MOD_ORDER: [&str; 19] = [
     "easy",
     "half_time",
+    "straight_fall",
     "double_time",
     "nightcore",
     "hard_rock",
@@ -216,6 +219,7 @@ const MOD_ORDER: [&str; 17] = [
     "autoplay",
     "relax",
     "custom_speed",
+    "infinite_just_reflec",
     "muted",
     "synesthesia",
     "wind_up",
@@ -234,8 +238,10 @@ const RATE_IDS: [(&str, RateKind); 6] = [
 impl Mods {
     pub fn is_empty(self) -> bool {
         !self.easy
+            && !self.straight_fall
             && !self.hard_rock
             && !self.relax
+            && !self.infinite_just_reflec
             && !self.sudden_death
             && !self.perfect
             && !self.autoplay
@@ -251,8 +257,66 @@ impl Mods {
         !self.is_empty()
     }
 
+    /// Only Autoplay is unranked; every other mod still records its run.
     pub fn unranked(self) -> bool {
-        self.any()
+        self.autoplay
+    }
+
+    /// Product of the non-rate mod multipliers, floored at `0.01`.
+    pub fn static_score_multiplier(self) -> f64 {
+        let mut multiplier: f64 = 1.0;
+        for (enabled, factor) in [
+            (self.easy, 0.80),
+            (self.straight_fall, 0.85),
+            (self.hard_rock, 1.09),
+            (self.sudden_death, 1.00),
+            (self.perfect, 1.00),
+            (self.hidden, 1.04),
+            (self.invisible, 1.25),
+            (self.flashlight, 1.20),
+            (self.autoplay, 1.00),
+            (self.relax, 0.10),
+            (self.infinite_just_reflec, 0.85),
+            (self.muted, 1.00),
+            (self.synesthesia, 0.80),
+        ] {
+            if enabled {
+                multiplier *= factor;
+            }
+        }
+        multiplier.max(0.01)
+    }
+
+    /// Score multiplier at one instantaneous playback rate (static mods times the rate curve).
+    pub fn score_multiplier_at_rate(self, rate: f64) -> f64 {
+        (self.static_score_multiplier() * rate_multiplier(rate)).max(0.01)
+    }
+
+    /// Configured score multiplier: constant-rate mods return the exact factor, while
+    /// WindUp/WindDown return the midpoint between their start and end multipliers.
+    pub fn score_multiplier(self) -> f64 {
+        match self.rate {
+            Some(rate) if is_ramp_rate(rate.kind) => {
+                let (start, end) = self.score_multiplier_range();
+                (start + end) * 0.5
+            }
+            Some(rate) => self.score_multiplier_at_rate(f64::from(rate.rate)),
+            None => self.static_score_multiplier(),
+        }
+    }
+
+    /// Start and end score multipliers; constant-rate and unmodded configs return `(m, m)`.
+    pub fn score_multiplier_range(self) -> (f64, f64) {
+        match self.rate {
+            Some(rate) if is_ramp_rate(rate.kind) => (
+                self.score_multiplier_at_rate(f64::from(rate.initial)),
+                self.score_multiplier_at_rate(f64::from(rate.final_rate)),
+            ),
+            _ => {
+                let multiplier = self.score_multiplier();
+                (multiplier, multiplier)
+            }
+        }
     }
 
     pub fn validate(self) -> Result<(), String> {
@@ -284,8 +348,10 @@ impl Mods {
             .copied()
             .filter(|id| match *id {
                 "easy" => self.easy,
+                "straight_fall" => self.straight_fall,
                 "hard_rock" => self.hard_rock,
                 "relax" => self.relax,
+                "infinite_just_reflec" => self.infinite_just_reflec,
                 "sudden_death" => self.sudden_death,
                 "perfect" => self.perfect,
                 "autoplay" => self.autoplay,
@@ -319,8 +385,10 @@ impl Mods {
             }
             match id.as_str() {
                 "easy" => mods.easy = true,
+                "straight_fall" => mods.straight_fall = true,
                 "hard_rock" => mods.hard_rock = true,
                 "relax" => mods.relax = true,
+                "infinite_just_reflec" => mods.infinite_just_reflec = true,
                 "sudden_death" => mods.sudden_death = true,
                 "perfect" => mods.perfect = true,
                 "autoplay" => mods.autoplay = true,
@@ -359,6 +427,28 @@ impl Mods {
         let snapshot: ModsSnapshot =
             serde_json::from_str(json).map_err(|error| error.to_string())?;
         Self::from_snapshot(&snapshot)
+    }
+}
+
+fn is_ramp_rate(kind: RateKind) -> bool {
+    matches!(kind, RateKind::WindUp | RateKind::WindDown)
+}
+
+/// Per-note score factor for a playback rate. Rates outside `0.50..=2.00` are clamped and
+/// non-finite values fall back to `1.00`.
+pub fn rate_multiplier(rate: f64) -> f64 {
+    if !rate.is_finite() {
+        return 1.0;
+    }
+    let rate = rate.clamp(0.50, 2.00);
+    if rate <= 0.75 {
+        0.20 + (rate - 0.50) / 0.25 * (0.55 - 0.20)
+    } else if rate < 1.00 {
+        0.55 + (rate - 0.75) / 0.25 * (1.00 - 0.55)
+    } else if rate == 1.00 {
+        1.00
+    } else {
+        1.00 + (rate - 1.00) * 0.46
     }
 }
 
@@ -487,7 +577,7 @@ mod tests {
     }
 
     #[test]
-    fn defaults_match_the_17_mod_contract() {
+    fn defaults_match_the_19_mod_contract() {
         let mods = Mods::default();
         assert!(mods.is_empty());
         assert!(!mods.any());
@@ -517,7 +607,7 @@ mod tests {
     }
 
     #[test]
-    fn all_17_mods_round_trip_through_their_snapshot() {
+    fn all_19_mods_round_trip_through_their_snapshot() {
         let mut cases: Vec<(Mods, &str)> = vec![(
             Mods {
                 easy: true,
@@ -534,10 +624,24 @@ mod tests {
         ));
         cases.push((
             Mods {
+                straight_fall: true,
+                ..Mods::default()
+            },
+            "straight_fall",
+        ));
+        cases.push((
+            Mods {
                 relax: true,
                 ..Mods::default()
             },
             "relax",
+        ));
+        cases.push((
+            Mods {
+                infinite_just_reflec: true,
+                ..Mods::default()
+            },
+            "infinite_just_reflec",
         ));
         cases.push((
             Mods {
@@ -604,11 +708,11 @@ mod tests {
                 kind.id(),
             ));
         }
-        assert_eq!(cases.len(), 17);
+        assert_eq!(cases.len(), 19);
         let mut seen = Vec::new();
         for (mods, id) in cases {
             assert_eq!(mods.enabled_ids(), vec![id]);
-            assert!(mods.unranked());
+            assert_eq!(mods.unranked(), id == "autoplay", "mod {id}");
             assert_eq!(mods.validate(), Ok(()));
             let snapshot = mods.to_snapshot();
             assert_eq!(snapshot.enabled, vec![id.to_owned()]);
@@ -616,7 +720,7 @@ mod tests {
             assert_eq!(Mods::from_json(&json).unwrap(), mods, "mod {id}");
             seen.push(id);
         }
-        assert_eq!(seen.len(), 17);
+        assert_eq!(seen.len(), 19);
     }
 
     #[test]
@@ -855,5 +959,114 @@ mod tests {
             crate::judge::grade_for_hit(HARD_ROCK_WINDOWS_A, 1),
             Grade::Just
         );
+    }
+
+    #[test]
+    fn rate_multiplier_matches_anchor_points_and_is_monotonic() {
+        let close = |a: f64, b: f64| (a - b).abs() < 1e-12;
+        assert!(close(rate_multiplier(0.50), 0.20));
+        assert!(close(rate_multiplier(0.75), 0.55));
+        assert!(close(rate_multiplier(1.00), 1.00));
+        assert!(close(rate_multiplier(1.50), 1.23));
+        assert!(close(rate_multiplier(2.00), 1.46));
+        assert!(close(rate_multiplier(0.20), 0.20));
+        assert!(close(rate_multiplier(2.50), 1.46));
+        assert!(close(rate_multiplier(f64::NAN), 1.00));
+        assert!(close(rate_multiplier(f64::INFINITY), 1.00));
+        let mut previous = rate_multiplier(0.50);
+        for step in 1..=150 {
+            let rate = 0.50 + f64::from(step) * 0.01;
+            let next = rate_multiplier(rate);
+            assert!(next >= previous, "rate {rate}");
+            previous = next;
+        }
+    }
+
+    #[test]
+    fn score_multipliers_stack_and_floor_at_one_percent() {
+        assert_eq!(Mods::default().static_score_multiplier(), 1.0);
+        assert_eq!(Mods::default().score_multiplier(), 1.0);
+        assert_eq!(Mods::default().score_multiplier_range(), (1.0, 1.0));
+        assert!(
+            (Mods {
+                hidden: true,
+                ..Mods::default()
+            }
+            .score_multiplier()
+                - 1.04)
+                .abs()
+                < 1e-12
+        );
+        assert!(
+            (Mods {
+                hard_rock: true,
+                ..Mods::default()
+            }
+            .score_multiplier()
+                - 1.09)
+                .abs()
+                < 1e-12
+        );
+        let stacked = Mods {
+            hidden: true,
+            hard_rock: true,
+            ..Mods::default()
+        };
+        assert!((stacked.static_score_multiplier() - 1.04 * 1.09).abs() < 1e-12);
+        let floored = Mods {
+            easy: true,
+            straight_fall: true,
+            relax: true,
+            infinite_just_reflec: true,
+            synesthesia: true,
+            rate: Some(RateConfig::half_time(0.50)),
+            ..Mods::default()
+        };
+        assert!((floored.static_score_multiplier() - 0.8 * 0.85 * 0.1 * 0.85 * 0.8).abs() < 1e-12);
+        assert_eq!(floored.score_multiplier_at_rate(0.50), 0.01);
+        assert_eq!(floored.score_multiplier(), 0.01);
+        assert_eq!(floored.score_multiplier_range(), (0.01, 0.01));
+    }
+
+    #[test]
+    fn score_multiplier_range_and_midpoint_for_ramp_rates() {
+        let dt = Mods {
+            rate: Some(RateConfig::double_time(1.50)),
+            ..Mods::default()
+        };
+        assert!((dt.score_multiplier() - 1.23).abs() < 1e-12);
+        assert_eq!(
+            dt.score_multiplier_range(),
+            (dt.score_multiplier(), dt.score_multiplier())
+        );
+        let up = Mods {
+            rate: Some(RateConfig::wind_up(1.00, 1.50)),
+            ..Mods::default()
+        };
+        let (start, end) = up.score_multiplier_range();
+        assert!((start - 1.00).abs() < 1e-12);
+        assert!((end - 1.23).abs() < 1e-12);
+        assert!((up.score_multiplier() - 1.115).abs() < 1e-12);
+        let down = Mods {
+            rate: Some(RateConfig::wind_down(1.50, 1.00)),
+            ..Mods::default()
+        };
+        assert_eq!(down.score_multiplier_range(), (end, start));
+        assert!((down.score_multiplier() - 1.115).abs() < 1e-12);
+    }
+
+    #[test]
+    fn unranked_is_true_only_for_autoplay_combinations() {
+        let mut mods = Mods {
+            easy: true,
+            straight_fall: true,
+            relax: true,
+            infinite_just_reflec: true,
+            hidden: true,
+            ..Mods::default()
+        };
+        assert!(!mods.unranked());
+        mods.autoplay = true;
+        assert!(mods.unranked());
     }
 }

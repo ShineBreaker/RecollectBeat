@@ -52,6 +52,7 @@ pub struct Playback {
     options: Options,
     opponent_opacity_percent: u8,
     infinite_just_reflec: bool,
+    chart_duration_s: f64,
     opponent_just_reflec: bool,
     opponent_level: u8,
     runtime: Runtime,
@@ -91,6 +92,13 @@ impl Playback {
             .unwrap_or(0)
             .min(0);
         let end_frame = compute_end_frame(&chart, &runtime, first_frame);
+        let chart_length_s = f64::from(chart.length) / 1000.0;
+        let chart_duration_s = if chart_length_s > 0.0 {
+            chart_length_s
+        } else {
+            time_at_frame(end_frame).max(1.0)
+        };
+        let infinite_just_reflec = options.mods.infinite_just_reflec;
         let info = ChartInfo::from_chart(&chart)?;
         let synesthesia = options.mods.synesthesia;
         let visuals = runtime
@@ -115,6 +123,7 @@ impl Playback {
             options.gauge_mode,
             options.judge_area(),
             options.mods,
+            chart_duration_s,
         );
         let judge_zones = engine
             .judge_zones()
@@ -135,7 +144,8 @@ impl Playback {
             info,
             opponent_opacity_percent,
             options,
-            infinite_just_reflec: false,
+            infinite_just_reflec,
+            chart_duration_s,
             opponent_just_reflec: true,
             opponent_level: 10,
             runtime,
@@ -177,11 +187,8 @@ impl Playback {
         next.set_difficulty(self.difficulty);
         next.set_opponent_opacity_percent(self.opponent_opacity_percent);
         next.opponent_level = self.opponent_level;
-        next.infinite_just_reflec = self.infinite_just_reflec;
         next.opponent_just_reflec = self.opponent_just_reflec;
         next.engine.set_opponent_level(next.opponent_level);
-        next.engine
-            .set_infinite_just_reflec(next.infinite_just_reflec);
         next.engine
             .set_opponent_just_reflec(next.opponent_just_reflec);
         if let Some(frames) = self.ready_frames {
@@ -201,6 +208,8 @@ impl Playback {
             visual.fall_mode = fall_mode;
         }
         self.options.fall_mode = fall_mode;
+        self.options.mods.straight_fall = fall_mode == FallMode::Vertical;
+        self.engine.set_mods(self.options.mods);
         Ok(())
     }
 
@@ -247,6 +256,7 @@ impl Playback {
 
     pub fn set_infinite_just_reflec(&mut self, enabled: bool) -> Result<(), String> {
         self.infinite_just_reflec = enabled;
+        self.options.mods.infinite_just_reflec = enabled;
         self.engine.set_infinite_just_reflec(enabled);
         if self.time_s == self.first_time() {
             self.restart()?;
@@ -369,6 +379,7 @@ impl Playback {
             self.options.gauge_mode,
             self.options.judge_area(),
             self.options.mods,
+            self.chart_duration_s,
         );
         self.engine.set_opponent_level(self.opponent_level);
         self.engine
@@ -510,6 +521,11 @@ impl Playback {
             .players()
             .get(index)
             .ok_or("player_index must be 0 or 1")?;
+        let score_multiplier = if index == 0 {
+            self.options.mods.score_multiplier()
+        } else {
+            1.0
+        };
         let report = rbsim::RunReport::build(
             &self.chart,
             player,
@@ -517,6 +533,7 @@ impl Playback {
             player_index,
             sim.player_units(index),
             self.options.mode == Mode::Auto,
+            score_multiplier,
         )?;
         #[derive(serde::Serialize)]
         #[serde(rename_all = "camelCase")]
@@ -550,9 +567,7 @@ impl Playback {
             difficulty: self.difficulty.key(),
             chart_analysis: rbchart::analysis::analyze_chart(&self.chart)?,
             timing: (index == 0 && self.options.mode == Mode::Game).then(|| self.timing.summary()),
-            unranked: self.options.mode == Mode::Auto
-                || self.options.mods.unranked()
-                || self.infinite_just_reflec,
+            unranked: self.options.mode == Mode::Auto || self.options.mods.autoplay,
             mods: self.options.mods.to_snapshot(),
             failure_reason: sim.mod_failure().map(rbsim::ModFailure::as_str),
         })

@@ -135,14 +135,20 @@ impl Options {
         rbsim::JudgeArea::from_percent(self.judge_area_percent).unwrap_or_default()
     }
 
-    /// Sync Mode::Auto with `mods.autoplay`: Auto implies autoplay, and enabling autoplay in
-    /// Game mode switches to Auto. Preview stays the chart reader.
+    /// Sync Mode::Auto with `mods.autoplay` and FallMode::Vertical with `mods.straight_fall`:
+    /// enabling either side enables both, while Preview stays the chart reader.
     pub fn normalized(mut self) -> Self {
         if self.mode == Mode::Auto {
             self.mods.autoplay = true;
         }
         if self.mods.autoplay && self.mode == Mode::Game {
             self.mode = Mode::Auto;
+        }
+        if self.fall_mode == FallMode::Vertical {
+            self.mods.straight_fall = true;
+        }
+        if self.mods.straight_fall {
+            self.fall_mode = FallMode::Vertical;
         }
         self
     }
@@ -281,6 +287,28 @@ mod tests {
             .validate(),
             Err("hi_speed must be on the arcade 0.1 grid".to_owned())
         );
+    }
+
+    #[test]
+    fn straight_fall_and_vertical_fall_sync_each_other() {
+        let vertical = Options {
+            fall_mode: FallMode::Vertical,
+            ..Options::default()
+        }
+        .normalized();
+        assert!(vertical.mods.straight_fall);
+        assert_eq!(vertical.fall_mode, FallMode::Vertical);
+        let straight = Options {
+            mods: rbsim::Mods {
+                straight_fall: true,
+                ..rbsim::Mods::default()
+            },
+            ..Options::default()
+        }
+        .normalized();
+        assert_eq!(straight.fall_mode, FallMode::Vertical);
+        assert!(straight.mods.straight_fall);
+        assert!(straight.validate().is_ok());
     }
 }
 

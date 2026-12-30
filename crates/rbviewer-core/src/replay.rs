@@ -89,6 +89,8 @@ pub struct InputTrace {
     pub fall_mode: String,
     pub judge_area_percent: u16,
     #[serde(default)]
+    pub infinite_just_reflec: bool,
+    #[serde(default)]
     pub mods: rbsim::ModsSnapshot,
     pub opponent_level: u8,
     pub opponent_just_reflec: bool,
@@ -216,7 +218,9 @@ pub fn verify_replay_json(
         return Err("saved report difficulty does not match the chart".to_owned());
     }
 
-    let mods = rbsim::Mods::from_snapshot(&trace.mods)?;
+    let mut mods = rbsim::Mods::from_snapshot(&trace.mods)?;
+    mods.infinite_just_reflec |= trace.infinite_just_reflec;
+    let infinite_just_reflec = mods.infinite_just_reflec;
     let options = Options {
         seed: trace.seed,
         player_side: trace.player_side,
@@ -236,7 +240,7 @@ pub fn verify_replay_json(
     }
     playback.set_opponent_level(trace.opponent_level)?;
     playback.set_opponent_just_reflec(trace.opponent_just_reflec);
-    playback.set_infinite_just_reflec(false)?;
+    playback.set_infinite_just_reflec(infinite_just_reflec)?;
     playback.restart()?;
 
     let mut tracker = pointer_tracker_for_trace(&trace);
@@ -358,6 +362,7 @@ mod tests {
             opponent_opacity_percent: 100,
             fall_mode: options.fall_mode.as_str().to_owned(),
             judge_area_percent: options.judge_area_percent,
+            infinite_just_reflec: false,
             mods: Default::default(),
             opponent_level: 7,
             opponent_just_reflec: true,
@@ -455,6 +460,7 @@ mod tests {
             opponent_opacity_percent: 0,
             fall_mode: options.fall_mode.as_str().to_owned(),
             judge_area_percent: options.judge_area_percent,
+            infinite_just_reflec: options.mods.infinite_just_reflec,
             mods: options.mods.to_snapshot(),
             opponent_level: 10,
             opponent_just_reflec: true,
@@ -475,5 +481,77 @@ mod tests {
         )
         .unwrap();
         assert_eq!(verdict["status"], "mismatch");
+    }
+
+    #[test]
+    fn recorded_replays_verify_for_all_non_auto_mods() {
+        let chart_json = include_str!("../../../viewer/tests/fixtures/synthetic.json");
+        let chart = rbchart::Chart::from_json(chart_json).unwrap();
+        let mods = [
+            rbsim::Mods {
+                straight_fall: true,
+                ..Default::default()
+            },
+            rbsim::Mods {
+                infinite_just_reflec: true,
+                ..Default::default()
+            },
+            rbsim::Mods {
+                rate: Some(rbsim::RateConfig::double_time(1.5)),
+                ..Default::default()
+            },
+            rbsim::Mods {
+                relax: true,
+                ..Default::default()
+            },
+        ];
+        for mods in mods {
+            let options = Options {
+                mods,
+                ..Options::default()
+            }
+            .normalized();
+            let mut playback = Playback::new(chart.clone(), options).unwrap();
+            playback.set_difficulty(rbchart::Difficulty::Hard);
+            playback.run_to_end().unwrap();
+            let report_json = playback.run_report_json(0).unwrap().unwrap();
+            let report: Value = serde_json::from_str(&report_json).unwrap();
+            assert_eq!(report["unranked"], false, "mods {mods:?}");
+            assert!(report["scoreMultiplier"].is_number(), "mods {mods:?}");
+            let trace = InputTrace {
+                schema_version: TRACE_SCHEMA_VERSION,
+                chart_hash: report["chartHash"].as_str().unwrap().to_owned(),
+                difficulty: "h".to_owned(),
+                player_side: options.player_side,
+                seed: options.seed,
+                hi_speed: options.hi_speed,
+                gauge_mode: options.gauge_mode.as_str().to_owned(),
+                show_opponent: options.show_opponent,
+                opponent_opacity_percent: 0,
+                fall_mode: options.fall_mode.as_str().to_owned(),
+                judge_area_percent: options.judge_area_percent,
+                infinite_just_reflec: options.mods.infinite_just_reflec,
+                mods: options.mods.to_snapshot(),
+                opponent_level: 10,
+                opponent_just_reflec: true,
+                complete: true,
+                events: Vec::new(),
+            };
+            let trace_json = serde_json::to_string(&trace).unwrap();
+            let verdict: Value = serde_json::from_str(
+                &verify_replay_json(chart_json, "h", &trace_json, &report_json).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(verdict["status"], "verified", "mods {mods:?}");
+            let mut legacy = serde_json::to_value(&trace).unwrap();
+            legacy.as_object_mut().unwrap().remove("infiniteJustReflec");
+            let decoded: InputTrace = serde_json::from_value(legacy.clone()).unwrap();
+            assert!(!decoded.infinite_just_reflec);
+            let verdict: Value = serde_json::from_str(
+                &verify_replay_json(chart_json, "h", &legacy.to_string(), &report_json).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(verdict["status"], "verified", "legacy mods {mods:?}");
+        }
     }
 }

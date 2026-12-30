@@ -41,6 +41,7 @@ impl Engine {
         gauge_mode: rbsim::GaugeMode,
         judge_area: rbsim::JudgeArea,
         mods: rbsim::Mods,
+        chart_duration_s: f64,
     ) -> Engine {
         let mut engine = match mode {
             Mode::Game => Engine::Game(Box::new(Sim::new(
@@ -55,8 +56,15 @@ impl Engine {
             sim.set_gauge_mode(gauge_mode);
             sim.set_judge_area(judge_area);
             sim.set_mods(mods);
+            sim.set_chart_duration_s(chart_duration_s);
         }
         engine
+    }
+
+    pub(super) fn set_mods(&mut self, mods: rbsim::Mods) {
+        if let Engine::Game(sim) = self {
+            sim.set_mods(mods);
+        }
     }
 
     /// The fixed touch-judgement zones of the local halves

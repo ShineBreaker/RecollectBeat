@@ -102,7 +102,9 @@ pub use judge::{
     Windows, JUDGE_AREA_DEFAULT_PERCENT, JUDGE_AREA_MAX_PERCENT, JUDGE_AREA_MIN_PERCENT, WINDOWS_A,
     WINDOWS_B,
 };
-pub use mods::{ModFailure, Mods, ModsSnapshot, PitchMode, RateConfig, RateKind, RateSnapshot};
+pub use mods::{
+    rate_multiplier, ModFailure, Mods, ModsSnapshot, PitchMode, RateConfig, RateKind, RateSnapshot,
+};
 pub use report::RunReport;
 pub use rng::{AreaMaker, Rng};
 pub use runtime::{BpmPoint, Runtime, RuntimeNote, SliderPoint};
