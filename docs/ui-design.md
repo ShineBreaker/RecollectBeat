@@ -58,7 +58,7 @@
 
 选曲卡的历史与分析不再独立占主页面；长按歌曲卡片，在同一上下文菜单打开「成绩记录」或「谱面分析」，详情面板上的两个同风格图标按钮分别复用这两个入口。成绩记录根层直接列出各难度的最佳卡片，不加难度 tab；点一个难度进入该难度全部手动历史，再点一条记录进入滚动详情页。返回逐层恢复原难度与历史列表，不在加载期间闪现旧版卡片。没有新式逐局报告的旧版成绩仍显示已有最佳值卡片。该导航方式只参考当时选曲语境，不更动/移植第三方素材或闭源界面。
 
-RB plus 版本记录还确认播放清单、随机选曲、等级排序、搜索、时机调整，以及竖直物件、滑动物件与 SPECIAL 支持。本项目已有本地曲包、搜索/筛选、等级排序、音频偏移、直落 Mod、AutoPlay、SPECIAL 谱型和双人模式；这些是与 RB plus 功能域相近的本作实现，未声称复制对方规则。Web 与 Android 手动 Game 都把本地触摸按帧保存进单局记录，并可将触摸送回确定性模拟核心重算报告；Android 历史详情显示逐项核验结论，不属于 RB plus 的 CPU GHOST。Android 播放清单、联网榜、RB plus 完整模式规则尚未实现或验证，不能由「竖直物件」条目推断官方整谱直落。扩展部分不是 RB plus 原有功能：[osu! 判定误差](https://osu.ppy.sh/wiki/en/Gameplay/Accuracy) 的误差分布改为触屏可读的柱与数值；[IIDX Notes Radar](https://p.eagate.573.jp/game/2dx/27/howto/new/notes.html) 将谱面和个人分开；[McMai](https://mcmai.moev.cc/commands/analysis.html) 把同曲多难度放一起，库内分位不相加。这里按本作物件、谱面侧和 TOP 统计；分段按到达时间，不把总谱密度当本地玩家失分。静态图和个人曲线共用轴名但区分样本。只参考交互与信息层级，不内置第三方素材或联网服务。
+RB plus 版本记录还确认播放清单、随机选曲、等级排序、搜索、时机调整，以及竖直物件、滑动物件与 SPECIAL 支持。本项目已有本地曲包、搜索/筛选、等级排序、音频偏移、Straight Fall 直落 Mod、AutoPlay、SPECIAL 谱型和双人模式；这些是与 RB plus 功能域相近的本作实现，未声称复制对方规则。Web 与 Android 手动 Game 都把本地触摸按帧保存进单局记录，并可将触摸送回确定性模拟核心重算报告；Android 历史详情显示逐项核验结论，不属于 RB plus 的 CPU GHOST。Android 播放清单、联网榜、RB plus 完整模式规则尚未实现或验证，不能由「竖直物件」条目推断官方整谱直落。扩展部分不是 RB plus 原有功能：[osu! 判定误差](https://osu.ppy.sh/wiki/en/Gameplay/Accuracy) 的误差分布改为触屏可读的柱与数值；[IIDX Notes Radar](https://p.eagate.573.jp/game/2dx/27/howto/new/notes.html) 将谱面和个人分开；[McMai](https://mcmai.moev.cc/commands/analysis.html) 把同曲多难度放一起，库内分位不相加。这里按本作物件、谱面侧和 TOP 统计；分段按到达时间，不把总谱密度当本地玩家失分。静态图和个人曲线共用轴名但区分样本。只参考交互与信息层级，不内置第三方素材或联网服务。
 
 ## 二、实施规格
 
@@ -160,14 +160,14 @@ RB plus 版本记录还确认播放清单、随机选曲、等级排序、搜索
 - 横屏下同一 `ReadyPanel` 切换为双栏控制台（左 `0.36` 信息/操作坞 + 右 `0.64` 固定页签栏与独立滚动区，仍在选曲页内弹出），规格见 H6。
 
 ### D1. READY 入口与 Mod 页
-- 选曲详情面板的开始按钮上方并排提供两个与界面一致的纯图标按钮（游玩设置 / 详细）：两按钮总宽与「开始」按钮同宽，左右边框与「开始」按钮对齐并共享中轴；启用任一游玩 Mod 或无限 JUST REFLEC 时，游玩设置按钮右上角显示启用计数胶囊角标。「详细」复用长按曲卡的上下文菜单；主「开始」按钮和「游玩设置」按钮都在选曲页打开同一个 READY 设置弹窗，不创建游玩页面、不启动游戏时钟或游戏音频。弹窗返回只关闭它；点击开始才停止预览并进入游玩，进入游玩后自动开跑且不再显示设置框。弹窗内修改的设置立即持久化，主「开始」读取最新的跳过开关状态决定是否直接进入游玩。
-- READY 设「基础设置 / 特殊玩法 / 对手与判定」三页签：启用 Mod 或无限 JR 时，页签上方显示紧凑摘要条（横向可滚 Mod 徽章、`∞ JR` 标、`不计纪录` 徽章与一键「清除全部」按钮，点徽章直达「特殊玩法」页；页签自身显示 `特殊玩法 (N)` 计数）。HI-SPEED、游玩侧、量表在基础设置；「特殊玩法」上方先展示紧凑提示/冲突替换反馈条，启用任一变速 Mod 时紧接展开速度控制台（`−`/`+` 0.05× 步进、滑块、音高模式标识与默认重置；Wind Up/Wind Down 提供初始与最终速率双行并保证严格单调），其下按五组呈现 17 个游玩 Mod 瓷砖网格（降低难度：EZ/HT；增加难度：DT/NC/HR/SD/PF/HD/IN/FL；自动化：AT/RX；变速转换：CS；趣味演出：MU/SY/WU/WD）与「演出与对手调整」组（直落下落、对手 JUST REFLEC、对手打击音、无限 JUST REFLEC）。每枚瓷砖显示双字代号与图标，互斥项标交换图标并压暗、点击自动替换互斥项并在顶部提示，长按弹窗展示完整说明、互斥列表、速率/音高信息与开关按钮。
-- 游玩、暂停、加载、结算与分享全链路透出 Mod 状态：游玩顶栏显示精简 Mod 徽章（Wind Up/Wind Down 额外附独立隔离的实时速率徽章，避免整屏重组）；加载页与暂停菜单展示本局生效 Mod 与不计纪录标识；结算板 `768×1360` 顶部留白区展示 Mod 徽章与 Sudden Death / Perfect 失败标签（回放沿用 `mods_snapshot` 实际速率），第二屏详情页与导出 PNG 报告卡同步展示 Mod、速率与失败原因；启用任一 Mod 的对局一律 `unranked`，不写最佳成绩、技巧分、历史记录或 Just Collection。
-- Web 预览器设置面板（`#modsSection`）同步提供同样的 17 个 Mod 五分组网格（中文界面保留英文 Mod 原名）、实时说明栏、冲突自动替换提示、全宽速率滑块与 `±0.05×` 步进按钮、WSOLA 保调 / 跟随变调音频、Nightcore 跟随 BPM 的合成电子鼓点与曲目静音（保留打击音），并在画面左上 HUD（`#hudMods`）展示激活 Mod、速率、失败原因与 `UNRANKED` 标签；Hidden 从距各自判定线约 1/3 屏处按半场独立渐隐（普通长条按住期间缓慢隐去，Switch 长条仅局部隐藏进入 1/3 区的段与标记），Flashlight 以全宽纯黑幕布从较高起始位在 100/200 连击平滑下压至半屏最终态（双人模式遮挡中段并在 100/200 连击平滑扩展至最终态，断连平滑恢复），Synesthesia 按节拍染色时同步调暗 Switch 的 OFF 段与 OFF 标记以区分 ON/OFF。
-- 「对手与判定」页集中对手等级（LV 1–10）、双人模式、对手半场透明度（100/70/40/0%）与显示判定偏差。全局设置不再保留游玩页。GHOST 未添加控件：需要输入事件记录与可核验重放，不以静态开关冒充已实现。
+- 选曲详情面板的开始按钮上方并排提供两个与界面一致的纯图标按钮（游玩设置 / 详细）：两按钮总宽与「开始」按钮同宽，左右边框与「开始」按钮对齐并共享中轴；启用任一游玩 Mod 时，游玩设置按钮右上角显示启用计数胶囊角标（计数含 Straight Fall 与 Infinite JUST REFLEC）。「详细」复用长按曲卡的上下文菜单；主「开始」按钮和「游玩设置」按钮都在选曲页打开同一个 READY 设置弹窗，不创建游玩页面、不启动游戏时钟或游戏音频。弹窗返回只关闭它；点击开始才停止预览并进入游玩，进入游玩后自动开跑且不再显示设置框。弹窗内修改的设置立即持久化，主「开始」读取最新的跳过开关状态决定是否直接进入游玩。
+- READY 设「基础设置 / 特殊玩法 / 对手与判定」三页签：启用任一 Mod 时，页签上方显示紧凑摘要条（横向可滚 Mod 徽章、一键「清除全部」按钮，Autoplay 时显示 `不计纪录` 徽章、其余启用 Mod 时显示本局分数倍率，点徽章直达「特殊玩法」页；页签自身显示 `特殊玩法 (N)` 计数）。HI-SPEED、游玩侧、量表在基础设置；「特殊玩法」上方先展示紧凑提示/冲突替换反馈条，启用任一变速 Mod 时紧接展开速度控制台（`−`/`+` 0.05× 步进、滑块、音高模式标识与默认重置；Wind Up/Wind Down 提供初始与最终速率双行并保证严格单调），其下按五组呈现 19 个游玩 Mod 瓷砖网格（降低难度：EZ/HT/SF；增加难度：DT/NC/HR/SD/PF/HD/IN/FL；自动化：AT/RX；自定义：CS/IJ；趣味演出：MU/SY/WU/WD）；原「演出与对手调整」组取消，Straight Fall 与 Infinite JUST REFLEC 并入 Mod 瓷砖，对手 JUST REFLEC 与对手打击音移至「对手与判定」页。每枚瓷砖显示双字代号、图标与该项分数倍率（如 `×0.85`、`×1.23`、`×1.00→1.23`；Autoplay 标为不计记录），互斥项标交换图标并压暗、点击自动替换互斥项并在顶部提示，长按弹窗展示完整说明、互斥列表、速率/音高信息、该项分数倍率与开关按钮。
+- 游玩、暂停、加载、结算与分享全链路透出 Mod 状态：游玩顶栏显示精简 Mod 徽章（Wind Up/Wind Down 额外附独立隔离的实时速率徽章，避免整屏重组），非 Autoplay 且启用其他 Mod 时显示分数倍率、Autoplay 时显示 `UNRANKED`；加载页与暂停菜单展示本局生效 Mod 与分数倍率（Autoplay 改为不计纪录标识）；结算板 `768×1360` 顶部留白区展示 Mod 徽章、分数倍率与 Sudden Death / Perfect 失败标签（回放沿用 `mods_snapshot` 实际速率），第二屏详情页与导出 PNG 报告卡同步展示 Mod、速率、非 1.00× 时的分数倍率与失败原因；只有 Autoplay 为 `unranked`（不写最佳成绩、技巧分、历史记录或 Just Collection），其余 18 个 Mod（含 Infinite JUST REFLEC）正常计成绩与历史，成绩记录与历史列表展示每局 Mod 徽章与倍率。分数不设 9999 上限：每个音符判定乘以本局分数倍率累加，Just Reflec 的 `+10` 与曲终连击奖励不乘倍率。
+- Web 预览器设置面板（`#modsSection`）同步提供同样的 19 个 Mod 五分组网格（降低难度/提高难度/自动游玩/自定义/趣味变化，中文界面保留英文 Mod 原名）、每枚芯片与说明栏的单项分数倍率、摘要行的本局分数倍率、实时说明栏、冲突自动替换提示、全宽速率滑块与 `±0.05×` 步进按钮、WSOLA 保调 / 跟随变调音频、Nightcore 跟随 BPM 的合成电子鼓点与曲目静音（保留打击音）；原独立 `#fallMode` 下拉已移除，Straight Fall 由「降低难度」中的 Straight Fall Mod 统一驱动，旧 `?fall=vertical` 链接仍自动开启该 Mod。画面左上 HUD（`#hudMods`）展示激活 Mod（含 SF、IJ）、速率、失败原因、当前分数倍率徽章（非 Auto 且非 1.00× 时）与仅在 Autoplay 时显示的 `UNRANKED` 标签；`#modsUnranked` 同样仅在 Autoplay 时显示。分析弹窗的单局报告头与历史列表在存在 Mod 或倍率不为 1.00 时展示本局 Mod 徽章与 `scoreMultiplier`，非 Autoplay 的对局全部存入 IndexedDB。Hidden 从距各自判定线约 1/3 屏处按半场独立渐隐（普通长条按住期间缓慢隐去，Switch 长条仅局部隐藏进入 1/3 区的段与标记），Flashlight 以全宽纯黑幕布从较高起始位在 100/200 连击平滑下压至半屏最终态（双人模式遮挡中段并在 100/200 连击平滑扩展至最终态，断连平滑恢复），Synesthesia 按节拍染色时同步调暗 Switch 的 OFF 段与 OFF 标记以区分 ON/OFF。
+- 「对手与判定」页集中对手等级（LV 1–10）、对手 JUST REFLEC、对手打击音、双人模式、对手半场透明度（100/70/40/0%）与显示判定偏差。全局设置不再保留游玩页。GHOST 未添加控件：需要输入事件记录与可核验重放，不以静态开关冒充已实现。
 - 全局设置以对手半场透明度 100/70/40/0% 替代显示开关；旧 show_opponent 设置迁移到对应的 100% 或 0%。双人模式固定显示完整两半。
-- 无限 JUST REFLEC 不消耗 JUST REFLEC 蓄力，仍保留命中带来的分数项；该模式不写最佳成绩、技巧分、逐局历史或 Just Collection。对手等级 1–10 由确定性 CPU 判定策略驱动，10 级保留全 JUST 的原有表现。
-- 对手等级 1–10 只改变确定性 CPU 对手的 Skip/Good/Great/Just 概率，等级 10 仍为全 JUST；它不改变本地可见 note、本地判定或本地成绩。对手 JUST REFLEC 只控制 CPU 是否处理对手侧的反射目标：关闭后对象仍会生成并在场景中可见，只是 CPU 不命中它们、由它们正常超时；任何谱面对象都不会因该开关消失。Android 手动游玩已记录帧级输入并可在历史详情独立重算核验；CPU GHOST 尚未作为独立游玩模式接入，不以静态开关冒充。
+- 无限 JUST REFLEC 是「自定义」组 Mod（IJ）：不消耗 JUST REFLEC 蓄力，仍保留命中带来的分数项，基础分数倍率 `×0.85`；与除 Autoplay 外的普通 Mod 一样正常记录成绩、历史与输入轨迹，不再标记不计记录。对手等级 1–10 由确定性 CPU 判定策略驱动，10 级保留全 JUST 的原有表现。
+- 对手等级 1–10 只改变确定性 CPU 对手的 Skip/Good/Great/Just 概率，等级 10 仍为全 JUST；它不改变本地可见 note、本地判定或本地成绩。对手 JUST REFLEC 只控制 CPU 是否处理对手侧的反射目标：关闭后对象仍会生成并在场景中可见，只是 CPU 不命中它们、由它们正常超时；任何谱面对象都不会因该开关消失。Android 手动游玩已记录帧级输入并可在历史详情独立重算核验；仅 AutoPlay 不记录，含 Infinite JUST REFLEC 在内的其余 Mod 均写入成绩、历史与输入轨迹，`InputTrace` 记录 `mods` 快照与 `infiniteJustReflec` 字段。CPU GHOST 尚未作为独立游玩模式接入，不以静态开关冒充。
 
 ### E. 选曲页（P2）
 ```
@@ -396,8 +396,8 @@ Android 客户端（`CustomizeScreen.kt` + `CustomizePreview.kt`）采用**全�
   外层全屏遮罩为 `Color(0xB8060812)`（点击遮罩不关闭、不穿透），按横屏 `screenSafePadding()` 四向内缩；面板宽
   `fillMaxWidth(0.58f).widthIn(max = 460.dp)`（竖屏 `0.84f`/上限 `360.dp`）配 `goldFrame(corner = 20.dp)`，内部 `Column` 可纵向滚动
   （`fadingVerticalScroll`，横屏内边距横 `18.dp` 纵 `10.dp`、子项间距 `6.dp`，竖屏横 `24.dp` 纵 `22.dp` 间距 `10.dp`）。
-  内容依次为标题 `play_paused_title`、单行省略曲名、难度徽章与分数/连击胶囊（`play_hud_score`/`play_hud_combo`），有 Mod 或非排名
-  时显示 Mod 徽章盒（`maxVisible` 横屏 4 / 竖屏 5）与不计成绩标签（`play_ready_unranked_tag`）。横屏底部按钮排成两行两列（两行各
+  内容依次为标题 `play_paused_title`、单行省略曲名、难度徽章与分数/连击胶囊（`play_hud_score`/`play_hud_combo`），有 Mod
+  时显示 Mod 徽章盒（`maxVisible` 横屏 4 / 竖屏 5）与分数倍率（Autoplay 时改为不计成绩标签 `play_ready_unranked_tag`）。横屏底部按钮排成两行两列（两行各
   `Row(spacedBy(10.dp))`，四键均 `height = 38.dp`、`corner = 19.dp`、`weight(1f)`）：
   - 第一行：「继续」（`common_resume`，`GlassTone.Amethyst` + `PlayArrow` 图标，点击 `onResume`）与「轨道设置」（`play_track_drawer_open`，
     `GlassTone.GoldOutline` + `Tune` 图标，点击 `onTrackSettings` 置 `showTrackDrawer = true`）；
@@ -468,7 +468,7 @@ Android 客户端（`CustomizeScreen.kt` + `CustomizePreview.kt`）采用**全�
          点击同时切换 `skillRateMode`；
        - 五难度胶囊行：`DIFFS` 五枚 `weight(1f)` 等宽胶囊（间距 `5.dp`），与右侧顶部难度横条共用 `activeDiff` 并双向同步到持久设置
          `currentDifficulty`；当前曲目没有该难度时 `alpha = 0.34` 且禁用点击，等级用 `levelGlyph` 字形；
-       - 若启用 Mod 或无限 JUST REFLEC：显示不计成绩标签（`play_ready_unranked_tag`）与 `ActiveModBadges` 横向行。
+       - 若启用任一 Mod：显示 `ActiveModBadges` 横向行与分数倍率（Autoplay 时改为不计成绩标签 `play_ready_unranked_tag`）。
        底部固定操作坞（不随上部滚动）：一行并排「游玩设置」（`play_ready_title_short`，高 `34.dp`，带 Mod 计数角标，点击 `onPlaySettings`
        打开 READY 设置弹窗）与「详细」（`select_details_short`，高 `34.dp`，`GoldOutline` 金描边，点击 `onDetails` 打开曲目详情菜单），
        下方全宽 `42.dp` 高 DECIDE 开始条（`canPlay = song != null && diff != null` 才可点，不可点时 `alpha = 0.42`；贴图用 `main_decide_bt_base`，
@@ -534,7 +534,7 @@ Android 客户端（`CustomizeScreen.kt` + `CustomizePreview.kt`）采用**全�
   - 摒弃横屏下把竖版 `768×1360` 羊皮纸卡缩进左栏的旧双拼方案，改用宽屏原生无边框夜间玻璃布局（`ResultBoardCanvas` 与 `ResultDetailPage` 仅在竖屏分支与 `SavedRunResultScreen` 保留）。
   - **背景**：在 `Dispatchers.Default` 异步复用 `CoverArtCache(384)` + `blurCoverRgba`（模糊档 `14`）渲染当前曲目模糊封面全屏 `ContentScale.Crop` 背景（无封面或解码失败回退 `bg_select`），叠加深夜蓝纵向暗角蒙层（`0xB8070B17 → 0x9E0A1020 → 0xCC060914`）。
   - **无边框层级与整体栅格**：按 `screenSafePadding()` 内缩（`horizontal +18.dp, top +8.dp, bottom +10.dp`），所有卡片均无 `.border`/`goldFrame` 线框描边，仅靠深浅玻璃表面色阶分层：
-    - **顶栏**（`LandscapeHeader`，高 `38.dp` 浮空无底色）：左侧紧凑编组难度徽章 + 曲名（`weight(1f, fill = false)` 单行省略）+ 艺人·BPM；右侧编组非重复状态标签（`AUTOPLAY` 仅在 `ModId.AUTOPLAY !in activeMods` 时显示、`UNRANKED`、判定倍率、失败原因、最多 3 枚 `ActiveModBadges`）及无框玻璃分享胶囊（`分享 PNG`、`分享 JSON`）。
+    - **顶栏**（`LandscapeHeader`，高 `38.dp` 浮空无底色）：左侧紧凑编组难度徽章 + 曲名（`weight(1f, fill = false)` 单行省略）+ 艺人·BPM；右侧编组非重复状态标签（`AUTOPLAY` 仅在 `state.autoplay` 时显示、判定倍率、失败原因、最多 3 枚 `ActiveModBadges`、非 Autoplay Mod 的分数倍率）及无框玻璃分享胶囊（`分享 PNG`、`分享 JSON`）。
     - **左英雄列**（`LandscapeHeroColumn`，`weight(0.41f)`）：
       - 顶部 `Row`：`106.dp` 圆角方曲绘（底缘 `3.dp` 难度色条）+ `54.sp` 斜体段位发光大字（按 `S/AAA+/AAA`、`AA/A`、`B/C` 分色）+ `CLEAR`/`FAILED` 与 `NEW RECORD` 状态胶囊；
       - 中部无框暗玻璃分数卡（`Color(0x880C1225)`）：滚动 `SCORE`（`%07d`）+ 达成率 `%`（按 `basis_points / 100.0`）+ 下一评级进度条与可展开转换提示 + `MAX COMBO` / `JUST REFLEC` / `SKILL` 指标行；
@@ -601,7 +601,7 @@ Android 客户端（`CustomizeScreen.kt` + `CustomizePreview.kt`）采用**全�
 外部图集提供五种标签及十个数字时，游玩场内显示五列判定计数。内置或旧图集缺字时，手机底栏显示同样的五种计数。两条量表分别按 60 Hz 步进，详见 `anim-format.md`。
 - **D READY 设置弹窗：已实施（2026-12-24 移至进入游玩前）**。曲目封面英雄区（含难度徽章、BPM 与最佳成绩）+
   HI-SPEED 步进与进度条（点按 ±0.1、长按 ±0.5，范围 ×1.0–×3.0）+ カラーセレクト三枚琉璃宝珠钮 +
-  标准/HP 量表双卡片 + 自动游玩/对手 JUST REFLEC 等圆角玻璃图标网格（长按查看详细）+ 蓝宝石返回与
+  标准/HP 量表双卡片 + 19 个 Mod 五分组瓷砖网格与对手 JUST REFLEC / 对手打击音等圆角玻璃控件（长按查看详细）+ 蓝宝石返回与
   紫晶开始双按钮；改动即持久化，进入游玩时按最新设置加载。双人模式隐藏流速与颜色两行，进入游玩后自动开跑。
   横屏双栏控制台（左 0.36 坞 + 右 0.64 页签滚动区，规格见 H6）已于 2026-12-29 落地。
 - **E 选曲页：已实施（2026-12-22 视觉统一）**。`bg_select` 柔焦夜幕衬底 + 鎏金标题顶栏（含曲数徽章与
