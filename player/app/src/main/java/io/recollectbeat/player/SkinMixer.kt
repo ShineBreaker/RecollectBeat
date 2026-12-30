@@ -521,6 +521,7 @@ private fun parameterNames(slot: String) = when (slot) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SkinParameters(slot: String, values: JSONObject, opponent: List<String>, change: (String?, Any?) -> Unit) {
     val names = stringArrayResource(R.array.skin_params)
@@ -568,14 +569,20 @@ private fun SkinParameters(slot: String, values: JSONObject, opponent: List<Stri
                     else -> 1.0
                 }
                 val saved = values.optDouble(field, default).toFloat().coerceIn(range)
-                var value by remember(values, saved) { mutableFloatStateOf(saved) }
+                val slider = remember(values, saved, range) { SliderState(value = saved, trackRange = range) }
                 Row(Modifier.fillMaxWidth()) {
                     Text(label, Modifier.weight(1f), color = GameTheme.InkLight)
-                    Text("%.2f".format(Locale.ROOT, value), color = GameTheme.GoldBright, fontFamily = GameNumeric)
+                    Text("%.2f".format(Locale.ROOT, slider.value), color = GameTheme.GoldBright, fontFamily = GameNumeric)
                 }
-                Slider(value, { value = it }, valueRange = range, onValueChangeFinished = {
-                    if (field == "offset_ms") change(field, value.roundToInt()) else change(field, (value * 100).roundToInt() / 100.0)
-                })
+                Slider(
+                    state = slider,
+                    onValueChange = { slider.value = it },
+                    onValueChangeFinished = {
+                        val current = slider.value
+                        if (field == "offset_ms") change(field, current.roundToInt())
+                        else change(field, (current * 100).roundToInt() / 100.0)
+                    },
+                )
             }
         }
     }

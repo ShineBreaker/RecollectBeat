@@ -339,7 +339,7 @@ fun PlayfieldPreviewStage(
                     val clear = phase % 6f >= 3f && skin?.primary?.parsed?.sprites?.containsKey("bg_playfield_clear") == true
                     val hasBackdrop = skin != null && drawSkinSprite(skin, if (clear) "bg_playfield_clear" else "bg_playfield",
                         sw / 2f, sh / 2f, sw, sh, alpha = preview?.brightness ?: 1f)
-                    if (clear && skin != null) drawSkinSprite(skin, "bg_clear_eff", sw / 2f, sh / 2f, sw, sh, additive = true)
+                    if (clear) drawSkinSprite(skin, "bg_clear_eff", sw / 2f, sh / 2f, sw, sh, additive = true)
                     if (proj.isPerspective) {
                         val noteScale = settings.noteScale(isPhone)
                         fun noteDiaAt(ly: Float): Float = 74f * noteScale * sc(ly)
