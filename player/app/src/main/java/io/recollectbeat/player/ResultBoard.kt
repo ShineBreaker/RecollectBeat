@@ -97,6 +97,21 @@ private sealed interface ReplayCheck {
 private fun frame(unit: Dp, x: Int, y: Int, w: Int, h: Int) =
     Modifier.offset(unit * (x - w / 2f), unit * (y - h / 2f)).size(unit * w, unit * h)
 
+private fun hasNonUnitHudMultiplier(state: HudState): Boolean =
+    kotlin.math.abs(state.scoreMultiplier - 1.0) > 1e-6 ||
+        kotlin.math.abs(state.scoreMultiplierRange.first - 1.0) > 1e-6 ||
+        kotlin.math.abs(state.scoreMultiplierRange.second - 1.0) > 1e-6
+
+private fun showsScoreMultiplier(state: HudState, activeMods: List<ModId>): Boolean =
+    !state.autoplay && !state.unranked && activeMods.any { it != ModId.AUTOPLAY } &&
+        hasNonUnitHudMultiplier(state)
+
+private fun showsReportScoreMultiplier(report: RunReport): Boolean {
+    val activeMods = report.mods.mapNotNull(ModId::fromWireId)
+    return !report.autoplay && activeMods.any { it != ModId.AUTOPLAY } &&
+        kotlin.math.abs(report.scoreMultiplier - 1.0) > 1e-6
+}
+
 @Composable
 private fun ResultImage(name: String, modifier: Modifier, archive: String = "result") {
     uiBitmap(name, archive)?.let { Image(it, null, modifier, contentScale = ContentScale.FillBounds) }
@@ -134,20 +149,22 @@ internal fun ResultBoard(
     var runHistory by remember(state.resultStartNs) { mutableStateOf<RunHistory?>(null) }
     var historyFailed by remember(state.resultStartNs) { mutableStateOf(false) }
     val resultScroll = rememberScrollState()
-    LaunchedEffect(state.resultStartNs, report?.chartHash) {
+    LaunchedEffect(state.resultStartNs, report?.chartHash, state.unranked) {
         if (!persist) return@LaunchedEffect
         val currentReport = report ?: return@LaunchedEffect
         val result = runCatching {
             withContext(Dispatchers.IO) {
                 val store = RunStore(context.filesDir, entry.dir.absolutePath, song.difficulty)
-                store.append(state.resultStartNs, currentReport)
-                ChartAnalysisCache.updateBest(
-                    context,
-                    entry.dir.absolutePath,
-                    song.difficulty,
-                    currentReport.chartHash,
-                    store.best(currentReport.chartHash) ?: currentReport.achievement,
-                )
+                if (!state.unranked) {
+                    store.append(state.resultStartNs, currentReport)
+                    ChartAnalysisCache.updateBest(
+                        context,
+                        entry.dir.absolutePath,
+                        song.difficulty,
+                        currentReport.chartHash,
+                        store.best(currentReport.chartHash) ?: currentReport.achievement,
+                    )
+                }
                 store.read(currentReport.chartHash)
             }
         }
@@ -165,7 +182,16 @@ internal fun ResultBoard(
     // AutoPlay is machine play: the result screen still plays, but nothing is written to the
     // score or skill records.
     val newRecord = remember(entry.id, song.difficulty, state.resultStartNs) {
-        persist && !state.unranked && Records.submit(context, entry.id, song.difficulty, state.score, state.resultRate, state.judgeAreaPercent, state.mods)
+        persist && !state.unranked && Records.submit(
+            context,
+            entry.id,
+            song.difficulty,
+            state.score,
+            state.resultRate,
+            state.judgeAreaPercent,
+            state.mods,
+            settings.mods.toNativeJson().ifBlank { null },
+        )
     }
     val bgArt = uiBitmap("bg_select")
     StudioLayoutHost("result", Modifier.fillMaxSize()) {
@@ -569,7 +595,7 @@ private fun LandscapeHeader(
                     compact = true,
                 )
             }
-            if (activeMods.any { it != ModId.AUTOPLAY }) {
+            if (showsScoreMultiplier(state, activeMods)) {
                 LandscapeTagPill(state.scoreMultiplierLabel, Color(0x3DC7A65E), GameTheme.GoldBright)
             }
             if (report != null) {
@@ -1916,6 +1942,7 @@ private fun ResultBoardCanvas(
                             mods = settings.mods,
                             failureReason = state.failureReason,
                             scoreMultiplierLabel = state.scoreMultiplierLabel,
+                            showScoreMultiplier = showsScoreMultiplier(state, activeMods),
                             unit = unit,
                         )
                     }
@@ -2945,6 +2972,7 @@ private fun ResultBoardModRow(
     mods: ModConfig,
     failureReason: String?,
     scoreMultiplierLabel: String,
+    showScoreMultiplier: Boolean,
     unit: Dp,
 ) {
     val density = LocalDensity.current
@@ -2970,7 +2998,7 @@ private fun ResultBoardModRow(
                 }
                 BoardPill(text = label, accent = mod.category.accentColor(), font = font, unit = unit)
             }
-            if (activeMods.any { it != ModId.AUTOPLAY }) {
+            if (showScoreMultiplier) {
                 BoardPill(text = scoreMultiplierLabel, accent = GameTheme.GoldBright, font = font, unit = unit)
             }
             if (overflow > 0) {
@@ -3047,7 +3075,7 @@ private fun ResultAnalysisModStrip(report: RunReport, compact: Boolean = false) 
                     accent = GameTheme.DoujiGoldLight,
                 )
             }
-            if (activeMods.any { it != ModId.AUTOPLAY }) {
+            if (showsReportScoreMultiplier(report)) {
                 GameValuePill(text = report.scoreMultiplierLabel, accent = GameTheme.GoldBright)
             }
             if (failureLabel != null) {
@@ -3097,7 +3125,7 @@ private fun ResultAnalysisModStrip(report: RunReport, compact: Boolean = false) 
                     accent = GameTheme.DoujiGoldLight,
                 )
             }
-            if (activeMods.any { it != ModId.AUTOPLAY }) {
+            if (showsReportScoreMultiplier(report)) {
                 GameValuePill(text = report.scoreMultiplierLabel, accent = GameTheme.GoldBright)
             }
             if (failureLabel != null) {

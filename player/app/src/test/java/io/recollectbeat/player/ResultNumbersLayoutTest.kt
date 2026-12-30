@@ -48,5 +48,6 @@ class ResultNumbersLayoutTest {
         assertEquals(123456, resultCount(123456, 19))
         assertEquals(0, resultCount(123456, 0))
         assertEquals(0, resultCount(0, 19))
+        assertEquals(Int.MAX_VALUE, resultCount(Int.MAX_VALUE, 19))
     }
 }

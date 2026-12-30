@@ -33,16 +33,18 @@ internal suspend fun shareReport(context: Context, song: String, report: RunRepo
                     typeface = Typeface.SERIF
                     textSize = 38f
                 }
-                val modCodes = report.mods.mapNotNull { ModId.fromWireId(it) }.joinToString(" ") { mod ->
-                    if (mod.isRate && report.modsRateLabel != null) "${mod.code} ${report.modsRateLabel}" else mod.code
-                }
-                val multiplierTag = report.scoreMultiplier
+                val modCodes = report.mods.mapNotNull { ModId.fromWireId(it) }
+                    .filter { it != ModId.AUTOPLAY }
+                    .joinToString(" ") { mod ->
+                        if (mod.isRate && report.modsRateLabel != null) "${mod.code} ${report.modsRateLabel}" else mod.code
+                    }
+                val multiplierTag = if (report.autoplay) null else report.scoreMultiplier
                     .takeIf { it.isFinite() && kotlin.math.abs(it - 1.0) > 1e-6 }
                     ?.let { modMultiplierValueLabel(it) }
-                val headerSuffix = when {
-                    modCodes.isNotEmpty() -> "   ·   $modCodes" + (multiplierTag?.let { "   ·   $it" } ?: "")
-                    report.autoplay -> "   ·   AUTO"
-                    else -> ""
+                val headerSuffix = buildString {
+                    if (report.autoplay) append("   ·   AUTO")
+                    if (modCodes.isNotEmpty()) append("   ·   $modCodes")
+                    if (multiplierTag != null) append("   ·   $multiplierTag")
                 }
                 canvas.drawText(
                     TextUtils.ellipsize(

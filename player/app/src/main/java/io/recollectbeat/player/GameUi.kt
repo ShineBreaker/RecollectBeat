@@ -1403,7 +1403,7 @@ fun GameToggleTile(
                     fontWeight = FontWeight.Bold,
                     fontSize = 8.sp,
                 ),
-                color = if (active) GameTheme.LocalPinkLight else GameTheme.InkMuted,
+                color = if (active) accent else GameTheme.InkMuted,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 softWrap = false,

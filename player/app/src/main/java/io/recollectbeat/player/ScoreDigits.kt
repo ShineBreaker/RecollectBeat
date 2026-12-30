@@ -4,9 +4,10 @@ package io.recollectbeat.player
 // interval can make a particular roll last longer.
 internal fun resultCount(target: Int, tick: Int): Int {
     if (target <= 0) return 0
-    val stride = maxOf(1, target / 10)
+    val stride = maxOf(1, target / 10).toLong()
     val interval = maxOf(1, 10 / target)
-    return minOf(target, stride * (tick.coerceIn(0, 19) / interval))
+    val rolled = stride * (tick.coerceIn(0, 19) / interval)
+    return minOf(target.toLong(), rolled).toInt()
 }
 
 private const val SCORE_DIGIT_ANCHOR_X = 333f

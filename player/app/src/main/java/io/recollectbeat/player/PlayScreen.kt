@@ -1056,7 +1056,11 @@ fun PlayScreen(
         // The render thread keeps presenting the previous session while a load decodes and
         // until it adopts the new one: cover the surface with an atmospheric song splash.
         if (load !is LoadState.Failed && hud == null) {
-            ChartLoadingSplash(entry = entry, difficulty = difficulty, mods = settings.mods)
+            ChartLoadingSplash(
+                entry = entry,
+                difficulty = difficulty,
+                mods = replayTrace?.let(::modConfigFromTrace) ?: settings.mods,
+            )
         }
         if (phase == Phase.PAUSED && !showTrackDrawer && !editingHud && song != null && frame != null) {
             val pausedUnranked = hud?.unranked ?: settings.mods.autoplay
@@ -1094,6 +1098,19 @@ fun PlayScreen(
             StudioEditor("gameplay") { editingHud = false }
         }
     }
+}
+
+/** Reconstruct the displayed mod set of a recorded replay from its InputTrace JSON. */
+private fun modConfigFromTrace(trace: String): ModConfig {
+    val root = runCatching { JSONObject(trace) }.getOrNull() ?: return ModConfig()
+    var config = root.optJSONObject("mods")?.let { ModConfig.fromJson(it.toString()) } ?: ModConfig()
+    if (root.optString("fallMode", "arcade") == "vertical" && ModId.STRAIGHT_FALL !in config.enabled) {
+        config = config.toggle(ModId.STRAIGHT_FALL).first
+    }
+    if (root.optBoolean("infiniteJustReflec", false) && ModId.INFINITE_JUST_REFLEC !in config.enabled) {
+        config = config.toggle(ModId.INFINITE_JUST_REFLEC).first
+    }
+    return config
 }
 
 /** Atmospheric song splash displayed while native decoding & session adoption run. */
@@ -3215,8 +3232,8 @@ private fun ReadyRateConsole(
                     value = mods.windUpInitial,
                     valueText = String.format(Locale.ROOT, "%.2f×", mods.windUpInitial),
                     range = 0.50f..((mods.windUpFinal - 0.01f).coerceAtLeast(0.50f)),
-                    onValue = { onModsChange(mods.withWindUp(it, mods.windUpFinal)) },
-                    onStep = { delta -> onModsChange(mods.withWindUp(mods.windUpInitial + delta, mods.windUpFinal)) },
+                    onValue = { onModsChange(mods.withWindUpInitial(it)) },
+                    onStep = { delta -> onModsChange(mods.withWindUpInitial(mods.windUpInitial + delta)) },
                     sfx = sfx,
                 )
                 RateAdjusterRow(
@@ -3224,8 +3241,8 @@ private fun ReadyRateConsole(
                     value = mods.windUpFinal,
                     valueText = String.format(Locale.ROOT, "%.2f×", mods.windUpFinal),
                     range = ((mods.windUpInitial + 0.01f).coerceAtMost(2.00f))..2.00f,
-                    onValue = { onModsChange(mods.withWindUp(mods.windUpInitial, it)) },
-                    onStep = { delta -> onModsChange(mods.withWindUp(mods.windUpInitial, mods.windUpFinal + delta)) },
+                    onValue = { onModsChange(mods.withWindUpFinal(it)) },
+                    onStep = { delta -> onModsChange(mods.withWindUpFinal(mods.windUpFinal + delta)) },
                     sfx = sfx,
                 )
             }
@@ -3235,8 +3252,8 @@ private fun ReadyRateConsole(
                     value = mods.windDownInitial,
                     valueText = String.format(Locale.ROOT, "%.2f×", mods.windDownInitial),
                     range = ((mods.windDownFinal + 0.01f).coerceAtMost(2.00f))..2.00f,
-                    onValue = { onModsChange(mods.withWindDown(it, mods.windDownFinal)) },
-                    onStep = { delta -> onModsChange(mods.withWindDown(mods.windDownInitial + delta, mods.windDownFinal)) },
+                    onValue = { onModsChange(mods.withWindDownInitial(it)) },
+                    onStep = { delta -> onModsChange(mods.withWindDownInitial(mods.windDownInitial + delta)) },
                     sfx = sfx,
                 )
                 RateAdjusterRow(
@@ -3244,8 +3261,8 @@ private fun ReadyRateConsole(
                     value = mods.windDownFinal,
                     valueText = String.format(Locale.ROOT, "%.2f×", mods.windDownFinal),
                     range = 0.50f..((mods.windDownInitial - 0.01f).coerceAtLeast(0.50f)),
-                    onValue = { onModsChange(mods.withWindDown(mods.windDownInitial, it)) },
-                    onStep = { delta -> onModsChange(mods.withWindDown(mods.windDownInitial, mods.windDownFinal + delta)) },
+                    onValue = { onModsChange(mods.withWindDownFinal(it)) },
+                    onStep = { delta -> onModsChange(mods.withWindDownFinal(mods.windDownFinal + delta)) },
                     sfx = sfx,
                 )
             }

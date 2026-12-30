@@ -2734,6 +2734,9 @@ private fun LandscapeDetailStage(
                         val bestMods = remember(song?.id, activeDiff, recordsVersion) {
                             song?.let { Records.bestMods(context, it.id, activeDiff) }.orEmpty().mapNotNull(ModId::fromWireId)
                         }
+                        val bestModConfig = remember(song?.id, activeDiff, recordsVersion) {
+                            song?.let { Records.bestModConfig(context, it.id, activeDiff) } ?: ModConfig()
+                        }
                         val caption = when (statMode % 3) {
                             0 -> bestScore?.let { stringResource(R.string.play_ready_best_score, it) }
                                 ?: stringResource(R.string.select_stat_best)
@@ -2776,7 +2779,15 @@ private fun LandscapeDetailStage(
                                 )
                             }
                             if (bestMods.isNotEmpty()) {
-                                ActiveModBadges(mods = bestMods, maxVisible = 3, compact = true)
+                                ActiveModBadges(
+                                    mods = bestMods,
+                                    config = bestModConfig,
+                                    maxVisible = if (bestModConfig.showsScoreMultiplier()) 2 else 3,
+                                    compact = true,
+                                )
+                            }
+                            if (bestModConfig.showsScoreMultiplier()) {
+                                GameValuePill(text = bestModConfig.scoreMultiplierLabel(), accent = GameTheme.GoldBright)
                             }
                         }
                     }

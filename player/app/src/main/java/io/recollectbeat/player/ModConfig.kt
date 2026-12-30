@@ -159,16 +159,53 @@ data class ModConfig(
     fun withCustomSpeedRate(value: Float): ModConfig =
         copy(customSpeedRate = clampRate(value, DEFAULT_CUSTOM_SPEED, RATE_MIN, RATE_MAX))
 
+    /**
+     * Combined normalization matching JS `setModRate` with both endpoints supplied:
+     * `wind_up` keeps the requested initial and raises final when they cross; `wind_down`
+     * keeps the requested initial and lowers final when they cross.
+     */
     fun withWindUp(initial: Float, final: Float): ModConfig {
-        val safeFinal = clampRate(final, DEFAULT_WIND_UP_FINAL, RAMP_MIN + 0.01f, RAMP_MAX)
-        val safeInitial = clampRate(initial, DEFAULT_WIND_UP_INITIAL, RAMP_MIN, safeFinal - 0.01f)
+        var safeInitial = clampRate(initial, DEFAULT_WIND_UP_INITIAL, RAMP_MIN, RAMP_MAX)
+        var safeFinal = clampRate(final, DEFAULT_WIND_UP_FINAL, RAMP_MIN + 0.01f, RAMP_MAX)
+        if (safeInitial >= safeFinal) {
+            safeFinal = clampRate(round2Float(safeInitial + 0.01f), DEFAULT_WIND_UP_FINAL, RAMP_MIN + 0.01f, RAMP_MAX)
+            if (safeInitial >= safeFinal) {
+                safeInitial = clampRate(round2Float(safeFinal - 0.01f), DEFAULT_WIND_UP_INITIAL, RAMP_MIN, RAMP_MAX)
+            }
+        }
         return copy(windUpInitial = safeInitial, windUpFinal = safeFinal)
     }
 
+    fun withWindUpInitial(value: Float): ModConfig {
+        val maxInitial = (windUpFinal - 0.01f).coerceAtLeast(RAMP_MIN)
+        return copy(windUpInitial = clampRate(value, DEFAULT_WIND_UP_INITIAL, RAMP_MIN, maxInitial))
+    }
+
+    fun withWindUpFinal(value: Float): ModConfig {
+        val minFinal = (windUpInitial + 0.01f).coerceAtMost(RAMP_MAX)
+        return copy(windUpFinal = clampRate(value, DEFAULT_WIND_UP_FINAL, minFinal, RAMP_MAX))
+    }
+
     fun withWindDown(initial: Float, final: Float): ModConfig {
-        val safeInitial = clampRate(initial, DEFAULT_WIND_DOWN_INITIAL, RAMP_MIN + 0.01f, RAMP_MAX)
-        val safeFinal = clampRate(final, DEFAULT_WIND_DOWN_FINAL, RAMP_MIN, safeInitial - 0.01f)
+        var safeInitial = clampRate(initial, DEFAULT_WIND_DOWN_INITIAL, RAMP_MIN + 0.01f, RAMP_MAX)
+        var safeFinal = clampRate(final, DEFAULT_WIND_DOWN_FINAL, RAMP_MIN, RAMP_MAX)
+        if (safeInitial <= safeFinal) {
+            safeFinal = clampRate(round2Float(safeInitial - 0.01f), DEFAULT_WIND_DOWN_FINAL, RAMP_MIN, RAMP_MAX)
+            if (safeInitial <= safeFinal) {
+                safeInitial = clampRate(round2Float(safeFinal + 0.01f), DEFAULT_WIND_DOWN_INITIAL, RAMP_MIN + 0.01f, RAMP_MAX)
+            }
+        }
         return copy(windDownInitial = safeInitial, windDownFinal = safeFinal)
+    }
+
+    fun withWindDownInitial(value: Float): ModConfig {
+        val minInitial = (windDownFinal + 0.01f).coerceAtMost(RAMP_MAX)
+        return copy(windDownInitial = clampRate(value, DEFAULT_WIND_DOWN_INITIAL, minInitial, RAMP_MAX))
+    }
+
+    fun withWindDownFinal(value: Float): ModConfig {
+        val maxFinal = (windDownInitial - 0.01f).coerceAtLeast(RAMP_MIN)
+        return copy(windDownFinal = clampRate(value, DEFAULT_WIND_DOWN_FINAL, RAMP_MIN, maxFinal))
     }
 
     fun rateSummary(mod: ModId? = activeRateMod): String? = when (mod) {
@@ -219,19 +256,19 @@ data class ModConfig(
             val (start, end) = scoreMultiplierRange()
             ((start + end) * 0.5).coerceAtLeast(MULTIPLIER_FLOOR)
         }
-        ModId.HALF_TIME -> scoreMultiplierAtRate(halfTimeRate.toDouble())
-        ModId.DOUBLE_TIME -> scoreMultiplierAtRate(doubleTimeRate.toDouble())
-        ModId.NIGHTCORE -> scoreMultiplierAtRate(nightcoreRate.toDouble())
-        ModId.CUSTOM_SPEED -> scoreMultiplierAtRate(customSpeedRate.toDouble())
+        ModId.HALF_TIME -> scoreMultiplierAtRate(canonicalRate(halfTimeRate))
+        ModId.DOUBLE_TIME -> scoreMultiplierAtRate(canonicalRate(doubleTimeRate))
+        ModId.NIGHTCORE -> scoreMultiplierAtRate(canonicalRate(nightcoreRate))
+        ModId.CUSTOM_SPEED -> scoreMultiplierAtRate(canonicalRate(customSpeedRate))
         else -> staticScoreMultiplier()
     }
 
     /** Start and end score multipliers; constant-rate and unmodded configs return `(m, m)`. */
     fun scoreMultiplierRange(): Pair<Double, Double> = when (activeRateMod) {
-        ModId.WIND_UP -> scoreMultiplierAtRate(windUpInitial.toDouble()) to
-            scoreMultiplierAtRate(windUpFinal.toDouble())
-        ModId.WIND_DOWN -> scoreMultiplierAtRate(windDownInitial.toDouble()) to
-            scoreMultiplierAtRate(windDownFinal.toDouble())
+        ModId.WIND_UP -> scoreMultiplierAtRate(canonicalRate(windUpInitial)) to
+            scoreMultiplierAtRate(canonicalRate(windUpFinal))
+        ModId.WIND_DOWN -> scoreMultiplierAtRate(canonicalRate(windDownInitial)) to
+            scoreMultiplierAtRate(canonicalRate(windDownFinal))
         else -> {
             val multiplier = scoreMultiplier()
             multiplier to multiplier
@@ -245,6 +282,16 @@ data class ModConfig(
     /** `×1.23` for constant or no rate; `×1.00→1.23` for ramps. */
     fun scoreMultiplierLabel(): String =
         modMultiplierLabel(scoreMultiplier(), scoreMultiplierRange())
+
+    /** Whether UI pills should show a score multiplier (non-Autoplay and not 1.00×). */
+    fun showsScoreMultiplier(): Boolean {
+        if (autoplay || enabled.isEmpty()) return false
+        val multiplier = scoreMultiplier()
+        val (start, end) = scoreMultiplierRange()
+        return kotlin.math.abs(multiplier - 1.0) > 1e-6 ||
+            kotlin.math.abs(start - 1.0) > 1e-6 ||
+            kotlin.math.abs(end - 1.0) > 1e-6
+    }
 
     /** Serializes the `rbsim::ModsSnapshot` expected by `nativeLoadSong`; empty when no mod is on. */
     fun toNativeJson(): String {
@@ -485,6 +532,12 @@ data class ModConfig(
         private fun jsonNumber(value: Float): Double = formatTwo(value).toDouble()
     }
 }
+
+private fun canonicalRate(value: Float): Double =
+    (value.toDouble() * 100.0).roundToInt() / 100.0
+
+private fun round2Float(value: Float): Float =
+    ((value.toDouble() * 100.0).roundToInt() / 100.0).toFloat()
 
 internal fun formatMultiplierValue(value: Double): String =
     String.format(Locale.ROOT, "%.2f", value.takeIf { it.isFinite() } ?: 1.0)

@@ -95,6 +95,28 @@ class PlayerSettingsModsTest {
         assertEquals(emptyList<String>(), Records.bestModsFrom(prefs, "songA", "h"))
     }
 
+    @Test
+    fun recordsBestModConfigPreservesRateAndFallsBackToWireIds() {
+        val prefs = InMemorySharedPreferences()
+        val config = ModConfig()
+            .toggle(ModId.DOUBLE_TIME).first
+            .withDoubleTimeRate(1.25f)
+        prefs.edit()
+            .putString("songA:h:mods", "double_time")
+            .putString("songA:h:mods_json", config.toNativeJson())
+            .apply()
+        val loaded = Records.bestModConfigFrom(prefs, "songA", "h")
+        assertEquals(setOf(ModId.DOUBLE_TIME), loaded.enabled)
+        assertEquals(1.25f, loaded.doubleTimeRate, 0f)
+        assertTrue(loaded.showsScoreMultiplier())
+
+        val fallbackPrefs = InMemorySharedPreferences()
+        fallbackPrefs.edit().putString("songA:h:mods", "straight_fall,hidden").apply()
+        val fallback = Records.bestModConfigFrom(fallbackPrefs, "songA", "h")
+        assertEquals(setOf(ModId.STRAIGHT_FALL, ModId.HIDDEN), fallback.enabled)
+        assertEquals(ModConfig().enabled, emptySet<ModId>())
+    }
+
     private class InMemorySharedPreferences : SharedPreferences {
         private val values = HashMap<String, Any?>()
 

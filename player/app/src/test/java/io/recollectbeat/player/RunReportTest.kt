@@ -87,4 +87,27 @@ class RunReportTest {
         assertNull(RunReport.parse("""{"error":"session changed"}"""))
         assertNull(RunReport.parse("not-json"))
     }
+
+    @Test
+    fun autoplayRowsDoNotBecomeBestOrHistory() {
+        val base = """{"schemaVersion":2,"chartAnalysis":{"axes":{"volume":1},"tags":[]},"score":921,"achievementBasisPoints":8765,"rank":"AA","playerSide":0,"clear":true,"chartHash":"same","difficulty":"h","autoplay":false,"counters":{"just":0,"great":0,"good":0,"keep":0,"miss":0},"timingBuckets":[0,0,0,0,0,0,0,0],"byNoteKind":[],"bySide":[],"byPosition":[],"sections":[],"lossBySection":[],"losses":[],"timing":{"samples":0,"mean_ms":0,"median_ms":0,"early":0,"on_time":0,"late":0}}"""
+        val report = RunReport.parse(base)!!
+        val store = RunStore(directory.root, "song", "h")
+        val fakeAutoplay = report.copy(
+            autoplay = true,
+            unranked = false,
+            achievement = 10000,
+            payload = report.payload.replace("\"autoplay\":false", "\"autoplay\":true")
+                .replace("\"achievementBasisPoints\":8765", "\"achievementBasisPoints\":10000"),
+        )
+        store.append(1L, fakeAutoplay)
+        val manual = report.copy(
+            achievement = 8000,
+            payload = report.payload.replace("\"achievementBasisPoints\":8765", "\"achievementBasisPoints\":8000"),
+        )
+        store.append(2L, manual)
+        assertEquals(8000, store.best(report.chartHash))
+        assertEquals(1, store.readAll().size)
+        assertEquals(1, store.read(report.chartHash).matching.size)
+    }
 }

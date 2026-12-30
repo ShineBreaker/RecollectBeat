@@ -39,6 +39,7 @@ internal class RunStore(root: File, songKey: String, difficulty: String) {
     }
 
     fun best(chartHash: String): Int? = rows().asSequence().filter { it.optString("chartHash") == chartHash }
+        .filterNot { it.optBoolean("autoplay") || it.optBoolean("unranked") }
         .maxOfOrNull { it.optInt("achievementBasisPoints") }
 
     fun read(chartHash: String): RunHistory {

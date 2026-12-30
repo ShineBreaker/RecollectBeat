@@ -669,6 +669,7 @@ internal fun SongScoresModal(
             val combo = Records.bestCombo(context, song.id, diff)
             val area = Records.bestJudgeArea(context, song.id, diff)
             val bestMods = Records.bestMods(context, song.id, diff).mapNotNull(ModId::fromWireId)
+            val bestModConfig = Records.bestModConfig(context, song.id, diff)
             val rankIdx = rate?.let { RbPlayer.nativeRankIndex(it) }
             val rankLabel = rankIdx?.let { RANK_LABELS.getOrNull(it) }
             val shape = RoundedCornerShape(12.dp)
@@ -752,7 +753,20 @@ internal fun SongScoresModal(
                             }
                         }
                         if (bestMods.isNotEmpty()) {
-                            ActiveModBadges(mods = bestMods, maxVisible = 4, compact = true)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                ActiveModBadges(
+                                    mods = bestMods,
+                                    config = bestModConfig,
+                                    maxVisible = if (bestModConfig.showsScoreMultiplier()) 3 else 4,
+                                    compact = true,
+                                )
+                                if (bestModConfig.showsScoreMultiplier()) {
+                                    GameValuePill(text = bestModConfig.scoreMultiplierLabel(), accent = GameTheme.GoldBright)
+                                }
+                            }
                         }
                         if (rate != null) {
                             val pct = (rate / 10_000f).coerceIn(0f, 1f)

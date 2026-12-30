@@ -474,4 +474,56 @@ class ModConfigTest {
         )
         assertEquals(setOf(ModId.EASY), reopened.enabled)
     }
+
+    @Test
+    fun canonical_rate_avoids_float_drift_in_multiplier_and_label() {
+        val cases = listOf(0.52f, 0.60f, 0.78f, 0.90f, 1.60f)
+        for (rate in cases) {
+            val config = ModConfig()
+                .toggle(ModId.CUSTOM_SPEED).first
+                .withCustomSpeedRate(rate)
+                .toggle(ModId.INVISIBLE).first
+            val canonical = (rate.toDouble() * 100.0).let { kotlin.math.round(it) } / 100.0
+            val expected = ModConfig.rateMultiplier(canonical) * 1.25
+            assertEquals("rate $rate raw", expected, config.scoreMultiplier(), 1e-12)
+        }
+        val config = ModConfig()
+            .toggle(ModId.HALF_TIME).first
+            .withHalfTimeRate(0.90f)
+            .toggle(ModId.INVISIBLE).first
+        assertEquals(1.025, config.scoreMultiplier(), 1e-12)
+        assertEquals("×1.03", config.scoreMultiplierLabel())
+        assertTrue(config.showsScoreMultiplier())
+        assertFalse(ModConfig().toggle(ModId.MUTED).first.showsScoreMultiplier())
+        assertFalse(ModConfig().toggle(ModId.AUTOPLAY).first.toggle(ModId.DOUBLE_TIME).first.showsScoreMultiplier())
+    }
+
+    @Test
+    fun wind_rate_normalization_matches_the_js_contract() {
+        val up = ModConfig().toggle(ModId.WIND_UP).first
+        val upFinal = up.withWindUpFinal(0.90f)
+        assertEquals(1.00f, upFinal.windUpInitial, 0f)
+        assertEquals(1.01f, upFinal.windUpFinal, 0f)
+
+        val upInitial = up.withWindUpInitial(1.80f)
+        assertEquals(1.49f, upInitial.windUpInitial, 0f)
+        assertEquals(1.50f, upInitial.windUpFinal, 0f)
+
+        val upCombined = up.withWindUp(1.80f, 1.20f)
+        assertEquals(1.80f, upCombined.windUpInitial, 0f)
+        assertEquals(1.81f, upCombined.windUpFinal, 0f)
+
+        val down = ModConfig().toggle(ModId.WIND_DOWN).first
+        val downInitial = down.withWindDownInitial(0.70f)
+        assertEquals(0.76f, downInitial.windDownInitial, 0f)
+        assertEquals(0.75f, downInitial.windDownFinal, 0f)
+
+        val downFinal = down.withWindDownFinal(1.20f)
+        assertEquals(1.00f, downFinal.windDownInitial, 0f)
+        assertEquals(0.99f, downFinal.windDownFinal, 0f)
+
+        val downCombined = down.withWindDown(0.80f, 1.20f)
+        assertEquals(0.80f, downCombined.windDownInitial, 0f)
+        assertEquals(0.79f, downCombined.windDownFinal, 0f)
+    }
 }

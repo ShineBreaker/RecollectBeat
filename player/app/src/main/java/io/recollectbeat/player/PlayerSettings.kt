@@ -604,6 +604,20 @@ object Records {
     internal fun bestModsFrom(prefs: SharedPreferences, songId: String, diff: String): List<String> =
         parseStoredMods(prefs.getString("${key(songId, diff)}:mods", null))
 
+    /** Full mod config (including rate parameters) for the best-score run, if stored. */
+    fun bestModConfig(context: Context, songId: String, diff: String): ModConfig =
+        bestModConfigFrom(prefs(context), songId, diff)
+
+    internal fun bestModConfigFrom(prefs: SharedPreferences, songId: String, diff: String): ModConfig {
+        val stored = prefs.getString("${key(songId, diff)}:mods_json", null)
+        if (!stored.isNullOrBlank()) {
+            val config = ModConfig.fromJson(stored)
+            if (config.anyEnabled) return config
+        }
+        val ids = bestModsFrom(prefs, songId, diff).mapNotNull(ModId::fromWireId).toSet()
+        return ModConfig(enabled = ids)
+    }
+
     /** updates the two records independently. Only the score gain
  * drives NEW RECORD. Old score-only records acquire a rate on replay.
      *  The custom-area mark and mod list follow the best score: they are rewritten only when
@@ -617,6 +631,7 @@ object Records {
         rate: Int,
         judgeAreaPercent: Int = 100,
         mods: List<String> = emptyList(),
+        modsJson: String? = null,
     ): Boolean {
         val key = key(songId, diff)
         val prefs = prefs(context)
@@ -631,9 +646,17 @@ object Records {
                 if (judgeAreaPercent == 100) edit.remove(judgeKey)
                 else edit.putInt(judgeKey, judgeAreaPercent)
                 val modsKey = "$key:mods"
+                val modsJsonKey = "$key:mods_json"
                 val storedMods = storedModsValue(mods)
-                if (storedMods == null) edit.remove(modsKey)
-                else edit.putString(modsKey, storedMods)
+                if (storedMods == null) {
+                    edit.remove(modsKey)
+                    edit.remove(modsJsonKey)
+                } else {
+                    edit.putString(modsKey, storedMods)
+                    val storedJson = modsJson?.takeIf { it.isNotBlank() }
+                    if (storedJson == null) edit.remove(modsJsonKey)
+                    else edit.putString(modsJsonKey, storedJson)
+                }
             }
             edit.apply()
             revision++
