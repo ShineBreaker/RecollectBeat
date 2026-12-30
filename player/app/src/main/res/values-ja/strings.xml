@@ -102,8 +102,6 @@
     <string name="play_ready_tab_rival_timing">ライバル・判定</string>
     <string name="play_ready_title_short">プレー設定</string>
     <string name="select_details_short">詳細</string>
-    <string name="play_ready_mods_group_play">プレー調整</string>
-    <string name="play_ready_mods_group_rival">ライバル・練習</string>
     <string name="play_ready_mod_detail_hint">アイコンをタップで切替、長押しで詳細を表示します。</string>
     <string name="play_ready_mod_enabled">オン</string>
     <string name="play_ready_mod_disabled">オフ</string>
@@ -115,12 +113,7 @@
     <string name="play_ready_rival_sfx_hint">CPU側の打撃音のみを切り替えます</string>
     <string name="play_ready_opponent_level">ライバルレベル</string>
     <string name="play_ready_opponent_level_hint">CPUライバルの自動判定のみ変更</string>
-    <string name="play_ready_infinite_jr">無限JUST REFLEC</string>
-    <string name="play_ready_infinite_jr_hint">ゲージを消費せず、スコアは記録されません</string>
     <string name="play_ready_unranked_tag">記録なし</string>
-    <string name="play_ready_practice_tag">練習 · 記録なし</string>
-    <string name="settings_vertical_fall">垂直落下モード</string>
-    <string name="settings_vertical_fall_hint">音符の表示のみ変更し、判定とタッチ位置は変わりません</string>
     <string name="settings_autoplay">オートプレイ</string>
     <string name="settings_autoplay_hint">全JUST自動演奏（スコア記録なし）</string>
     <string name="settings_hi_speed_value">ハイスピード×%1$s</string>
@@ -264,7 +257,6 @@
     <string name="result_title">リザルト</string>
     <string name="result_scroll_hint">↓ 下にスワイプして詳細を表示</string>
     <string name="result_autoplay_note">オートプレイ · 記録なし</string>
-    <string name="result_unranked_note">練習モード · スコアと履歴は保存されません</string>
     <string name="result_judge_area">判定エリア%1$d%%</string>
     <string name="result_rival">ライバル</string>
     <string name="result_you">プレーヤー</string>
@@ -410,12 +402,14 @@
     <string name="mod_cat_reduction">難易度緩和</string>
     <string name="mod_cat_increase">難易度上昇</string>
     <string name="mod_cat_automation">オートメーション</string>
-    <string name="mod_cat_conversion">速度変換</string>
+    <string name="mod_cat_conversion">カスタム</string>
     <string name="mod_cat_fun">演出・お楽しみ</string>
     <string name="mod_easy">イージー</string>
     <string name="mod_easy_desc">JUST・GREAT判定幅を広げ、早押しはコンボ継続のGOODになります（未入力のみMISS）。</string>
     <string name="mod_half_time">ハーフタイム</string>
     <string name="mod_half_time_desc">0.75倍速で再生し、音高を維持します。</string>
+    <string name="mod_straight_fall">Straight Fall</string>
+    <string name="mod_straight_fall_desc">ノーツが垂直に直落する。表示経路のみ変更し、判定と入力位置は変わりません。</string>
     <string name="mod_double_time">ダブルタイム</string>
     <string name="mod_double_time_desc">1.50倍速で再生し、音高を維持します。</string>
     <string name="mod_nightcore">ナイトコア</string>
@@ -438,6 +432,8 @@
     <string name="mod_relax_desc">タイミング押し不要：到達時に判定エリアを押さえていればJUSTになります（遅押し不可）。</string>
     <string name="mod_custom_speed">カスタムスピード</string>
     <string name="mod_custom_speed_desc">0.50倍から2.00倍まで音程を保ったまま速度を設定できます。</string>
+    <string name="mod_infinite_just_reflec">Infinite JUST REFLEC</string>
+    <string name="mod_infinite_just_reflec_desc">JUST REFLECがゲージを消費せず、通常どおりのスコア加算も残ります。</string>
     <string name="mod_muted">ミュート</string>
     <string name="mod_muted_desc">楽曲トラックのみを無音にし、打音はそのまま再生します。</string>
     <string name="mod_synesthesia">シネステジア</string>
@@ -447,8 +443,9 @@
     <string name="mod_wind_down">ウィンドダウン</string>
     <string name="mod_wind_down_desc">開始速度から終了速度へ向けて再生速度を徐々に下げます。</string>
     <string name="mod_clear_all">すべて解除</string>
-    <string name="mod_active_count">有効なMod：%1$d個</string>
-    <string name="mod_unranked_notice">Mod有効時はベスト記録・履歴に保存されません</string>
+    <string name="mod_unranked_notice">Autoplayはベスト記録・履歴に保存されません</string>
+    <string name="mod_multiplier_notice">現在のスコア倍率%1$s · 記録と履歴に正常保存されます</string>
+    <string name="mod_multiplier_value">倍率%1$s</string>
     <string name="mod_conflict_label">競合</string>
     <string name="mod_conflict_list">競合：%1$s</string>
     <string name="mod_conflict_replaced">競合するModを自動解除：%1$s</string>
@@ -464,7 +461,6 @@
     <string name="mod_failure_sudden_death">Sudden Death失敗</string>
     <string name="mod_failure_perfect">Perfect失敗</string>
     <string name="play_ready_tab_mods_count">特殊プレー（%1$d）</string>
-    <string name="play_ready_mods_group_tweaks">演出・ライバル調整</string>
     <string name="settings_orientation_label">画面の向き</string>
     <string name="settings_orientation_auto">自動</string>
     <string name="settings_orientation_portrait">縦画面</string>

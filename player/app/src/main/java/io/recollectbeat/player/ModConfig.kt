@@ -6,16 +6,16 @@ import org.json.JSONObject
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** Display grouping for the 17 play mods, matching the READY mod cards. */
+/** Display grouping for the 19 play mods, matching the READY mod cards. */
 enum class ModCategory(@get:StringRes val labelRes: Int) {
     DifficultyReduction(R.string.mod_cat_reduction),
     DifficultyIncrease(R.string.mod_cat_increase),
     Automation(R.string.mod_cat_automation),
-    Conversion(R.string.mod_cat_conversion),
+    Custom(R.string.mod_cat_conversion),
     Fun(R.string.mod_cat_fun),
 }
 
-/** One of the 17 play mods. [wireId] matches `rbsim::mods`; [code] is the two-letter monogram. */
+/** One of the 19 play mods in `rbsim::MOD_ORDER`. [code] is the two-letter monogram. */
 enum class ModId(
     val wireId: String,
     val code: String,
@@ -26,6 +26,7 @@ enum class ModId(
 ) {
     EASY("easy", "EZ", ModCategory.DifficultyReduction, R.string.mod_easy, R.string.mod_easy_desc),
     HALF_TIME("half_time", "HT", ModCategory.DifficultyReduction, R.string.mod_half_time, R.string.mod_half_time_desc, isRate = true),
+    STRAIGHT_FALL("straight_fall", "SF", ModCategory.DifficultyReduction, R.string.mod_straight_fall, R.string.mod_straight_fall_desc),
     DOUBLE_TIME("double_time", "DT", ModCategory.DifficultyIncrease, R.string.mod_double_time, R.string.mod_double_time_desc, isRate = true),
     NIGHTCORE("nightcore", "NC", ModCategory.DifficultyIncrease, R.string.mod_nightcore, R.string.mod_nightcore_desc, isRate = true),
     HARD_ROCK("hard_rock", "HR", ModCategory.DifficultyIncrease, R.string.mod_hard_rock, R.string.mod_hard_rock_desc),
@@ -36,7 +37,8 @@ enum class ModId(
     FLASHLIGHT("flashlight", "FL", ModCategory.DifficultyIncrease, R.string.mod_flashlight, R.string.mod_flashlight_desc),
     AUTOPLAY("autoplay", "AT", ModCategory.Automation, R.string.mod_autoplay, R.string.mod_autoplay_desc),
     RELAX("relax", "RX", ModCategory.Automation, R.string.mod_relax, R.string.mod_relax_desc),
-    CUSTOM_SPEED("custom_speed", "CS", ModCategory.Conversion, R.string.mod_custom_speed, R.string.mod_custom_speed_desc, isRate = true),
+    CUSTOM_SPEED("custom_speed", "CS", ModCategory.Custom, R.string.mod_custom_speed, R.string.mod_custom_speed_desc, isRate = true),
+    INFINITE_JUST_REFLEC("infinite_just_reflec", "IJ", ModCategory.Custom, R.string.mod_infinite_just_reflec, R.string.mod_infinite_just_reflec_desc),
     MUTED("muted", "MU", ModCategory.Fun, R.string.mod_muted, R.string.mod_muted_desc),
     SYNESTHESIA("synesthesia", "SY", ModCategory.Fun, R.string.mod_synesthesia, R.string.mod_synesthesia_desc),
     WIND_UP("wind_up", "WU", ModCategory.Fun, R.string.mod_wind_up, R.string.mod_wind_up_desc, isRate = true),
@@ -85,7 +87,8 @@ data class ModConfig(
     val windDownFinal: Float = DEFAULT_WIND_DOWN_FINAL,
 ) {
     val anyEnabled: Boolean get() = enabled.isNotEmpty()
-    val isUnranked: Boolean get() = anyEnabled
+    /** Only Autoplay is unranked; every other mod still records its run. */
+    val isUnranked: Boolean get() = autoplay
     val activeRateMod: ModId? get() = enabled.firstOrNull { it.isRate }
     val autoplay: Boolean get() = ModId.AUTOPLAY in enabled
 
@@ -196,6 +199,53 @@ data class ModConfig(
         return "${mod.code} $summary"
     }
 
+    /** Product of the non-rate mod multipliers, floored at 0.01 (matches `rbsim::mods`). */
+    fun staticScoreMultiplier(): Double {
+        var multiplier = 1.0
+        for ((mod, factor) in STATIC_MULTIPLIERS) {
+            if (mod in enabled) multiplier *= factor
+        }
+        return multiplier.coerceAtLeast(MULTIPLIER_FLOOR)
+    }
+
+    /** Score multiplier at one instantaneous playback rate (static mods times the rate curve). */
+    fun scoreMultiplierAtRate(rate: Double): Double =
+        (staticScoreMultiplier() * rateMultiplier(rate)).coerceAtLeast(MULTIPLIER_FLOOR)
+
+    /** Configured multiplier; ramps use the midpoint of their start and end multipliers. */
+    fun scoreMultiplier(): Double = when (val rateMod = activeRateMod) {
+        null -> staticScoreMultiplier()
+        ModId.WIND_UP, ModId.WIND_DOWN -> {
+            val (start, end) = scoreMultiplierRange()
+            ((start + end) * 0.5).coerceAtLeast(MULTIPLIER_FLOOR)
+        }
+        ModId.HALF_TIME -> scoreMultiplierAtRate(halfTimeRate.toDouble())
+        ModId.DOUBLE_TIME -> scoreMultiplierAtRate(doubleTimeRate.toDouble())
+        ModId.NIGHTCORE -> scoreMultiplierAtRate(nightcoreRate.toDouble())
+        ModId.CUSTOM_SPEED -> scoreMultiplierAtRate(customSpeedRate.toDouble())
+        else -> staticScoreMultiplier()
+    }
+
+    /** Start and end score multipliers; constant-rate and unmodded configs return `(m, m)`. */
+    fun scoreMultiplierRange(): Pair<Double, Double> = when (activeRateMod) {
+        ModId.WIND_UP -> scoreMultiplierAtRate(windUpInitial.toDouble()) to
+            scoreMultiplierAtRate(windUpFinal.toDouble())
+        ModId.WIND_DOWN -> scoreMultiplierAtRate(windDownInitial.toDouble()) to
+            scoreMultiplierAtRate(windDownFinal.toDouble())
+        else -> {
+            val multiplier = scoreMultiplier()
+            multiplier to multiplier
+        }
+    }
+
+    /** Multiplier label for [mod] alone, using this config's rate parameters. */
+    fun singleModMultiplierLabel(mod: ModId): String =
+        copy(enabled = setOf(mod)).scoreMultiplierLabel()
+
+    /** `×1.23` for constant or no rate; `×1.00→1.23` for ramps. */
+    fun scoreMultiplierLabel(): String =
+        modMultiplierLabel(scoreMultiplier(), scoreMultiplierRange())
+
     /** Serializes the `rbsim::ModsSnapshot` expected by `nativeLoadSong`; empty when no mod is on. */
     fun toNativeJson(): String {
         if (!anyEnabled) return ""
@@ -247,6 +297,7 @@ data class ModConfig(
         val root = if (anyEnabled) JSONObject(toNativeJson()) else JSONObject().apply {
             put("enabled", JSONArray())
         }
+        root.put("schema", STORAGE_SCHEMA)
         val rates = JSONObject()
         rates.put("half_time", jsonNumber(halfTimeRate))
         rates.put("double_time", jsonNumber(doubleTimeRate))
@@ -278,14 +329,57 @@ data class ModConfig(
         const val DEFAULT_WIND_DOWN_INITIAL = 1.00f
         const val DEFAULT_WIND_DOWN_FINAL = 0.75f
 
+        const val STORAGE_SCHEMA = 2
+
+        private const val MULTIPLIER_FLOOR = 0.01
+
+        private val STATIC_MULTIPLIERS = listOf(
+            ModId.EASY to 0.80,
+            ModId.STRAIGHT_FALL to 0.85,
+            ModId.HARD_ROCK to 1.09,
+            ModId.SUDDEN_DEATH to 1.00,
+            ModId.PERFECT to 1.00,
+            ModId.HIDDEN to 1.04,
+            ModId.INVISIBLE to 1.25,
+            ModId.FLASHLIGHT to 1.20,
+            ModId.AUTOPLAY to 1.00,
+            ModId.RELAX to 0.10,
+            ModId.INFINITE_JUST_REFLEC to 0.85,
+            ModId.MUTED to 1.00,
+            ModId.SYNESTHESIA to 0.80,
+        )
+
+        /** Per-note score factor for a playback rate, matching `rbsim::mods::rate_multiplier`. */
+        fun rateMultiplier(rate: Double): Double {
+            if (!rate.isFinite()) return 1.0
+            val clamped = rate.coerceIn(0.50, 2.00)
+            return when {
+                clamped <= 0.75 -> 0.20 + (clamped - 0.50) / 0.25 * (0.55 - 0.20)
+                clamped < 1.00 -> 0.55 + (clamped - 0.75) / 0.25 * (1.00 - 0.55)
+                clamped == 1.00 -> 1.00
+                else -> 1.00 + (clamped - 1.00) * 0.46
+            }
+        }
+
         /**
-         * Parses either [toStorageJson] or `rbsim::ModsSnapshot` (plus the legacy `autoplay`
-         * preference when no mods JSON was ever written). Conflicts are resolved in canonical
+         * Parses either [toStorageJson] or `rbsim::ModsSnapshot`. Legacy standalone switches
+         * (`autoplay`, `vertical_fall`, `infinite_just_reflec`) are migrated only when no mods
+         * JSON exists or when reading a pre-schema-2 storage blob; schema-2 storage trusts
+         * `mods` alone so a switch turned off stays off. Conflicts are resolved in canonical
          * enum order and all rates are clamped to `rbsim::mods` bounds.
          */
-        fun fromJson(json: String?, legacyAutoplay: Boolean = false): ModConfig {
+        fun fromJson(
+            json: String?,
+            legacyAutoplay: Boolean = false,
+            legacyVerticalFall: Boolean = false,
+            legacyInfiniteJustReflec: Boolean = false,
+        ): ModConfig {
             if (json.isNullOrBlank()) {
-                return if (legacyAutoplay) ModConfig(enabled = setOf(ModId.AUTOPLAY)) else ModConfig()
+                val enabled = linkedSetOf<ModId>()
+                if (legacyAutoplay) enabled += ModId.AUTOPLAY
+                if (legacyVerticalFall) enabled += ModId.STRAIGHT_FALL
+                if (legacyInfiniteJustReflec) enabled += ModId.INFINITE_JUST_REFLEC
+                return ModConfig(enabled = enabled)
             }
             val root = runCatching { JSONObject(json.trim()) }.getOrNull() ?: return ModConfig()
             var config = ModConfig()
@@ -321,6 +415,15 @@ data class ModConfig(
                     val wireId = array.optString(index, "")
                     if (wireId.isNotBlank()) ModId.fromWireId(wireId)?.let { requested += it }
                 }
+            }
+
+            // Pre-schema-2 storage never wrote STRAIGHT_FALL / INFINITE_JUST_REFLEC into
+            // `enabled`; absorb the old standalone switches once, during that migration.
+            val legacyStorage = root.has("rates") && root.optInt("schema", 0) < STORAGE_SCHEMA
+            if (legacyStorage) {
+                if (legacyAutoplay) requested += ModId.AUTOPLAY
+                if (legacyVerticalFall) requested += ModId.STRAIGHT_FALL
+                if (legacyInfiniteJustReflec) requested += ModId.INFINITE_JUST_REFLEC
             }
 
             val rateObject = root.optJSONObject("rate")
@@ -382,3 +485,21 @@ data class ModConfig(
         private fun jsonNumber(value: Float): Double = formatTwo(value).toDouble()
     }
 }
+
+internal fun formatMultiplierValue(value: Double): String =
+    String.format(Locale.ROOT, "%.2f", value.takeIf { it.isFinite() } ?: 1.0)
+
+/** Formats a constant multiplier as `×1.23`, or a ramp range as `×1.00→1.23`. */
+internal fun modMultiplierLabel(multiplier: Double, range: Pair<Double, Double>): String {
+    val safeMultiplier = multiplier.takeIf { it.isFinite() } ?: 1.0
+    val start = range.first.takeIf { it.isFinite() } ?: safeMultiplier
+    val end = range.second.takeIf { it.isFinite() } ?: safeMultiplier
+    return if (start == end) {
+        "×${formatMultiplierValue(safeMultiplier)}"
+    } else {
+        "×${formatMultiplierValue(start)}→${formatMultiplierValue(end)}"
+    }
+}
+
+internal fun modMultiplierValueLabel(multiplier: Double): String =
+    "×${formatMultiplierValue(multiplier)}"

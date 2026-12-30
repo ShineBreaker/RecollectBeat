@@ -65,6 +65,24 @@ class RunReportTest {
     }
 
     @Test
+    fun parsesScoreMultiplierAndDefaultsMissingFieldToOne() {
+        val base = """{"schemaVersion":2,"chartAnalysis":{"axes":{"volume":1},"tags":[]},"score":921,"achievementBasisPoints":8765,"rank":"AA","playerSide":0,"clear":true,"chartHash":"same","difficulty":"h","autoplay":false,"counters":{"just":0,"great":0,"good":0,"keep":0,"miss":0},"timingBuckets":[0,0,0,0,0,0,0,0],"byNoteKind":[],"bySide":[],"byPosition":[],"sections":[],"lossBySection":[],"losses":[],"timing":{"samples":0,"mean_ms":0,"median_ms":0,"early":0,"on_time":0,"late":0}}"""
+        val legacy = RunReport.parse(base)
+        assertNotNull(legacy)
+        assertEquals(1.0, legacy!!.scoreMultiplier, 0.0)
+        assertEquals("×1.00", legacy.scoreMultiplierLabel)
+
+        val weighted = RunReport.parse(
+            base.replaceFirst("{", """{"scoreMultiplier":1.23,"mods":{"enabled":["easy","double_time"],"rate":{"kind":"double_time","rate":1.5,"initial":1.5,"final_rate":1.5,"pitch":"preserve"}},"""),
+        )
+        assertNotNull(weighted)
+        assertEquals(1.23, weighted!!.scoreMultiplier, 1e-12)
+        assertEquals(listOf("easy", "double_time"), weighted.mods)
+        assertEquals("×1.23", weighted.scoreMultiplierLabel)
+        assertEquals("1.50×", weighted.modsRateLabel)
+    }
+
+    @Test
     fun malformedOrErrorPayloadDoesNotBecomeAReport() {
         assertNull(RunReport.parse("""{"error":"session changed"}"""))
         assertNull(RunReport.parse("not-json"))

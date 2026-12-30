@@ -242,7 +242,11 @@ private fun ModStrip(mods: List<ModId>, metadata: HudState, replaying: Boolean, 
     Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)) {
         if (replaying) HudLabel(stringResource(R.string.play_replay_tag), GameTheme.OpponentBlueLight)
-        if (metadata.autoplay && ModId.AUTOPLAY !in mods) HudLabel(stringResource(R.string.play_autoplay_tag), GameTheme.AmethystLight)
+        if (metadata.unranked) {
+            HudLabel(stringResource(R.string.play_ready_unranked_tag), GameTheme.LocalPinkLight)
+        } else if (mods.any { it != ModId.AUTOPLAY }) {
+            HudLabel(metadata.scoreMultiplierLabel, GameTheme.GoldBright)
+        }
         if (ramp) LiveRatePill(frame, GameTheme.AmethystLight)
         ActiveModBadges(mods, rateLabel = metadata.modsRateLabel.takeUnless { ramp }, maxVisible = if (ramp) 2 else 3)
     }
@@ -310,7 +314,8 @@ private fun hudUnderKey(
             )
         }
         "active_mods" -> common + listOf(
-            mods, replaying, metadata.autoplay, metadata.modsRateLabel ?: "",
+            mods, replaying, metadata.autoplay, metadata.unranked, metadata.modsRateLabel ?: "",
+            metadata.scoreMultiplier, metadata.scoreMultiplierRange,
             String.format(Locale.ROOT, "%.2f", frame.rate),
         )
         "debug_perf" -> if (!debugEnabled) common else common + listOf(

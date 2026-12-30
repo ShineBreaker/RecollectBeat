@@ -1195,7 +1195,7 @@ internal fun ModCategory.accentColor(): Color = when (this) {
     ModCategory.DifficultyReduction -> GameTheme.TopEmeraldLight
     ModCategory.DifficultyIncrease -> GameTheme.LocalPinkLight
     ModCategory.Automation -> GameTheme.SapphireLight
-    ModCategory.Conversion -> GameTheme.DoujiGoldLight
+    ModCategory.Custom -> GameTheme.DoujiGoldLight
     ModCategory.Fun -> GameTheme.AmethystLight
 }
 
@@ -1401,12 +1401,12 @@ fun GameToggleTile(
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = GameSerif,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 9.sp,
+                    fontSize = 8.sp,
                 ),
                 color = if (active) GameTheme.LocalPinkLight else GameTheme.InkMuted,
                 textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }

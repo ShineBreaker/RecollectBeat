@@ -102,8 +102,6 @@
     <string name="play_ready_tab_rival_timing">对手与判定</string>
     <string name="play_ready_title_short">游玩设置</string>
     <string name="select_details_short">详细</string>
-    <string name="play_ready_mods_group_play">游玩调整</string>
-    <string name="play_ready_mods_group_rival">对手与练习</string>
     <string name="play_ready_mod_detail_hint">点按图标切换开启 / 关闭，长按查看详细说明。</string>
     <string name="play_ready_mod_enabled">已开启</string>
     <string name="play_ready_mod_disabled">已关闭</string>
@@ -115,12 +113,7 @@
     <string name="play_ready_rival_sfx_hint">单独控制上方 CPU 对手音效</string>
     <string name="play_ready_opponent_level">对手等级</string>
     <string name="play_ready_opponent_level_hint">只调整 CPU 对手的自动判定表现</string>
-    <string name="play_ready_infinite_jr">无限 JUST REFLEC</string>
-    <string name="play_ready_infinite_jr_hint">JUST REFLEC 不消耗蓄力；此模式不计入成绩</string>
     <string name="play_ready_unranked_tag">不计纪录</string>
-    <string name="play_ready_practice_tag">练习 · 不计纪录</string>
-    <string name="settings_vertical_fall">直落下落 Mod</string>
-    <string name="settings_vertical_fall_hint">仅改变音符显示轨迹，判定与触摸位置不变</string>
     <string name="settings_autoplay">自动游玩</string>
     <string name="settings_autoplay_hint">自动全 JUST，不记录成绩</string>
     <string name="settings_hi_speed_value">流速 ×%1$s</string>
@@ -264,7 +257,6 @@
     <string name="result_title">结算</string>
     <string name="result_scroll_hint">↓ 滑动查看本局详细成绩</string>
     <string name="result_autoplay_note">自动游玩 · 不记录成绩</string>
-    <string name="result_unranked_note">练习模式 · 不记录成绩与历史</string>
     <string name="result_judge_area">判定范围 %1$d%%</string>
     <string name="result_rival">对手</string>
     <string name="result_you">我方</string>
@@ -410,12 +402,14 @@
     <string name="mod_cat_reduction">降低难度</string>
     <string name="mod_cat_increase">增加难度</string>
     <string name="mod_cat_automation">自动化</string>
-    <string name="mod_cat_conversion">变速转换</string>
+    <string name="mod_cat_conversion">自定义</string>
     <string name="mod_cat_fun">趣味演出</string>
     <string name="mod_easy">Easy</string>
     <string name="mod_easy_desc">放宽 JUST 与 GREAT 判定窗口；提前按击落入可连击的 GOOD，仅漏击判 MISS。</string>
     <string name="mod_half_time">Half Time</string>
     <string name="mod_half_time_desc">以 0.75× 慢放谱面，音高保持不变。</string>
+    <string name="mod_straight_fall">Straight Fall</string>
+    <string name="mod_straight_fall_desc">音符沿垂直轨迹直落，仅改变显示轨迹，判定与输入位置不变。</string>
     <string name="mod_double_time">Double Time</string>
     <string name="mod_double_time_desc">以 1.50× 加速游玩，音高保持不变。</string>
     <string name="mod_nightcore">Nightcore</string>
@@ -438,6 +432,8 @@
     <string name="mod_relax_desc">无需掐点按击：音符到达时手指按在判定区即判 JUST（不支持延后补按）。</string>
     <string name="mod_custom_speed">Custom Speed</string>
     <string name="mod_custom_speed_desc">自由设定 0.50× 到 2.00× 的播放速率，保持音高。</string>
+    <string name="mod_infinite_just_reflec">Infinite JUST REFLEC</string>
+    <string name="mod_infinite_just_reflec_desc">JUST REFLEC 不消耗蓄力，仍保留命中带来的分数项。</string>
     <string name="mod_muted">Muted</string>
     <string name="mod_muted_desc">仅静音歌曲音乐轨，打击音保持可听。</string>
     <string name="mod_synesthesia">Synesthesia</string>
@@ -447,8 +443,9 @@
     <string name="mod_wind_down">Wind Down</string>
     <string name="mod_wind_down_desc">从初始速率平滑降低到最终速率。</string>
     <string name="mod_clear_all">清除全部</string>
-    <string name="mod_active_count">已启用 %1$d 个 Mod</string>
-    <string name="mod_unranked_notice">启用 Mod 时本局不计入最佳成绩与历史记录</string>
+    <string name="mod_unranked_notice">Autoplay 本局不计入最佳成绩与历史记录</string>
+    <string name="mod_multiplier_notice">当前分数倍率 %1$s · 正常计入成绩与历史</string>
+    <string name="mod_multiplier_value">倍率 %1$s</string>
     <string name="mod_conflict_label">互斥</string>
     <string name="mod_conflict_list">互斥项：%1$s</string>
     <string name="mod_conflict_replaced">已自动关闭互斥项：%1$s</string>
@@ -464,7 +461,6 @@
     <string name="mod_failure_sudden_death">Sudden Death 失败</string>
     <string name="mod_failure_perfect">Perfect 失败</string>
     <string name="play_ready_tab_mods_count">特殊玩法（%1$d）</string>
-    <string name="play_ready_mods_group_tweaks">演出与对手微调</string>
     <string name="settings_orientation_label">屏幕方向</string>
     <string name="settings_orientation_auto">跟随系统</string>
     <string name="settings_orientation_portrait">竖屏</string>

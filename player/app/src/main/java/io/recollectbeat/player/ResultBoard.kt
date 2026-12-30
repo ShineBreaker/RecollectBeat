@@ -165,7 +165,7 @@ internal fun ResultBoard(
     // AutoPlay is machine play: the result screen still plays, but nothing is written to the
     // score or skill records.
     val newRecord = remember(entry.id, song.difficulty, state.resultStartNs) {
-        persist && !state.unranked && Records.submit(context, entry.id, song.difficulty, state.score, state.resultRate, state.judgeAreaPercent)
+        persist && !state.unranked && Records.submit(context, entry.id, song.difficulty, state.score, state.resultRate, state.judgeAreaPercent, state.mods)
     }
     val bgArt = uiBitmap("bg_select")
     StudioLayoutHost("result", Modifier.fillMaxSize()) {
@@ -551,11 +551,8 @@ private fun LandscapeHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (state.autoplay && ModId.AUTOPLAY !in activeMods) {
-                LandscapeTagPill(stringResource(R.string.play_autoplay_tag), Color(0x4AE8D29B), GameTheme.Gold98)
-            }
-            if (state.unranked && !state.autoplay) {
-                LandscapeTagPill(stringResource(R.string.play_ready_unranked_tag), Color(0x40FF70B0), GameTheme.LocalPinkLight)
+            if (state.autoplay) {
+                LandscapeTagPill(stringResource(R.string.result_autoplay_note), Color(0x4AE8D29B), GameTheme.Gold98)
             }
             if (state.judgeAreaPercent != 100) {
                 LandscapeTagPill(stringResource(R.string.result_judge_area, state.judgeAreaPercent), Color(0x3DC7A65E), GameTheme.GoldBright)
@@ -571,6 +568,9 @@ private fun LandscapeHeader(
                     maxVisible = 3,
                     compact = true,
                 )
+            }
+            if (activeMods.any { it != ModId.AUTOPLAY }) {
+                LandscapeTagPill(state.scoreMultiplierLabel, Color(0x3DC7A65E), GameTheme.GoldBright)
             }
             if (report != null) {
                 Row(
@@ -1900,15 +1900,6 @@ private fun ResultBoardCanvas(
                             true,
                         )
                     }
-                    if (state.unranked && !state.autoplay) {
-                        BoardText(
-                            stringResource(R.string.result_unranked_note),
-                            unit * 18,
-                            GameTheme.Gold,
-                            frame(unit, 384, 35, 280, 46),
-                            true,
-                        )
-                    }
                     if (state.judgeAreaPercent != 100) {
                         BoardText(
                             stringResource(R.string.result_judge_area, state.judgeAreaPercent),
@@ -1924,6 +1915,7 @@ private fun ResultBoardCanvas(
                             rateLabel = state.modsRateLabel,
                             mods = settings.mods,
                             failureReason = state.failureReason,
+                            scoreMultiplierLabel = state.scoreMultiplierLabel,
                             unit = unit,
                         )
                     }
@@ -2843,15 +2835,55 @@ internal fun ReportHistoryLine(history: List<SavedRun>, score: Boolean = false) 
     fun value(run: SavedRun) = if (score) run.score else run.achievement
     val low = oldestFirst.minOf(::value).toFloat()
     val high = oldestFirst.maxOf(::value).toFloat().coerceAtLeast(low + 1f)
-    Canvas(Modifier.fillMaxWidth().height(62.dp)) {
-        val lastIndex = (oldestFirst.size - 1).coerceAtLeast(1)
-        val points = oldestFirst.mapIndexed { index, run ->
-            Offset(size.width * index / lastIndex, size.height - size.height * (value(run) - low) / (high - low))
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(62.dp)) {
+            val lastIndex = (oldestFirst.size - 1).coerceAtLeast(1)
+            val points = oldestFirst.mapIndexed { index, run ->
+                Offset(size.width * index / lastIndex, size.height - size.height * (value(run) - low) / (high - low))
+            }
+            points.zipWithNext().forEach { (a, b) -> drawLine(GameTheme.GoldBright, a, b, 2.dp.toPx()) }
+            points.forEachIndexed { index, point ->
+                val best = value(oldestFirst[index]) == history.maxOf(::value)
+                drawCircle(if (best) GameTheme.GoldBright else Color(0xFF70D6A4), (if (best) 5.dp else 3.dp).toPx(), point)
+            }
         }
-        points.zipWithNext().forEach { (a, b) -> drawLine(GameTheme.GoldBright, a, b, 2.dp.toPx()) }
-        points.forEachIndexed { index, point ->
-            val best = value(oldestFirst[index]) == history.maxOf(::value)
-            drawCircle(if (best) GameTheme.GoldBright else Color(0xFF70D6A4), (if (best) 5.dp else 3.dp).toPx(), point)
+        oldestFirst.forEach { run ->
+            val mods = run.report.mods.mapNotNull(ModId::fromWireId)
+            val multiplier = run.report.scoreMultiplier
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0x330B0F1E))
+                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Text(
+                    "${run.rank} ${run.score}",
+                    color = GameTheme.InkLight,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = GameSerif,
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    maxLines = 1,
+                )
+                if (mods.isNotEmpty()) {
+                    ActiveModBadges(
+                        mods = mods,
+                        rateLabel = run.report.modsRateLabel,
+                        maxVisible = 4,
+                        compact = true,
+                    )
+                }
+                if (multiplier.isFinite() && kotlin.math.abs(multiplier - 1.0) > 1e-6) {
+                    GameValuePill(
+                        text = modMultiplierValueLabel(multiplier),
+                        accent = GameTheme.GoldBright,
+                    )
+                }
+            }
         }
     }
 }
@@ -2912,6 +2944,7 @@ private fun ResultBoardModRow(
     rateLabel: String?,
     mods: ModConfig,
     failureReason: String?,
+    scoreMultiplierLabel: String,
     unit: Dp,
 ) {
     val density = LocalDensity.current
@@ -2936,6 +2969,9 @@ private fun ResultBoardModRow(
                     mod.code
                 }
                 BoardPill(text = label, accent = mod.category.accentColor(), font = font, unit = unit)
+            }
+            if (activeMods.any { it != ModId.AUTOPLAY }) {
+                BoardPill(text = scoreMultiplierLabel, accent = GameTheme.GoldBright, font = font, unit = unit)
             }
             if (overflow > 0) {
                 BoardPill(text = "+$overflow", accent = GameTheme.Gold, font = font, unit = unit)
@@ -3011,10 +3047,13 @@ private fun ResultAnalysisModStrip(report: RunReport, compact: Boolean = false) 
                     accent = GameTheme.DoujiGoldLight,
                 )
             }
+            if (activeMods.any { it != ModId.AUTOPLAY }) {
+                GameValuePill(text = report.scoreMultiplierLabel, accent = GameTheme.GoldBright)
+            }
             if (failureLabel != null) {
                 GameValuePill(text = failureLabel, accent = GameTheme.DangerRed)
             }
-            if (report.unranked) {
+            if (report.autoplay) {
                 GameValuePill(
                     text = stringResource(R.string.play_ready_unranked_tag),
                     accent = GameTheme.LocalPinkLight,
@@ -3058,10 +3097,13 @@ private fun ResultAnalysisModStrip(report: RunReport, compact: Boolean = false) 
                     accent = GameTheme.DoujiGoldLight,
                 )
             }
+            if (activeMods.any { it != ModId.AUTOPLAY }) {
+                GameValuePill(text = report.scoreMultiplierLabel, accent = GameTheme.GoldBright)
+            }
             if (failureLabel != null) {
                 GameValuePill(text = failureLabel, accent = GameTheme.DangerRed)
             }
-            if (report.unranked) {
+            if (report.autoplay) {
                 GameValuePill(
                     text = stringResource(R.string.play_ready_unranked_tag),
                     accent = GameTheme.LocalPinkLight,

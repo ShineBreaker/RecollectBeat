@@ -598,6 +598,8 @@ internal fun SongScoresModal(
                 )
                 runs.forEach { run ->
                     val changed = currentChart != null && run.chartHash != currentChart
+                    val runMods = run.report.mods.mapNotNull(ModId::fromWireId)
+                    val runMultiplier = run.report.scoreMultiplier
                     val shape = RoundedCornerShape(12.dp)
                     Row(
                         modifier = Modifier
@@ -624,6 +626,27 @@ internal fun SongScoresModal(
                                 color = GameTheme.InkLight,
                                 style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
                             )
+                            if (runMods.isNotEmpty() || (runMultiplier.isFinite() && kotlin.math.abs(runMultiplier - 1.0) > 1e-6)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    if (runMods.isNotEmpty()) {
+                                        ActiveModBadges(
+                                            mods = runMods,
+                                            rateLabel = run.report.modsRateLabel,
+                                            maxVisible = 4,
+                                            compact = true,
+                                        )
+                                    }
+                                    if (runMultiplier.isFinite() && kotlin.math.abs(runMultiplier - 1.0) > 1e-6) {
+                                        GameValuePill(
+                                            text = modMultiplierValueLabel(runMultiplier),
+                                            accent = GameTheme.GoldBright,
+                                        )
+                                    }
+                                }
+                            }
                             if (changed) Text(
                                 stringResource(R.string.analysis_history_changed, 1),
                                 color = GameTheme.InkMuted,
@@ -645,6 +668,7 @@ internal fun SongScoresModal(
             val rate = Records.bestRate(context, song.id, diff)
             val combo = Records.bestCombo(context, song.id, diff)
             val area = Records.bestJudgeArea(context, song.id, diff)
+            val bestMods = Records.bestMods(context, song.id, diff).mapNotNull(ModId::fromWireId)
             val rankIdx = rate?.let { RbPlayer.nativeRankIndex(it) }
             val rankLabel = rankIdx?.let { RANK_LABELS.getOrNull(it) }
             val shape = RoundedCornerShape(12.dp)
@@ -726,6 +750,9 @@ internal fun SongScoresModal(
                                     color = GameTheme.GoldBright,
                                 )
                             }
+                        }
+                        if (bestMods.isNotEmpty()) {
+                            ActiveModBadges(mods = bestMods, maxVisible = 4, compact = true)
                         }
                         if (rate != null) {
                             val pct = (rate / 10_000f).coerceIn(0f, 1f)

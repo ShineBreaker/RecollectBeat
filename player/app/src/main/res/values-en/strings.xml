@@ -104,8 +104,6 @@
     <string name="play_ready_tab_rival_timing">Rival &amp; Timing</string>
     <string name="play_ready_title_short">Play Settings</string>
     <string name="select_details_short">Details</string>
-    <string name="play_ready_mods_group_play">Play Tweaks</string>
-    <string name="play_ready_mods_group_rival">Rival &amp; Practice</string>
     <string name="play_ready_mod_detail_hint">Tap an icon to toggle it; long-press for details.</string>
     <string name="play_ready_mod_enabled">Enabled</string>
     <string name="play_ready_mod_disabled">Off</string>
@@ -117,12 +115,7 @@
     <string name="play_ready_rival_sfx_hint">Mute only the CPU rival half</string>
     <string name="play_ready_opponent_level">Rival level</string>
     <string name="play_ready_opponent_level_hint">Changes only CPU rival automatic judgements</string>
-    <string name="play_ready_infinite_jr">Infinite JUST REFLEC</string>
-    <string name="play_ready_infinite_jr_hint">JUST REFLEC spends no charge; this mode is unranked</string>
     <string name="play_ready_unranked_tag">Unranked</string>
-    <string name="play_ready_practice_tag">Practice · Unranked</string>
-    <string name="settings_vertical_fall">Vertical Fall Mod</string>
-    <string name="settings_vertical_fall_hint">Changes only note rendering; judgement and touch positions stay unchanged</string>
     <string name="settings_autoplay">Autoplay</string>
     <string name="settings_autoplay_hint">Auto all-JUST; scores not saved</string>
     <string name="settings_hi_speed_value">HI-SPEED ×%1$s</string>
@@ -267,7 +260,6 @@
     <string name="result_title">Result</string>
     <string name="result_scroll_hint">↓ Swipe for detailed results</string>
     <string name="result_autoplay_note">Autoplay · Not saved</string>
-    <string name="result_unranked_note">Practice mode · Score and history not saved</string>
     <string name="result_judge_area">Judge Area %1$d%%</string>
     <string name="result_rival">Rival</string>
     <string name="result_you">You</string>
@@ -413,12 +405,14 @@
     <string name="mod_cat_reduction">Difficulty Reduction</string>
     <string name="mod_cat_increase">Difficulty Increase</string>
     <string name="mod_cat_automation">Automation</string>
-    <string name="mod_cat_conversion">Speed Conversion</string>
+    <string name="mod_cat_conversion">Custom</string>
     <string name="mod_cat_fun">Fun &amp; Visuals</string>
     <string name="mod_easy">Easy</string>
     <string name="mod_easy_desc">Widens JUST and GREAT windows; early taps count as combo-keeping GOOD and only unhit notes MISS.</string>
     <string name="mod_half_time">Half Time</string>
     <string name="mod_half_time_desc">Plays the chart at 0.75× speed with pitch preserved.</string>
+    <string name="mod_straight_fall">Straight Fall</string>
+    <string name="mod_straight_fall_desc">Notes fall straight down; changes only the rendered path, judgement and input stay the same.</string>
     <string name="mod_double_time">Double Time</string>
     <string name="mod_double_time_desc">Plays the chart at 1.50× speed with pitch preserved.</string>
     <string name="mod_nightcore">Nightcore</string>
@@ -441,6 +435,8 @@
     <string name="mod_relax_desc">No tap timing required: holding in the judgement zone on arrival scores JUST (no late hits).</string>
     <string name="mod_custom_speed">Custom Speed</string>
     <string name="mod_custom_speed_desc">Sets any playback rate from 0.50× to 2.00× with pitch preserved.</string>
+    <string name="mod_infinite_just_reflec">Infinite JUST REFLEC</string>
+    <string name="mod_infinite_just_reflec_desc">JUST REFLEC costs no gauge charge and keeps its normal score award.</string>
     <string name="mod_muted">Muted</string>
     <string name="mod_muted_desc">Mutes only the song track while keeping hit sounds audible.</string>
     <string name="mod_synesthesia">Synesthesia</string>
@@ -450,8 +446,9 @@
     <string name="mod_wind_down">Wind Down</string>
     <string name="mod_wind_down_desc">Smoothly ramps the playback rate down from the initial rate to the final rate.</string>
     <string name="mod_clear_all">Clear All</string>
-    <string name="mod_active_count">%1$d mod(s) active</string>
-    <string name="mod_unranked_notice">Runs with mods are unranked and excluded from records</string>
+    <string name="mod_unranked_notice">Autoplay runs are unranked and excluded from records</string>
+    <string name="mod_multiplier_notice">Score multiplier %1$s · runs still count toward records and history</string>
+    <string name="mod_multiplier_value">Multiplier %1$s</string>
     <string name="mod_conflict_label">Conflicts</string>
     <string name="mod_conflict_list">Conflicts with: %1$s</string>
     <string name="mod_conflict_replaced">Auto-disabled conflicting mod: %1$s</string>
@@ -467,7 +464,6 @@
     <string name="mod_failure_sudden_death">Failed · Sudden Death</string>
     <string name="mod_failure_perfect">Failed · Perfect</string>
     <string name="play_ready_tab_mods_count">Mods (%1$d)</string>
-    <string name="play_ready_mods_group_tweaks">Stage &amp; Rival Tweaks</string>
     <string name="settings_orientation_label">Screen Orientation</string>
     <string name="settings_orientation_auto">Auto</string>
     <string name="settings_orientation_portrait">Portrait</string>

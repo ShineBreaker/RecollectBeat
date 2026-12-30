@@ -106,7 +106,7 @@ data class PlayerSettings(
     /** AutoPlay: the engine judges both halves perfectly. The result screen still plays, but
      *  neither the score record nor the Just Collection progress is persisted. */
     val autoplay: Boolean = false,
-    /** The 17 play mods (includes autoplay; kept in sync with [autoplay]). */
+    /** The 19 play mods (includes autoplay; kept in sync with [autoplay]). */
     val mods: ModConfig = ModConfig(),
     val dualPlay: Boolean = false,
     /** Opponent note-field opacity in single play; dual play always shows both halves. */
@@ -115,11 +115,8 @@ data class PlayerSettings(
     val opponentLevel: Int = 6,
     /** Mutes only CPU rival hit sounds; local hit sounds remain controlled by hitSfxEnabled. */
     val rivalSfxEnabled: Boolean = true,
-    /** Removes the local Just Reflec charge cost and marks the run as practice-only. */
-    val infiniteJustReflec: Boolean = false,
     /** Let the CPU rival launch chart-authored Just Reflec targets after a JUST. */
     val opponentJustReflec: Boolean = true,
-    val verticalFall: Boolean = false,
     val debugMode: Boolean = false,
     /** Simultaneous-press connecting beam: a project extension the arcade does not have, so it
      *  can be hidden; the colour is a packed Int (0xRRGGBB), default gold. */
@@ -153,6 +150,12 @@ data class PlayerSettings(
     val laneCoverPercent: Int = DEFAULT_LANE_COVER_PERCENT,
     val sceneScale: Float = DEFAULT_SCENE_SCALE,
 ) {
+    /** Derived from [mods]: STRAIGHT_FALL is the single source of truth. */
+    val verticalFall: Boolean get() = ModId.STRAIGHT_FALL in mods.enabled
+
+    /** Derived from [mods]: INFINITE_JUST_REFLEC is the single source of truth. */
+    val infiniteJustReflec: Boolean get() = ModId.INFINITE_JUST_REFLEC in mods.enabled
+
     /** Renderer scale for [noteSizeSteps] under the phone or legacy tablet/web size profile. */
     fun noteScale(isPhone: Boolean): Float =
         noteSizeBase(isPhone) + noteSizeSteps.coerceIn(NOTE_SIZE_MIN, noteSizeMax(isPhone)) * NOTE_SIZE_STEP
@@ -238,7 +241,14 @@ data class PlayerSettings(
             animStyles: (prefix: String, count: Int) -> List<Int>,
         ): PlayerSettings {
             val legacyAutoplay = prefs.getBoolean("autoplay", false)
-            val mods = ModConfig.fromJson(prefs.getString("mods_json", null), legacyAutoplay = legacyAutoplay)
+            val legacyVerticalFall = prefs.getBoolean("vertical_fall", false)
+            val legacyInfiniteJustReflec = prefs.getBoolean("infinite_just_reflec", false)
+            val mods = ModConfig.fromJson(
+                prefs.getString("mods_json", null),
+                legacyAutoplay = legacyAutoplay,
+                legacyVerticalFall = legacyVerticalFall,
+                legacyInfiniteJustReflec = legacyInfiniteJustReflec,
+            )
             return PlayerSettings(
             hiSpeed = prefs.getFloat("hi_speed", 1.5f).coerceIn(HI_SPEED_MIN, HI_SPEED_MAX),
             gaugeRule = GaugeRule.fromSaved(prefs.getInt("gauge_rule", 0)),
@@ -283,9 +293,7 @@ data class PlayerSettings(
             ),
             opponentLevel = prefs.getInt("opponent_level", 6).coerceIn(1, 10),
             rivalSfxEnabled = prefs.getBoolean("rival_sfx_enabled", true),
-            infiniteJustReflec = prefs.getBoolean("infinite_just_reflec", false),
             opponentJustReflec = prefs.getBoolean("opponent_just_reflec", true),
-            verticalFall = prefs.getBoolean("vertical_fall", false),
             debugMode = prefs.getBoolean("debug_mode", false),
             simBeam = prefs.getBoolean("sim_beam", true),
             simBeamColor = prefs.getInt("sim_beam_color", 0xFFC833),
@@ -589,10 +597,17 @@ object Records {
         return if (prefs.contains(judgeKey)) prefs.getInt(judgeKey, 100) else null
     }
 
+    /** Wire ids of the mods used by the best-score run, comma-joined; empty when unmodded. */
+    fun bestMods(context: Context, songId: String, diff: String): List<String> =
+        bestModsFrom(prefs(context), songId, diff)
+
+    internal fun bestModsFrom(prefs: SharedPreferences, songId: String, diff: String): List<String> =
+        parseStoredMods(prefs.getString("${key(songId, diff)}:mods", null))
+
     /** updates the two records independently. Only the score gain
  * drives NEW RECORD. Old score-only records acquire a rate on replay.
-     *  The custom-area mark follows the best score: it is rewritten only when this run sets
-     *  it, and cleared when the new best was played at the arcade area. */
+     *  The custom-area mark and mod list follow the best score: they are rewritten only when
+     *  this run sets it, cleared when the new best was unmodded or played at the arcade area. */
     @Synchronized
     fun submit(
         context: Context,
@@ -601,6 +616,7 @@ object Records {
         score: Int,
         rate: Int,
         judgeAreaPercent: Int = 100,
+        mods: List<String> = emptyList(),
     ): Boolean {
         val key = key(songId, diff)
         val prefs = prefs(context)
@@ -614,12 +630,22 @@ object Records {
                 val judgeKey = "$key:judge"
                 if (judgeAreaPercent == 100) edit.remove(judgeKey)
                 else edit.putInt(judgeKey, judgeAreaPercent)
+                val modsKey = "$key:mods"
+                val storedMods = storedModsValue(mods)
+                if (storedMods == null) edit.remove(modsKey)
+                else edit.putString(modsKey, storedMods)
             }
             edit.apply()
             revision++
         }
         return score > maxOf(0, oldScore)
     }
+
+    internal fun parseStoredMods(raw: String?): List<String> =
+        raw.orEmpty().split(',').map { it.trim() }.filter { it.isNotBlank() }
+
+    internal fun storedModsValue(mods: List<String>): String? =
+        mods.map { it.trim() }.filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }?.joinToString(",")
 }
 
 /**

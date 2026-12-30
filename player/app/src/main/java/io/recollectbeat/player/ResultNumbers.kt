@@ -18,15 +18,6 @@ import androidx.compose.ui.semantics.semantics
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
-// gives each CScrollNumber ten updates. Its integer stride or
-// interval can make a particular roll last longer.
-internal fun resultCount(target: Int, tick: Int): Int {
-    if (target <= 0) return 0
-    val stride = maxOf(1, target / 10)
-    val interval = maxOf(1, 10 / target)
-    return minOf(target, stride * (tick.coerceIn(0, 19) / interval))
-}
-
 internal data class ResultValues(
     val score: Int,
     val counts: List<Int>,
@@ -95,11 +86,23 @@ private class PanelPainter(
         paint.alpha = (alpha * opacity).roundToInt()
         canvas.drawBitmap(bitmap, null, RectF(x - w / 2, y - h / 2, x + w / 2, y + h / 2), paint)
     }
-    fun digits(name: String, target: Int, places: Int, x: Float, y: Float, family: Int = 1, pad: Boolean = true, color: Int = ink, stride: Float? = null) = atSlot(name, x, y) {
+    fun digits(
+        name: String,
+        target: Int,
+        places: Int,
+        x: Float,
+        y: Float,
+        family: Int = 1,
+        pad: Boolean = true,
+        color: Int = ink,
+        stride: Float? = null,
+        digitWidth: Float? = null,
+        digitHeight: Float? = null,
+    ) = atSlot(name, x, y) {
         val value = resultCount(target, tick)
         val word = value.toString()
-        val height = if (family == 0) 50f else if (family in smallFamilies) 18f else 26f
-        val width = if (family == 0) 36f else if (family in smallFamilies) 14f else 18f
+        val height = digitHeight ?: if (family == 0) 50f else if (family in smallFamilies) 18f else 26f
+        val width = digitWidth ?: if (family == 0) 36f else if (family in smallFamilies) 14f else 18f
         for (i in 0 until if (pad) places else word.length) {
             val lead = i >= word.length
             val digit = if (lead) 0 else word[word.lastIndex - i].digitToInt()
@@ -141,7 +144,8 @@ internal fun ResultNumbers(state: ResultValues, startNs: Long, tick: Int) {
     val families = digitImages(listOf("result_sc", "result_as_a", "result_as_a_s"))
     val counts = state.counts
     val launches = state.reflecLaunches.coerceAtMost(state.reflecLimit)
-    val score = state.score.coerceIn(0, 9999)
+    val score = state.score.coerceAtLeast(0)
+    val scoreLayout = scoreDigitLayout(score)
     val rate = state.rate.coerceIn(0, 10000) / 10
     val spoken = listOf(score.toString()) + counts.map { it.coerceIn(0, 9999).toString() } +
         listOf("${launches.coerceAtMost(99)}/${state.reflecLimit.coerceAtMost(99)}",
@@ -178,7 +182,18 @@ internal fun ResultNumbers(state: ResultValues, startNs: Long, tick: Int) {
             else text("JUST REFLEC", -61f, 0f, 16f, labelInks[6])
         }
 
-        digits("result_sc", score, 4, 333f, 337f, 0)
+        digits(
+            "result_sc",
+            score,
+            scoreLayout.digits,
+            333f,
+            337f,
+            0,
+            pad = scoreLayout.pad,
+            stride = scoreLayout.stride,
+            digitWidth = scoreLayout.width,
+            digitHeight = scoreLayout.height,
+        )
         counts.forEachIndexed { i, value -> digits(countSlots[i], value.coerceIn(0, 9999), 4, 340f, 379f + 29f * i) }
         digits("sc_jr_01", launches.coerceIn(0, 99), 2, 295f, 524f)
         digits("sc_jr_00", state.reflecLimit.coerceIn(0, 99), 2, 340f, 524f)

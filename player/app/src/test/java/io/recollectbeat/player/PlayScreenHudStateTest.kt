@@ -96,6 +96,52 @@ class PlayScreenHudStateTest {
     }
 
     @Test
+    fun huds_state_parse_reads_score_multiplier_and_range() {
+        val json = """
+            {
+              "session": 7,
+              "phase": "playing",
+              "unranked": false,
+              "mods": ["easy"],
+              "score_multiplier": 0.56,
+              "score_multiplier_range": [0.55, 1.23]
+            }
+        """.trimIndent()
+        val hud = requireNotNull(HudState.parse(json))
+        assertEquals(0.56, hud.scoreMultiplier, 1e-9)
+        assertEquals(0.55, hud.scoreMultiplierRange.first, 1e-9)
+        assertEquals(1.23, hud.scoreMultiplierRange.second, 1e-9)
+        assertEquals("×0.55→1.23", hud.scoreMultiplierLabel)
+        assertFalse(hud.unranked)
+
+        val defaulted = requireNotNull(HudState.parse("""{"phase":"playing"}"""))
+        assertEquals(1.0, defaulted.scoreMultiplier, 0.0)
+        assertEquals(1.0 to 1.0, defaulted.scoreMultiplierRange)
+        assertEquals("×1.00", defaulted.scoreMultiplierLabel)
+
+        val single = requireNotNull(HudState.parse("""{"phase":"ended","score_multiplier":1.25,"score_multiplier_range":[1.25,1.25]}"""))
+        assertEquals("×1.25", single.scoreMultiplierLabel)
+
+        val malformed = requireNotNull(
+            HudState.parse("""{"phase":"playing","score_multiplier":1.25,"score_multiplier_range":[1.25]}"""),
+        )
+        assertEquals(1.25 to 1.25, malformed.scoreMultiplierRange)
+    }
+
+    @Test
+    fun ended_unranked_ignores_ranked_mods_without_autoplay() {
+        val ranked = requireNotNull(
+            HudState.parse("""{"phase":"ended","unranked":false,"mods":["easy","double_time"]}"""),
+        )
+        assertFalse(ranked.unranked)
+
+        val autoplay = requireNotNull(
+            HudState.parse("""{"phase":"ended","autoplay":true,"unranked":true,"mods":["autoplay"]}"""),
+        )
+        assertTrue(autoplay.unranked)
+    }
+
+    @Test
     fun screen_state_detects_every_visible_field_change() {
         val base = playingHud()
         val variants = listOf(
@@ -105,6 +151,8 @@ class PlayScreenHudStateTest {
             base.copy(unranked = true),
             base.copy(mods = listOf("easy")),
             base.copy(modsRateLabel = "1.50×"),
+            base.copy(scoreMultiplier = 1.25),
+            base.copy(scoreMultiplierRange = 1.0 to 1.23),
             base.copy(failureReason = "sudden_death"),
             base.copy(score = 11),
             base.copy(combo = 3),

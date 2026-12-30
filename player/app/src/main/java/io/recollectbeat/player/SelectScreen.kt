@@ -2040,8 +2040,8 @@ private fun DetailPanel(
                     corner = actionHeight / 2,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                if (settings.mods.anyEnabled || settings.infiniteJustReflec) {
-                    val badgeCount = settings.mods.enabled.size + if (settings.infiniteJustReflec) 1 else 0
+                if (settings.mods.anyEnabled) {
+                    val badgeCount = settings.mods.enabled.size
                     Box(
                         Modifier
                             .align(Alignment.TopEnd)
@@ -2731,6 +2731,9 @@ private fun LandscapeDetailStage(
                         val bestRate = remember(song?.id, activeDiff, recordsVersion) {
                             song?.let { Records.bestRate(context, it.id, activeDiff) }
                         }
+                        val bestMods = remember(song?.id, activeDiff, recordsVersion) {
+                            song?.let { Records.bestMods(context, it.id, activeDiff) }.orEmpty().mapNotNull(ModId::fromWireId)
+                        }
                         val caption = when (statMode % 3) {
                             0 -> bestScore?.let { stringResource(R.string.play_ready_best_score, it) }
                                 ?: stringResource(R.string.select_stat_best)
@@ -2745,28 +2748,36 @@ private fun LandscapeDetailStage(
                                 if (coef != null) "$tag $coef" else "$tag —"
                             }
                         }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0x99141C34))
-                                .border(0.7.dp, GameTheme.Gold.copy(alpha = 0.38f), RoundedCornerShape(8.dp))
-                                .clickable(enabled = song != null) {
-                                    statMode = (statMode + 1) % 3
-                                    onToggleSkillRate()
-                                }
-                                .padding(horizontal = 7.dp, vertical = 4.dp),
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            Text(
-                                caption,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = GameSerif,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                                color = if (skillRateMode) GameTheme.GoldBright else GameTheme.InkLight,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0x99141C34))
+                                    .border(0.7.dp, GameTheme.Gold.copy(alpha = 0.38f), RoundedCornerShape(8.dp))
+                                    .clickable(enabled = song != null) {
+                                        statMode = (statMode + 1) % 3
+                                        onToggleSkillRate()
+                                    }
+                                    .padding(horizontal = 7.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    caption,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = GameSerif,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                    color = if (skillRateMode) GameTheme.GoldBright else GameTheme.InkLight,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (bestMods.isNotEmpty()) {
+                                ActiveModBadges(mods = bestMods, maxVisible = 3, compact = true)
+                            }
                         }
                     }
                 }
@@ -2829,7 +2840,7 @@ private fun LandscapeDetailStage(
                 }
             }
 
-            if (settings.mods.anyEnabled || settings.infiniteJustReflec) {
+            if (settings.mods.anyEnabled) {
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -2841,21 +2852,23 @@ private fun LandscapeDetailStage(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    GameValuePill(
-                        text = stringResource(R.string.play_ready_unranked_tag),
-                        accent = GameTheme.LocalPinkLight,
-                    )
-                    if (settings.mods.anyEnabled) {
-                        ActiveModBadges(
-                            mods = settings.mods.orderedEnabled(),
-                            config = settings.mods,
-                            maxVisible = 6,
-                            compact = true,
+                    if (settings.mods.autoplay) {
+                        GameValuePill(
+                            text = stringResource(R.string.play_ready_unranked_tag),
+                            accent = GameTheme.LocalPinkLight,
+                        )
+                    } else {
+                        GameValuePill(
+                            text = settings.mods.scoreMultiplierLabel(),
+                            accent = GameTheme.GoldBright,
                         )
                     }
-                    if (settings.infiniteJustReflec) {
-                        GameValuePill(text = "∞ JR", accent = GameTheme.AmethystLight)
-                    }
+                    ActiveModBadges(
+                        mods = settings.mods.orderedEnabled(),
+                        config = settings.mods,
+                        maxVisible = 6,
+                        compact = true,
+                    )
                 }
             }
         }
@@ -2877,8 +2890,8 @@ private fun LandscapeDetailStage(
                     corner = 17.dp,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                if (settings.mods.anyEnabled || settings.infiniteJustReflec) {
-                    val badgeCount = settings.mods.enabled.size + if (settings.infiniteJustReflec) 1 else 0
+                if (settings.mods.anyEnabled) {
+                    val badgeCount = settings.mods.enabled.size
                     Box(
                         Modifier
                             .align(Alignment.TopEnd)

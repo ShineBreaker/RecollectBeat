@@ -36,10 +36,12 @@ internal suspend fun shareReport(context: Context, song: String, report: RunRepo
                 val modCodes = report.mods.mapNotNull { ModId.fromWireId(it) }.joinToString(" ") { mod ->
                     if (mod.isRate && report.modsRateLabel != null) "${mod.code} ${report.modsRateLabel}" else mod.code
                 }
+                val multiplierTag = report.scoreMultiplier
+                    .takeIf { it.isFinite() && kotlin.math.abs(it - 1.0) > 1e-6 }
+                    ?.let { modMultiplierValueLabel(it) }
                 val headerSuffix = when {
-                    modCodes.isNotEmpty() -> "   ·   $modCodes"
+                    modCodes.isNotEmpty() -> "   ·   $modCodes" + (multiplierTag?.let { "   ·   $it" } ?: "")
                     report.autoplay -> "   ·   AUTO"
-                    report.unranked -> "   ·   UNRANKED"
                     else -> ""
                 }
                 canvas.drawText(

@@ -237,6 +237,10 @@ internal data class HudState(
     val mods: List<String> = emptyList(),
     /** Formatted rate summary from the session's active mod snapshot (accurate even in replays). */
     val modsRateLabel: String? = null,
+    /** Score multiplier reported by the session (constant value or ramp midpoint). */
+    val scoreMultiplier: Double = 1.0,
+    /** Start and end score multipliers; equal for constant rates and unmodded runs. */
+    val scoreMultiplierRange: Pair<Double, Double> = scoreMultiplier to scoreMultiplier,
     /** Set when Sudden Death or Perfect ended the run. */
     val failureReason: String? = null,
     /** Live playback rate (Wind Up / Wind Down); transient and not part of screen state. */
@@ -250,9 +254,19 @@ internal data class HudState(
     val gaugeMode: String = "standard",
     val rate: Double = 1.0,
 ) {
+    val scoreMultiplierLabel: String get() = modMultiplierLabel(scoreMultiplier, scoreMultiplierRange)
+
     companion object {
         fun parse(json: String): HudState? = runCatching {
             val o = JSONObject(json)
+            val scoreMultiplier = o.optDouble("score_multiplier", 1.0).takeIf { it.isFinite() } ?: 1.0
+            val scoreMultiplierRange = o.optJSONArray("score_multiplier_range")?.let { array ->
+                if (array.length() >= 2) {
+                    val start = array.optDouble(0, Double.NaN)
+                    val end = array.optDouble(1, Double.NaN)
+                    if (start.isFinite() && end.isFinite()) start to end else null
+                } else null
+            } ?: (scoreMultiplier to scoreMultiplier)
             HudState(
                 session = o.optLong("session", 0L),
                 phase = runCatching { Phase.valueOf(o.getString("phase").uppercase()) }
@@ -269,6 +283,8 @@ internal data class HudState(
                 modsRateLabel = o.optJSONObject("mods_snapshot")
                     ?.optJSONObject("rate")
                     ?.let(::formatReportRateSummary),
+                scoreMultiplier = scoreMultiplier,
+                scoreMultiplierRange = scoreMultiplierRange,
                 failureReason = if (o.isNull("failure_reason")) {
                     null
                 } else {
@@ -366,7 +382,10 @@ internal data class RunReport(
     val mods: List<String> = emptyList(),
     val modsRateLabel: String? = null,
     val failureReason: String? = null,
+    val scoreMultiplier: Double = 1.0,
 ) {
+    val scoreMultiplierLabel: String get() = modMultiplierValueLabel(scoreMultiplier)
+
     companion object {
         fun parse(json: String): RunReport? = runCatching {
             val root = JSONObject(json)
@@ -389,6 +408,8 @@ internal data class RunReport(
             val reportRateLabel = modsObject?.optJSONObject("rate")?.let(::formatReportRateSummary)
             val failureReason = root.optString("failureReason", "")
                 .takeIf { it.isNotBlank() && it != "null" }
+            val scoreMultiplier = root.optDouble("scoreMultiplier", 1.0)
+                .takeIf { it.isFinite() } ?: 1.0
             RunReport(
                 root.optInt("score"), root.optInt("achievementBasisPoints"), root.optString("rank"),
                 root.optInt("playerSide"), root.optBoolean("clear"), root.optString("chartHash"),
@@ -414,6 +435,7 @@ internal data class RunReport(
                 mods = reportMods,
                 modsRateLabel = reportRateLabel,
                 failureReason = failureReason,
+                scoreMultiplier = scoreMultiplier,
             )
         }.getOrNull()
     }
@@ -527,13 +549,16 @@ internal fun HudState.hasSameScreenState(other: HudState): Boolean =
         judgeAreaPercent == other.judgeAreaPercent &&
         mods == other.mods &&
         modsRateLabel == other.modsRateLabel &&
+        scoreMultiplier == other.scoreMultiplier &&
+        scoreMultiplierRange == other.scoreMultiplierRange &&
         failureReason == other.failureReason
 
 /** Only results consume the full JSON payload. Live fields must not invalidate PlayScreen. */
 internal fun HudState.samePlaySurface(other: HudState): Boolean =
     if (phase == Phase.ENDED) hasSameScreenState(other) else
         session == other.session && phase == other.phase && autoplay == other.autoplay &&
-            unranked == other.unranked && mods == other.mods && modsRateLabel == other.modsRateLabel
+            unranked == other.unranked && mods == other.mods && modsRateLabel == other.modsRateLabel &&
+            scoreMultiplier == other.scoreMultiplier && scoreMultiplierRange == other.scoreMultiplierRange
 
 private fun parseLoadReply(json: String): LoadState = runCatching {
     val o = JSONObject(json)
@@ -1034,12 +1059,14 @@ fun PlayScreen(
             ChartLoadingSplash(entry = entry, difficulty = difficulty, mods = settings.mods)
         }
         if (phase == Phase.PAUSED && !showTrackDrawer && !editingHud && song != null && frame != null) {
+            val pausedUnranked = hud?.unranked ?: settings.mods.autoplay
             PauseMenu(
                 song = song,
                 frame = frame,
                 mods = marqueeMods,
                 rateLabel = hud?.modsRateLabel ?: settings.mods.rateSummary(),
-                unranked = hud?.unranked ?: (settings.mods.anyEnabled || settings.infiniteJustReflec),
+                unranked = pausedUnranked,
+                multiplierLabel = if (pausedUnranked) null else hud?.scoreMultiplierLabel ?: settings.mods.scoreMultiplierLabel(),
                 onResume = { RbPlayer.nativeResume() },
                 onRetry = {
                     reloadId++
@@ -1166,10 +1193,17 @@ private fun ChartLoadingSplash(entry: SongEntry, difficulty: String, mods: ModCo
                     maxVisible = 5,
                     compact = true,
                 )
-                GameValuePill(
-                    text = stringResource(R.string.play_ready_unranked_tag),
-                    accent = GameTheme.LocalPinkLight,
-                )
+                if (mods.isUnranked) {
+                    GameValuePill(
+                        text = stringResource(R.string.play_ready_unranked_tag),
+                        accent = GameTheme.LocalPinkLight,
+                    )
+                } else {
+                    GameValuePill(
+                        text = mods.scoreMultiplierLabel(),
+                        accent = GameTheme.GoldBright,
+                    )
+                }
             }
             Spacer(Modifier.height(6.dp))
             LoadingIndicator(color = GameTheme.GoldBright)
@@ -1229,6 +1263,7 @@ private fun PauseMenu(
     mods: List<ModId>,
     rateLabel: String?,
     unranked: Boolean,
+    multiplierLabel: String? = null,
     onResume: () -> Unit,
     onRetry: () -> Unit,
     onExit: () -> Unit,
@@ -1339,6 +1374,11 @@ private fun PauseMenu(
                             GameValuePill(
                                 text = stringResource(R.string.play_ready_unranked_tag),
                                 accent = GameTheme.LocalPinkLight,
+                            )
+                        } else if (multiplierLabel != null) {
+                            GameValuePill(
+                                text = multiplierLabel,
+                                accent = GameTheme.GoldBright,
                             )
                         }
                     }
@@ -2166,7 +2206,7 @@ internal fun ReadyPanel(
     }
 
     val modSummary: @Composable () -> Unit = {
-        if (settings.mods.anyEnabled || settings.infiniteJustReflec) {
+        if (settings.mods.anyEnabled) {
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -2188,43 +2228,43 @@ internal fun ReadyPanel(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    if (settings.mods.anyEnabled) {
-                        ActiveModBadges(
-                            mods = settings.mods.orderedEnabled(),
-                            config = settings.mods,
-                            maxVisible = 8,
-                            compact = true,
-                        )
-                    }
-                    if (settings.infiniteJustReflec) {
-                        ModBadgePill(text = "∞ JR", accent = GameTheme.AmethystLight, compact = true)
-                    }
+                    ActiveModBadges(
+                        mods = settings.mods.orderedEnabled(),
+                        config = settings.mods,
+                        maxVisible = 8,
+                        compact = true,
+                    )
                 }
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    GameValuePill(
-                        text = stringResource(R.string.play_ready_unranked_tag),
-                        accent = GameTheme.LocalPinkLight,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    if (settings.mods.anyEnabled) {
-                        GameGlassButton(
-                            label = stringResource(R.string.mod_clear_all),
-                            tone = GlassTone.GoldOutline,
-                            height = 28.dp,
-                            corner = 14.dp,
-                            icon = Icons.Rounded.ClearAll,
-                            iconSize = 12.dp,
-                            onClick = {
-                                onSettings(settings.withMods(settings.mods.clearAll()))
-                                onReload()
-                                sfx?.play("cycle")
-                            },
+                    if (settings.mods.autoplay) {
+                        GameValuePill(
+                            text = stringResource(R.string.play_ready_unranked_tag),
+                            accent = GameTheme.LocalPinkLight,
+                        )
+                    } else {
+                        GameValuePill(
+                            text = settings.mods.scoreMultiplierLabel(),
+                            accent = GameTheme.GoldBright,
                         )
                     }
+                    Spacer(Modifier.weight(1f))
+                    GameGlassButton(
+                        label = stringResource(R.string.mod_clear_all),
+                        tone = GlassTone.GoldOutline,
+                        height = 28.dp,
+                        corner = 14.dp,
+                        icon = Icons.Rounded.ClearAll,
+                        iconSize = 12.dp,
+                        onClick = {
+                            onSettings(settings.withMods(settings.mods.clearAll()))
+                            onReload()
+                            sfx?.play("cycle")
+                        },
+                    )
                 }
             }
         }
@@ -2585,7 +2625,7 @@ internal fun ReadyPanel(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         StudioNode("ready", "song_hero") { heroHeader() }
-                        if (settings.mods.anyEnabled || settings.infiniteJustReflec) StudioNode("ready", "mod_summary_bar") { modSummary() }
+                        if (settings.mods.anyEnabled) StudioNode("ready", "mod_summary_bar") { modSummary() }
                         OrnamentDivider()
                         StudioNode("ready", "tab_panel") { tabBar(11.dp) }
                         tabContent()
@@ -2623,7 +2663,7 @@ internal fun ReadyPanel(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             StudioNode("ready", "song_hero") { heroHeader() }
-                            if (settings.mods.anyEnabled || settings.infiniteJustReflec) StudioNode("ready", "mod_summary_bar") { modSummary() }
+                            if (settings.mods.anyEnabled) StudioNode("ready", "mod_summary_bar") { modSummary() }
                             StudioNode("ready", "skip_ready_toggle") { skipToggle() }
                         }
                         StudioNode("ready", "action_buttons") { bottomActions(true) }
@@ -2728,15 +2768,6 @@ private fun ReadyModCard(
     }
 }
 
-private data class ReadyModSpec(
-    val icon: ImageVector,
-    val title: String,
-    val hint: String,
-    val badge: String? = null,
-    val checked: Boolean,
-    val onToggle: () -> Unit,
-)
-
 @Composable
 private fun ReadyModsTab(
     settings: PlayerSettings,
@@ -2745,7 +2776,6 @@ private fun ReadyModsTab(
     sfx: SfxPlayer?,
     columns: Int = 3,
 ) {
-    var detailSpec by remember { mutableStateOf<ReadyModSpec?>(null) }
     var detailMod by remember { mutableStateOf<ModId?>(null) }
     var lastRemoved by remember { mutableStateOf<List<ModId>>(emptyList()) }
 
@@ -2763,12 +2793,14 @@ private fun ReadyModsTab(
 
     val statusText = when {
         lastRemoved.isNotEmpty() -> stringResource(R.string.mod_conflict_replaced, joinModNames(lastRemoved))
-        settings.mods.anyEnabled -> stringResource(R.string.mod_unranked_notice)
+        settings.mods.autoplay -> stringResource(R.string.mod_unranked_notice)
+        settings.mods.anyEnabled -> stringResource(R.string.mod_multiplier_notice, settings.mods.scoreMultiplierLabel())
         else -> stringResource(R.string.play_ready_mod_detail_hint)
     }
     val statusColor = when {
         lastRemoved.isNotEmpty() -> GameTheme.GoldBright
-        settings.mods.anyEnabled -> GameTheme.LocalPinkLight
+        settings.mods.autoplay -> GameTheme.LocalPinkLight
+        settings.mods.anyEnabled -> GameTheme.GoldBright
         else -> GameTheme.InkMuted
     }
     Box(
@@ -2822,91 +2854,6 @@ private fun ReadyModsTab(
         }
     }
 
-    val tweaks = listOf(
-        ReadyModSpec(
-            icon = Icons.Rounded.KeyboardArrowDown,
-            title = stringResource(R.string.settings_vertical_fall),
-            hint = stringResource(R.string.settings_vertical_fall_hint),
-            checked = settings.verticalFall,
-            onToggle = {
-                onSettings(settings.copy(verticalFall = !settings.verticalFall))
-                onReload()
-                sfx?.play("cycle")
-            },
-        ),
-        ReadyModSpec(
-            icon = Icons.Rounded.AutoAwesome,
-            title = stringResource(R.string.play_ready_opponent_jr),
-            hint = stringResource(R.string.play_ready_opponent_jr_hint),
-            checked = settings.opponentJustReflec,
-            onToggle = {
-                onSettings(settings.copy(opponentJustReflec = !settings.opponentJustReflec))
-                onReload()
-                sfx?.play("cycle")
-            },
-        ),
-        ReadyModSpec(
-            icon = Icons.AutoMirrored.Rounded.VolumeUp,
-            title = stringResource(R.string.play_ready_rival_sfx),
-            hint = stringResource(R.string.play_ready_rival_sfx_hint),
-            checked = settings.rivalSfxEnabled,
-            onToggle = {
-                onSettings(settings.copy(rivalSfxEnabled = !settings.rivalSfxEnabled))
-                sfx?.play("cycle")
-            },
-        ),
-        ReadyModSpec(
-            icon = Icons.Rounded.Refresh,
-            title = stringResource(R.string.play_ready_infinite_jr),
-            hint = stringResource(R.string.play_ready_infinite_jr_hint),
-            badge = stringResource(R.string.play_ready_practice_tag),
-            checked = settings.infiniteJustReflec,
-            onToggle = {
-                onSettings(settings.copy(infiniteJustReflec = !settings.infiniteJustReflec))
-                onReload()
-                sfx?.play("cycle")
-            },
-        ),
-    )
-    ReadyModGroup(
-        title = stringResource(R.string.play_ready_mods_group_tweaks),
-        mods = tweaks,
-        columns = columns,
-        onShowDetail = { detailSpec = it },
-    )
-
-    detailSpec?.let { spec ->
-        GameModalDialog(
-            onDismissRequest = { detailSpec = null },
-            title = spec.title,
-            subtitle = stringResource(
-                if (spec.checked) R.string.play_ready_mod_enabled else R.string.play_ready_mod_disabled,
-            ),
-            actions = {
-                GameGlassButton(
-                    label = stringResource(R.string.common_close),
-                    tone = GlassTone.Sapphire,
-                    height = 38.dp,
-                    onClick = { detailSpec = null },
-                )
-            },
-        ) {
-            Text(
-                spec.hint,
-                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif, lineHeight = 20.sp),
-                color = GameTheme.InkLight,
-            )
-            if (spec.badge != null) {
-                GameValuePill(text = spec.badge, accent = GameTheme.LocalPinkLight)
-            }
-            Text(
-                stringResource(R.string.play_ready_mod_detail_hint),
-                style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif, lineHeight = 16.sp),
-                color = GameTheme.InkMuted,
-            )
-        }
-    }
-
     detailMod?.let { mod ->
         val enabled = mod in settings.mods.enabled
         val conflicts = ModId.entries.filter { it in mod.conflictsWith() }
@@ -2947,10 +2894,17 @@ private fun ReadyModsTab(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                GameValuePill(
-                    text = stringResource(R.string.play_ready_unranked_tag),
-                    accent = GameTheme.LocalPinkLight,
-                )
+                if (mod == ModId.AUTOPLAY) {
+                    GameValuePill(
+                        text = stringResource(R.string.play_ready_unranked_tag),
+                        accent = GameTheme.LocalPinkLight,
+                    )
+                } else {
+                    GameValuePill(
+                        text = stringResource(R.string.mod_multiplier_value, settings.mods.singleModMultiplierLabel(mod)),
+                        accent = GameTheme.GoldBright,
+                    )
+                }
                 GameValuePill(
                     text = stringResource(if (enabled) R.string.play_ready_mod_enabled else R.string.play_ready_mod_disabled),
                     accent = if (enabled) GameTheme.GoldBright else GameTheme.InkMuted,
@@ -2984,42 +2938,6 @@ private fun ReadyModsTab(
             )
         }
     }
-}
-
-@Composable
-private fun ReadyModGroup(
-    title: String,
-    mods: List<ReadyModSpec>,
-    columns: Int = 3,
-    onShowDetail: (ReadyModSpec) -> Unit,
-) {
-    ReadyModCard(title = title) {
-        GameTileGrid(items = mods, columns = columns) { spec, tileModifier ->
-            ReadyModTile(
-                spec = spec,
-                modifier = tileModifier,
-                onLongClick = { onShowDetail(spec) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun ReadyModTile(
-    spec: ReadyModSpec,
-    modifier: Modifier = Modifier,
-    onLongClick: () -> Unit,
-) {
-    GameToggleTile(
-        icon = spec.icon,
-        title = spec.title,
-        active = spec.checked,
-        accent = GameTheme.LocalPinkLight,
-        onToggle = spec.onToggle,
-        onLongClick = onLongClick,
-        modifier = modifier,
-        footerBadge = spec.badge,
-    )
 }
 
 @Composable
@@ -3097,6 +3015,7 @@ private fun modAccent(mod: ModId): Color = mod.category.accentColor()
 private fun modIcon(mod: ModId): ImageVector = when (mod) {
     ModId.EASY -> Icons.Rounded.Mood
     ModId.HALF_TIME -> Icons.Rounded.SlowMotionVideo
+    ModId.STRAIGHT_FALL -> Icons.Rounded.KeyboardArrowDown
     ModId.DOUBLE_TIME -> Icons.Rounded.FastForward
     ModId.NIGHTCORE -> Icons.Rounded.AutoAwesome
     ModId.HARD_ROCK -> Icons.Rounded.FitnessCenter
@@ -3108,6 +3027,7 @@ private fun modIcon(mod: ModId): ImageVector = when (mod) {
     ModId.AUTOPLAY -> Icons.Rounded.AutoMode
     ModId.RELAX -> Icons.Rounded.SelfImprovement
     ModId.CUSTOM_SPEED -> Icons.Rounded.Speed
+    ModId.INFINITE_JUST_REFLEC -> Icons.Rounded.AllInclusive
     ModId.MUTED -> Icons.AutoMirrored.Rounded.VolumeOff
     ModId.SYNESTHESIA -> Icons.Rounded.Palette
     ModId.WIND_UP -> Icons.AutoMirrored.Rounded.TrendingUp
@@ -3184,6 +3104,11 @@ private fun ModIdTile(
             }
         },
         subLabel = if (active && mod.isRate) config.compactRateSummary(mod) else null,
+        footerBadge = if (mod == ModId.AUTOPLAY) {
+            stringResource(R.string.play_ready_unranked_tag)
+        } else {
+            config.singleModMultiplierLabel(mod)
+        },
     )
 }
 
@@ -3408,6 +3333,31 @@ private fun ReadyRivalTimingTab(
 ) {
     ReadyModCard(title = stringResource(R.string.play_ready_rival_group)) {
         ReadyOpponentLevelRow(settings = settings, sfx = sfx, onSettings = onSettings, onReload = onReload)
+        SubtleDivider()
+        ReadyModSettingRow(
+            icon = Icons.Rounded.AutoAwesome,
+            accent = GameTheme.AmethystLight,
+            title = stringResource(R.string.play_ready_opponent_jr),
+            hint = stringResource(R.string.play_ready_opponent_jr_hint),
+            checked = settings.opponentJustReflec,
+            onCheckedChange = {
+                onSettings(settings.copy(opponentJustReflec = it))
+                onReload()
+                sfx?.play("cycle")
+            },
+        )
+        SubtleDivider()
+        ReadyModSettingRow(
+            icon = Icons.AutoMirrored.Rounded.VolumeUp,
+            accent = GameTheme.AmethystLight,
+            title = stringResource(R.string.play_ready_rival_sfx),
+            hint = stringResource(R.string.play_ready_rival_sfx_hint),
+            checked = settings.rivalSfxEnabled,
+            onCheckedChange = {
+                onSettings(settings.copy(rivalSfxEnabled = it))
+                sfx?.play("cycle")
+            },
+        )
     }
     ReadyModCard(title = stringResource(R.string.play_ready_mode_group)) {
         ReadyModSettingRow(

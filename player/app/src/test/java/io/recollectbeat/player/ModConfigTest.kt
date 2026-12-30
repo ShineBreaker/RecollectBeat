@@ -9,18 +9,21 @@ import org.junit.Test
 
 class ModConfigTest {
     @Test
-    fun all_17_mod_ids_wire_ids_and_codes_are_unique_and_non_blank() {
-        assertEquals(17, ModId.entries.size)
+    fun all_19_mod_ids_wire_ids_and_codes_are_unique_and_non_blank() {
+        assertEquals(19, ModId.entries.size)
         assertEquals(5, ModCategory.entries.size)
-        val expectedWireIds = setOf(
-            "easy", "half_time", "double_time", "nightcore", "hard_rock",
+        val expectedWireIds = listOf(
+            "easy", "half_time", "straight_fall", "double_time", "nightcore", "hard_rock",
             "sudden_death", "perfect", "hidden", "invisible", "flashlight",
-            "autoplay", "relax", "custom_speed", "muted", "synesthesia",
+            "autoplay", "relax", "custom_speed", "infinite_just_reflec", "muted", "synesthesia",
             "wind_up", "wind_down",
         )
-        assertEquals(expectedWireIds, ModId.entries.map { it.wireId }.toSet())
-        assertEquals(17, ModId.entries.map { it.wireId }.toSet().size)
-        assertEquals(17, ModId.entries.map { it.code }.toSet().size)
+        assertEquals(expectedWireIds, ModId.entries.map { it.wireId })
+        assertEquals(19, ModId.entries.map { it.wireId }.toSet().size)
+        assertEquals(19, ModId.entries.map { it.code }.toSet().size)
+        assertEquals(ModCategory.DifficultyReduction, ModId.STRAIGHT_FALL.category)
+        assertEquals(ModCategory.Custom, ModId.CUSTOM_SPEED.category)
+        assertEquals(ModCategory.Custom, ModId.INFINITE_JUST_REFLEC.category)
         ModId.entries.forEach { mod ->
             assertTrue(mod.wireId.isNotBlank())
             assertTrue(mod.code.isNotBlank())
@@ -37,7 +40,7 @@ class ModConfigTest {
         }
         assertEquals(setOf(ModId.EASY), enabled.enabled)
         assertTrue(enabled.anyEnabled)
-        assertTrue(enabled.isUnranked)
+        assertFalse(enabled.isUnranked)
 
         val (cleared, removed) = enabled.toggle(ModId.EASY)
         assertEquals(emptySet<ModId>(), cleared.enabled)
@@ -264,6 +267,7 @@ class ModConfigTest {
         val storage = JSONObject(remembered.toStorageJson())
         assertEquals(1.35, storage.getJSONObject("rates").getDouble("custom_speed"), 1e-6)
         assertTrue(storage.getJSONArray("enabled").length() == 0)
+        assertEquals(2, storage.getInt("schema"))
 
         val legacy = ModConfig.fromJson(null, legacyAutoplay = true)
         assertEquals(setOf(ModId.AUTOPLAY), legacy.enabled)
@@ -310,5 +314,164 @@ class ModConfigTest {
         assertTrue(invalidRamp.windUpInitial < invalidRamp.windUpFinal)
 
         assertEquals(ModConfig(), ModConfig.fromJson("not-json"))
+    }
+
+    @Test
+    fun only_autoplay_is_unranked() {
+        for (mod in ModId.entries) {
+            val config = ModConfig().toggle(mod).first
+            assertEquals(mod == ModId.AUTOPLAY, config.isUnranked)
+        }
+    }
+
+    @Test
+    fun rate_multiplier_matches_rust_anchor_points_and_clamps() {
+        assertEquals(0.20, ModConfig.rateMultiplier(0.50), 1e-12)
+        assertEquals(0.55, ModConfig.rateMultiplier(0.75), 1e-12)
+        assertEquals(1.00, ModConfig.rateMultiplier(1.00), 1e-12)
+        assertEquals(1.23, ModConfig.rateMultiplier(1.50), 1e-12)
+        assertEquals(1.46, ModConfig.rateMultiplier(2.00), 1e-12)
+        assertEquals(0.20, ModConfig.rateMultiplier(0.20), 1e-12)
+        assertEquals(1.46, ModConfig.rateMultiplier(2.50), 1e-12)
+        assertEquals(1.00, ModConfig.rateMultiplier(Double.NaN), 1e-12)
+        assertEquals(1.00, ModConfig.rateMultiplier(Double.POSITIVE_INFINITY), 1e-12)
+        var previous = ModConfig.rateMultiplier(0.50)
+        for (step in 51..200) {
+            val next = ModConfig.rateMultiplier(step / 100.0)
+            assertTrue(next >= previous)
+            previous = next
+        }
+    }
+
+    @Test
+    fun score_multipliers_match_rust_static_and_rate_factors() {
+        val config = ModConfig()
+        assertEquals(1.0, config.staticScoreMultiplier(), 1e-12)
+        assertEquals(1.0, config.scoreMultiplier(), 1e-12)
+        assertEquals(1.0 to 1.0, config.scoreMultiplierRange())
+
+        fun staticOf(mod: ModId) = ModConfig().toggle(mod).first.staticScoreMultiplier()
+        assertEquals(0.80, staticOf(ModId.EASY), 1e-12)
+        assertEquals(0.85, staticOf(ModId.STRAIGHT_FALL), 1e-12)
+        assertEquals(1.09, staticOf(ModId.HARD_ROCK), 1e-12)
+        assertEquals(1.00, staticOf(ModId.SUDDEN_DEATH), 1e-12)
+        assertEquals(1.00, staticOf(ModId.PERFECT), 1e-12)
+        assertEquals(1.04, staticOf(ModId.HIDDEN), 1e-12)
+        assertEquals(1.25, staticOf(ModId.INVISIBLE), 1e-12)
+        assertEquals(1.20, staticOf(ModId.FLASHLIGHT), 1e-12)
+        assertEquals(1.00, staticOf(ModId.AUTOPLAY), 1e-12)
+        assertEquals(0.10, staticOf(ModId.RELAX), 1e-12)
+        assertEquals(0.85, staticOf(ModId.INFINITE_JUST_REFLEC), 1e-12)
+        assertEquals(1.00, staticOf(ModId.MUTED), 1e-12)
+        assertEquals(0.80, staticOf(ModId.SYNESTHESIA), 1e-12)
+
+        val stacked = config.toggle(ModId.HIDDEN).first.toggle(ModId.HARD_ROCK).first
+        assertEquals(1.04 * 1.09, stacked.staticScoreMultiplier(), 1e-12)
+
+        val floored = config
+            .toggle(ModId.EASY).first
+            .toggle(ModId.STRAIGHT_FALL).first
+            .toggle(ModId.RELAX).first
+            .toggle(ModId.INFINITE_JUST_REFLEC).first
+            .toggle(ModId.SYNESTHESIA).first
+        val flooredStatic = 0.8 * 0.85 * 0.1 * 0.85 * 0.8
+        assertEquals(flooredStatic, floored.staticScoreMultiplier(), 1e-12)
+        assertEquals(0.01, floored.scoreMultiplierAtRate(0.50), 1e-12)
+        assertEquals(flooredStatic, floored.scoreMultiplier(), 1e-12)
+        val flooredWithSlow = floored.withCustomSpeedRate(0.50f).toggle(ModId.CUSTOM_SPEED).first
+        assertEquals(0.01, flooredWithSlow.scoreMultiplier(), 1e-12)
+        assertEquals(0.01 to 0.01, flooredWithSlow.scoreMultiplierRange())
+    }
+
+    @Test
+    fun rate_mods_multiplier_and_ramp_range_match_rust() {
+        val halfTime = ModConfig().toggle(ModId.HALF_TIME).first
+        assertEquals(0.55, halfTime.scoreMultiplier(), 1e-12)
+        assertEquals(0.55, halfTime.scoreMultiplierRange().first, 1e-12)
+        assertEquals(0.55, halfTime.scoreMultiplierRange().second, 1e-12)
+
+        val doubleTime = ModConfig().toggle(ModId.DOUBLE_TIME).first
+        assertEquals(1.23, doubleTime.scoreMultiplier(), 1e-12)
+        assertEquals(1.23, doubleTime.scoreMultiplierRange().first, 1e-12)
+        assertEquals(1.23, doubleTime.scoreMultiplierRange().second, 1e-12)
+
+        val nightcore = ModConfig().toggle(ModId.NIGHTCORE).first
+        assertEquals(1.23, nightcore.scoreMultiplier(), 1e-12)
+
+        val custom = ModConfig().toggle(ModId.CUSTOM_SPEED).first
+        assertEquals(1.00, custom.scoreMultiplier(), 1e-12)
+        assertEquals(1.46, custom.withCustomSpeedRate(2.00f).scoreMultiplier(), 1e-12)
+
+        val windUp = ModConfig().toggle(ModId.WIND_UP).first
+        assertEquals(1.0, windUp.scoreMultiplierRange().first, 1e-12)
+        assertEquals(1.23, windUp.scoreMultiplierRange().second, 1e-12)
+        assertEquals(1.115, windUp.scoreMultiplier(), 1e-12)
+
+        val windDown = ModConfig().toggle(ModId.WIND_DOWN).first
+        assertEquals(1.0, windDown.scoreMultiplierRange().first, 1e-12)
+        assertEquals(0.55, windDown.scoreMultiplierRange().second, 1e-12)
+        assertEquals(0.775, windDown.scoreMultiplier(), 1e-12)
+
+        val stacked = ModConfig().toggle(ModId.EASY).first.toggle(ModId.DOUBLE_TIME).first
+        assertEquals(0.80 * 1.23, stacked.scoreMultiplier(), 1e-12)
+    }
+
+    @Test
+    fun single_mod_and_total_multiplier_labels_use_two_decimals_and_ramp_arrows() {
+        val config = ModConfig()
+        assertEquals("×0.80", config.singleModMultiplierLabel(ModId.EASY))
+        assertEquals("×1.09", config.singleModMultiplierLabel(ModId.HARD_ROCK))
+        assertEquals("×0.85", config.singleModMultiplierLabel(ModId.STRAIGHT_FALL))
+        assertEquals("×1.23", config.singleModMultiplierLabel(ModId.DOUBLE_TIME))
+        assertEquals("×1.00→1.23", config.singleModMultiplierLabel(ModId.WIND_UP))
+        assertEquals("×1.00", config.singleModMultiplierLabel(ModId.CUSTOM_SPEED))
+        assertEquals("×1.00", config.singleModMultiplierLabel(ModId.AUTOPLAY))
+        assertEquals("×1.00", config.scoreMultiplierLabel())
+        assertEquals("×1.23", config.toggle(ModId.DOUBLE_TIME).first.scoreMultiplierLabel())
+        assertEquals("×1.00→1.23", config.toggle(ModId.WIND_UP).first.scoreMultiplierLabel())
+        assertEquals("×1.00→0.55", config.toggle(ModId.WIND_DOWN).first.scoreMultiplierLabel())
+        assertEquals("×0.55→1.00", ModConfig().toggle(ModId.WIND_UP).first.withWindUp(0.75f, 1.0f).scoreMultiplierLabel())
+    }
+
+    @Test
+    fun legacy_vertical_fall_and_infinite_jr_migrate_once_and_stay_off_after_schema_two() {
+        val legacyBlank = ModConfig.fromJson(
+            null,
+            legacyAutoplay = true,
+            legacyVerticalFall = true,
+            legacyInfiniteJustReflec = true,
+        )
+        assertEquals(
+            setOf(ModId.AUTOPLAY, ModId.STRAIGHT_FALL, ModId.INFINITE_JUST_REFLEC),
+            legacyBlank.enabled,
+        )
+
+        val oldStorage = """{"enabled":["easy"],"rates":{"half_time":0.75}}"""
+        val migrated = ModConfig.fromJson(
+            oldStorage,
+            legacyVerticalFall = true,
+            legacyInfiniteJustReflec = true,
+        )
+        assertEquals(
+            setOf(ModId.EASY, ModId.STRAIGHT_FALL, ModId.INFINITE_JUST_REFLEC),
+            migrated.enabled,
+        )
+
+        // A schema-2 save where the user explicitly turned both switches off must trust `mods`
+        // even if the legacy boolean preferences were somehow still true.
+        val savedAfterDisabling = ModConfig()
+            .toggle(ModId.STRAIGHT_FALL).first
+            .toggle(ModId.INFINITE_JUST_REFLEC).first
+            .toggle(ModId.STRAIGHT_FALL).first
+            .toggle(ModId.INFINITE_JUST_REFLEC).first
+            .toggle(ModId.EASY).first
+            .toStorageJson()
+        assertEquals(2, JSONObject(savedAfterDisabling).getInt("schema"))
+        val reopened = ModConfig.fromJson(
+            savedAfterDisabling,
+            legacyVerticalFall = true,
+            legacyInfiniteJustReflec = true,
+        )
+        assertEquals(setOf(ModId.EASY), reopened.enabled)
     }
 }
