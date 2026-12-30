@@ -10,6 +10,7 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
     }
 
     let monotonic = SystemMonotonic;
+    let telemetry = &crate::telemetry::TELEMETRY;
     let mut presenter: Option<Presenter> = None;
     let mut session: Option<Session> = None;
     // Serial of the load the rendered session belongs to (0: none loaded in this process).
@@ -440,10 +441,9 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                     pixels,
                 }) => {
                     let valid = width > 0 && height > 0 && !pixels.is_empty();
-                    if valid {
-                        // Phase 0 baseline: the per-frame behind-notes HUD upload rate.
-                        crate::telemetry::record_hud_under_upload();
-                    }
+                    let playing = session
+                        .as_ref()
+                        .is_some_and(|active| active.phase() == Phase::Playing);
                     if let Ok(mut guard) = HUD_UNDER.lock() {
                         let cache = guard.get_or_insert_with(HudUnderCache::default);
                         if valid {
@@ -461,8 +461,16 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                             current.renderer.remove_hud_under_image(id);
                             Ok(())
                         };
-                        if let Err(message) = result {
-                            error!("hud under image rejected: {message}");
+                        match result {
+                            // Phase 0 baseline: behind-notes HUD images uploaded *during play*
+                            // that the renderer accepted. Studio/menu refreshes, Ready-phase
+                            // uploads, rejected and presenter-less ones are not play uploads.
+                            Ok(()) => {
+                                if valid && playing {
+                                    telemetry.record_hud_under_upload();
+                                }
+                            }
+                            Err(message) => error!("hud under image rejected: {message}"),
                         }
                     }
                 }
@@ -733,10 +741,7 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                             "judge_area_overlay": visual.judge_area_overlay,
                         },
                         "skin_loaded": skin_loaded,
-                        "telemetry": serde_json::from_str::<serde_json::Value>(
-                            &crate::telemetry::json()
-                        )
-                        .unwrap_or(serde_json::Value::Null),
+                        "telemetry": telemetry.value(),
                     })
                     .to_string();
                     if reply.send(dump).is_err() {
@@ -798,7 +803,7 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                 let scene = active.render_scene();
                 let difficulty = scene.difficulty;
                 let render_started = std::time::Instant::now();
-                current.render(
+                let presented = current.render(
                     Some(scene),
                     if shows_opponent {
                         RenderOpponentVisibility::Shown
@@ -806,15 +811,18 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                         RenderOpponentVisibility::Hidden
                     },
                 );
-                // Phase 0 baseline: the `Renderer::render` call's wall time and the share of it
-                // spent waiting for the surface texture. Scene extraction and the HUD snapshot
-                // outside this call are deliberately not part of it.
-                crate::telemetry::record_render_cpu_ms(
-                    render_started.elapsed().as_secs_f64() * 1000.0,
-                );
-                crate::telemetry::record_render_acquire_ms(
-                    current.renderer.last_acquire_ns() as f64 / 1_000_000.0,
-                );
+                // Phase 0 baseline: only a play session's successful presentation counts. Menu,
+                // card and studio refreshes, failed surface acquisitions and Ready/Paused/Ended
+                // frames are not play frames. `render_wall` is the whole `Renderer::render`
+                // call including the surface-acquire wait inside it; `render_acquire` is that
+                // wait on its own. Scene extraction and the HUD snapshot are outside both.
+                if presented && active.phase() == Phase::Playing {
+                    telemetry
+                        .record_render_wall_ms(render_started.elapsed().as_secs_f64() * 1000.0);
+                    telemetry
+                        .record_render_acquire_ms(current.renderer.last_acquire_ns() as f64 / 1e6);
+                    telemetry.record_frame();
+                }
                 let mut available = [false; ENTRANCE];
                 let mut entrance_frames = 0;
                 if let Some((rank, tick)) = active.result_animation(frame_time) {
@@ -903,10 +911,10 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                 }
             }
             // Phase 0 baseline: one summary line every two seconds on `rbtelemetry`
-            // (`adb logcat -s RecollectBeat`); the window restarts after each line.
-            crate::telemetry::record_frame();
+            // (`adb logcat -s RecollectBeat`); the window restarts after each line. The audio
+            // callback count is cumulative for the current stream, so it carries across.
             let xruns = session.as_ref().map_or(0, Session::audio_xruns);
-            crate::telemetry::log_if_due(frame_time, xruns);
+            telemetry.log_if_due(frame_time, xruns);
         }
     }
 }

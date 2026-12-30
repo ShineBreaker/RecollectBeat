@@ -6,7 +6,7 @@
 //! which it physically happened, not the one in which the render thread happened to read it.
 
 use rbsim::Grade;
-use rbtime::{Anchor, ClockModel, MonotonicNs};
+use rbtime::{Anchor, ClockModel, MonotonicClock, MonotonicNs, SystemMonotonic};
 use rbviewer_core::layout::{Fit, PlayfieldPerspective, PlayfieldProjection, PlayfieldView};
 use rbviewer_core::playback::{
     CollectionDisplay, BUILTIN_READY_FRAMES, CHART_PREROLL_FRAMES, STAGE_ENTRY_FRAMES,
@@ -278,7 +278,10 @@ pub struct Session {
     /// span (`Playback::advance_to` clamps its own cursor, so it cannot report this).
     chart_t: Option<f64>,
     render_scene: Option<Scene>,
-    telemetry: TouchTelemetry,
+    touch_lag: TouchTelemetry,
+    /// Counters this session reports into; the process-wide instance in production, an isolated
+    /// one in tests so parallel cases cannot read each other's samples.
+    metrics: &'static crate::telemetry::Telemetry,
     touch_samples: TouchSamples,
     sfx_telemetry: SfxTelemetry,
     sfx: SfxConfig,
@@ -349,7 +352,7 @@ impl TouchTelemetry {
     }
 }
 
-/// Pointer events queued for `touch_to_sim` telemetry, keyed by the logic step that owns them.
+/// Pointer events queued for `touch_to_step` telemetry, keyed by the logic step that owns them.
 ///
 /// Fixed capacity: telemetry must never allocate or grow the input path, so a full queue drops
 /// the newest sample instead of the event (the touch itself is already in the tracker).
@@ -362,6 +365,8 @@ struct TouchSamples {
 }
 
 impl TouchSamples {
+    /// Queue a sample: `due_frame` is the step that owes the event, `event_time_ns` its
+    /// hardware timestamp.
     fn push(&mut self, due_frame: i32, event_time_ns: u128) {
         if self.len < TOUCH_SAMPLE_CAPACITY {
             self.entries[self.len] = (due_frame, event_time_ns);
@@ -369,14 +374,17 @@ impl TouchSamples {
         }
     }
 
-    /// Record the wall-clock latency of every queued touch the cursor has now consumed.
-    fn drain_applied(&mut self, frame: i32, now_ns: u128) {
+    /// Record the wall-clock latency of the touches consumed by the steps `(from, to]` that
+    /// `advance` just entered. `to > from` is required: without a step no event is consumed,
+    /// and an event already past its due step (late arrival) is only consumed by the next step
+    /// that actually runs.
+    fn drain_consumed(&mut self, to: i32, now_ns: u128, metrics: &crate::telemetry::Telemetry) {
         let mut kept = 0;
         for index in 0..self.len {
             let (due_frame, event_time_ns) = self.entries[index];
-            if due_frame <= frame {
+            if due_frame <= to {
                 let elapsed = now_ns.saturating_sub(event_time_ns);
-                crate::telemetry::record_touch_to_sim_ms(elapsed as f64 / 1_000_000.0);
+                metrics.record_touch_to_step_ms(elapsed as f64 / 1_000_000.0);
             } else {
                 self.entries[kept] = (due_frame, event_time_ns);
                 kept += 1;
@@ -599,7 +607,8 @@ impl Session {
             perspective: PlayfieldPerspective::default(),
             chart_t: None,
             render_scene: None,
-            telemetry: TouchTelemetry::default(),
+            touch_lag: TouchTelemetry::default(),
+            metrics: &crate::telemetry::TELEMETRY,
             touch_samples: TouchSamples::default(),
             sfx_telemetry: SfxTelemetry::default(),
             sfx: SfxConfig::default(),
@@ -928,15 +937,22 @@ impl Session {
             .frame()
             .saturating_sub(event.due_frame())
             .max(0);
-        self.telemetry.record(lag);
-        // Phase 0 baseline: the sampling floor this event waits for, and the hardware timestamp
-        // its wall-clock latency will be measured from once the cursor consumes it.
+        self.touch_lag.record(lag);
+        // Phase 0 baseline: the sampling floor this event waits for, the wall-clock latency of
+        // draining it out of the input queue (`CLOCK_MONOTONIC`, not the frame's vsync stamp),
+        // and the hardware timestamp the consuming step will be measured from.
         let due_frame = event.due_frame();
-        crate::telemetry::record_touch_due_wait_ms(
-            (time_at_frame(due_frame) - event.time_s) * 1000.0,
+        let event_time_ns = u128::try_from(raw.event_time_ns.max(0)).unwrap_or(0);
+        self.metrics
+            .record_touch_due_wait_ms((time_at_frame(due_frame) - event.time_s) * 1000.0);
+        self.metrics.record_touch_to_queue_ms(
+            SystemMonotonic.now_ns().saturating_sub(event_time_ns) as f64 / 1_000_000.0,
         );
-        self.touch_samples
-            .push(due_frame, raw.event_time_ns.max(0) as u128);
+        if self.playback.options().mode == Mode::Game {
+            // AutoPlay judges by itself and never consumes the tracker, so only manual play can
+            // report a touch-to-step latency.
+            self.touch_samples.push(due_frame, event_time_ns);
+        }
         self.tracker.push(event);
     }
 
@@ -982,10 +998,15 @@ impl Session {
         self.playback
             .advance_to_with_input(t, Some(&mut self.tracker))?;
         let after = self.playback.frame();
-        // Phase 0 baseline: steps the cursor jumped over without a frame of their own, and the
-        // wall-clock latency of the touches this step consumed.
-        crate::telemetry::record_skipped_frames((after - before - 1).max(0) as u64);
-        self.touch_samples.drain_applied(after, now_ns);
+        // Phase 0 baseline: logic steps the cursor caught up over in this one call, and the
+        // wall-clock latency of the touches those steps consumed. Reading the wall clock here
+        // keeps a stale vsync timestamp from being reported as latency.
+        self.metrics
+            .record_sim_catchup_steps((after - before - 1).max(0) as u64);
+        if after > before {
+            self.touch_samples
+                .drain_consumed(after, SystemMonotonic.now_ns(), self.metrics);
+        }
         self.sound_new_judgements();
         let failed_out = self
             .playback

@@ -307,9 +307,48 @@ Web 预览器中的事实契约。两端共用 `crates/rbviewer-core/src/timing.
 - **不做**：每谱面/每难度/在线偏移、平台固定设备延迟常量、视觉/输入独立偏移、麦克风回环
   / Offset Wizard、首启强制校准、自动应用建议、跨局历史/UR 衰减、长条 body tick/tail 与
   switch-long Point 样本。
-- 真机/模拟器上的 Compose 新叠加层与结算布局未在 host JVM/Node 渲染；需按 §8 人工冒烟。
+- 真机/模拟器上的 Compose 新叠加层与结算布局未在 host JVM/Node 渲染；需按 §9 人工冒烟。
 
-## 8. 验证清单
+## 8. Android 播放路径遥测（Phase 0）
+
+`crates/rbandroid/src/telemetry.rs` 提供零分配、无锁的原子计数器与直方图，进程级实例是
+`TELEMETRY`。渲染线程每个显示 tick 调用 `Telemetry::log_if_due`：每 2 s 打印一行 `rbtelemetry`
+（`adb logcat -s RecollectBeat`），随后清空窗口。同一组数字经 `Telemetry::value()` 直接作为
+JSON 值嵌入 `Command::DebugDump` 的 `telemetry` 字段（不再先序列化成字符串再解析一次）。
+
+各字段记录的事实、以及容易误读的边界：
+
+| 字段 | 记录的事实 | 不计入 / 易误读 |
+|---|---|---|
+| `frames` | `Playing` 会话中 `Renderer::render` 返回成功的帧 | 菜单/卡面/Studio 刷新、Ready/Paused/Ended 的会话帧、acquire 失败的帧都不计 |
+| `sim_catchup_steps` | 一次 `Session::advance` 内游标连跨的逻辑步数（`after - before - 1`） | 不是被合成器丢掉的显示帧；它来自渲染线程晚醒，而非已渲染帧被丢弃 |
+| `hud_under_uploads` | `Playing` 期间 Compose 上传且渲染器接受的 behind-notes HUD 图 | Studio/菜单刷新、Ready 阶段、被渲染器拒绝、surface 已释放（无 presenter）的上传都不计 |
+| `audio_xrun_callbacks` | 当前输出流音频回调自报的错误回调累计数（`AudioSink::xruns`） | 不是硬件 XRun 总数；随会话换流归零，不随 2 s 窗口清零 |
+| `touch_due_wait` | `time_at_frame(due_frame) - event.time_s`，事件等待所属逻辑步的**采样下限** | 不是实测延迟：`due_frame` 向上取整、`advance_to` 向下取整，构成 0..16.67 ms 地板 |
+| `touch_to_queue` | 硬件时间戳 → 渲染线程把事件取走（`Session::push_touch`）的 `CLOCK_MONOTONIC` 差 | 只到队列消费为止，不含到逻辑步的部分 |
+| `touch_to_step` | 硬件时间戳 → 真正消费该事件的 `Session::advance` 的 `CLOCK_MONOTONIC` 差 | 仅当该次 `advance` 实际跨步（`after > before`）且事件落在跨越的步内（`due_frame <= after`）才记；时间现读单调时钟，不用可能陈旧的 vsync 时间戳 |
+| `render_wall` | `Renderer::render` 整次调用的墙钟，含等 surface texture | 不是 CPU 时间；场景提取与 HUD 快照在调用之外 |
+| `render_acquire` | `render_wall` 里 `get_current_texture()` 的等待部分 | — |
+
+- `touch_to_step` 只统计手动游玩：`Mode::Auto` 由模拟器自己判定、从不消费 tracker，故不排队
+  等消费的样本（`touch_to_queue` / `touch_due_wait` 仍按事件计入）。晚到事件（`due_frame` 已 ≤ 当前
+  帧）不会在未跨步的 `advance` 里提前记账，而是留到下一次真正跨步。
+- 直方图分桶：`0..16 ms` 每桶 1 ms；`≥16 ms` 自 16 ms 起按 2 倍递增（桶 `16+j` 覆盖
+  `[16·2^j, 16·2^(j+1)) ms`），共 32 桶覆盖约 17 分钟。
+- P50/P99 是**桶上界的近似**，日志与 JSON 均以 `p50<=` / `p99<=` 标出：`0..16 ms` 误差 < 1 ms
+  （足以区分 3 ms 与 5 ms 的帧耗），`≥16 ms` 误差最大为一个桶宽（例如 120 ms 落在 `[64,128) ms`，
+  报 128 ms）。`min`/`avg`/`max` 是精确值，卡顿一定在 `max` 上原样可见。
+- 主机测试（`crates/rbandroid`）：
+  - `telemetry.rs`：分桶精度（3 ms vs 5 ms 可区分）、120 ms 的桶误差与精确 `max`、窗口重启、
+    `value()` 字段齐备（含 `audio_xrun_callbacks`）。
+  - `session/tests.rs`：`touch_inside_a_step_is_applied_at_the_next_step_boundary`（due 下限与
+    队列耗时分开记）、`late_touch_is_counted_only_when_a_step_actually_consumes_it`（未跨步不记、
+    跨步后记一次并判一次）、`blocked_render_thread_reports_wall_clock_latency_and_still_judges_the_press`
+    （合成 120 ms 阻塞：队列耗时 < 120 ms、到步耗时 ≥ 120 ms、拍点仍判 JUST、`sim_catchup_steps > 0`
+    而 `frames == 0`）。这些用例各自持有独立的 `Telemetry` 静态实例并注入 `Session`，不读进程级
+    `TELEMETRY`，并行执行不会互相假绿。
+
+## 9. 验证清单
 
 ### 主机与静态检查（可在无设备环境执行）
 

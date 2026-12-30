@@ -206,7 +206,7 @@ impl Output {
     }
 
     /// Errors the stream's error callback has reported (XRun, underrun, device lost) since the
-    /// stream opened. A non-zero count on a running stream means the callback missed a deadline.
+    /// stream opened.
     pub fn stream_errors(&self) -> u64 {
         self.anchor.stream_errors.load(Ordering::Relaxed)
     }

@@ -133,6 +133,24 @@ impl Renderer {
                 pixels.len()
             ));
         }
+        let upload = |texture: &wgpu::Texture| {
+            self.queue.write_texture(
+                texture.as_image_copy(),
+                pixels,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(width * 4),
+                    rows_per_image: Some(height),
+                },
+                texture.size(),
+            );
+        };
+        if let Some(slot) = self.hud_under_textures.get(&id) {
+            if slot.texture.width() == width && slot.texture.height() == height {
+                upload(&slot.texture);
+                return Ok(());
+            }
+        }
         let format = if self.surface_srgb.is_srgb() {
             wgpu::TextureFormat::Rgba8UnormSrgb
         } else {
@@ -152,21 +170,7 @@ impl Renderer {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        self.queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            pixels,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(width * 4),
-                rows_per_image: Some(height),
-            },
-            texture.size(),
-        );
+        upload(&texture);
         let view = texture.create_view(&Default::default());
         let bind_group = create_bind_group(
             &self.device,
@@ -180,7 +184,7 @@ impl Renderer {
         self.hud_under_textures.insert(
             id,
             hud_under::HudUnderTexture {
-                _texture: texture,
+                texture,
                 bind_group,
             },
         );

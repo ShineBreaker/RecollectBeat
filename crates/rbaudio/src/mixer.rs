@@ -73,7 +73,8 @@ fn transport_position(state: u64) -> u64 {
     state & POSITION_MASK
 }
 
-pub(crate) struct RenderReport {
+/// The transport snapshot one [`Mixer::render`] block was rendered from.
+pub struct RenderReport {
     pub generation: u64,
     pub playing: bool,
     pub start_frame: u64,
@@ -683,9 +684,10 @@ impl Mixer {
 
     /// Fill `out` with interleaved output samples.
     ///
-    /// Called by the cpal callback. Paused or stopped mixers write silence. The final trailing
-    /// samples (when `out.len` is not a multiple of the channel count) are zeroed.
-    pub(crate) fn render(&self, out: &mut [f32]) -> RenderReport {
+    /// Called by the cpal callback, and by host-side tests that drive the mixer without an audio
+    /// device. Paused or stopped mixers write silence. The final trailing samples (when
+    /// `out.len` is not a multiple of the channel count) are zeroed.
+    pub fn render(&self, out: &mut [f32]) -> RenderReport {
         let channels = usize::from(self.channels);
         let frames = out.len() / channels;
         let transport = self.transport.load(Ordering::Acquire);

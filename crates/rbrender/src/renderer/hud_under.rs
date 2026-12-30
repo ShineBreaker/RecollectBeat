@@ -47,7 +47,7 @@ impl HudUnderQuad {
 }
 
 pub(super) struct HudUnderTexture {
-    pub _texture: wgpu::Texture,
+    pub texture: wgpu::Texture,
     pub bind_group: wgpu::BindGroup,
 }
 

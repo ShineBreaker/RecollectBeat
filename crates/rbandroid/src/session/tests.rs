@@ -1,5 +1,6 @@
 use super::*;
 use crate::song::{LoadedSong, SongSummary};
+use crate::telemetry::Telemetry;
 
 fn loaded(chart: rbchart::Chart) -> LoadedSong {
     LoadedSong {
@@ -319,18 +320,31 @@ fn manual_play_records_frame_level_touches_and_stop_clears_them() {
     assert!(session.input_trace_complete);
 }
 
+/// Session reporting into a test-owned counter set: the process-wide `TELEMETRY` is shared by
+/// every test case running in parallel, so reading it back could pass on another case's
+/// samples. Each caller declares its own `static METRICS`.
+fn isolated_session(
+    chart: rbchart::Chart,
+    autoplay: AutoPlay,
+    metrics: &'static Telemetry,
+) -> Session {
+    let mut session = Session::with_setup(loaded(chart), setup(0, autoplay), |_| {
+        Box::new(SilentSink::new(48_000))
+    })
+    .unwrap();
+    session.metrics = metrics;
+    session.set_surface(768, 1366);
+    session
+}
+
 #[test]
 fn touch_inside_a_step_is_applied_at_the_next_step_boundary() {
     // Phase 0 baseline contract shared with `rbviewer-core`: `due_frame` rounds a press up to
     // the next logic step while `advance_to` floors the cursor, so a press that lands inside a
     // 60 Hz step waits for that boundary (0..16.67 ms) before the simulation consumes it.
-    let mut session = Session::with_setup(
-        loaded(chart_with(120.0, note_json(0, 3))),
-        setup(0, AutoPlay::Off),
-        |_| Box::new(SilentSink::new(48_000)),
-    )
-    .unwrap();
-    session.set_surface(768, 1366);
+    static METRICS: Telemetry = Telemetry::new();
+    let metrics = &METRICS;
+    let mut session = isolated_session(chart_with(120.0, note_json(0, 3)), AutoPlay::Off, metrics);
     session.play(0).unwrap();
     let index = session.first_local_note().expect("a local note");
     let (lx, ly) = session.target_point(index).unwrap();
@@ -342,7 +356,6 @@ fn touch_inside_a_step_is_applied_at_the_next_step_boundary() {
     let inside = rbviewer_core::time_at_frame(arrival_frame) + 0.5 / rbviewer_core::LOGIC_HZ;
     let event_time_ns = ((session.lead_s + inside) * 1e9).round() as i64;
 
-    let due_wait_before = crate::telemetry::TELEMETRY.summary().touch_due_wait.samples;
     session.push_touch(RawTouch {
         pointer: 1,
         action: TouchAction::Down,
@@ -351,9 +364,18 @@ fn touch_inside_a_step_is_applied_at_the_next_step_boundary() {
         event_time_ns,
     });
     assert_eq!(session.pending_touches(), 1);
-    assert!(
-        crate::telemetry::TELEMETRY.summary().touch_due_wait.samples > due_wait_before,
-        "the due-frame wait of the press is recorded"
+    let queued = metrics.summary();
+    assert_eq!(
+        queued.touch_due_wait.samples, 1,
+        "the due-frame floor is known"
+    );
+    assert_eq!(
+        queued.touch_to_queue.samples, 1,
+        "the queue drain is measured"
+    );
+    assert_eq!(
+        queued.touch_to_step.samples, 0,
+        "nothing is consumed yet, so no step latency is reported"
     );
 
     // At the event's own timestamp the cursor still floors to the running step, so the press
@@ -366,6 +388,11 @@ fn touch_inside_a_step_is_applied_at_the_next_step_boundary() {
         (0, 0),
         "not judged at its own timestamp"
     );
+    assert_eq!(
+        metrics.summary().touch_to_step.samples,
+        0,
+        "the press sits in the step the cursor is already in"
+    );
 
     // The next step boundary consumes it and the press is still a JUST hit.
     let boundary_ns =
@@ -374,6 +401,124 @@ fn touch_inside_a_step_is_applied_at_the_next_step_boundary() {
     assert_eq!(session.playback.frame(), arrival_frame + 1);
     assert_eq!(session.pending_touches(), 0);
     assert_eq!(state_hits(&session), (1, 0));
+    assert_eq!(metrics.summary().touch_to_step.samples, 1);
+    assert_eq!(metrics.summary().touch_to_queue.samples, 1);
+}
+
+#[test]
+fn late_touch_is_counted_only_when_a_step_actually_consumes_it() {
+    // A press that reaches the render thread after its step already ran is still pending: the
+    // step that enters its due frame is the next one. Recording it during an advance that
+    // crosses no step boundary would report a latency for a step that never happened.
+    static METRICS: Telemetry = Telemetry::new();
+    let metrics = &METRICS;
+    let mut session = isolated_session(chart_with(120.0, note_json(0, 3)), AutoPlay::Off, metrics);
+    session.play(0).unwrap();
+    let index = session.first_local_note().expect("a local note");
+    let (lx, ly) = session.target_point(index).unwrap();
+    let [px, py] = session
+        .playfield_projection()
+        .logical_to_pixel(lx as f32, ly as f32)
+        .unwrap();
+    let arrival_frame = rbviewer_core::frame_at_time(session.arrival_time_s(index));
+    let inside = rbviewer_core::time_at_frame(arrival_frame) + 0.5 / rbviewer_core::LOGIC_HZ;
+    let event_time_ns = ((session.lead_s + inside) * 1e9).round() as i64;
+    let due_ns =
+        ((session.lead_s + rbviewer_core::time_at_frame(arrival_frame + 1)) * 1e9).round() as u128;
+
+    // The cursor is already in the press's due step when the event is drained.
+    session.advance(due_ns).unwrap();
+    assert_eq!(session.playback.frame(), arrival_frame + 1);
+    session.push_touch(RawTouch {
+        pointer: 1,
+        action: TouchAction::Down,
+        x: px,
+        y: py,
+        event_time_ns,
+    });
+    assert_eq!(session.pending_touches(), 1);
+    assert_eq!(metrics.summary().touch_to_step.samples, 0);
+
+    // Advancing inside the same step crosses no boundary: nothing is consumed, so no
+    // touch-to-step sample may appear (the old drain keyed on `due_frame <= frame` did).
+    let catchup_before = metrics.summary().sim_catchup_steps;
+    session.advance(due_ns + 5_000_000).unwrap();
+    assert_eq!(session.playback.frame(), arrival_frame + 1);
+    assert_eq!(session.pending_touches(), 1);
+    assert_eq!(metrics.summary().touch_to_step.samples, 0);
+    assert_eq!(
+        metrics.summary().sim_catchup_steps,
+        catchup_before,
+        "no logic step ran, so no catch-up step is counted"
+    );
+
+    // The next step does consume it and judges the press one step late.
+    session.advance(due_ns + 25_000_000).unwrap();
+    assert_eq!(session.playback.frame(), arrival_frame + 2);
+    assert_eq!(session.pending_touches(), 0);
+    assert_eq!(metrics.summary().touch_to_step.samples, 1);
+    let (hits, misses) = state_hits(&session);
+    assert_eq!(hits + misses, 1, "the late press was judged exactly once");
+    assert_eq!(hits, 1, "one step late is still inside the hit window");
+}
+
+#[test]
+fn blocked_render_thread_reports_wall_clock_latency_and_still_judges_the_press() {
+    // A 120 ms stall between draining the touch and stepping the simulation: the queue latency
+    // stays tiny while the touch-to-step latency is the real wall-clock block, and the press is
+    // still applied in its own due step.
+    static METRICS: Telemetry = Telemetry::new();
+    let metrics = &METRICS;
+    let mut session = isolated_session(chart_with(120.0, note_json(0, 3)), AutoPlay::Off, metrics);
+    let index = session.first_local_note().expect("a local note");
+    let (lx, ly) = session.target_point(index).unwrap();
+    let [px, py] = session
+        .playfield_projection()
+        .logical_to_pixel(lx as f32, ly as f32)
+        .unwrap();
+    let arrival_frame = rbviewer_core::frame_at_time(session.arrival_time_s(index));
+    let press_s = rbviewer_core::time_at_frame(arrival_frame) + 0.5 / rbviewer_core::LOGIC_HZ;
+    // Anchor the chart clock so the press's hardware timestamp is "now" in CLOCK_MONOTONIC:
+    // `chart_time(ns) = (ns - anchor) / 1e9 - lead_s`.
+    let now = SystemMonotonic.now_ns();
+    let anchor = now.saturating_sub(((press_s + session.lead_s) * 1e9).round() as u128);
+    session.play(anchor).unwrap();
+    session.push_touch(RawTouch {
+        pointer: 1,
+        action: TouchAction::Down,
+        x: px,
+        y: py,
+        event_time_ns: now as i64,
+    });
+    std::thread::sleep(std::time::Duration::from_millis(120));
+    let boundary_ns = anchor
+        + ((rbviewer_core::time_at_frame(arrival_frame + 1) + session.lead_s) * 1e9).round()
+            as u128;
+    session.advance(boundary_ns).unwrap();
+
+    let summary = metrics.summary();
+    assert_eq!(summary.touch_to_queue.samples, 1);
+    assert_eq!(summary.touch_to_step.samples, 1);
+    assert!(
+        summary.touch_to_queue.max_ms < 120.0,
+        "the event left the queue immediately, got {:.1} ms",
+        summary.touch_to_queue.max_ms
+    );
+    assert!(
+        summary.touch_to_step.max_ms >= 120.0,
+        "the blocked step is measured against the wall clock, got {:.1} ms",
+        summary.touch_to_step.max_ms
+    );
+    assert!(summary.touch_to_step.max_ms >= summary.touch_to_queue.max_ms);
+    // The stall skipped logic steps in one advance; those are catch-up steps, not play frames,
+    // and nothing but a real renderer presentation counts a frame.
+    assert!(summary.sim_catchup_steps > 0);
+    assert_eq!(summary.frames, 0);
+    assert_eq!(
+        state_hits(&session),
+        (1, 0),
+        "the press still judges a JUST"
+    );
 }
 
 #[test]

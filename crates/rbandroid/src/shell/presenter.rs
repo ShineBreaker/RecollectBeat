@@ -226,8 +226,13 @@ impl Presenter {
         }
     }
 
-    pub(super) fn render(&mut self, scene: Option<&Scene>, opponent: RenderOpponentVisibility) {
-        self.renderer.render(scene, opponent);
+    /// Draw one frame; returns whether it reached the surface (`Renderer::render`'s success).
+    pub(super) fn render(
+        &mut self,
+        scene: Option<&Scene>,
+        opponent: RenderOpponentVisibility,
+    ) -> bool {
+        self.renderer.render(scene, opponent)
     }
 
     pub(super) fn install_animation_assets(&mut self, source: &AnimationSource, generation: u64) {
