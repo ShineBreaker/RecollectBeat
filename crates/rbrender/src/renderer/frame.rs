@@ -306,8 +306,15 @@ impl Renderer {
         frame_diagnostics.animation_batch_draws = batch_stats.draws;
         frame_diagnostics.animation_batch_vertices = batch_stats.vertices;
 
+        #[cfg(not(target_arch = "wasm32"))]
         let acquire_started = std::time::Instant::now();
-        let texture = match self.surface.get_current_texture() {
+        let acquired = self.surface.get_current_texture();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.acquire_ns =
+                u64::try_from(acquire_started.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        }
+        let texture = match acquired {
             wgpu::CurrentSurfaceTexture::Success(texture) => texture,
             wgpu::CurrentSurfaceTexture::Suboptimal(texture) => texture,
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
@@ -328,7 +335,6 @@ impl Renderer {
                 return false;
             }
         };
-        self.acquire_ns = u64::try_from(acquire_started.elapsed().as_nanos()).unwrap_or(u64::MAX);
         let view = texture
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
@@ -636,8 +642,7 @@ impl Renderer {
         self.diagnostics.record_surface_error(message);
     }
 
-    /// Nanoseconds the last successful [`Renderer::render`] spent in
-    /// `surface.get_current_texture()`. 0 before the first frame.
+    /// 最近一次获取表面纹理的等待时间（纳秒），含失败尝试。未采样及 Web 端返回 0。
     pub fn last_acquire_ns(&self) -> u64 {
         self.acquire_ns
     }
