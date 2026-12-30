@@ -33,6 +33,8 @@
 | `scripts/rustup-cargo.sh` | 交叉构建入口：校验 rustup 与所需 target，按路径调用 rustup 的 cargo 与 rustc（Android、wasm32 target 不在 Guix 的 `rust` 里） |
 | `docs/assets.md` | 素材清单与契约：仓库内自制来源、玩家导入格式、运行时加载顺序、缺失降级、分发边界 |
 | `docs/anim-format.md` | 导入动画归档格式（`.anim.json` IR） |
+| `docs/skin-format.md` | 皮肤工坊包格式、预设与布局（v2 `skin.json` 组件包，权威格式定义） |
+| `docs/skin-authoring.md` | 皮肤作者指南：槽位、参数、布局与配方的实践说明 |
 | `docs/ui-design.md` | 客户端界面设计决策 |
 | `docs/` 其余内容 | 只放事实类参考文档；计划、任务契约、进度与工作记录一律放 `.agents/workfile/`（不入库） |
 

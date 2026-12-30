@@ -114,15 +114,17 @@
 └── cover.<ext>          # 可选曲绘封面
 ```
 
-**皮肤包（`.zip`）** 支持按需覆盖任意贴图或外部动画（运行时三级降级：*玩家导入 → 内置自绘 → 程序化几何*）：
+**皮肤包（`.zip`）** 采用 v2 `skin.json` 组件包格式。在 Android 的**皮肤工坊**导入包 ZIP，可跨包混搭组件、调整参数、逐屏拖拽布局，并把预设导出为 `.rbpreset.zip`（网页预览器负责导入与切换皮肤/预设，不提供拖拽编辑）。应用随包附带内置可选 `builtin-bar` 扁条音符包，可单独整组切换或与其他包混搭。未提供的角色按角色逐级回退：*玩家导入 → 内置自绘 → 程序化几何*。
 
 ```text
 <皮肤包>.zip
-├── atlas.png            # 游玩区精灵图集（RGBA8）
-├── atlas.json           # 图集矩形与语义角色清单
-├── ui/<name>.png        # 选曲 / 结算界面贴图覆盖
-└── anim/<name>.anim.json + anim/textures/<name>/*.png
+├── skin.json            # v2 清单：组件、预设、主题与布局引用
+├── <资源>               # PNG/WebP 精灵与帧表、背景、UI、字体与音频
+├── theme.json           # 可选：界面颜色 / 字体 / 透明度等 token
+└── layouts/<名称>.json  # 可选：逐屏、逐方向的 HUD 布局
 ```
+
+格式见 [docs/skin-format.md](docs/skin-format.md)，逐槽位、参数与配方的实践说明见 [docs/skin-authoring.md](docs/skin-authoring.md)；旧式 v1 `atlas.png`/`atlas.json`（连同 `ui/`、`anim/`）仍可导入。
 
 </details>
 
@@ -206,6 +208,8 @@ flowchart LR
 | [AGENTS.md](AGENTS.md) | 仓库结构、构建与测试命令、硬性边界与贡献约定 |
 | [docs/assets.md](docs/assets.md) | 素材清单、玩家导入契约、三级加载顺序与缺失降级矩阵 |
 | [docs/anim-format.md](docs/anim-format.md) | 导入动画归档格式（`.anim.json` IR） |
+| [docs/skin-format.md](docs/skin-format.md) | 皮肤工坊包格式、预设与布局（v2 `skin.json` 组件包） |
+| [docs/skin-authoring.md](docs/skin-authoring.md) | 皮肤作者指南：槽位、参数、布局与配方 |
 | [docs/ui-design.md](docs/ui-design.md) | 客户端界面布局与游玩 HUD 实施规格 |
 | [viewer/README.md](viewer/README.md) | 网页端预览器：构建、本地开发服务、静态部署与端到端测试 |
 | [player/AGENTS.md](player/AGENTS.md) | Android 客户端：Compose 界面、JNI 桥接与 APK 构建指南 |

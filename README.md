@@ -119,15 +119,17 @@ A **song pack** is a folder (or a folder inside a `.zip`) matching `crates/rbcha
 └── cover.<ext>          # Optional jacket artwork
 ```
 
-A **skin pack (`.zip`)** can override any subset of the built-in visuals (with automatic 3-tier fallback: *Imported → Built-in Art → Procedural Geometry*):
+A **skin pack (`.zip`)** uses the v2 `skin.json` component format. Import a pack ZIP in the Android **Skin Workshop** to mix components across packs, tune parameters, drag-edit per-screen layouts, and export presets as `.rbpreset.zip` (the web previewer imports and switches skins/presets for verification, without drag editing). The app ships a built-in optional `builtin-bar` pack (flat bar notes) that can be mixed or selected as a whole. Unprovided roles fall back per role: *Imported → Built-in Art → Procedural Geometry*.
 
 ```text
 <skin-pack>.zip
-├── atlas.png            # Playfield sprite atlas (RGBA8)
-├── atlas.json           # Atlas rectangle & semantic role manifest
-├── ui/<name>.png        # Select / result screen texture overrides
-└── anim/<name>.anim.json + anim/textures/<name>/*.png
+├── skin.json            # v2 manifest: components, presets, theme & layout references
+├── <assets>             # PNG/WebP sprites & sheets, backgrounds, UI, fonts, audio
+├── theme.json           # Optional UI color / font / opacity tokens
+└── layouts/<name>.json  # Optional per-screen, per-orientation HUD layouts
 ```
+
+See [docs/skin-format.md](docs/skin-format.md) for the package, preset and layout format, and [docs/skin-authoring.md](docs/skin-authoring.md) for the slot/parameter/layout authoring guide and recipes. Legacy v1 `atlas.png`/`atlas.json` packs (with `ui/` and `anim/`) remain importable.
 
 </details>
 
@@ -207,6 +209,8 @@ flowchart LR
 | [AGENTS.md](AGENTS.md) | Repository layout, build & test commands, hard boundaries, contribution rules |
 | [docs/assets.md](docs/assets.md) | Asset inventory, import contracts, 3-tier lookup & fallback matrix |
 | [docs/anim-format.md](docs/anim-format.md) | External animation archive IR (`.anim.json`) specification |
+| [docs/skin-format.md](docs/skin-format.md) | Skin Workshop package, preset & layout format (v2 `skin.json` components) |
+| [docs/skin-authoring.md](docs/skin-authoring.md) | Skin authoring guide: slots, parameters, layouts & recipes |
 | [docs/ui-design.md](docs/ui-design.md) | Client screen layouts & gameplay HUD design decisions |
 | [viewer/README.md](viewer/README.md) | Web previewer: build, local server, static deployment & E2E tests |
 | [player/AGENTS.md](player/AGENTS.md) | Android client: Compose UI, JNI surface & APK build guide |
