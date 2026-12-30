@@ -8,12 +8,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
@@ -258,7 +260,24 @@ private fun PresetManager(
         }
     }
     GameSectionCard(stringResource(R.string.skin_draft)) {
-        OutlinedTextField(name, { name = it.take(80) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.skin_name)) })
+        TextField(
+            value = name,
+            onValueChange = { name = it.take(80) },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            placeholder = { Text(stringResource(R.string.skin_name), color = GameTheme.InkMuted) },
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = Color(0xFF13192E),
+                unfocusedContainerColor = Color(0xFF13192E),
+                focusedTextColor = GameTheme.InkLight,
+                unfocusedTextColor = GameTheme.InkLight,
+                cursorColor = GameTheme.GoldBright,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+                disabledIndicatorColor = Color.Transparent,
+            ),
+        )
         GameGlassButton(stringResource(R.string.skin_save), { run { SkinStudio.save(context, title, SkinStudio.snapshot(context)) } }, Modifier.fillMaxWidth())
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(include, { include = it })

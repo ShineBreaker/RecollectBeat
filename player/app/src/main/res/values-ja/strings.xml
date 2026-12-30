@@ -139,7 +139,7 @@
     <string name="settings_stage_background">ステージ背景</string>
     <string name="settings_background_default">デフォルト</string>
     <string name="settings_cover_background">ジャケット背景</string>
-    <string name="settings_cover_background_hint">オンにすると曲のジャケットを全画面背景に使います。ジャケットがない場合やオフのときは下のステージ背景を使います</string>
+    <string name="settings_cover_background_hint">オンにすると曲のジャケットを全画面背景に使います。ジャケットがない場合やオフのときはスキン工房のステージ背景を使います</string>
     <string name="settings_bg_brightness">背景の明るさ</string>
     <string name="settings_bg_blur">背景のぼかし</string>
     <string name="settings_stage_opacity">ステージの不透明度</string>

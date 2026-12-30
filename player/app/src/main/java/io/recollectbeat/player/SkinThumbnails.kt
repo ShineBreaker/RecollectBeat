@@ -482,10 +482,11 @@ internal fun SkinSpriteTile(
     height: Dp = 54.dp,
     showBadge: Boolean = true,
     contentPadding: Dp = if (width < 48.dp) 3.dp else 6.dp,
+    containerColor: Color? = null,
 ) {
     val bitmap = rememberSkinOptionThumbnail(slot, ref, component)
     val shape = RoundedCornerShape(if (height <= 32.dp) 8.dp else 12.dp)
-    val background = if (selected) GameTheme.AmethystCore.copy(alpha = 0.44f) else Color(0xFF13192E)
+    val background = containerColor ?: if (selected) GameTheme.AmethystCore.copy(alpha = 0.44f) else Color(0xFF13192E)
     Box(
         modifier
             .size(width, height)

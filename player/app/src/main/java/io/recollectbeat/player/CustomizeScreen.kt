@@ -927,6 +927,7 @@ private fun DisplayTabContent(
                             showBadge = false,
                             width = 68.dp,
                             height = 38.dp,
+                            containerColor = Color.Transparent,
                         )
                         Text(
                             label,

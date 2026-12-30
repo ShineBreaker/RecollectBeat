@@ -141,7 +141,7 @@
     <string name="settings_stage_background">Stage Background</string>
     <string name="settings_background_default">Default</string>
     <string name="settings_cover_background">Cover Art</string>
-    <string name="settings_cover_background_hint">Prefer the song cover as a fullscreen background. Falls back to the stage background below when absent or off</string>
+    <string name="settings_cover_background_hint">Prefer the song cover as a fullscreen background. Falls back to the Skin Workshop stage backdrop when absent or off</string>
     <string name="settings_bg_brightness">Background Brightness</string>
     <string name="settings_bg_blur">Background Blur</string>
     <string name="settings_stage_opacity">Stage Opacity</string>

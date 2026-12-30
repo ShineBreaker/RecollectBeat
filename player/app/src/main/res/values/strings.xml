@@ -139,7 +139,7 @@
     <string name="settings_stage_background">场地背景</string>
     <string name="settings_background_default">默认</string>
     <string name="settings_cover_background">曲绘封面</string>
-    <string name="settings_cover_background_hint">开启后优先使用曲目封面作全屏背景，无封面或关闭时使用下方场地背景</string>
+    <string name="settings_cover_background_hint">开启后优先使用曲目封面作全屏背景，无封面或关闭时使用皮肤工坊的场地背景</string>
     <string name="settings_bg_brightness">背景亮度</string>
     <string name="settings_bg_blur">背景模糊</string>
     <string name="settings_stage_opacity">轨道不透明度</string>
