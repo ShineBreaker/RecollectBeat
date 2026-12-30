@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="bp_edit">現在のレイアウトを編集</string>
     <string name="bp_save">保存</string>
     <string name="bp_lock">固定</string>
     <string name="bp_unlock">固定解除</string>

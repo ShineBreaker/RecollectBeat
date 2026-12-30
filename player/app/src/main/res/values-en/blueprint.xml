@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="bp_edit">Edit this layout</string>
     <string name="bp_save">Save</string>
     <string name="bp_lock">Lock</string>
     <string name="bp_unlock">Unlock</string>

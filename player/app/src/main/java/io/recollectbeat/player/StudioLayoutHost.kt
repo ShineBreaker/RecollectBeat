@@ -3,7 +3,6 @@ package io.recollectbeat.player
 import android.content.Context
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -200,7 +199,6 @@ internal fun StudioLayoutHost(screen: String, modifier: Modifier = Modifier, con
     val density = LocalDensity.current.density
     val padding = screenSafePadding()
     val inset = scene.screen != "ready"
-    var open by remember { mutableStateOf(false) }
     if (scene.screen == "gameplay") DisposableEffect(scene) {
         liveGameplay.add(scene)
         onDispose { liveGameplay.remove(scene) }
@@ -230,10 +228,6 @@ internal fun StudioLayoutHost(screen: String, modifier: Modifier = Modifier, con
                         if (slot != null) StudioPlaced(id, p, base, slot.body)
                     }
                 }
-            }
-            if (scene.screen != "gameplay") {
-                if (open) StudioEditor(scene.screen) { open = false }
-                else StudioEntry(Modifier.align(Alignment.TopEnd).zIndex(10000f)) { open = true }
             }
         }
     }

@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="bp_edit">编辑当前布局</string>
     <string name="bp_save">保存</string>
     <string name="bp_lock">锁定</string>
     <string name="bp_unlock">解锁</string>

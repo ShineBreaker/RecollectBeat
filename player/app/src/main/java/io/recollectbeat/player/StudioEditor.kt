@@ -54,16 +54,6 @@ private fun widgetLabels(): Map<String, String> {
 }
 
 @Composable
-internal fun StudioEntry(modifier: Modifier, open: () -> Unit) {
-    val label = stringResource(R.string.bp_edit)
-    Box(
-        modifier.padding(3.dp).size(32.dp).clip(shape).background(panel.copy(alpha = 0.72f))
-            .semantics { contentDescription = label }.clickable(role = Role.Button, onClick = open),
-        contentAlignment = Alignment.Center,
-    ) { Text("✎", fontSize = 19.sp, color = gold) }
-}
-
-@Composable
 private fun Tool(label: String, active: Boolean = false, enabled: Boolean = true, action: () -> Unit) {
     Box(
         Modifier.height(40.dp).widthIn(min = 40.dp).clip(shape)
