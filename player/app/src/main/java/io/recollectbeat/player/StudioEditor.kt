@@ -172,6 +172,9 @@ private fun Inspector(editor: Blueprint, id: String) {
             if (flag != null) Tool(stringResource(if (flag == "vertical") R.string.bp_vertical else R.string.bp_enabled), props.optBoolean(flag)) {
                 editor.edit { it.copy(props = JSONObject(it.props).put(flag, !props.optBoolean(flag)).toString()) }
             }
+            Tool(stringResource(R.string.bp_behind_notes), spec.behindNotes) {
+                editor.edit { it.copy(behindNotes = !it.behindNotes) }
+            }
         }
     }
     if (spec.locked) return

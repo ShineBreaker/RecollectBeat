@@ -8,6 +8,7 @@ impl Renderer {
         &mut self,
         enabled: FeatureState,
         ready: &std::ops::Range<u32>,
+        hud_under: &std::ops::Range<u32>,
     ) -> BatchStats {
         self.render_ops.clear();
         self.batch_vertices.clear();
@@ -27,6 +28,8 @@ impl Renderer {
                 0,
                 instances_len as u32,
                 ready,
+                hud_under,
+                self.instance_buffer.instances(),
             );
             return stats;
         }
@@ -130,7 +133,7 @@ impl Renderer {
             });
         }
         self.render_ops.sort_by_key(RenderOp::key);
-        self.coalesce_quad_ops(ready);
+        self.coalesce_quad_ops(ready, hud_under);
         self.upload_staged_instances();
         let mut offset = 0u32;
         for op in &mut self.render_ops {
@@ -160,7 +163,11 @@ impl Renderer {
     /// range. Animation batches sort at the first instance of their run, so later
     /// animation instances leave gaps in the instance buffer even when no draw op separates the
     /// ordinary ranges. Copying those ranges back-to-back preserves their exact draw order.
-    fn coalesce_quad_ops(&mut self, ready: &std::ops::Range<u32>) {
+    fn coalesce_quad_ops(
+        &mut self,
+        ready: &std::ops::Range<u32>,
+        hud_under: &std::ops::Range<u32>,
+    ) {
         let mut remaining = std::mem::take(&mut self.render_ops);
         let mut out = std::mem::take(&mut self.coalesced_ops);
         out.clear();
@@ -168,6 +175,7 @@ impl Renderer {
             &mut remaining,
             self.instance_buffer.instances(),
             ready,
+            hud_under,
             &mut self.staged_instances,
             &mut out,
         );
@@ -262,40 +270,68 @@ fn push_transformed_vertices(
     }
 }
 
-/// Split one ordinary range at the READY text texture boundary. `stage_quad_splits` uses this
-/// to keep the lettering bind group in exactly the same spans as `draw_quads` did.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum QuadBinding {
+    Atlas,
+    Ready,
+    Hud(u32),
+}
+
+/// Split one ordinary range at the READY lettering and behind-notes HUD boundaries. HUD
+/// instances are grouped into contiguous runs of one texture id so the renderer can bind that
+/// texture without disturbing the surrounding atlas draw order.
 fn quad_spans(
     start: u32,
     end: u32,
     ready: &std::ops::Range<u32>,
-) -> ([(u32, u32, bool); 3], usize) {
-    let mut spans = [(0, 0, false); 3];
+    hud: &std::ops::Range<u32>,
+    instances: &[Instance],
+) -> Vec<(u32, u32, QuadBinding)> {
+    let mut spans = Vec::new();
     if start >= end {
-        return (spans, 0);
+        return spans;
     }
-    if ready.is_empty() {
-        spans[0] = (start, end, false);
-        return (spans, 1);
+    let mut cuts = vec![start, end];
+    for range in [ready, hud] {
+        if range.start > start && range.start < end {
+            cuts.push(range.start);
+        }
+        if range.end > start && range.end < end {
+            cuts.push(range.end);
+        }
     }
+    cuts.sort_unstable();
+    cuts.dedup();
+    for pair in cuts.windows(2) {
+        let (span_start, span_end) = (pair[0], pair[1]);
+        if span_start >= span_end {
+            continue;
+        }
+        if !hud.is_empty() && span_start >= hud.start && span_end <= hud.end {
+            let mut run_start = span_start;
+            let mut run_id = hud_texture_id(instances, run_start);
+            for index in span_start + 1..span_end {
+                let id = hud_texture_id(instances, index);
+                if id != run_id {
+                    spans.push((run_start, index, QuadBinding::Hud(run_id)));
+                    run_start = index;
+                    run_id = id;
+                }
+            }
+            spans.push((run_start, span_end, QuadBinding::Hud(run_id)));
+        } else if !ready.is_empty() && span_start >= ready.start && span_end <= ready.end {
+            spans.push((span_start, span_end, QuadBinding::Ready));
+        } else {
+            spans.push((span_start, span_end, QuadBinding::Atlas));
+        }
+    }
+    spans
+}
 
-    let mut count = 0;
-    let before_end = end.min(ready.start);
-    if start < before_end {
-        spans[count] = (start, before_end, false);
-        count += 1;
-    }
-    let ready_start = start.max(ready.start);
-    let ready_end = end.min(ready.end);
-    if ready_start < ready_end {
-        spans[count] = (ready_start, ready_end, true);
-        count += 1;
-    }
-    let after_start = start.max(ready.end);
-    if after_start < end {
-        spans[count] = (after_start, end, false);
-        count += 1;
-    }
-    (spans, count)
+fn hud_texture_id(instances: &[Instance], index: u32) -> u32 {
+    instances
+        .get(index as usize)
+        .map_or(0, |instance| instance.animation_tick as u32)
 }
 
 fn push_quad_splits(
@@ -304,16 +340,30 @@ fn push_quad_splits(
     start: u32,
     end: u32,
     ready: &std::ops::Range<u32>,
+    hud: &std::ops::Range<u32>,
+    instances: &[Instance],
 ) {
-    let (spans, count) = quad_spans(start, end, ready);
-    for &(span_start, span_end, ready_letters) in &spans[..count] {
-        out.push(RenderOp::Quads {
-            order: span_start,
-            source,
-            ready: ready_letters,
-            start: span_start,
-            end: span_end,
-        });
+    for (span_start, span_end, binding) in quad_spans(start, end, ready, hud, instances) {
+        match binding {
+            QuadBinding::Hud(id) => {
+                out.push(RenderOp::Hud {
+                    order: span_start,
+                    source,
+                    id,
+                    start: span_start,
+                    end: span_end,
+                });
+            }
+            QuadBinding::Atlas | QuadBinding::Ready => {
+                out.push(RenderOp::Quads {
+                    order: span_start,
+                    source,
+                    ready: binding == QuadBinding::Ready,
+                    start: span_start,
+                    end: span_end,
+                });
+            }
+        }
     }
 }
 
@@ -321,6 +371,7 @@ fn coalesce_quads(
     ops: &mut Vec<RenderOp>,
     instances: &[Instance],
     ready: &std::ops::Range<u32>,
+    hud: &std::ops::Range<u32>,
     staged: &mut Vec<Instance>,
     out: &mut Vec<RenderOp>,
 ) {
@@ -331,10 +382,18 @@ fn coalesce_quads(
             RenderOp::Quads { start, end, .. } => {
                 let followed_by_quad = matches!(iter.peek(), Some(RenderOp::Quads { .. }));
                 if followed_by_quad || in_staged_run {
-                    stage_quad_splits(out, staged, instances, start, end, ready);
+                    stage_quad_splits(out, staged, instances, start, end, ready, hud);
                     in_staged_run = true;
                 } else {
-                    push_quad_splits(out, QuadSource::Instances, start, end, ready);
+                    push_quad_splits(
+                        out,
+                        QuadSource::Instances,
+                        start,
+                        end,
+                        ready,
+                        hud,
+                        instances,
+                    );
                 }
             }
             other => {
@@ -352,43 +411,109 @@ fn stage_quad_splits(
     start: u32,
     end: u32,
     ready: &std::ops::Range<u32>,
+    hud: &std::ops::Range<u32>,
 ) {
-    let (spans, count) = quad_spans(start, end, ready);
-    for &(span_start, span_end, ready_letters) in &spans[..count] {
+    for (span_start, span_end, binding) in quad_spans(start, end, ready, hud, instances) {
         let staged_start = staged.len() as u32;
         staged.extend_from_slice(&instances[span_start as usize..span_end as usize]);
         let staged_end = staged.len() as u32;
-        if let Some(RenderOp::Quads {
-            source: QuadSource::Staged,
-            ready,
-            start: _,
-            end,
-            ..
-        }) = out.last_mut()
-        {
-            if *ready == ready_letters && *end == staged_start {
-                *end = staged_end;
-                continue;
+        match binding {
+            QuadBinding::Hud(id) => out.push(RenderOp::Hud {
+                order: span_start,
+                source: QuadSource::Staged,
+                id,
+                start: staged_start,
+                end: staged_end,
+            }),
+            QuadBinding::Atlas | QuadBinding::Ready => {
+                let ready_letters = binding == QuadBinding::Ready;
+                if let Some(RenderOp::Quads {
+                    source: QuadSource::Staged,
+                    ready,
+                    end,
+                    ..
+                }) = out.last_mut()
+                {
+                    if *ready == ready_letters && *end == staged_start {
+                        *end = staged_end;
+                        continue;
+                    }
+                }
+                out.push(RenderOp::Quads {
+                    order: span_start,
+                    source: QuadSource::Staged,
+                    ready: ready_letters,
+                    start: staged_start,
+                    end: staged_end,
+                });
             }
         }
-        out.push(RenderOp::Quads {
-            order: span_start,
-            source: QuadSource::Staged,
-            ready: ready_letters,
-            start: staged_start,
-            end: staged_end,
-        });
     }
 }
 
 #[cfg(test)]
 mod animation_batch_tests {
     use super::{
-        animation_run_end, coalesce_quads, push_transformed_vertices, stage_quad_splits, BatchKey,
-        Instance, QuadSource, RenderOp,
+        animation_run_end, coalesce_quads, push_quad_splits, push_transformed_vertices, quad_spans,
+        stage_quad_splits, BatchKey, Instance, QuadBinding, QuadSource, RenderOp,
     };
     use crate::animation::{Blend, Role, Vertex};
     use bytemuck::Zeroable;
+
+    #[test]
+    fn hud_ranges_split_into_texture_bound_spans() {
+        let mut instances = vec![instance(0, 0); 6];
+        instances[2].animation_tick = 7;
+        instances[3].animation_tick = 7;
+        instances[4].animation_tick = 8;
+        let spans = quad_spans(0, 6, &(0..0), &(2..5), &instances);
+        assert_eq!(
+            spans,
+            [
+                (0, 2, QuadBinding::Atlas),
+                (2, 4, QuadBinding::Hud(7)),
+                (4, 5, QuadBinding::Hud(8)),
+                (5, 6, QuadBinding::Atlas),
+            ]
+        );
+        let ready = quad_spans(0, 3, &(1..2), &(0..0), &instances);
+        assert_eq!(
+            ready,
+            [
+                (0, 1, QuadBinding::Atlas),
+                (1, 2, QuadBinding::Ready),
+                (2, 3, QuadBinding::Atlas),
+            ]
+        );
+        let mut ops = Vec::new();
+        push_quad_splits(
+            &mut ops,
+            QuadSource::Instances,
+            0,
+            6,
+            &(0..0),
+            &(2..5),
+            &instances,
+        );
+        assert!(matches!(
+            ops[1],
+            RenderOp::Hud {
+                id: 7,
+                start: 2,
+                end: 4,
+                ..
+            }
+        ));
+        assert!(matches!(
+            ops[2],
+            RenderOp::Hud {
+                id: 8,
+                start: 4,
+                end: 5,
+                ..
+            }
+        ));
+    }
 
     fn instance(animation_id: u32, animation_tick: i32) -> Instance {
         Instance {
@@ -562,8 +687,8 @@ mod animation_batch_tests {
         let ready = 1..5;
         let mut staged = Vec::new();
         let mut ops = Vec::new();
-        stage_quad_splits(&mut ops, &mut staged, &instances, 0, 2, &ready);
-        stage_quad_splits(&mut ops, &mut staged, &instances, 4, 6, &ready);
+        stage_quad_splits(&mut ops, &mut staged, &instances, 0, 2, &ready, &(0..0));
+        stage_quad_splits(&mut ops, &mut staged, &instances, 4, 6, &ready, &(0..0));
         assert_eq!(
             staged
                 .iter()
@@ -609,7 +734,7 @@ mod animation_batch_tests {
         let instances: Vec<_> = (0..6).map(|x| centered_instance(x as f32)).collect();
         let mut staged = Vec::new();
         let mut ops = Vec::new();
-        stage_quad_splits(&mut ops, &mut staged, &instances, 0, 2, &(0..0));
+        stage_quad_splits(&mut ops, &mut staged, &instances, 0, 2, &(0..0), &(0..0));
         ops.push(RenderOp::Batch {
             order: 2,
             rank: 0,
@@ -618,7 +743,7 @@ mod animation_batch_tests {
             blend: Blend::Add,
             vertices: 0..0,
         });
-        stage_quad_splits(&mut ops, &mut staged, &instances, 4, 6, &(0..0));
+        stage_quad_splits(&mut ops, &mut staged, &instances, 4, 6, &(0..0), &(0..0));
         assert_eq!(ops.len(), 3);
         assert!(matches!(
             ops[0],
@@ -689,7 +814,14 @@ mod animation_batch_tests {
         ];
         let mut staged = Vec::new();
         let mut out = Vec::new();
-        coalesce_quads(&mut ops, &instances, &(0..0), &mut staged, &mut out);
+        coalesce_quads(
+            &mut ops,
+            &instances,
+            &(0..0),
+            &(0..0),
+            &mut staged,
+            &mut out,
+        );
         assert_eq!(out.len(), 3);
         assert!(matches!(
             out[0],

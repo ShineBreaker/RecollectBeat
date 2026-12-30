@@ -234,4 +234,24 @@ class StudioLayoutTest {
         assertNull(result.getValue("score").guideY)
         assertEquals(15f, result.getValue("score").angle)
     }
+
+    @Test fun behindNotesRoundTripsOnlyOnGameplayWidgets() {
+        val spec = StudioSpec(anchor = 4, origin = 4, sx = 1.2f, behindNotes = true)
+        val encoded = spec.encode("score")
+        assertEquals(true, encoded.getBoolean("behind_notes"))
+        val decoded = StudioSpec.decode(encoded, "score")
+        assertEquals(spec, decoded)
+        val plain = StudioSpec().encode("combo")
+        assertFalse(plain.getBoolean("behind_notes"))
+        assertFalse(StudioSpec.decode(plain, "combo").behindNotes)
+
+        val plan = StudioPlan(mapOf("score" to spec))
+        val json = plan.json().toString()
+        val read = StudioPlan.read(json, "gameplay.portrait")
+        assertTrue(read["score"].behindNotes)
+
+        val nonGameplay = StudioPlan(mapOf("song_grid" to spec)).json().toString()
+        val select = StudioPlan.read(nonGameplay, "select.portrait")
+        assertFalse(select["song_grid"].behindNotes)
+    }
 }

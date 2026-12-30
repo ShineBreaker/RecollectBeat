@@ -23,6 +23,7 @@
     <string name="bp_dual">対戦</string>
     <string name="bp_vertical">縦並び</string>
     <string name="bp_enabled">有効</string>
+    <string name="bp_behind_notes">ノーツの背面</string>
     <string name="bp_compact">コンパクト</string>
     <string name="bp_sample">見本レイアウト</string>
     <string name="bp_multi">複数選択</string>

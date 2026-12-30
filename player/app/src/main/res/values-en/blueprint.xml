@@ -23,6 +23,7 @@
     <string name="bp_dual">Dual</string>
     <string name="bp_vertical">Vertical</string>
     <string name="bp_enabled">Enable</string>
+    <string name="bp_behind_notes">Behind notes</string>
     <string name="bp_compact">Compact</string>
     <string name="bp_sample">Sample layout</string>
     <string name="bp_multi">Multi-select</string>

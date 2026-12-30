@@ -23,7 +23,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -61,6 +63,8 @@ internal fun GameplayHud(
     captions: @Composable (Int, Int) -> Unit,
 ) {
     val context = LocalContext.current
+    val layoutDensity = LocalDensity.current.density
+    val locale = LocalConfiguration.current.locales[0].toLanguageTag()
     val revision = SkinStudio.revision
     val component = remember(revision, context) {
         SkinStudio.active(context).optJSONObject("components")?.optJSONObject("hud.style")
@@ -93,13 +97,27 @@ internal fun GameplayHud(
             @Composable
             fun MovingNode(id: String, modifier: Modifier, content: @Composable () -> Unit) {
                 StudioNode(GAMEPLAY, id, modifier) {
-                    Box(Modifier.fillMaxSize().graphicsLayer { translationX = frame.hudShake * unit * density }) {
+                    val staticSnapshot = LocalHudStaticSnapshot.current
+                    Box(Modifier.fillMaxSize().graphicsLayer {
+                        translationX = if (staticSnapshot) 0f else frame.hudShake * unit * density
+                    }) {
                         content()
                     }
                 }
             }
 
-            StudioLayoutHost(GAMEPLAY, Modifier.fillMaxSize()) {
+            StudioLayoutHost(
+                GAMEPLAY,
+                Modifier.fillMaxSize(),
+                editing = editing,
+                hudShake = { frame.hudShake },
+                underKey = { id ->
+                    hudUnderKey(
+                        id, frame, metadata, mods, replaying, drawerOpen, settings, entry, song,
+                        red, classic, maxWidth.value, layoutDensity, locale,
+                    )
+                },
+            ) {
                 val anchor = studioWidgetProps("judgement_caption_anchor")
                 val position = anchor?.optDouble("pos_fraction")?.takeIf { it.isFinite() }
                     ?.let { (it.coerceIn(.2, .8) * 100).roundToInt() } ?: settings.judgeTextPos
@@ -223,5 +241,76 @@ private fun ModStrip(mods: List<ModId>, metadata: HudState, replaying: Boolean, 
         if (metadata.autoplay && ModId.AUTOPLAY !in mods) HudLabel(stringResource(R.string.play_autoplay_tag), GameTheme.AmethystLight)
         if (ramp) LiveRatePill(frame, GameTheme.AmethystLight)
         ActiveModBadges(mods, rateLabel = metadata.modsRateLabel.takeUnless { ramp }, maxVisible = if (ramp) 2 else 3)
+    }
+}
+
+
+/** Per-widget snapshot state key: only values the widget's pixels read belong here, so
+ * unrelated frame/time updates never re-record or re-upload an offscreen HUD bitmap. */
+private fun hudUnderKey(
+    id: String,
+    frame: GameplayFrame,
+    metadata: HudState,
+    mods: List<ModId>,
+    replaying: Boolean,
+    drawerOpen: Boolean,
+    settings: PlayerSettings,
+    entry: SongEntry,
+    song: SongInfo,
+    red: Boolean,
+    classic: Boolean,
+    widthDp: Float,
+    density: Float,
+    locale: String,
+): List<Any?> {
+    val common = listOf(
+        classic, settings.showTiming, settings.debugMode, SkinStudio.revision, locale,
+    )
+    if (id.startsWith("custom_widget:")) return common
+    return when (id) {
+        "score" -> common + listOf(frame.score, red)
+        "rival_score" -> common + listOf(frame.rivalScore, frame.showRival, red)
+        "combo" -> common + listOf(frame.combo, frame.unbroken(false), drawerOpen, red)
+        "rival_combo" -> common + listOf(frame.rivalCombo, frame.unbroken(true), frame.showRival, red)
+        "accuracy_rank" -> common + listOf(frame.rankIndex, frame.achievementBp)
+        "clear_life_gauge" -> common + listOf(
+            frame.hard, frame.showRival, frame.danger, frame.normalClear, frame.clear,
+            frame.life(false), frame.life(true), frame.lifeMax(false), frame.lifeMax(true),
+        )
+        "just_reflec_gauge" -> common + listOf(frame.charge(false), red)
+        "rival_jr_gauge" -> common + listOf(frame.charge(true), frame.showRival, red)
+        "judge_counts" -> common + listOf(
+            frame.count(0), frame.count(1), frame.count(2), frame.count(3), frame.count(4),
+        )
+        "timing_text" -> common + listOf(
+            frame.samples, frame.errorCount, frame.meanX10,
+            if (frame.errorCount > 0) frame.errorX10(frame.errorCount - 1) else 0,
+        )
+        "timing_error_bar" -> common + listOf(
+            frame.samples, frame.meanX10, frame.urX10, frame.errorCount,
+            (0 until frame.errorCount.coerceAtMost(16)).joinToString(",") {
+                frame.errorX10(it).toString()
+            },
+        )
+        "song_info" -> common + listOf(
+            entry.dir.absolutePath, entry.coverFile?.absolutePath ?: "",
+            song.title, song.artist, song.difficulty, song.level,
+        )
+        "song_progress" -> {
+            val pixels = (widthDp * density).coerceAtLeast(1f)
+            common + listOf(
+                frame.durationMs,
+                (progressFraction(frame.timeMs, frame.durationMs) * pixels).toInt(),
+                (frame.durationMs - frame.timeMs.coerceAtLeast(0)).coerceAtLeast(0) / 1000,
+            )
+        }
+        "active_mods" -> common + listOf(
+            mods, replaying, metadata.autoplay, metadata.modsRateLabel ?: "",
+            (frame.rate * 100).toInt(),
+        )
+        "debug_perf" -> common + listOf(
+            metadata.phase, frame.timeMs / 100, frame.frame / 8, frame.refreshHz,
+        )
+        else -> common
     }
 }

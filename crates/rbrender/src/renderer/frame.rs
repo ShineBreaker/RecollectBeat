@@ -82,6 +82,7 @@ impl Renderer {
         self.instance_buffer.advance_slot();
         self.instance_buffer.clear();
         let mut ready_range = 0..0;
+        let mut hud_under_range = 0..0;
         let dynamic_background;
         {
             let instances = self.instance_buffer.data_mut();
@@ -227,7 +228,7 @@ impl Renderer {
                 );
             }
             if let Some(scene) = scene {
-                ready_range = self.scene_instances.push_scene_instances(
+                let ranges = self.scene_instances.push_scene_instances(
                     instances,
                     scene,
                     self.surface_srgb,
@@ -248,7 +249,10 @@ impl Renderer {
                     },
                     effective_perspective,
                     &proj,
+                    &self.hud_under_quads,
                 );
+                ready_range = ranges.ready;
+                hud_under_range = ranges.hud_under;
                 // The failed shutter covers the field, notes and captions (CStageFailedShutter).
                 if let Some(age) = scene.failed_age.filter(|_| milestone) {
                     clips.failed_shutter(instances, age, self.surface_srgb);
@@ -291,6 +295,7 @@ impl Renderer {
                 FeatureState::Disabled
             },
             &ready_range,
+            &hud_under_range,
         );
         frame_diagnostics.animation_runs = batch_stats.runs;
         frame_diagnostics.animation_single_runs = batch_stats.single_runs;
@@ -539,6 +544,37 @@ impl Renderer {
                         if damage_scissor {
                             pass.set_scissor_rect(sx, sy, sw, sh);
                         }
+                    }
+                    RenderOp::Hud {
+                        source,
+                        id,
+                        start,
+                        end,
+                        ..
+                    } => {
+                        let Some(hud) = self.hud_under_textures.get(id) else {
+                            continue;
+                        };
+                        if start >= end {
+                            continue;
+                        }
+                        pass.set_scissor_rect(0, 0, self.config.width, self.config.height);
+                        pass.set_pipeline(&self.pipeline);
+                        let buffer = match source {
+                            QuadSource::Instances => self.instance_buffer.buffer().slice(..),
+                            QuadSource::Staged => {
+                                self.staged_instance_buffers[self.staged_instance_slot].slice(..)
+                            }
+                        };
+                        pass.set_vertex_buffer(0, buffer);
+                        pass.set_bind_group(0, &hud.bind_group, &[]);
+                        pass.draw(0..6, *start..*end);
+                        pass.set_scissor_rect(sx, sy, sw, sh);
+                        quads_active = false;
+                        quad_source = None;
+                        batch_buffers = false;
+                        batch_blend = None;
+                        batch_role = None;
                     }
                 }
             }

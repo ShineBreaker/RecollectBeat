@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -27,7 +28,11 @@ internal class StudioScene(val profile: String, val file: File, initial: StudioP
     var plan by mutableStateOf(initial)
     var safe by mutableStateOf(StudioRect(0f, 0f, 360f, 720f))
     var field by mutableStateOf(safe.field())
+    var viewport by mutableStateOf(StudioRect(0f, 0f, 1f, 1f))
     var root by mutableStateOf(androidx.compose.ui.geometry.Offset.Zero)
+    private val underIds = HashMap<String, Int>()
+    private var nextUnderId = 1
+    fun underId(id: String): Int = underIds.getOrPut(id) { nextUnderId++ }
     val slots = mutableStateMapOf<String, StudioSlot>()
     var samples by mutableStateOf<Map<String, StudioRect>>(emptyMap())
     var editing by mutableStateOf(false)
@@ -149,6 +154,7 @@ internal fun StudioNode(screen: String, id: String, modifier: Modifier = Modifie
     val root = scene.root
     val base = slot.base
     val promoted = scene.promoted(id) && scene.placements[id] != null && base != null
+    val under = scene.screen == "gameplay" && scene.plan[id].behindNotes && !LocalStudioEditing.current
     Box(modifier, propagateMinConstraints = true) {
         Box(Modifier.onGloballyPositioned { coordinates ->
             val p = (coordinates.positionInRoot() - root) / density
@@ -156,10 +162,16 @@ internal fun StudioNode(screen: String, id: String, modifier: Modifier = Modifie
             if (size.width > 0 && size.height > 0) {
                 slot.base = StudioRect(p.x, p.y, size.width / density, size.height / density)
             }
-        }) {
+        }.then(if (under) Modifier.drawWithContent {} else Modifier)) {
             if (promoted) Spacer(Modifier.size(base.w.dp, base.h.dp)) else slot.body()
         }
     }
+}
+
+internal fun studioPlacedSize(id: String, rect: StudioRect, base: StudioRect): StudioRect = when (id) {
+    "tab_panel" -> rect.copy(h = base.h)
+    in studioBoxes -> rect
+    else -> base
 }
 
 @Composable
@@ -168,11 +180,7 @@ internal fun StudioPlaced(id: String, p: StudioPlacement, base: StudioRect, body
     val rect = p.rect
     // Reflow grid and dashboard content; the READY strip computes its own intrinsic
     // height from the tab typography, so scale that axis around its center instead.
-    val size = when (id) {
-        "tab_panel" -> rect.copy(h = base.h)
-        in studioBoxes -> rect
-        else -> base
-    }
+    val size = studioPlacedSize(id, rect, base)
     val safety = when (id) {
         "settings_button", "action_buttons", "controls_bar", "decide_action" -> 7500f
         "command_bar", "difficulty_rail", "folder_breadcrumb", "tab_panel", "quick_scrollbar" -> 5000f
@@ -194,21 +202,30 @@ internal fun StudioPlaced(id: String, p: StudioPlacement, base: StudioRect, body
 }
 
 @Composable
-internal fun StudioLayoutHost(screen: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+internal fun StudioLayoutHost(
+    screen: String,
+    modifier: Modifier = Modifier,
+    editing: Boolean = false,
+    hudShake: () -> Float = { 0f },
+    underKey: ((String) -> Any?)? = null,
+    content: @Composable () -> Unit,
+) {
     val scene = rememberStudioScene(studioContext(screen))
     val density = LocalDensity.current.density
     val padding = screenSafePadding()
     val inset = scene.screen != "ready"
+    val uploader = remember(scene) { StudioUnderUploader() }
     if (scene.screen == "gameplay") DisposableEffect(scene) {
         liveGameplay.add(scene)
         onDispose { liveGameplay.remove(scene) }
     }
-    CompositionLocalProvider(LocalLayout provides scene) {
+    CompositionLocalProvider(LocalLayout provides scene, LocalStudioEditing provides editing) {
         Box(modifier.onGloballyPositioned { c ->
             scene.root = c.positionInRoot()
             val w = c.size.width / density
             val h = c.size.height / density
             val full = StudioRect(0f, 0f, w, h)
+            scene.viewport = full
             scene.field = full.field()
             scene.safe = if (inset) StudioRect(
                 padding.start.value, padding.top.value,
@@ -220,15 +237,26 @@ internal fun StudioLayoutHost(screen: String, modifier: Modifier = Modifier, con
             for ((id, p) in scene.placements) {
                 if (!scene.promoted(id)) continue
                 val base = scene.bases[id] ?: continue
+                val under = scene.screen == "gameplay" && scene.plan[id].behindNotes && !editing
                 key(id) {
                     if (id.startsWith("custom_widget:")) {
-                        StudioPlaced(id, p, base) { StudioSticker(scene.plan[id].props) }
+                        if (under) {
+                            StudioUnderNode(id, p, base, scene, uploader, underKey) {
+                                StudioSticker(scene.plan[id].props)
+                            }
+                        } else {
+                            StudioPlaced(id, p, base) { StudioSticker(scene.plan[id].props) }
+                        }
                     } else {
                         val slot = scene.slots[id]
-                        if (slot != null) StudioPlaced(id, p, base, slot.body)
+                        if (slot != null) {
+                            if (under) StudioUnderNode(id, p, base, scene, uploader, underKey, slot.body)
+                            else StudioPlaced(id, p, base, slot.body)
+                        }
                     }
                 }
             }
+            StudioUnderQuadsEffect(scene, editing, hudShake)
         }
     }
 }

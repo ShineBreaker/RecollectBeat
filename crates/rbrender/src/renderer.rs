@@ -41,6 +41,7 @@ mod finish_burst;
 mod finish_text;
 mod hit;
 mod hold;
+mod hud_under;
 mod instance_buffer;
 mod judgement;
 mod lettering;
@@ -205,6 +206,14 @@ enum RenderOp {
         start: u32,
         end: u32,
     },
+    /// Screen-space behind-notes HUD quads sharing one uploaded texture id.
+    Hud {
+        order: u32,
+        source: QuadSource,
+        id: u32,
+        start: u32,
+        end: u32,
+    },
 }
 
 impl RenderOp {
@@ -219,6 +228,7 @@ impl RenderOp {
                 ..
             } => (*order, 1, *rank, *group, *blend as u8),
             RenderOp::Fallback { order, rank, .. } => (*order, 1, *rank, 0, 0),
+            RenderOp::Hud { order, .. } => (*order, 0, 0, 0, 0),
         }
     }
 }
@@ -354,6 +364,10 @@ pub struct Renderer {
     cover_texture: Option<wgpu::Texture>,
     cover_bind_group: Option<wgpu::BindGroup>,
     cover_size: [u32; 2],
+    /// Normalized screen-space quads drawn after lane guides and before notes.
+    hud_under_quads: Vec<hud_under::HudUnderQuad>,
+    /// Uploaded RGBA snapshots keyed by the layout widget id.
+    hud_under_textures: HashMap<u32, hud_under::HudUnderTexture>,
     background_brightness: f32,
     /// Stage panel alpha override in `[0, 1]` (`None` keeps the built-in panel colour).
     stage_panel_opacity: Option<f32>,

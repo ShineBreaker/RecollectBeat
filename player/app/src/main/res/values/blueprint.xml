@@ -23,6 +23,7 @@
     <string name="bp_dual">双人</string>
     <string name="bp_vertical">纵排</string>
     <string name="bp_enabled">启用</string>
+    <string name="bp_behind_notes">置于音符后</string>
     <string name="bp_compact">紧凑</string>
     <string name="bp_sample">模拟画面</string>
     <string name="bp_multi">多选</string>

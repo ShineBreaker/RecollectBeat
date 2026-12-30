@@ -106,6 +106,109 @@ impl Renderer {
         self.cover_size = [0, 0];
     }
 
+    /// Uploads one behind-notes HUD snapshot as straight RGBA8 pixels (`width * height * 4`).
+    /// The texture is created with the same format rules and sampling path as the cover image,
+    /// so the shader premultiplies it once during blending. Replaces any previous texture for
+    /// `id`; zero dimensions or mismatched pixels are rejected.
+    pub fn set_hud_under_image(
+        &mut self,
+        id: u32,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+    ) -> Result<(), String> {
+        let limit = self.device.limits().max_texture_dimension_2d;
+        if width == 0 || height == 0 || width > limit || height > limit {
+            return Err(format!(
+                "hud under image {id} has invalid extent {width}x{height} (limit {limit})"
+            ));
+        }
+        let expected = u64::from(width)
+            .checked_mul(u64::from(height))
+            .and_then(|v| v.checked_mul(4))
+            .ok_or_else(|| "hud under image extent overflow".to_owned())?;
+        if pixels.len() as u64 != expected {
+            return Err(format!(
+                "hud under image {id} pixels length {} != expected {expected}",
+                pixels.len()
+            ));
+        }
+        let format = if self.surface_srgb.is_srgb() {
+            wgpu::TextureFormat::Rgba8UnormSrgb
+        } else {
+            wgpu::TextureFormat::Rgba8Unorm
+        };
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("rbviewer hud under"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        self.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            pixels,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width * 4),
+                rows_per_image: Some(height),
+            },
+            texture.size(),
+        );
+        let view = texture.create_view(&Default::default());
+        let bind_group = create_bind_group(
+            &self.device,
+            &self.bind_group_layout,
+            &self.globals,
+            &self.sampler,
+            &view,
+            &self.lettering,
+            &self.white_view,
+        );
+        self.hud_under_textures.insert(
+            id,
+            hud_under::HudUnderTexture {
+                _texture: texture,
+                bind_group,
+            },
+        );
+        Ok(())
+    }
+
+    /// Drops one behind-notes HUD texture. Quads still referencing it are skipped until a new
+    /// image is uploaded.
+    pub fn remove_hud_under_image(&mut self, id: u32) {
+        self.hud_under_textures.remove(&id);
+    }
+
+    /// Replaces the normalized screen-space HUD quads from the JSON array contract:
+    /// `[{"id":1,"x":0.1,"y":0.2,"w":0.3,"h":0.1,"angle":0,"alpha":1}]`. `x`/`y` are the
+    /// top-left corner in `0..1` screen coordinates (origin top-left, y down), `w`/`h` are
+    /// fractions of the screen, `angle` is degrees clockwise and `alpha` is clamped to `0..1`.
+    /// Invalid input is rejected and leaves the previously installed quads untouched.
+    pub fn set_hud_under_quads_json(&mut self, json: &str) -> Result<(), String> {
+        self.hud_under_quads = hud_under::parse_hud_under_quads(json)?;
+        Ok(())
+    }
+
+    /// Clears both behind-notes HUD quads and uploaded snapshots.
+    pub fn clear_hud_under(&mut self) {
+        self.hud_under_quads.clear();
+        self.hud_under_textures.clear();
+    }
+
     /// Multiplier applied to background RGB (`0.0..=1.0`, default `1.0`): cover texture when
     /// active, otherwise the default night-sky backdrop. Notes, judge lines and HUD are unaffected.
     pub fn set_background_brightness(&mut self, brightness: f32) {

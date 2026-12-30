@@ -90,6 +90,24 @@ object RbPlayer {
     /** Uploads fullscreen cover art as RGBA8 (`width * height * 4` bytes); null or 0x0 clears it. */
     external fun nativeSetCoverBackground(pixels: ByteArray?, width: Int, height: Int)
 
+    /**
+     * Uploads one behind-notes HUD snapshot as straight RGBA8 (`width * height * 4` bytes).
+     * `id` must match an entry in [nativeSetHudUnderQuads]; reusing an id replaces its texture.
+     */
+    external fun nativeSetHudUnderImage(id: Int, pixels: ByteArray, width: Int, height: Int)
+
+    /**
+     * Replaces the behind-notes HUD quads. JSON array entries are
+     * `{"id":1,"x":0.1,"y":0.2,"w":0.3,"h":0.1,"angle":0,"alpha":1}` where `x`/`y` are the
+     * top-left corner in `0..1` screen coordinates (origin top-left, y down), `w`/`h` are
+     * fractions of the screen, `angle` is degrees clockwise and `alpha` is `0..1`. An empty
+     * array hides the layer without dropping uploaded textures.
+     */
+    external fun nativeSetHudUnderQuads(json: String)
+
+    /** Clears every behind-notes HUD texture and quad. */
+    external fun nativeClearHudUnder()
+
     /** Background brightness multiplier (0.0..1.0) for cover art or default sky; never touches notes or HUD. */
     external fun nativeSetBackgroundBrightness(brightness: Float)
 

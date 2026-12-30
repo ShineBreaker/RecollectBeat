@@ -349,6 +349,8 @@ impl Renderer {
             cover_texture: None,
             cover_bind_group: None,
             cover_size: [0, 0],
+            hud_under_quads: Vec::new(),
+            hud_under_textures: HashMap::new(),
             background_brightness: 1.0,
             stage_panel_opacity: None,
             scene_instances: SceneInstanceBuilder::new(),

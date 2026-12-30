@@ -433,6 +433,56 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                         }
                     }
                 }
+                Ok(Command::SetHudUnderImage {
+                    id,
+                    width,
+                    height,
+                    pixels,
+                }) => {
+                    let valid = width > 0 && height > 0 && !pixels.is_empty();
+                    if let Ok(mut guard) = HUD_UNDER.lock() {
+                        let cache = guard.get_or_insert_with(HudUnderCache::default);
+                        if valid {
+                            cache.images.insert(id, (width, height, pixels.clone()));
+                        } else {
+                            cache.images.remove(&id);
+                        }
+                    }
+                    if let Some(current) = presenter.as_mut() {
+                        let result = if valid {
+                            current
+                                .renderer
+                                .set_hud_under_image(id, width, height, &pixels)
+                        } else {
+                            current.renderer.remove_hud_under_image(id);
+                            Ok(())
+                        };
+                        if let Err(message) = result {
+                            error!("hud under image rejected: {message}");
+                        }
+                    }
+                }
+                Ok(Command::SetHudUnderQuads(json)) => {
+                    if let Ok(mut guard) = HUD_UNDER.lock() {
+                        guard.get_or_insert_with(HudUnderCache::default).quads = json.clone();
+                    }
+                    if let Some(current) = presenter.as_mut() {
+                        if let Err(message) = current.renderer.set_hud_under_quads_json(&json) {
+                            error!("hud under quads rejected: {message}");
+                        }
+                    }
+                }
+                Ok(Command::ClearHudUnder) => {
+                    if let Ok(mut guard) = HUD_UNDER.lock() {
+                        if let Some(cache) = guard.as_mut() {
+                            cache.images.clear();
+                            cache.quads.clear();
+                        }
+                    }
+                    if let Some(current) = presenter.as_mut() {
+                        current.renderer.clear_hud_under();
+                    }
+                }
                 Ok(Command::SetBackgroundBrightness(brightness)) => {
                     if let Ok(mut guard) = VISUAL_CONFIG.lock() {
                         guard.background_brightness = brightness;

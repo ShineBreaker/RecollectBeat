@@ -11,7 +11,7 @@ use std::ptr::NonNull;
 use std::sync::Arc;
 
 use jni::errors::LogContextErrorAndDefault;
-use jni::objects::{JObject, JString};
+use jni::objects::{JByteArray, JObject, JString};
 use jni::refs::Global;
 use jni::sys::{jboolean, jfloat, jint, JNI_FALSE, JNI_TRUE};
 use jni::{EnvUnowned, Outcome};
@@ -767,6 +767,58 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetCoverBackgroun
         height,
         pixels: Arc::from(pixels),
     });
+}
+
+/// Uploads one behind-notes HUD snapshot as straight RGBA8 pixels (`width * height * 4`).
+/// The `id` matches the `id` field of the quad entry sent to `nativeSetHudUnderQuads`.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetHudUnderImage<'local>(
+    mut env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    id: jint,
+    pixels: JByteArray<'local>,
+    width: jint,
+    height: jint,
+) {
+    let data = if width <= 0 || height <= 0 || pixels.as_raw().is_null() {
+        None
+    } else {
+        java_bytes(&mut env, &pixels)
+    };
+    let (width, height, pixels) = match data {
+        Some(bytes) if !bytes.is_empty() => (width as u32, height as u32, bytes),
+        _ => (0, 0, Vec::new()),
+    };
+    shell::send(Command::SetHudUnderImage {
+        id: id.max(0) as u32,
+        width,
+        height,
+        pixels: Arc::from(pixels),
+    });
+}
+
+/// Replaces the normalized screen-space behind-notes HUD quads. Each array entry is
+/// `{"id":1,"x":..,"y":..,"w":..,"h":..,"angle":..,"alpha":..}` with top-left normalized
+/// `0..1` coordinates; an empty array hides the layer. Invalid JSON keeps the old quads.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetHudUnderQuads<'local>(
+    mut env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    json: JString<'local>,
+) {
+    let Some(text) = java_string(&mut env, &json) else {
+        return;
+    };
+    shell::send(Command::SetHudUnderQuads(text));
+}
+
+/// Clears all behind-notes HUD snapshots and quads.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeClearHudUnder<'local>(
+    _env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+) {
+    shell::send(Command::ClearHudUnder);
 }
 
 /// Background brightness multiplier (`0.0..=1.0`); notes, judge lines and HUD are unaffected.

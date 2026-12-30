@@ -60,10 +60,13 @@ private fun LifeStrip(frame: GameplayFrame, style: String, shakeScale: Float) {
         frame.normalClear || local >= 700 -> GameTheme.GoldBright
         else -> GameTheme.LocalPinkLight
     }
+    val staticSnapshot = LocalHudStaticSnapshot.current
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
         if (style != "minimal") {
             Row(
-                Modifier.fillMaxWidth().graphicsLayer { translationX = frame.hudShake * shakeScale },
+                Modifier.fillMaxWidth().graphicsLayer {
+                    translationX = if (staticSnapshot) 0f else frame.hudShake * shakeScale
+                },
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 HudLabel(stringResource(if (hard) R.string.play_hud_life else R.string.play_hud_clear_gauge), GameTheme.GoldBright)
@@ -76,7 +79,8 @@ private fun LifeStrip(frame: GameplayFrame, style: String, shakeScale: Float) {
         }
         Row(
             Modifier.fillMaxWidth().fillMaxHeight(if (style.isArcade()) .85f else .5f).graphicsLayer {
-                translationX = (if (hard) frame.barShake else frame.hudShake) * shakeScale
+                translationX = if (staticSnapshot) 0f
+                else (if (hard) frame.barShake else frame.hudShake) * shakeScale
             },
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {

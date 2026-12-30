@@ -53,8 +53,9 @@ internal fun PlayNumber(frame: GameplayFrame, combo: Boolean, rival: Boolean, re
     }.coerceAtLeast(0)
     if (combo && number == 0) return
     val gold = combo && frame.unbroken(rival)
+    val staticSnapshot = LocalHudStaticSnapshot.current
     val pulse = remember { Animatable(1f) }
-    if (combo) LaunchedEffect(number) {
+    if (combo && !staticSnapshot) LaunchedEffect(number) {
         pulse.snapTo(1.12f)
         pulse.animateTo(1f, tween(160))
     }
@@ -62,7 +63,11 @@ internal fun PlayNumber(frame: GameplayFrame, combo: Boolean, rival: Boolean, re
     val glyphs = remember(skin, combo, rival, red, gold) {
         skin?.let { hudGlyphs(it, combo, rival, red, gold) }
     }
-    Box(Modifier.fillMaxSize().graphicsLayer { scaleX = pulse.value; scaleY = pulse.value }, contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().graphicsLayer {
+        val scale = if (staticSnapshot) 1f else pulse.value
+        scaleX = scale
+        scaleY = scale
+    }, contentAlignment = Alignment.Center) {
         if (glyphs != null && skin != null) {
             BitmapNumber(skin, glyphs, number.toString(), below = combo != rival)
         } else {

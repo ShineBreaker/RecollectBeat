@@ -77,6 +77,17 @@ pub enum Command {
         height: u32,
         pixels: Arc<[u8]>,
     },
+    /// One behind-notes HUD snapshot uploaded from Compose as straight RGBA8 bytes.
+    SetHudUnderImage {
+        id: u32,
+        width: u32,
+        height: u32,
+        pixels: Arc<[u8]>,
+    },
+    /// Normalized screen-space quads rendered between lane guides and notes.
+    SetHudUnderQuads(String),
+    /// Drops all behind-notes HUD snapshots and quads.
+    ClearHudUnder,
     SetBackgroundBrightness(f32),
     SetStageOpacity(f32),
     SetFrameStyle(u32),
@@ -300,6 +311,15 @@ static VISUAL_CONFIG: Mutex<VisualConfig> = Mutex::new(VisualConfig {
 type CoverPixelBuffer = (u32, u32, Arc<[u8]>);
 static COVER_BACKGROUND: Mutex<Option<CoverPixelBuffer>> = Mutex::new(None);
 
+/// Behind-notes HUD snapshots and quads. Like the cover image, the renderer is rebuilt on
+/// surface recreation and must receive the cached state again without a new Compose upload.
+#[derive(Default)]
+struct HudUnderCache {
+    images: std::collections::HashMap<u32, (u32, u32, Arc<[u8]>)>,
+    quads: String,
+}
+static HUD_UNDER: Mutex<Option<HudUnderCache>> = Mutex::new(None);
+
 fn install_visual_config(presenter: &mut Presenter) {
     let config = VISUAL_CONFIG.lock().map(|guard| *guard).unwrap_or_default();
     presenter
@@ -364,6 +384,33 @@ fn install_visual_config(presenter: &mut Presenter) {
             .set_cover_background(width, height, &pixels)
         {
             error!("cover background upload failed on install: {message}");
+        }
+    }
+    let hud_under = HUD_UNDER.lock().ok().and_then(|guard| {
+        guard.as_ref().map(|cache| {
+            (
+                cache
+                    .images
+                    .iter()
+                    .map(|(&id, (width, height, pixels))| (id, *width, *height, Arc::clone(pixels)))
+                    .collect::<Vec<_>>(),
+                cache.quads.clone(),
+            )
+        })
+    });
+    if let Some((images, quads)) = hud_under {
+        for (id, width, height, pixels) in images {
+            if let Err(message) = presenter
+                .renderer
+                .set_hud_under_image(id, width, height, &pixels)
+            {
+                error!("hud under image upload failed on install: {message}");
+            }
+        }
+        if !quads.is_empty() {
+            if let Err(message) = presenter.renderer.set_hud_under_quads_json(&quads) {
+                error!("hud under quads rejected on install: {message}");
+            }
         }
     }
 }

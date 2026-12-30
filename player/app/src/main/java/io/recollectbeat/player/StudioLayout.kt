@@ -74,6 +74,7 @@ internal data class StudioSpec(
     val minWidth: Float? = null, val minHeight: Float? = null,
     val sx: Float = 1f, val sy: Float = 1f, val angle: Float = 0f, val alpha: Float = 1f,
     val z: Int = 0, val visible: Boolean = true, val locked: Boolean = false,
+    val behindNotes: Boolean = false,
     val props: String = "{}",
 ) {
     fun at(rect: StudioRect, space: StudioRect, a: Int = anchor ?: 0, o: Int = origin): StudioSpec {
@@ -104,6 +105,7 @@ internal data class StudioSpec(
             put("visible", visible || critical)
             put("locked", locked)
             put("z_index", z)
+            put("behind_notes", behindNotes)
             put("props", JSONObject(props))
         }
     }
@@ -126,7 +128,8 @@ internal data class StudioSpec(
                 sx = obj.axis("scale", 0, 1f).coerceIn(0.1f, 5f), sy = obj.axis("scale", 1, 1f).coerceIn(0.1f, 5f),
                 angle = obj.number("rotation_deg") % 360, alpha = obj.number("alpha", 1f).coerceIn(if (critical) 0.15f else 0f, 1f),
                 z = obj.optInt("z_index").coerceIn(-1000, 1000), visible = critical || obj.optBoolean("visible", true),
-                locked = obj.optBoolean("locked"), props = obj.optJSONObject("props")?.toString() ?: "{}",
+                locked = obj.optBoolean("locked"), behindNotes = obj.optBoolean("behind_notes"),
+                props = obj.optJSONObject("props")?.toString() ?: "{}",
             )
         }
     }
@@ -152,7 +155,8 @@ internal data class StudioPlan(val entries: Map<String, StudioSpec> = emptyMap()
                         in studioScreens.getValue(screen) -> type
                         else -> continue
                     }
-                    put(id, StudioSpec.decode(obj, id))
+                    val spec = StudioSpec.decode(obj, id)
+                    put(id, if (screen == "gameplay") spec else spec.copy(behindNotes = false))
                 }
             }
             return StudioPlan(entries, (source as? JSONObject)?.optInt("preset") ?: 0)

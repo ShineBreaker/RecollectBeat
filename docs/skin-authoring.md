@@ -333,6 +333,7 @@ spritesheet 的 `grid`/`frames`/`fps`/`keyframes` 覆盖。它们只能手写 JS
 | `visible` | boolean | true；受保护类型强制 true | 为 false 的节点不绘制、不可选中 |
 | `locked` | boolean | false | 锁定节点不可拖拽、不可批量移动；不影响渲染 |
 | `z_index` | integer | 0；clamp −1000–1000 | 同屏叠放次序；受保护类型另有渲染层基线（见 §5.6） |
+| `behind_notes` | boolean | false | 仅 Android gameplay 屏：为 true 时组件离屏渲染成位图交给 native，画在判定线/引导束之后、音符之前；编辑态仍由 Compose 绘制并可选中拖动 |
 | `props` | object | `{}` | 控件专属字段，见 §5.5；Android 编辑器整对象保留 |
 | `size_mode` | string | 仅 Android 编辑器写出，不参与求解/读取 | 值为 `resizable_box`（`studioBoxes`：`song_grid`、`detail_panel`、`tab_panel`、`analysis_dashboard`、`timing_error_bar`、`clear_life_gauge`）或 `auto_scale`；“盒子”在编辑器中按拖拽改变宽高，其余按缩放比例缩放内容 |
 
