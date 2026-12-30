@@ -94,9 +94,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
-import kotlin.math.cos
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 private const val CUSTOMIZE_TAG = "RecollectBeat"
 
@@ -177,7 +175,7 @@ fun CustomizeScreen(
     var previewExpanded by remember { mutableStateOf(true) }
     var studio by remember { mutableStateOf(false) }
     if (studio) {
-        SkinWorkshop(settings, onClose = { studio = false })
+        SkinWorkshop(settings, onChangeSettings = onChange, onClose = { studio = false })
         return
     }
 
@@ -1107,42 +1105,6 @@ private fun DisplayTabContent(
         title = stringResource(R.string.settings_section_effects),
         icon = Icons.Rounded.Palette,
     ) {
-        Text(
-            stringResource(R.string.settings_multi_fx),
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontFamily = GameSerif,
-                fontWeight = FontWeight.SemiBold,
-            ),
-            color = GameTheme.InkLight,
-        )
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            ChordStyleCard(
-                label = stringResource(R.string.settings_multi_fx_standard),
-                classic = false,
-                selected = !settings.multiFxClassic,
-                skin = previewSkin,
-                onClick = {
-                    sfx?.play("cycle")
-                    onChange(settings.copy(multiFxClassic = false))
-                },
-                modifier = Modifier.weight(1f),
-            )
-            ChordStyleCard(
-                label = stringResource(R.string.settings_multi_fx_classic),
-                classic = true,
-                selected = settings.multiFxClassic,
-                skin = previewSkin,
-                onClick = {
-                    sfx?.play("cycle")
-                    onChange(settings.copy(multiFxClassic = true))
-                },
-                modifier = Modifier.weight(1f),
-            )
-        }
-
         GameSettingToggleRow(
             title = stringResource(R.string.settings_sim_beam),
             hint = stringResource(R.string.settings_sim_beam_hint),
@@ -1233,83 +1195,6 @@ private fun DisplayTabContent(
             onChange = onChange,
             blurEnabled = settings.coverBackgroundEnabled,
         )
-        val backgroundStyles = remember(ImportCenter.version) { scanAnimStyles(context, "gmbg", 3) }
-        val bgOptions = listOf(-1 to context.getString(R.string.settings_background_default)) +
-            backgroundStyles.map { it to context.getString(R.string.settings_style_number, it + 1) }
-        if (bgOptions.size in 2..4) {
-            Text(
-                stringResource(R.string.settings_stage_background),
-                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
-                color = GameTheme.InkLight,
-            )
-            GameSegmentedControl(
-                options = bgOptions,
-                selected = settings.backgroundStyle,
-                onSelect = { onChange(settings.copy(backgroundStyle = it)) },
-            )
-        } else {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    stringResource(R.string.settings_stage_background),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
-                    color = GameTheme.InkLight,
-                    modifier = Modifier.weight(1f),
-                )
-                SelectMenuButton(
-                    value = bgOptions.firstOrNull { it.first == settings.backgroundStyle }?.second
-                        ?: context.getString(R.string.settings_background_default),
-                    options = bgOptions,
-                    selected = settings.backgroundStyle,
-                    onSelect = { onChange(settings.copy(backgroundStyle = it)) },
-                )
-            }
-        }
-        if (backgroundStyles.isEmpty()) {
-            Text(
-                stringResource(R.string.settings_stage_background_empty_hint),
-                style = MaterialTheme.typography.bodySmall.copy(fontFamily = GameSerif),
-                color = GameTheme.InkMuted,
-            )
-        }
-
-        val frameStyles = remember(ImportCenter.version) { scanAnimStyles(context, "gmframe", 6) }
-        val frameOptions = listOf(-1 to context.getString(R.string.settings_frame_none)) +
-            frameStyles.map { it to context.getString(R.string.settings_style_number, it + 1) }
-        if (frameOptions.size in 2..4) {
-            Text(
-                stringResource(R.string.settings_stage_frame),
-                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
-                color = GameTheme.InkLight,
-            )
-            GameSegmentedControl(
-                options = frameOptions,
-                selected = settings.frameStyle,
-                onSelect = { onChange(settings.copy(frameStyle = it)) },
-            )
-        } else {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    stringResource(R.string.settings_stage_frame),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
-                    color = GameTheme.InkLight,
-                    modifier = Modifier.weight(1f),
-                )
-                SelectMenuButton(
-                    value = frameOptions.firstOrNull { it.first == settings.frameStyle }?.second
-                        ?: context.getString(R.string.settings_frame_none),
-                    options = frameOptions,
-                    selected = settings.frameStyle,
-                    onSelect = { onChange(settings.copy(frameStyle = it)) },
-                )
-            }
-        }
-        if (frameStyles.isEmpty()) {
-            Text(
-                stringResource(R.string.settings_stage_frame_empty_hint),
-                style = MaterialTheme.typography.bodySmall.copy(fontFamily = GameSerif),
-                color = GameTheme.InkMuted,
-            )
-        }
 
         SubtleDivider(Modifier.padding(vertical = 2.dp))
 
@@ -1331,73 +1216,6 @@ private fun DisplayTabContent(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun ChordStyleCard(
-    label: String,
-    classic: Boolean,
-    selected: Boolean,
-    skin: PlayfieldSkinBundle?,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val shape = RoundedCornerShape(12.dp)
-    Column(
-        modifier = modifier
-            .clip(shape)
-            .background(
-                if (selected) GameTheme.AmethystCore.copy(alpha = 0.34f) else Color(0x66090D1A),
-                shape,
-            )
-            .clickable(role = Role.RadioButton, onClick = onClick)
-            .padding(vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Canvas(Modifier.size(46.dp)) {
-            val c = Offset(size.width / 2f, size.height / 2f)
-            val noteDia = size.minDimension * 0.48f
-            val doujiRole = if (classic) "douji_ring_classic" else "douji_ring"
-            val doujiDia = noteDia * (if (classic) 1.95f else 1.48f)
-            val drewRing = skin != null && drawSkinSprite(
-                skin,
-                doujiRole,
-                c.x,
-                c.y,
-                doujiDia,
-                doujiDia,
-                additive = classic,
-            )
-            if (!drewRing) {
-                val r = noteDia / 2f
-                if (classic) {
-                    for (i in 0 until 8) {
-                        val ang = i * (Math.PI / 4.0)
-                        drawLine(
-                            color = GameTheme.AmethystLight.copy(alpha = 0.85f),
-                            start = Offset(c.x + (r * 0.9f * cos(ang)).toFloat(), c.y + (r * 0.9f * sin(ang)).toFloat()),
-                            end = Offset(c.x + (r * 1.9f * cos(ang)).toFloat(), c.y + (r * 1.9f * sin(ang)).toFloat()),
-                            strokeWidth = 1.6.dp.toPx(),
-                        )
-                    }
-                } else {
-                    drawCircle(GameTheme.DoujiGoldLight, radius = r * 1.55f, center = c, style = Stroke(width = 2.dp.toPx()))
-                }
-            }
-            if (skin == null || !drawSkinSprite(skin, "tap_local", c.x, c.y, noteDia, noteDia)) {
-                drawCircle(GameTheme.LocalPinkLight, radius = noteDia / 2f, center = c)
-            }
-        }
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium.copy(
-                fontFamily = GameSerif,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            ),
-            color = if (selected) GameTheme.Gold98 else GameTheme.InkMuted,
-        )
     }
 }
 

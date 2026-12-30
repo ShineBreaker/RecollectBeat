@@ -35,16 +35,15 @@ internal fun SkinChoices(
     labelOf: (String) -> String = { it },
     onSelect: (String) -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().fadingHorizontalScroll(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        values.distinct().forEach { ref ->
-            val label = when (ref) {
-                "", DEFAULT_SKIN -> stringResource(R.string.skin_builtin)
-                "builtin#none" -> stringResource(R.string.skin_off)
-                else -> labelOf(ref)
-            }
-            FilterChip(ref == current, { if (ref != current) onSelect(ref) }, { Text(label, maxLines = 1) })
+    val builtinLabel = stringResource(R.string.skin_builtin)
+    val offLabel = stringResource(R.string.skin_off)
+    SkinPillChoices(values, current, { ref ->
+        when (ref) {
+            "", DEFAULT_SKIN -> builtinLabel
+            "builtin#none" -> offLabel
+            else -> labelOf(ref)
         }
-    }
+    }, onSelect)
 }
 
 @Composable
@@ -69,7 +68,7 @@ internal fun SkinMixer(
     val offLabel = stringResource(R.string.skin_off)
     val slots = profile.skinMap("slots")
     val previewSkin = rememberPlayfieldSkin()
-    if (packs.none { !isBundledSkinPack(it.getString("id")) }) Text(stringResource(R.string.skin_empty), color = GameTheme.InkMuted)
+    if (packs.isEmpty()) Text(stringResource(R.string.skin_empty), color = GameTheme.InkMuted)
     skinGroups.forEachIndexed { index, group ->
         val visualSlots = group.filter { isVisualSkinSlot(it) }
         GameSectionCard(groups[index], trailing = {

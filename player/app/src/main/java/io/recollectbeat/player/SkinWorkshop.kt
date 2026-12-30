@@ -91,11 +91,18 @@ internal fun SkinWorkshop(
     }
     val content: @Composable (Modifier) -> Unit = { modifier ->
         Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(Modifier.fillMaxWidth().fadingHorizontalScroll(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(R.string.skin_mix, R.string.skin_presets, R.string.skin_packs, R.string.skin_layouts).forEachIndexed { i, label ->
-                    FilterChip(tab == i, { tab = i }, { Text(stringResource(label)) })
-                }
-            }
+            val tabLabels = listOf(
+                stringResource(R.string.skin_mix),
+                stringResource(R.string.skin_presets),
+                stringResource(R.string.skin_packs),
+                stringResource(R.string.skin_layouts),
+            )
+            SkinPillChoices(
+                values = tabLabels.indices.map { it.toString() },
+                current = tab.toString(),
+                labelOf = { tabLabels[it.toInt()] },
+                onSelect = { tab = it.toInt() },
+            )
             key(tab) {
                 Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     when (tab) {
@@ -110,11 +117,12 @@ internal fun SkinWorkshop(
                             }
                             GameSectionCard(stringResource(R.string.skin_image)) {
                                 val labels = stringArrayResource(R.array.skin_slots)
-                                Row(Modifier.fillMaxWidth().fadingHorizontalScroll(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    looseSkinRoles.keys.forEach { slot ->
-                                        FilterChip(imageSlot == slot, { imageSlot = slot }, { Text(labels[skinSlots.indexOf(slot)]) })
-                                    }
-                                }
+                                SkinPillChoices(
+                                    values = looseSkinRoles.keys.toList(),
+                                    current = imageSlot,
+                                    labelOf = { slot -> labels[skinSlots.indexOf(slot)] },
+                                    onSelect = { imageSlot = it },
+                                )
                                 GameGlassButton("PNG · WebP", { imagePicker.launch(arrayOf("image/png", "image/webp")) }, Modifier.fillMaxWidth())
                             }
                             val used by produceState(referencedPacks(profile), profile) {
