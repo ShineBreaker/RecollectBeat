@@ -199,6 +199,7 @@ private fun PresetManager(
     var name by rememberSaveable { mutableStateOf("") }
     var include by rememberSaveable { mutableStateOf(false) }
     var selected by remember { mutableStateOf(skinSlots) }
+    var scopeExpanded by rememberSaveable { mutableStateOf(false) }
     val title = name.ifBlank { stringResource(R.string.skin_draft) }
     val scope = rememberCoroutineScope()
     val componentIndex = remember(packs) { skinComponentCatalog(packs) }
@@ -206,6 +207,54 @@ private fun PresetManager(
         if (uri != null) run {
             val snapshot = skinPreset(title, SkinStudio.snapshot(context))
             requireNotNull(context.contentResolver.openOutputStream(uri)).use { SkinStudio.export(context, it, snapshot, include) }
+        }
+    }
+    val installed = SkinStudio.active(context).skinItems("catalog").map { it.getString("id") }.toSet()
+    (library.presets + presets.map { "" to it }).forEach { (id, preset) ->
+        val source = preset.getJSONObject("profile")
+        GameSectionCard(preset.optString("name", id)) {
+            SkinPreviewStrip(profilePreviewItems(source, componentIndex))
+            val missing = referencedPacks(source) - installed
+            if (missing.isNotEmpty()) Text("${stringResource(R.string.skin_missing)}: ${missing.joinToString()}", color = GameTheme.GoldBright)
+            Row {
+                TextButton({ apply(applySkinScope(profile, source, selected)) }, enabled = selected.isNotEmpty()) {
+                    Text("${stringResource(R.string.skin_load)} · ${selected.size}")
+                }
+                if (id.isNotBlank()) TextButton({ run { SkinStudio.removePreset(context, id) } }) { Text(stringResource(R.string.skin_remove)) }
+            }
+        }
+    }
+    GameSectionCard(
+        stringResource(R.string.skin_scope),
+        trailing = {
+            TextButton({ scopeExpanded = !scopeExpanded }) {
+                Text("${selected.size}/${skinSlots.size}  ${if (scopeExpanded) "−" else "+"}")
+            }
+        },
+    ) {
+        if (scopeExpanded) {
+            val groups = stringArrayResource(R.array.skin_groups)
+            val labels = stringArrayResource(R.array.skin_slots)
+            var detail by remember { mutableIntStateOf(-1) }
+            Row {
+                TextButton({ selected = skinSlots }) { Text(stringResource(R.string.skin_all)) }
+                TextButton({ selected = emptySet() }) { Text(stringResource(R.string.skin_clear)) }
+            }
+            skinGroups.forEachIndexed { i, group ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    val all = selected.containsAll(group)
+                    Checkbox(all, { selected = if (all) selected - group.toSet() else selected + group })
+                    TextButton({ detail = if (detail == i) -1 else i }) {
+                        Text("${groups[i]}  ${group.count { it in selected }}/${group.size}  ${if (detail == i) "−" else "+"}")
+                    }
+                }
+                if (detail == i) group.forEach { slot ->
+                    Row(Modifier.padding(start = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(slot in selected, { selected = if (it) selected + slot else selected - slot })
+                        Text(labels[skinSlots.indexOf(slot)], color = GameTheme.InkLight)
+                    }
+                }
+            }
         }
     }
     GameSectionCard(stringResource(R.string.skin_draft)) {
@@ -229,45 +278,6 @@ private fun PresetManager(
                     scope.launch { context.startActivity(Intent.createChooser(share, null)) }
                 }
             }) { Text(stringResource(R.string.skin_share)) }
-        }
-    }
-    GameSectionCard(stringResource(R.string.skin_scope)) {
-        val groups = stringArrayResource(R.array.skin_groups)
-        val labels = stringArrayResource(R.array.skin_slots)
-        var detail by remember { mutableIntStateOf(-1) }
-        Row {
-            TextButton({ selected = skinSlots }) { Text(stringResource(R.string.skin_all)) }
-            TextButton({ selected = emptySet() }) { Text(stringResource(R.string.skin_clear)) }
-        }
-        skinGroups.forEachIndexed { i, group ->
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                val all = selected.containsAll(group)
-                Checkbox(all, { selected = if (all) selected - group.toSet() else selected + group })
-                TextButton({ detail = if (detail == i) -1 else i }) {
-                    Text("${groups[i]}  ${group.count { it in selected }}/${group.size}  ${if (detail == i) "−" else "+"}")
-                }
-            }
-            if (detail == i) group.forEach { slot ->
-                Row(Modifier.padding(start = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(slot in selected, { selected = if (it) selected + slot else selected - slot })
-                    Text(labels[skinSlots.indexOf(slot)], color = GameTheme.InkLight)
-                }
-            }
-        }
-    }
-    val installed = SkinStudio.active(context).skinItems("catalog").map { it.getString("id") }.toSet()
-    (library.presets + presets.map { "" to it }).forEach { (id, preset) ->
-        val source = preset.getJSONObject("profile")
-        GameSectionCard(preset.optString("name", id)) {
-            SkinPreviewStrip(profilePreviewItems(source, componentIndex))
-            val missing = referencedPacks(source) - installed
-            if (missing.isNotEmpty()) Text("${stringResource(R.string.skin_missing)}: ${missing.joinToString()}", color = GameTheme.GoldBright)
-            Row {
-                TextButton({ apply(applySkinScope(profile, source, selected)) }, enabled = selected.isNotEmpty()) {
-                    Text("${stringResource(R.string.skin_load)} · ${selected.size}")
-                }
-                if (id.isNotBlank()) TextButton({ run { SkinStudio.removePreset(context, id) } }) { Text(stringResource(R.string.skin_remove)) }
-            }
         }
     }
 }

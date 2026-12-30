@@ -302,7 +302,26 @@ internal object PlayfieldSkinCache {
     fun loadStageTexture(context: Context, prefix: String, styleIndex: Int): ImageBitmap? {
         val slot = if (prefix == "gmbg") "stage.backdrop" else "stage.frame"
         val archiveName = SkinStudio.stageArchive(slot, if (styleIndex < 0) "" else "%s_%02d".format(prefix, styleIndex))
-        if (archiveName.isEmpty()) return null
+        if (archiveName.isEmpty()) {
+            if (slot != "stage.backdrop") return null
+            val file = SkinStudio.stageBackdropImage(context) ?: return null
+            val cacheKey = file.path
+            synchronized(stageTextures) {
+                if (stageTextures.containsKey(cacheKey)) return stageTextures[cacheKey]
+            }
+            val image = runCatching {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.absolutePath, bounds)
+                val longEdge = maxOf(bounds.outWidth, bounds.outHeight)
+                if (longEdge <= 0) return@runCatching null
+                var sample = 1
+                while (longEdge / sample > 768) sample *= 2
+                val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                BitmapFactory.decodeFile(file.absolutePath, opts)?.asImageBitmap()
+            }.getOrNull()
+            synchronized(stageTextures) { stageTextures[cacheKey] = image }
+            return image
+        }
         synchronized(stageTextures) {
             if (stageTextures.containsKey(archiveName)) return stageTextures[archiveName]
         }

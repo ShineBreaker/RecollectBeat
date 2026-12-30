@@ -81,12 +81,36 @@ object SkinStudio {
     }
 
     internal fun stageArchive(slot: String, fallback: String): String {
-        val part = installed?.resolved?.skinMap("components")?.skinMap(slot) ?: return fallback
+        val state = installed ?: return fallback
+        return resolvedStageArchive(state.resolved.skinMap("components").skinMap(slot))
+    }
+
+    /** An installed Studio profile is authoritative; missing archives resolve to empty, not legacy settings. */
+    internal fun resolvedStageArchive(part: JSONObject): String {
         if (part.has("legacy_archive")) return part.getString("legacy_archive")
         val clips = part.skinMap("animations")
         val key = clips.skinKeys().firstOrNull()
-        return if (key == null) part.skinMap("effect").optString("archive", fallback)
-        else clips.skinMap(key).optString("archive", fallback)
+        return if (key == null) part.skinMap("effect").optString("archive")
+        else clips.skinMap(key).optString("archive")
+    }
+
+    /** Resolve a v2 layered_image backdrop's `normal` layer to its pack file reference. */
+    internal fun backdropImageRef(part: JSONObject?): String? {
+        val backdrop = part?.skinMap("backdrop") ?: return null
+        if (backdrop.optString("engine") != "layered_image") return null
+        val src = when (val normal = backdrop.opt("normal")) {
+            is JSONObject -> normal.optString("src")
+            is String -> normal
+            else -> ""
+        }
+        if (src.isBlank()) return null
+        val pack = part.optString("pack")
+        return if (pack.isBlank()) null else "$pack#$src"
+    }
+
+    internal fun stageBackdropImage(context: Context): File? {
+        val part = installed?.resolved?.skinMap("components")?.skinMap("stage.backdrop")
+        return backdropImageRef(part)?.let { asset(context, it) }
     }
 
     private fun resolve(sources: List<JSONObject>, profile: JSONObject): JSONObject {

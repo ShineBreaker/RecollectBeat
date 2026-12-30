@@ -68,12 +68,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -866,18 +863,21 @@ private fun DisplayTabContent(
         val skinRev = SkinStudio.revision
         val activeSkin = remember(skinRev) { SkinStudio.active(context) }
         val skinProfile = remember(skinRev) { SkinStudio.profile() }
-        val barPreset = remember(activeSkin) {
-            activeSkin.skinItems("catalog")
-                .firstOrNull { it.optString("id") == BUILTIN_BAR_PACK }
-                ?.skinItems("presets")
-                ?.firstOrNull { it.optString("id") == BUILTIN_BAR_PRESET }
+        val barPack = remember(activeSkin) {
+            activeSkin.skinItems("catalog").firstOrNull { it.optString("id") == BUILTIN_BAR_PACK }
+        }
+        val barPreset = remember(barPack) {
+            barPack?.skinItems("presets")?.firstOrNull { it.optString("id") == BUILTIN_BAR_PRESET }
+        }
+        val barTapComponent = remember(activeSkin, barPack) {
+            activeSkin.skinMap("components").optJSONObject("note.tap")
+                ?.takeIf { it.optString("pack") == BUILTIN_BAR_PACK }
+                ?: barPack?.skinItems("components")?.firstOrNull { it.optString("slot") == "note.tap" }
         }
         val activeNoteSlots = skinProfile.skinMap("slots")
         val isRoundNotes = noteSkinSlots.all { activeNoteSlots.optString(it, DEFAULT_SKIN).let { r -> r.isEmpty() || r == DEFAULT_SKIN } }
         val isBarNotes = noteSkinSlots.all { activeNoteSlots.optString(it, "").startsWith("$BUILTIN_BAR_PACK#") }
         var switchingShape by remember { mutableStateOf(false) }
-        val accentLight = if (settings.playColor == PlayColor.Blue || settings.dualPlay) GameTheme.OpponentBlueLight else GameTheme.LocalPinkLight
-        val accentCore = if (settings.playColor == PlayColor.Blue || settings.dualPlay) GameTheme.OpponentBlue else GameTheme.LocalPink
         if (barPreset != null) {
             Text(
                 stringResource(R.string.skin_note_shape),
@@ -919,21 +919,15 @@ private fun DisplayTabContent(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        Canvas(Modifier.size(width = 44.dp, height = 22.dp)) {
-                            if (round) {
-                                val r = size.height * 0.44f
-                                val c = Offset(size.width / 2f, size.height / 2f)
-                                drawCircle(Brush.verticalGradient(listOf(accentLight, accentCore)), radius = r, center = c)
-                                drawCircle(Color.White.copy(alpha = 0.72f), radius = r - 1.dp.toPx(), center = c, style = Stroke(width = 1.dp.toPx()))
-                            } else {
-                                val bw = size.width * 0.88f
-                                val bh = size.height * 0.56f
-                                val tl = Offset((size.width - bw) / 2f, (size.height - bh) / 2f)
-                                val cr = CornerRadius(3.dp.toPx(), 3.dp.toPx())
-                                drawRoundRect(Brush.verticalGradient(listOf(accentLight, accentCore)), topLeft = tl, size = Size(bw, bh), cornerRadius = cr)
-                                drawRoundRect(Color.White.copy(alpha = 0.78f), topLeft = tl, size = Size(bw, bh), cornerRadius = cr, style = Stroke(width = 1.dp.toPx()))
-                            }
-                        }
+                        SkinSpriteTile(
+                            slot = "note.tap",
+                            ref = if (round) DEFAULT_SKIN else "$BUILTIN_BAR_PACK#tap",
+                            component = if (round) null else barTapComponent,
+                            selected = selected,
+                            showBadge = false,
+                            width = 68.dp,
+                            height = 38.dp,
+                        )
                         Text(
                             label,
                             style = MaterialTheme.typography.labelMedium.copy(

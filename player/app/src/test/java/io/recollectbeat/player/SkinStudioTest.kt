@@ -384,4 +384,22 @@ class SkinStudioTest {
         assertArrayEquals(intArrayOf(150, 0, 50, 50), previewSheetCellRect(200, 100, 4, 2, 3, 4))
         assertArrayEquals(intArrayOf(80, 0, 20, 25), previewSheetCellRect(100, 50, 5, 2, 0, 10))
     }
+
+    @Test fun installedStageArchiveIgnoresLegacyFallbackWhenComponentHasNoArchive() {
+        assertEquals("gmparts_00", SkinStudio.resolvedStageArchive(JSONObject().put("legacy_archive", "gmparts_00")))
+        assertEquals("clips", SkinStudio.resolvedStageArchive(JSONObject("""{"animations":{"Frame1":{"archive":"clips"}}}""")))
+        assertEquals("afp", SkinStudio.resolvedStageArchive(JSONObject("""{"effect":{"engine":"afp","archive":"afp"}}""")))
+        assertEquals("", SkinStudio.resolvedStageArchive(JSONObject("""{"effect":{"engine":"none"}}""")))
+        assertEquals("", SkinStudio.resolvedStageArchive(JSONObject()))
+    }
+
+    @Test fun layeredBackdropResolvesNormalLayerReference() {
+        val stringLayer = JSONObject("""{"pack":"sky","backdrop":{"engine":"layered_image","normal":"bg.png"}}""")
+        assertEquals("sky#bg.png", SkinStudio.backdropImageRef(stringLayer))
+        val objectLayer = JSONObject("""{"pack":"sky","backdrop":{"engine":"layered_image","normal":{"src":"bg.png"}}}""")
+        assertEquals("sky#bg.png", SkinStudio.backdropImageRef(objectLayer))
+        assertNull(SkinStudio.backdropImageRef(JSONObject("""{"pack":"sky","backdrop":{"engine":"layered_image"}}""")))
+        assertNull(SkinStudio.backdropImageRef(JSONObject("""{"pack":"sky","effect":{"engine":"afp"}}""")))
+        assertNull(SkinStudio.backdropImageRef(null))
+    }
 }

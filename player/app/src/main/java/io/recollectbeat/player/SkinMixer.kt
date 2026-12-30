@@ -71,8 +71,9 @@ internal fun SkinMixer(
     if (packs.isEmpty()) Text(stringResource(R.string.skin_empty), color = GameTheme.InkMuted)
     skinGroups.forEachIndexed { index, group ->
         val visualSlots = group.filter { isVisualSkinSlot(it) }
+        val toggleGroup = { expanded = if (index == expanded) -1 else index }
         GameSectionCard(groups[index], trailing = {
-            TextButton({ expanded = if (index == expanded) -1 else index }) { Text("${group.size}  ${if (index == expanded) "−" else "+"}") }
+            TextButton(toggleGroup) { Text("${group.size}  ${if (index == expanded) "−" else "+"}") }
         }) {
             if (visualSlots.isEmpty()) {
                 val audioNames = group.mapNotNull { slot ->
@@ -82,13 +83,14 @@ internal fun SkinMixer(
                 }.distinct()
                 Text(
                     audioNames.joinToString(" · "),
+                    modifier = Modifier.fillMaxWidth().clickable(onClick = toggleGroup),
                     color = GameTheme.InkMuted,
                     style = MaterialTheme.typography.labelMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().clickable(onClick = toggleGroup), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     visualSlots.take(4).forEach { slot ->
                         val ref = slots.optString(slot, DEFAULT_SKIN)
                         val component = parts[slot]?.firstOrNull { it.first == ref }?.second
@@ -123,15 +125,24 @@ internal fun SkinMixer(
                     }
                 } else {
                     val coreSlots = visualSlots.take(3)
+                    val defaultSelected = group.all { slot ->
+                        slots.optString(slot, DEFAULT_SKIN).let { it.isEmpty() || it == DEFAULT_SKIN }
+                    }
                     Row(Modifier.fillMaxWidth().fadingHorizontalScroll(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         GroupVisualCard(
                             items = coreSlots.map { slot -> slot to DEFAULT_SKIN },
                             componentOf = { _, _ -> null },
+                            selected = defaultSelected,
                             onClick = { apply(applySkinScope(profile, JSONObject(), group.toSet())) },
                         )
                         candidates.forEach { preset ->
                             val body = preset.getJSONObject("profile")
                             val overrideSlots = body.skinMap("slots")
+                            val presetSlots = group.filter { overrideSlots.has(it) }
+                            val presetSelected = presetSlots.isNotEmpty() && presetSlots.all { slot ->
+                                slots.optString(slot, DEFAULT_SKIN).ifEmpty { DEFAULT_SKIN } ==
+                                    overrideSlots.optString(slot, "").ifEmpty { DEFAULT_SKIN }
+                            }
                             val previewSlots = (visualSlots.filter { overrideSlots.has(it) } + coreSlots).distinct().take(3)
                             val items = previewSlots.map { slot ->
                                 slot to overrideSlots.optString(slot, DEFAULT_SKIN)
@@ -139,6 +150,7 @@ internal fun SkinMixer(
                             GroupVisualCard(
                                 items = items,
                                 componentOf = { slot, ref -> parts[slot]?.firstOrNull { it.first == ref }?.second },
+                                selected = presetSelected,
                                 onClick = { apply(applySkinScope(profile, body, group.toSet())) },
                             )
                         }
@@ -246,27 +258,43 @@ private fun GroupVisualCard(
     items: List<Pair<String, String>>,
     componentOf: (String, String) -> JSONObject?,
     onClick: () -> Unit,
+    selected: Boolean = false,
 ) {
     val shape = RoundedCornerShape(12.dp)
-    Row(
+    Box(
         Modifier
             .clip(shape)
-            .background(Color(0xFF13192E), shape)
-            .clickable(onClick = onClick)
-            .padding(6.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .background(if (selected) GameTheme.AmethystCore.copy(alpha = 0.44f) else Color(0xFF13192E), shape)
+            .clickable(onClick = onClick),
     ) {
-        items.take(3).forEach { (slot, ref) ->
-            SkinSpriteTile(
-                slot = slot,
-                ref = ref,
-                component = if (ref == DEFAULT_SKIN || ref == "builtin#none") null else componentOf(slot, ref),
-                width = 36.dp,
-                height = 28.dp,
-                showBadge = false,
-                contentPadding = 3.dp,
-            )
+        Row(
+            Modifier.padding(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items.take(3).forEach { (slot, ref) ->
+                SkinSpriteTile(
+                    slot = slot,
+                    ref = ref,
+                    component = if (ref == DEFAULT_SKIN || ref == "builtin#none") null else componentOf(slot, ref),
+                    width = 36.dp,
+                    height = 28.dp,
+                    showBadge = false,
+                    contentPadding = 3.dp,
+                )
+            }
+        }
+        if (selected) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+                    .size(14.dp)
+                    .background(GameTheme.GoldBright, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.Check, null, tint = GameTheme.NocturneDeep, modifier = Modifier.size(10.dp))
+            }
         }
     }
 }
@@ -339,6 +367,7 @@ private fun MultiFxCard(
                     doujiDia,
                     alpha = if (classic) 0.9f else 0.96f,
                     additive = classic,
+                    fitBounds = true,
                 )
                 if (!drewRing) {
                     val r = noteDia / 2f
@@ -356,7 +385,7 @@ private fun MultiFxCard(
                         drawCircle(GameTheme.DoujiGoldLight, radius = r * 1.55f, center = c, style = Stroke(width = 2.dp.toPx()))
                     }
                 }
-                if (skin == null || !drawSkinSprite(skin, "tap_local", c.x, c.y, noteDia, noteDia)) {
+                if (skin == null || !drawSkinSprite(skin, "tap_local", c.x, c.y, noteDia, noteDia, fitBounds = true)) {
                     drawCircle(GameTheme.LocalPinkLight, radius = noteDia / 2f, center = c)
                 }
             }
