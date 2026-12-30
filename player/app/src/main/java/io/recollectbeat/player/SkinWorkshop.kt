@@ -41,7 +41,19 @@ internal fun SkinWorkshop(settings: PlayerSettings, onClose: () -> Unit) {
     val active = remember(revision, edit) { SkinStudio.active(context) }
     val profile = remember(revision) { SkinStudio.profile() }
     val packs = remember(active) { active.skinItems("catalog") }
-    val presets = remember(packs) { packs.flatMap { pack -> pack.skinItems("presets").map { packPreset(pack, it) } } }
+    val builtinBarPresetLabel = stringResource(R.string.skin_builtin_bar_preset)
+    val presets = remember(packs, builtinBarPresetLabel) {
+        packs.flatMap { pack ->
+            val packId = pack.getString("id")
+            pack.skinItems("presets").map { preset ->
+                packPreset(pack, preset).also {
+                    if (packId == BUILTIN_BAR_PACK && preset.optString("id") == BUILTIN_BAR_PRESET) {
+                        it.put("name", builtinBarPresetLabel)
+                    }
+                }
+            }
+        }
+    }
     val library by produceState(StudioLibrary(), refresh, revision) {
         value = withContext(Dispatchers.IO) { SkinStudio.library(context) }
     }
@@ -108,12 +120,16 @@ internal fun SkinWorkshop(settings: PlayerSettings, onClose: () -> Unit) {
                             }
                             packs.forEach { pack ->
                                 val id = pack.getString("id")
-                                GameSectionCard(pack.getString("name")) {
-                                    Text(id, color = GameTheme.InkMuted)
+                                val bundled = isBundledSkinPack(id)
+                                val displayName = if (id == BUILTIN_BAR_PACK) builtinBarPresetLabel else pack.getString("name")
+                                GameSectionCard(displayName) {
+                                    Text(if (bundled) stringResource(R.string.skin_bundled_badge) else id, color = GameTheme.InkMuted)
                                     Row {
                                         TextButton({ apply(JSONObject().put("base", id)) }) { Text(stringResource(R.string.skin_load)) }
-                                        TextButton({ run { SkinStudio.enablePack(context, id, false) } }, enabled = id !in used) {
-                                            Text(stringResource(if (id in used) R.string.skin_in_use else R.string.skin_disable))
+                                        if (!bundled) {
+                                            TextButton({ run { SkinStudio.enablePack(context, id, false) } }, enabled = id !in used) {
+                                                Text(stringResource(if (id in used) R.string.skin_in_use else R.string.skin_disable))
+                                            }
                                         }
                                     }
                                 }

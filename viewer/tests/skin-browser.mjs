@@ -93,7 +93,7 @@ async function checkSkin(chart) {
   for (let i = 0; i < 250 && !preset.disabled; i++) await new Promise(resolve => setTimeout(resolve, 5));
   await wait('test#blue');
   if (viewer.skin().sprites !== 1) throw new Error('Rejected atlas replaced previous skin');
-  for (const value of ['', 'legacy-imported#default', 'test#plain']) {
+  for (const value of ['', 'builtin-bar#bar-notes', 'legacy-imported#default', 'test#plain']) {
     preset.value = value;
     preset.dispatchEvent(new Event('change'));
     await wait(value);
@@ -134,7 +134,7 @@ try {
   const chart = fs.readFileSync(path.join(ROOT, 'tests/fixtures/synthetic.json'), 'utf8');
   const result = await evaluate(`(${checkSkin})(${JSON.stringify(chart)})`);
   assert.equal(result.first, 'legacy-imported#default');
-  assert.deepEqual(result.keys, ['', 'legacy-imported#default', 'test#blue', 'test#plain']);
+  assert.deepEqual(result.keys, ['', 'builtin-bar#bar-notes', 'legacy-imported#default', 'test#blue', 'test#plain']);
   assert.ok(result.alpha > 0, 'score drawn at imported layout location');
   assert.equal(result.words, 64);
   assert.equal(result.frame, 120);
@@ -152,7 +152,7 @@ try {
       query.onerror = () => reject(query.error);
     })));
   })()`);
-  assert.deepEqual(counts, [2, 3], 'only three valid atlas fingerprints should be cached');
+  assert.deepEqual(counts, [2, 4], 'only four valid atlas fingerprints should be cached');
   assert.equal(cdp.events.filter(event => event.method === 'Runtime.exceptionThrown').length, 0);
   console.log('WebGL2 migration, preset switching, HUD pixels and reload passed', result);
 } catch (error) {

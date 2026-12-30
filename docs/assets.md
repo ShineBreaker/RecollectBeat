@@ -10,6 +10,7 @@
 | 类别 | 位置 | 来源 |
 |---|---|---|
 | 游玩区皮肤图集 | `assets/skin/`（`scripts/art/gen_skin_sprites.py` 生成 `sprites/*.svg`，`pack.py` 生成 `atlas.png`/`atlas.json`/`preview.png` 并同步 `viewer/www/ui/atlas.{svg,json}`） | 原创 MD3E × Reflesia 矢量与程序化粒子，确定性打包 |
+| 内置可选音符皮肤包 | `assets/skin/packs/builtin-bar/`（`scripts/art/gen_bar_notes.py` 生成 `sprites/bar/*.svg`、打包 `skin.json`/`atlas.png`/`preview-bar.png` 与 `packs/index.json`，并同步 `viewer/www/ui/packs/`） | 原创 MD3E × Liquid Glass 水平扁条音符 v2 皮肤包（51 张 2×/1× 精灵、8 个音符槽位组件与 `bar-notes` 预设） |
 | 界面皮肤 SVG | `viewer/www/ui/*.svg`（由 `scripts/art/gen_ui_skin.py` 依据 `DESIGN.md` 生成） | 原创 SVG；`viewer/www/ui/atlas.svg` 是游玩区图集的 SVG 版；`main_change_bt_00/01` 另有 `_en` / `_ja` 多语言变体 SVG |
 | 界面皮肤 PNG | `player/app/src/main/assets/ui/*.png` | 由 `player/scripts/rasterize-ui.py` 从上方 SVG 栅格化（清单见 `assets/ui-select/MANIFEST.json`，当前 215 条）；`main_change_bt_00/01` 含基础名（zh-CN）与 `_en` / `_ja` 变体共 6 张 PNG；`difficulty_light.png` 不在该清单，由 `player/scripts/difficulty-light.py` 单独合成 |
 | 判定字素材 | `crates/rbrender/assets/lettering.{svg,png}`、`ready.{svg,png}` | 由 `scripts/art/gen_lettering.py` 按 `DESIGN.md` 生成与栅格化 |

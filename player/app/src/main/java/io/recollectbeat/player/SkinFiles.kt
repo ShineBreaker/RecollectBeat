@@ -44,6 +44,9 @@ internal fun skinAsset(packs: File, ref: String): File? {
     return file.takeIf { it.isFile && it.canonicalFile == File(packs.canonicalFile, "$id/$path") }
 }
 
+internal fun skinAsset(roots: List<File>, ref: String): File? =
+    roots.firstNotNullOfOrNull { skinAsset(it, ref) }
+
 internal fun File.skinJson(): JSONObject {
     require(length() in 1..(4 * MIB)) { "Invalid JSON size: $name" }
     val text = readText()
@@ -200,7 +203,7 @@ internal class SkinFiles(val root: File) {
             }
             require(candidates.size <= 64)
             val pending = candidates.map { dir ->
-                require(dir.isDirectory && validPackId(dir.name))
+                require(dir.isDirectory && validPackId(dir.name) && !isBundledSkinPack(dir.name))
                 val item = descriptor(dir)
                 require(item.getJSONArray("files").length() > 0)
                 validate(item)

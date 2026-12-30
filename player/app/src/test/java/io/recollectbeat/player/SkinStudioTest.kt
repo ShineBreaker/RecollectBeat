@@ -303,4 +303,56 @@ class SkinStudioTest {
         assertArrayEquals(intArrayOf(0, 5, 17, 20), sliceCuts(20, 5, 3))
         assertArrayEquals(intArrayOf(0, 3, 3, 4), sliceCuts(4, 5, 3))
     }
+
+    @Test fun bundledPacksAreExcludedFromDependenciesRejectedOnImportAndResolvedByCompiler() {
+        val profile = JSONObject("""{"slots":{"note.tap":"builtin-bar#tap","stage.backdrop":"custom#sky"}}""")
+        assertEquals(setOf("custom"), referencedPacks(profile))
+        assertTrue(runCatching {
+            load(zip("skin.json" to """{"id":"builtin-bar","schema_version":2}""", "atlas.png" to "bad"))
+        }.isFailure)
+
+        val bundledRoot = folder.newFolder("bundled")
+        File(bundledRoot, "builtin-bar/atlas.png").apply {
+            parentFile!!.mkdirs()
+            writeText("bar-pixels")
+        }
+        val resolved = JSONObject("""{"sprites":{"tap_local":{"pack":"builtin-bar","src":"atlas.png"}}}""")
+        val compiler = SkinCompiler(store.packs, File(folder.root, "cache-bundled"), bundledRoot) { _, _, dest ->
+            File(dest, "atlas.json").writeText("{}")
+            File(dest, "atlas.png").writeText("compiled-bar")
+        }
+        val out = compiler.prepare(resolved)
+        assertEquals("compiled-bar", File(out, "atlas.png").readText())
+    }
+
+    @Test fun previewMetricsPreserveNonSquareBarLogicalAspectRatio() {
+        val preview = SkinPreview(JSONObject("""{
+            "components": {
+                "note.tap": {
+                    "sprites": {
+                        "tap_local": {"src": "atlas.png", "rect": [0, 0, 144, 56], "dpi_scale": 2}
+                    }
+                },
+                "note.modifiers": {
+                    "sprites": {
+                        "douji_ring": {"src": "atlas.png", "rect": [0, 56, 196, 96], "dpi_scale": 2}
+                    }
+                },
+                "note.slide_wide": {
+                    "sprites": {
+                        "wide_small_local": {"src": "atlas.png", "rect": [0, 152, 480, 88], "dpi_scale": 2}
+                    }
+                }
+            }
+        }"""))
+        val tap = requireNotNull(preview.metrics["tap_local"])
+        assertEquals(1f, tap.width, 0.001f)
+        assertEquals(28f / 72f, tap.height, 0.001f)
+        val douji = requireNotNull(preview.metrics["douji_ring"])
+        assertEquals(98f / 102f, douji.width, 0.001f)
+        assertEquals(48f / 102f, douji.height, 0.001f)
+        val wide = requireNotNull(preview.metrics["wide_small_local"])
+        assertEquals(1f, wide.width, 0.001f)
+        assertEquals(44f / 72f, wide.height, 0.001f)
+    }
 }

@@ -1,0 +1,887 @@
+{
+  "schema_version": 2,
+  "id": "builtin-bar",
+  "name": "内置 · 扁条音符",
+  "description": "原创 MD3E × Liquid Glass 风格的水平扁条音符套件，完整适配普通、金球、TOP、垂直、长按、切换、滑键、宽滑键与同时押光框。",
+  "author": "RecollectBeat",
+  "version": "1.0.0",
+  "components": [
+    {
+      "id": "tap",
+      "slot": "note.tap",
+      "name": "扁条 · 普通与金球",
+      "params": {
+        "rotate_with_angle": false
+      },
+      "sprites": {
+        "tap_local": {
+          "src": "atlas.png",
+          "rect": [
+            2,
+            916,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "tap_opponent": {
+          "src": "atlas.png",
+          "rect": [
+            148,
+            916,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "slide_local": {
+          "src": "atlas.png",
+          "rect": [
+            2,
+            916,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "slide_opponent": {
+          "src": "atlas.png",
+          "rect": [
+            148,
+            916,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "gold_local": {
+          "src": "atlas.png",
+          "rect": [
+            2,
+            684,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "gold_opponent": {
+          "src": "atlas.png",
+          "rect": [
+            148,
+            684,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        }
+      }
+    },
+    {
+      "id": "top",
+      "slot": "note.top",
+      "name": "扁条 · TOP",
+      "params": {
+        "rotate_with_angle": false
+      },
+      "sprites": {
+        "top_local": {
+          "src": "atlas.png",
+          "rect": [
+            294,
+            916,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "top_opponent": {
+          "src": "atlas.png",
+          "rect": [
+            440,
+            916,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        }
+      }
+    },
+    {
+      "id": "vo",
+      "slot": "note.vo",
+      "name": "扁条 · 垂直音符",
+      "sprites": {
+        "vo_local": {
+          "src": "atlas.png",
+          "rect": [
+            878,
+            916,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "vo_opponent": {
+          "src": "atlas.png",
+          "rect": [
+            2,
+            974,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "vo_gold_local": {
+          "src": "atlas.png",
+          "rect": [
+            586,
+            916,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "vo_gold_opponent": {
+          "src": "atlas.png",
+          "rect": [
+            732,
+            916,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        }
+      }
+    },
+    {
+      "id": "hold",
+      "slot": "note.hold",
+      "name": "扁条 · 普通长按",
+      "sprites": {
+        "long_head_local": {
+          "src": "atlas.png",
+          "rect": [
+            294,
+            684,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "long_head_opponent": {
+          "src": "atlas.png",
+          "rect": [
+            440,
+            684,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "long_head_top_local": {
+          "src": "atlas.png",
+          "rect": [
+            586,
+            684,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "long_head_top_opponent": {
+          "src": "atlas.png",
+          "rect": [
+            732,
+            684,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "long_head_vo_local": {
+          "src": "atlas.png",
+          "rect": [
+            878,
+            684,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "long_head_vo_opponent": {
+          "src": "atlas.png",
+          "rect": [
+            2,
+            742,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "long_body_local": {
+          "src": "atlas.png",
+          "rect": [
+            2,
+            2,
+            92,
+            312
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 1
+        },
+        "long_body_opponent": {
+          "src": "atlas.png",
+          "rect": [
+            96,
+            2,
+            92,
+            312
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 1
+        },
+        "long_body_top": {
+          "src": "atlas.png",
+          "rect": [
+            190,
+            2,
+            92,
+            312
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 1
+        },
+        "long_tail_local": {
+          "src": "atlas.png",
+          "rect": [
+            586,
+            742,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "long_tail_opponent": {
+          "src": "atlas.png",
+          "rect": [
+            732,
+            742,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "long_tail_top": {
+          "src": "atlas.png",
+          "rect": [
+            878,
+            742,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "long_tail_bg_local": {
+          "src": "atlas.png",
+          "rect": [
+            148,
+            742,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "long_tail_bg_opponent": {
+          "src": "atlas.png",
+          "rect": [
+            294,
+            742,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "long_tail_bg_top": {
+          "src": "atlas.png",
+          "rect": [
+            440,
+            742,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        }
+      }
+    },
+    {
+      "id": "switch-long",
+      "slot": "note.switch_long",
+      "name": "扁条 · 切换长按",
+      "sprites": {
+        "switch_head_on": {
+          "src": "atlas.png",
+          "rect": [
+            440,
+            858,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "switch_head_off": {
+          "src": "atlas.png",
+          "rect": [
+            148,
+            858,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "switch_head_on_highlight": {
+          "src": "atlas.png",
+          "rect": [
+            586,
+            858,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "switch_head_off_overlay": {
+          "src": "atlas.png",
+          "rect": [
+            294,
+            858,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "switch_head_glint": {
+          "src": "atlas.png",
+          "rect": [
+            148,
+            974,
+            56,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "switch_body_on": {
+          "src": "atlas.png",
+          "rect": [
+            472,
+            2,
+            92,
+            312
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 1
+        },
+        "switch_body_off": {
+          "src": "atlas.png",
+          "rect": [
+            378,
+            2,
+            92,
+            312
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 1
+        },
+        "switch_tail_local": {
+          "src": "atlas.png",
+          "rect": [
+            732,
+            858,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "switch_tail_opponent": {
+          "src": "atlas.png",
+          "rect": [
+            732,
+            858,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "switch_tail_top": {
+          "src": "atlas.png",
+          "rect": [
+            732,
+            858,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "switch_tail_bg_local": {
+          "src": "atlas.png",
+          "rect": [
+            878,
+            858,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "switch_tail_bg_opponent": {
+          "src": "atlas.png",
+          "rect": [
+            878,
+            858,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "switch_tail_bg_top": {
+          "src": "atlas.png",
+          "rect": [
+            878,
+            858,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        }
+      }
+    },
+    {
+      "id": "slider",
+      "slot": "note.slider",
+      "name": "扁条 · 折线滑键",
+      "sprites": {
+        "slider_left_local": {
+          "src": "atlas.png",
+          "rect": [
+            294,
+            800,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "slider_left_opponent": {
+          "src": "atlas.png",
+          "rect": [
+            440,
+            800,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "slider_right_local": {
+          "src": "atlas.png",
+          "rect": [
+            586,
+            800,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "slider_right_opponent": {
+          "src": "atlas.png",
+          "rect": [
+            732,
+            800,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "slider_up_local": {
+          "src": "atlas.png",
+          "rect": [
+            878,
+            800,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "slider_up_opponent": {
+          "src": "atlas.png",
+          "rect": [
+            2,
+            858,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "slider_body": {
+          "src": "atlas.png",
+          "rect": [
+            284,
+            2,
+            92,
+            312
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 1
+        },
+        "slider_end_local": {
+          "src": "atlas.png",
+          "rect": [
+            2,
+            800,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "slider_end_opponent": {
+          "src": "atlas.png",
+          "rect": [
+            148,
+            800,
+            144,
+            56
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        }
+      }
+    },
+    {
+      "id": "slide-wide",
+      "slot": "note.slide_wide",
+      "name": "扁条 · 宽滑键",
+      "sprites": {
+        "wide_big_local": {
+          "src": "atlas.png",
+          "rect": [
+            2,
+            414,
+            720,
+            88
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "wide_big_opponent": {
+          "src": "atlas.png",
+          "rect": [
+            2,
+            504,
+            720,
+            88
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "wide_small_local": {
+          "src": "atlas.png",
+          "rect": [
+            2,
+            594,
+            480,
+            88
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "wide_small_opponent": {
+          "src": "atlas.png",
+          "rect": [
+            484,
+            594,
+            480,
+            88
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        }
+      }
+    },
+    {
+      "id": "modifiers",
+      "slot": "note.modifiers",
+      "name": "扁条 · 同时押光框",
+      "sprites": {
+        "douji_ring": {
+          "src": "atlas.png",
+          "rect": [
+            808,
+            2,
+            196,
+            96
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "douji_ring_diagonal_red": {
+          "src": "atlas.png",
+          "rect": [
+            200,
+            316,
+            196,
+            96
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "douji_ring_diagonal_blue": {
+          "src": "atlas.png",
+          "rect": [
+            2,
+            316,
+            196,
+            96
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2
+        },
+        "douji_ring_classic": {
+          "src": "atlas.png",
+          "rect": [
+            566,
+            2,
+            240,
+            124
+          ],
+          "source_size": [
+            1024,
+            1032
+          ],
+          "dpi_scale": 2,
+          "blend": "add"
+        }
+      }
+    }
+  ],
+  "presets": [
+    {
+      "id": "bar-notes",
+      "name": "扁条音符",
+      "slots": {
+        "note.tap": "@self#tap",
+        "note.top": "@self#top",
+        "note.vo": "@self#vo",
+        "note.hold": "@self#hold",
+        "note.switch_long": "@self#switch-long",
+        "note.slider": "@self#slider",
+        "note.slide_wide": "@self#slide-wide",
+        "note.modifiers": "@self#modifiers"
+      }
+    }
+  ]
+}

@@ -7,9 +7,14 @@ import { t } from './i18n.mjs';
 export class SkinSelector {
   constructor({ store, view, audio, hud, select, toggle, resolve, solve, Compiler, changed }) {
     Object.assign(this, { store, view, audio, hud, select, toggle, resolve, solve, Compiler, changed });
+    this.builtinPacks = new Map();
     this.packs = new Map();
     this.tail = Promise.resolve();
     this.edge = 4096;
+  }
+
+  allPacks(packs = this.packs) {
+    return new Map([...this.builtinPacks, ...packs]);
   }
 
   run(action) {
@@ -19,7 +24,7 @@ export class SkinSelector {
       finally {
         this.toggle.checked = Boolean(this.enabled);
         this.toggle.disabled = !this.view.hasArcade();
-        this.select.disabled = !this.packs.size;
+        this.select.disabled = !this.allPacks().size;
         this.select.value = this.enabled ? this.preset : '';
       }
     });
@@ -27,12 +32,17 @@ export class SkinSelector {
     return next;
   }
 
+  presetLabel(pack, preset) {
+    const ref = `${pack.id}#${preset.id}`;
+    if (ref === 'builtin-bar#bar-notes') return t('skin.preset_builtin_bar');
+    return preset.name === pack.name ? pack.name : `${pack.name} · ${preset.name}`;
+  }
+
   refresh() {
     const items = [new Option(t('skin.badge_builtin_plain'), '')];
     for (const pack of this.catalog ?? []) {
       for (const preset of pack.presets) {
-        const name = preset.name === pack.name ? pack.name : `${pack.name} · ${preset.name}`;
-        items.push(new Option(name || pack.id, `${pack.id}#${preset.id}`));
+        items.push(new Option(this.presetLabel(pack, preset) || pack.id, `${pack.id}#${preset.id}`));
       }
     }
     this.select.replaceChildren(...items);
@@ -42,22 +52,38 @@ export class SkinSelector {
 
   async restore(snapshot) {
     await this.view.load();
-    this.packs = snapshot?.skins ?? new Map();
+    this.builtinPacks = new Map();
+    const rawBuiltins = await this.view.catalog?.readBuiltinPacks?.();
+    if (rawBuiltins) {
+      for (const [id, files] of rawBuiltins) {
+        try {
+          const pack = await describePack(files, id);
+          if (pack.id === id) this.builtinPacks.set(id, pack);
+        } catch (error) {
+          console.warn('Built-in skin pack skipped', id, error);
+        }
+      }
+    }
+    this.packs = new Map(
+      [...(snapshot?.skins ?? new Map())].filter(([id]) => !this.builtinPacks.has(id)),
+    );
     this.catalog = [];
     this.preset = '';
     this.config = null;
     this.cues = new Map();
     this.sync(this.view.hasArcade());
+    const combined = this.allPacks();
+    if (combined.size) {
+      this.catalog = resolvePacks(combined, '', this.resolve).catalog;
+    }
     this.refresh();
     if (snapshot?.skin?.size && !this.packs.size) {
       await this.add([snapshot.skin], 'legacy-imported');
       return;
     }
-    if (this.packs.size) {
-      this.catalog = resolvePacks(this.packs, '', this.resolve).catalog;
-      this.refresh();
-      const active = snapshot.active;
-      if (active?.preset) await this.apply(this.packs, active.preset, [], active.enabled);
+    const active = snapshot?.active;
+    if (active?.preset && combined.size) {
+      await this.apply(this.packs, active.preset, [], active.enabled);
     }
   }
 
@@ -68,11 +94,12 @@ export class SkinSelector {
       const expected = embeddedIds.get(files);
       const pack = await describePack(files, expected ?? legacyId);
       if (expected && pack.id !== expected) throw new Error('Pack id mismatch: ' + expected);
+      if (this.builtinPacks.has(pack.id)) throw new Error(`Reserved built-in skin: ${pack.id}`);
       if (additions.some(p => p.id === pack.id)) throw new Error(`Duplicate skin: ${pack.id}`);
       additions.push(pack);
       packs.set(pack.id, pack);
     }
-    const { catalog, warnings } = resolvePacks(packs, '', this.resolve);
+    const { catalog, warnings } = resolvePacks(this.allPacks(packs), '', this.resolve);
     for (const pack of additions) {
       if (!catalog.some(p => p.id === pack.id)) throw new Error(warnings.join('; ') || pack.id);
     }
@@ -82,19 +109,20 @@ export class SkinSelector {
 
   async apply(packs, preset, additions = [], enabled = true) {
     if (!preset) return this.enable(false);
-    const plan = resolvePacks(packs, preset, this.resolve);
+    const combined = this.allPacks(packs);
+    const plan = resolvePacks(combined, preset, this.resolve);
     if (!plan.catalog.some(pack => pack.presets.some(p => `${pack.id}#${p.id}` === preset))) {
       throw new Error(plan.warnings.join('; ') || preset);
     }
-    const config = await preparePreset(packs, plan);
+    const config = await preparePreset(combined, plan);
     if (config.layout) {
       for (const [w, h, dual] of [[360, 640, false], [640, 360, false], [640, 360, true]]) {
         hudLayout(config.layout, w, h, this.solve, dual);
       }
     }
-    const asset = await bake(atlasRequest(packs, plan, this.edge), this.Compiler, this.store);
+    const asset = await bake(atlasRequest(combined, plan, this.edge), this.Compiler, this.store);
     const cues = await this.audio.decodeCues(config.audio);
-    await this.view.install(asset, new PresetCatalog(packs, plan));
+    await this.view.install(asset, new PresetCatalog(combined, plan));
     this.packs = packs;
     this.catalog = plan.catalog;
     this.preset = preset;

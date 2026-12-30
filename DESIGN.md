@@ -89,7 +89,7 @@ v2 美术体系旨在彻底摆脱厚重 Web 2.0 塑料反光与生硬矢量剪�
 
 ## 三、五大资产域契约（保持完全向后兼容）
 
-1. **游玩区精灵图集**（`assets/skin/sprites/*.svg` → `assets/skin/atlas.{png,json}` & `viewer/www/ui/atlas.{svg,json}`）：98 张精灵 / 96 角色（含 Vertical Object `vo_*`/`long_head_vo_*` 与 Slider `slider_*` 专属精灵），严格遵守 `crates/rbrender` 行列切分（`hud_digits` 10×4、`hud_labels` 3×2、`life_labels` 4×1、`hit_sparks` 10×3、`hold_loop_sparks` 6×5、`slide_sparks` 10×6、`slide_burst_orbit` 7×2、`slide_burst_embers` 6×2、`miss_sparks` 7×2）。
+1. **游玩区精灵图集**（`assets/skin/sprites/*.svg` → `assets/skin/atlas.{png,json}` & `viewer/www/ui/atlas.{svg,json}`）：98 张精灵 / 96 角色（含 Vertical Object `vo_*`/`long_head_vo_*` 与 Slider `slider_*` 专属精灵），严格遵守 `crates/rbrender` 行列切分（`hud_digits` 10×4、`hud_labels` 3×2、`life_labels` 4×1、`hit_sparks` 10×3、`hold_loop_sparks` 6×5、`slide_sparks` 10×6、`slide_burst_orbit` 7×2、`slide_burst_embers` 6×2、`miss_sparks` 7×2）。另附内置可选水平扁条音符 v2 皮肤包 `assets/skin/packs/builtin-bar/`（`scripts/art/gen_bar_notes.py` 生成 51 张 2×/1× 精灵并同步至 `viewer/www/ui/packs/builtin-bar/`），按同一 MD3E × Liquid Glass 语汇适配全部 8 个音符与同时押槽位。
 2. **内置字形与量表**（`crates/rbrender/assets/{lettering,ready}.{svg,png}`）：严格锁定所有切割矩形与锚点，采用丝滑香槟流金与通透双色玻璃渐变。
 3. **选曲 / 结算界面贴图**（`viewer/www/ui/*.svg` → `player/app/src/main/assets/ui/*.png`）：210 张界面 SVG + `difficulty_light.png`（56 帧 46×46）。`bg_select.svg` 采用程序化空气透视柔焦高原晴空底图（JPEG 数据内嵌），其余卡片/按钮/徽章采用纯矢量 Smartisan 宣纸 + Liquid Glass 工艺。
 4. **游戏图标**（`ic_launcher_*.xml` & `viewer/www/favicon.svg`）：Smartisan 精密表盘刻度 + 上下纤细光学玻璃判定光弧 + 中央 Liquid Glass 琉璃圆盘与单线 *"R"* 徽记。
@@ -101,6 +101,7 @@ v2 美术体系旨在彻底摆脱厚重 Web 2.0 塑料反光与生硬矢量剪�
 ```sh
 python3 scripts/art/gen_skin_sprites.py
 python3 assets/skin/pack.py
+python3 scripts/art/gen_bar_notes.py
 python3 scripts/art/gen_lettering.py
 python3 scripts/art/gen_ui_skin.py
 python3 player/scripts/rasterize-ui.py

@@ -13,13 +13,18 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
-internal fun SkinChoices(values: List<String>, current: String, onSelect: (String) -> Unit) {
+internal fun SkinChoices(
+    values: List<String>,
+    current: String,
+    labelOf: (String) -> String = { it },
+    onSelect: (String) -> Unit,
+) {
     Row(Modifier.fillMaxWidth().fadingHorizontalScroll(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         values.distinct().forEach { ref ->
             val label = when (ref) {
                 "", DEFAULT_SKIN -> stringResource(R.string.skin_builtin)
                 "builtin#none" -> stringResource(R.string.skin_off)
-                else -> ref
+                else -> labelOf(ref)
             }
             FilterChip(ref == current, { if (ref != current) onSelect(ref) }, { Text(label, maxLines = 1) })
         }
@@ -42,10 +47,19 @@ internal fun SkinMixer(
         packs.flatMap { pack -> pack.skinItems("components").map { part -> "${pack.getString("id")}#${part.getString("id")}" to part } }
             .groupBy { it.second.getString("slot") }
     }
+    val builtinBarLabel = stringResource(R.string.skin_builtin_bar)
+    val builtinLabel = stringResource(R.string.skin_builtin)
     val slots = profile.skinMap("slots")
-    if (packs.isEmpty()) Text(stringResource(R.string.skin_empty), color = GameTheme.InkMuted)
+    if (packs.none { !isBundledSkinPack(it.getString("id")) }) Text(stringResource(R.string.skin_empty), color = GameTheme.InkMuted)
     skinGroups.forEachIndexed { index, group ->
-        val sources = group.map { slots.optString(it, DEFAULT_SKIN).substringBefore('#') }.distinct()
+        val sources = group.map {
+            val packId = slots.optString(it, DEFAULT_SKIN).substringBefore('#')
+            when (packId) {
+                "builtin" -> builtinLabel
+                BUILTIN_BAR_PACK -> builtinBarLabel
+                else -> packId
+            }
+        }.distinct()
         GameSectionCard(groups[index], trailing = {
             TextButton({ expanded = if (index == expanded) -1 else index }) { Text("${group.size}  ${if (index == expanded) "−" else "+"}") }
         }) {
@@ -76,7 +90,10 @@ internal fun SkinMixer(
                         if (slot.startsWith("fx.") || slot in listOf("stage.guides", "stage.frame")) add("builtin#none")
                         addAll(options.map { it.first })
                     }
-                    if (slot != "hud.layout" || options.isNotEmpty()) SkinChoices(values, current) { ref ->
+                    val optionLabels = options.associate { (ref, part) ->
+                        ref to if (ref.startsWith("$BUILTIN_BAR_PACK#")) builtinBarLabel else part.optString("name").ifBlank { ref }
+                    }
+                    if (slot != "hud.layout" || options.isNotEmpty()) SkinChoices(values, current, { optionLabels[it] ?: it }) { ref ->
                         val next = profile.skinCopy()
                         next.put("slots", next.skinMap("slots").put(slot, ref))
                         next.skinMap("params").remove(slot)
@@ -119,7 +136,7 @@ private val parameterKeys = listOf(
 )
 
 private fun parameterNames(slot: String) = when (slot) {
-    "note.tap", "note.top", "note.vo" -> listOf("scale", "dpi_override", "filter")
+    "note.tap", "note.top", "note.vo" -> listOf("scale", "dpi_override", "filter", "rotate_with_angle")
     "note.modifiers" -> listOf("scale", "filter")
     "stage.judge_line" -> listOf("line_height_scale", "glow_intensity", "filter")
     "stage.backdrop" -> listOf("brightness", "hide_procedural_decor")
@@ -164,9 +181,9 @@ private fun SkinParameters(slot: String, values: JSONObject, opponent: List<Stri
                 Text(label, color = GameTheme.InkLight)
                 SkinChoices(options, values.optString(field, "")) { change(field, it) }
             }
-            field in listOf("hide_procedural_decor", "exclusive", "reduce_flash", "skip_ready") || values.opt(field) is Boolean -> {
+            field in listOf("hide_procedural_decor", "exclusive", "reduce_flash", "skip_ready", "rotate_with_angle") || values.opt(field) is Boolean -> {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(values.optBoolean(field, field == "exclusive"), { change(field, it) })
+                    Checkbox(values.optBoolean(field, field == "exclusive" || field == "rotate_with_angle"), { change(field, it) })
                     Text(label, color = GameTheme.InkLight)
                 }
             }

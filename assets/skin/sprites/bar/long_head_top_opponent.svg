@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="144" height="56" viewBox="0 0 144 56">
+<defs>
+<linearGradient id="collar_g" x1="0.12" y1="0.04" x2="0.88" y2="0.96"><stop offset="0" stop-color="#E6FFE0"/><stop offset="0.48" stop-color="#27BA50"/><stop offset="1" stop-color="#147F32"/></linearGradient>
+<linearGradient id="rim_g" x1="0.10" y1="0.0" x2="0.90" y2="1.0"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.95"/><stop offset="0.34" stop-color="#62C8FF" stop-opacity="0.44"/><stop offset="0.68" stop-color="#62C8FF" stop-opacity="0.14"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0.62"/></linearGradient>
+<linearGradient id="core_g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E0F6FF"/><stop offset="0.22" stop-color="#62C8FF"/><stop offset="0.68" stop-color="#1894EC"/><stop offset="1" stop-color="#0D64B8"/></linearGradient>
+<linearGradient id="lumen_g" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.0"/><stop offset="0.14" stop-color="#FFFFFF" stop-opacity="0.34"/><stop offset="0.50" stop-color="#FFFFFF" stop-opacity="0.48"/><stop offset="0.86" stop-color="#FFFFFF" stop-opacity="0.34"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0.0"/></linearGradient>
+<radialGradient id="halo_g" cx="0.5" cy="0.5" r="0.54"><stop offset="0.72" stop-color="#6EE87C" stop-opacity="0.26"/><stop offset="1" stop-color="#27BA50" stop-opacity="0"/></radialGradient>
+</defs>
+  <!-- Subtle optical perimeter bloom -->
+  <rect x="2.0" y="4.0" width="140.0" height="48.0" rx="7.5" fill="url(#halo_g)"/>
+  <!-- Liquid Glass chamfered collar -->
+  <rect x="4.0" y="6.0" width="136.0" height="44.0" rx="5.5" fill="url(#collar_g)" stroke="#0A4019" stroke-width="1.5"/>
+  <rect x="5.4" y="7.4" width="133.2" height="41.2" rx="4.5" fill="none" stroke="#FFFFFF" stroke-width="1.1" opacity="0.58"/>
+  <!-- Inner recessed shadow bed -->
+  <rect x="7.5" y="9.5" width="129.0" height="37.0" rx="3.6" fill="#072D61" fill-opacity="0.48"/>
+  <!-- Translucent luminous glass core -->
+  <rect x="8.5" y="10.5" width="127.0" height="35.0" rx="3.0" fill="url(#core_g)"/>
+  <!-- Fine top refraction ribbon (not a plastic oval) -->
+  <rect x="11.5" y="12.5" width="121.0" height="4.0" rx="2.0" fill="url(#lumen_g)"/>
+  <!-- Directional specular rim hairline -->
+  <rect x="9.5" y="11.5" width="125.0" height="33.0" rx="2.4" fill="none" stroke="url(#rim_g)" stroke-width="1.8"/>
+  <rect x="26" y="6.0" width="92" height="4.2" rx="2.1" fill="#FFFFFF" opacity="0.72"/>
+  <rect x="16" y="25.5" width="30" height="5.0" rx="2.5" fill="#E6FFE0" opacity="0.62"/>
+  <rect x="98" y="25.5" width="30" height="5.0" rx="2.5" fill="#E6FFE0" opacity="0.62"/>
+  <path d="M 56 17 L 88 17 L 72 41 Z" fill="#E0F6FF" stroke="#FFFFFF" stroke-width="1.8" stroke-linejoin="round"/>
+  <path d="M 72.00 19.00 L 73.50 23.00 L 77.50 24.50 L 73.50 26.00 L 72.00 30.00 L 70.50 26.00 L 66.50 24.50 L 70.50 23.00 Z" fill="#27BA50" opacity="0.920" />
+</svg>

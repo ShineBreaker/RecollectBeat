@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="144" height="56" viewBox="0 0 144 56">
+<defs>
+<linearGradient id="bevel" x1="0.12" y1="0.04" x2="0.88" y2="0.96"><stop offset="0" stop-color="#FFFBF0"/><stop offset="0.48" stop-color="#E8D29B"/><stop offset="1" stop-color="#94763B"/></linearGradient>
+</defs>
+  <rect x="5" y="7" width="134" height="42" rx="5" fill="none" stroke="url(#bevel)" stroke-width="3.6"/>
+  <path d="M 18 11 L 126 45 M 126 11 L 18 45" stroke="url(#bevel)" stroke-width="3.2" stroke-linecap="round"/>
+  <rect x="66" y="22" width="12" height="12" rx="2.5" transform="rotate(45 72 28)" fill="#E8D29B" stroke="#94763B" stroke-width="1.6"/>
+</svg>

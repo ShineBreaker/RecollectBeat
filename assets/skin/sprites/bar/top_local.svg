@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="144" height="56" viewBox="0 0 144 56">
+<defs>
+<linearGradient id="top_collar" x1="0.12" y1="0.04" x2="0.88" y2="0.96"><stop offset="0" stop-color="#E6FFE0"/><stop offset="0.48" stop-color="#27BA50"/><stop offset="1" stop-color="#147F32"/></linearGradient>
+<linearGradient id="rim_g" x1="0.10" y1="0.0" x2="0.90" y2="1.0"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.95"/><stop offset="0.34" stop-color="#6EE87C" stop-opacity="0.44"/><stop offset="0.68" stop-color="#6EE87C" stop-opacity="0.14"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0.62"/></linearGradient>
+<linearGradient id="bed_g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#133D20"/><stop offset="1" stop-color="#081E0F"/></linearGradient>
+<linearGradient id="gem_l" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFE6F2"/><stop offset="0.5" stop-color="#FF70B0"/><stop offset="1" stop-color="#ED2B84"/></linearGradient>
+<linearGradient id="gem_r" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF70B0"/><stop offset="0.55" stop-color="#ED2B84"/><stop offset="1" stop-color="#B81562"/></linearGradient>
+<radialGradient id="halo_g" cx="0.5" cy="0.5" r="0.54"><stop offset="0.72" stop-color="#6EE87C" stop-opacity="0.28"/><stop offset="1" stop-color="#27BA50" stop-opacity="0"/></radialGradient>
+</defs>
+  <rect x="2.0" y="4.0" width="140.0" height="48.0" rx="7.5" fill="url(#halo_g)"/>
+  <rect x="4.0" y="6.0" width="136.0" height="44.0" rx="5.5" fill="url(#top_collar)" stroke="#0A4019" stroke-width="1.5"/>
+  <rect x="5.4" y="7.4" width="133.2" height="41.2" rx="4.5" fill="none" stroke="url(#rim_g)" stroke-width="1.4"/>
+  <rect x="8.5" y="10.5" width="127.0" height="35.0" rx="3.0" fill="url(#bed_g)" stroke="#6EE87C" stroke-width="1.1" stroke-opacity="0.55"/>
+  <!-- Side emerald precision bars -->
+  <rect x="16" y="25.5" width="32" height="5.0" rx="2.5" fill="#6EE87C" opacity="0.65"/>
+  <rect x="96" y="25.5" width="32" height="5.0" rx="2.5" fill="#6EE87C" opacity="0.65"/>
+  <!-- Dual-facet prism crystal -->
+  <path d="M 55 28 L 72 14.5 L 72 41.5 Z" fill="url(#gem_l)"/>
+  <path d="M 72 14.5 L 89 28 L 72 41.5 Z" fill="url(#gem_r)"/>
+  <path d="M 55 28 L 72 14.5 L 89 28 L 72 41.5 Z" fill="none" stroke="#FFFFFF" stroke-width="1.7" stroke-linejoin="round" opacity="0.95"/>
+  <line x1="72" y1="15.5" x2="72" y2="40.5" stroke="#FFFFFF" stroke-width="1.0" opacity="0.45"/>
+</svg>

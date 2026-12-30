@@ -259,3 +259,133 @@ fn studio_movie_selection_is_per_slot_not_per_archive() {
     assert_eq!(s.selected_style(Role::Background, 2), u32::MAX);
     assert_eq!(Studio::default().movie(Role::SlideHit), Some(PROJ_UPRIGHT));
 }
+
+#[test]
+fn bundled_bar_notes_render_at_bar_logical_dimensions_and_keep_horizontal_orientation() {
+    let manifest: Value = serde_json::from_str(include_str!(
+        "../../../../../assets/skin/packs/builtin-bar/skin.json"
+    ))
+    .unwrap();
+    let mut sprites = serde_json::Map::new();
+    let mut metrics = serde_json::Map::new();
+    let mut components = serde_json::Map::new();
+    for component in manifest["components"].as_array().unwrap() {
+        let slot = component["slot"].as_str().unwrap().to_owned();
+        for (role, spec) in component["sprites"].as_object().unwrap() {
+            let rect = spec["rect"].as_array().unwrap();
+            sprites.insert(
+                role.clone(),
+                json!({
+                    "x": rect[0],
+                    "y": rect[1],
+                    "w": rect[2],
+                    "h": rect[3],
+                }),
+            );
+            let mut m = serde_json::Map::new();
+            for key in ["dpi_scale", "blend", "filter", "logical_size", "anchor"] {
+                if let Some(v) = spec.get(key) {
+                    m.insert(key.into(), v.clone());
+                }
+            }
+            if !m.is_empty() {
+                metrics.insert(role.clone(), Value::Object(m));
+            }
+        }
+        components.insert(slot, component.clone());
+    }
+    let roles: serde_json::Map<_, _> = sprites
+        .keys()
+        .map(|name| (name.clone(), json!(name)))
+        .collect();
+    let bar_manifest = json!({
+        "atlas": {"width": 1024, "height": 1032},
+        "sprites": Value::Object(sprites),
+        "roles": Value::Object(roles),
+        "metrics": Value::Object(metrics),
+        "components": Value::Object(components),
+    });
+    let mut skin = Skin::from_manifest(
+        parse_and_validate_manifest(&bar_manifest.to_string(), 1024, 1032).unwrap(),
+    );
+    skin.fallback = Some(std::sync::Arc::new(Skin::builtin()));
+
+    let mut play = rbviewer_core::Playback::from_json(
+        include_str!("../../../../../viewer/tests/fixtures/synthetic.json"),
+        Default::default(),
+    )
+    .unwrap();
+    let _ = play.advance_to(rbviewer_core::time_at_frame(
+        play.runtime().note(0).arrival() - 3,
+    ));
+    let mut note = play.scene().notes.remove(0);
+    note.kind = Kind::Tap.code();
+    note.head_kind = Kind::Tap;
+    note.gold = false;
+    note.top = false;
+    note.vertical = false;
+    note.waiting = false;
+    note.local = true;
+    note.red = true;
+    note.body_angle = std::f32::consts::FRAC_PI_4;
+
+    // Ordinary tap bar stays horizontal at 72x28 logical px.
+    let mut out = vec![];
+    notes::push_note(
+        &mut out,
+        &note,
+        ColorSpace::Linear,
+        Some(&skin),
+        1.,
+        1.,
+        NoteClips(None),
+    );
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].half, [36., 14.]);
+    assert_eq!((out[0].rotation_sin, out[0].rotation_cos), (0., 1.));
+
+    // TOP bar also stays horizontal at 72x28 despite diagonal velocity angle.
+    note.top = true;
+    out.clear();
+    notes::push_note(
+        &mut out,
+        &note,
+        ColorSpace::Linear,
+        Some(&skin),
+        1.,
+        1.,
+        NoteClips(None),
+    );
+    assert_eq!(out[0].half, [36., 14.]);
+    assert_eq!((out[0].rotation_sin, out[0].rotation_cos), (0., 1.));
+
+    // Opponent VO keeps 180deg flip so the V-chevron points upward toward the opponent line.
+    note.top = false;
+    note.vertical = true;
+    note.local = false;
+    note.red = false;
+    note.body_angle = std::f32::consts::PI;
+    out.clear();
+    notes::push_note(
+        &mut out,
+        &note,
+        ColorSpace::Linear,
+        Some(&skin),
+        1.,
+        1.,
+        NoteClips(None),
+    );
+    assert_eq!(out[0].half, [36., 14.]);
+    assert!((out[0].rotation_cos + 1.).abs() < 1e-5);
+
+    // Rectangular douji halo fits bar dimensions (98x48 logical) and non-note roles fall back.
+    let douji = skin.hot_bound(HotRole::DoujiRing).unwrap();
+    assert!(!douji.fallback);
+    assert_eq!((douji.logical_w, douji.logical_h), (98., 48.));
+    assert_eq!(
+        skin.hot_bound(HotRole::DoujiRingClassic).unwrap().additive,
+        Some(true)
+    );
+    assert!(skin.hot_bound(HotRole::JudgeLineLocal).unwrap().fallback);
+    assert!(skin.hot_bound(HotRole::CollectionRing).unwrap().fallback);
+}

@@ -7,12 +7,14 @@ import java.util.UUID
 internal class SkinCompiler(
     private val packs: File,
     private val cache: File,
+    private val extraPacks: File? = null,
     private val compile: (JSONObject, File, File) -> Unit,
 ) {
     /** A cache entry is immutable. A half-written atlas must never be visible to a reader. */
     fun prepare(resolved: JSONObject): File {
         // JNI canonicalizes its read root even for the transparent built-in overlay.
         check(packs.isDirectory || packs.mkdirs())
+        val roots = listOfNotNull(packs, extraPacks)
         val plan = resolved.skinCopy().apply {
             remove("catalog")
             remove("warnings")
@@ -20,7 +22,7 @@ internal class SkinCompiler(
         val sources = mutableMapOf<String, File>()
         val copies = mutableMapOf<String, File>()
         fun source(ref: String): File = sources.getOrPut(ref) {
-            requireNotNull(skinAsset(packs, ref)) { "Missing skin asset: $ref" }
+            requireNotNull(skinAsset(roots, ref)) { "Missing skin asset: $ref" }
         }
         val sprites = plan.skinMap("sprites")
         for (role in sprites.skinKeys()) {
@@ -40,7 +42,8 @@ internal class SkinCompiler(
             val prefix = "anim/$pack"
             copies["$prefix/$archive.anim.json"] = source("$pack#anim/$archive.anim.json")
             val textures = "textures/$archive"
-            val dir = File(packs, "$pack/anim/$textures")
+            val dir = roots.map { File(it, "$pack/anim/$textures") }.firstOrNull { it.isDirectory }
+                ?: File(packs, "$pack/anim/$textures")
             for (file in dir.listFiles().orEmpty()) {
                 if (file.isFile && file.extension.equals("png", true)) {
                     copies["$prefix/$textures/${file.name}"] = source("$pack#anim/$textures/${file.name}")

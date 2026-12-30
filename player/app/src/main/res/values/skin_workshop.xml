@@ -109,4 +109,11 @@
         <item>面板透明度</item>
     </string-array>
     <string name="skin_image">导入散图到指定槽位</string>
+    <string name="skin_builtin_bar">扁条音符</string>
+    <string name="skin_builtin_bar_preset">内置 · 扁条音符</string>
+    <string name="skin_bundled_badge">内置可选</string>
+    <string name="skin_note_shape">内置音符外观</string>
+    <string name="skin_note_shape_round">圆球（默认）</string>
+    <string name="skin_note_shape_bar">扁条</string>
+    <string name="skin_note_shape_custom">当前使用其他皮肤包音符，可在皮肤工坊混搭</string>
 </resources>

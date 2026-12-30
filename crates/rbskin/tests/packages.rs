@@ -202,3 +202,68 @@ fn metadata_only_fork_capabilities_run_through_the_real_compiler() {
     source["manifest"]["components"][1]["effect"]["frames"] = json!([24, 73]);
     assert_eq!(resolve_source(&source)["catalog"], json!([]));
 }
+
+#[test]
+fn bundled_bar_notes_pack_resolves_compiles_and_supports_partial_mixing() {
+    let manifest: Value = serde_json::from_str(include_str!(
+        "../../../assets/skin/packs/builtin-bar/skin.json"
+    ))
+    .unwrap();
+    let atlas_png = include_bytes!("../../../assets/skin/packs/builtin-bar/atlas.png");
+    let source = json!({
+        "id": "builtin-bar",
+        "files": ["atlas.png", "skin.json"],
+        "manifest": manifest,
+    });
+
+    let full = resolve(json!({"packs": [source], "profile": {"preset": "builtin-bar#bar-notes"}}));
+    assert_eq!(full["warnings"], json!([]));
+    for slot in [
+        "note.tap",
+        "note.top",
+        "note.vo",
+        "note.hold",
+        "note.switch_long",
+        "note.slider",
+        "note.slide_wide",
+        "note.modifiers",
+    ] {
+        assert!(
+            full["slots"][slot]
+                .as_str()
+                .is_some_and(|r| r.starts_with("builtin-bar#")),
+            "slot {slot} should resolve to builtin-bar"
+        );
+    }
+    assert_eq!(
+        full["components"]["note.tap"]["params"]["rotate_with_angle"],
+        json!(false)
+    );
+    assert_eq!(
+        full["components"]["note.top"]["params"]["rotate_with_angle"],
+        json!(false)
+    );
+    let compiled = compile_atlas(&full.to_string(), 4096, |pack, path| {
+        assert_eq!(pack, "builtin-bar");
+        assert_eq!(path, "atlas.png");
+        Ok(atlas_png.to_vec())
+    })
+    .unwrap();
+    let out: Value = serde_json::from_str(&compiled.manifest).unwrap();
+    assert_eq!(out["warnings"], json!([]));
+    assert_eq!(out["metrics"]["tap_local"]["dpi_scale"], json!(2));
+    assert_eq!(out["metrics"]["douji_ring_classic"]["blend"], json!("add"));
+    assert_eq!(out["sprites"]["tap_local"]["w"], json!(144));
+    assert_eq!(out["sprites"]["tap_local"]["h"], json!(56));
+
+    // Partial mix: bar tap notes while keeping built-in default TOP & hold notes.
+    let mixed = resolve(json!({
+        "packs": [source],
+        "profile": {"slots": {"note.tap": "builtin-bar#tap", "note.top": "builtin#default"}}
+    }));
+    assert_eq!(mixed["warnings"], json!([]));
+    assert_eq!(mixed["slots"]["note.tap"], json!("builtin-bar#tap"));
+    assert_eq!(mixed["slots"]["note.top"], json!("builtin#default"));
+    assert!(mixed["sprites"]["tap_local"].is_object());
+    assert!(mixed["sprites"]["top_local"].is_null());
+}

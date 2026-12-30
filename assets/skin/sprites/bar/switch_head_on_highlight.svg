@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="144" height="56" viewBox="0 0 144 56">
+<defs>
+<linearGradient id="halo" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFF8D6" stop-opacity="0.95"/><stop offset="0.5" stop-color="#FFD65C" stop-opacity="0.45"/><stop offset="1" stop-color="#FFF8D6" stop-opacity="0.95"/></linearGradient>
+</defs>
+  <rect x="2.5" y="4.5" width="139" height="47" rx="7" fill="none" stroke="#FFD65C" stroke-width="4.5" opacity="0.55"/>
+  <rect x="5.5" y="7.5" width="133" height="41" rx="5" fill="none" stroke="url(#halo)" stroke-width="3.0"/>
+</svg>

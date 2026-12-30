@@ -14,8 +14,13 @@ internal val skinGroups = listOf(
     listOf("hud.style", "ui.chrome", "hud.layout"),
 )
 internal val skinSlots = skinGroups.flatten().toSet()
+internal val noteSkinSlots = (skinGroups[0] + skinGroups[1]).toSet()
 internal val skinScreens = listOf("gameplay", "select", "ready", "result")
 internal const val DEFAULT_SKIN = "builtin#default"
+internal const val BUILTIN_BAR_PACK = "builtin-bar"
+internal const val BUILTIN_BAR_PRESET = "bar-notes"
+
+internal fun isBundledSkinPack(id: String): Boolean = id.startsWith("builtin-", ignoreCase = true)
 
 internal fun JSONObject.skinMap(key: String) = optJSONObject(key) ?: JSONObject()
 internal fun JSONObject.skinItems(key: String): List<JSONObject> {
@@ -28,7 +33,7 @@ internal fun JSONObject.skinCopy() = JSONObject(toString())
 internal fun referencedPacks(profile: JSONObject): Set<String> = buildSet {
     fun addRef(ref: String) {
         val id = ref.substringBefore('#')
-        if (id.isNotBlank() && id != "builtin") add(id)
+        if (id.isNotBlank() && id != "builtin" && !isBundledSkinPack(id)) add(id)
     }
     addRef(profile.optString("base", ""))
     addRef(profile.optString("theme", ""))

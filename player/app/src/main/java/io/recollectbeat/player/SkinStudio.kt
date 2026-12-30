@@ -39,10 +39,36 @@ object SkinStudio {
         if (ref.matches(Regex("builtin#snapshot-[a-f0-9]{64}"))) {
             return File(context.filesDir, "skin-layouts/${ref.substringAfter('#')}.json").takeIf { it.isFile }
         }
-        return skinAsset(files(context).packs, ref)
+        return skinAsset(listOf(files(context).packs, bundledPacksRoot(context)), ref)
     }
     fun atlasDir(context: Context): File = installed?.dir ?: skinDir(context)
     private fun files(context: Context) = SkinFiles(UserDataStorage.directory(context))
+
+    private fun bundledPacksRoot(context: Context): File {
+        val root = File(context.filesDir, "bundled-skins")
+        runCatching {
+            val index = JSONObject(context.assets.open("skin/packs/index.json").bufferedReader().use { it.readText() })
+            val list = index.optJSONArray("packs") ?: return@runCatching
+            for (i in 0 until list.length()) {
+                val id = list.optString(i, "")
+                if (!validPackId(id) || !isBundledSkinPack(id)) continue
+                for (name in listOf("skin.json", "atlas.png")) {
+                    val bytes = context.assets.open("skin/packs/$id/$name").use { it.readBytes() }
+                    val target = File(root, "$id/$name")
+                    if (target.isFile && target.length() == bytes.size.toLong() && target.readBytes().contentEquals(bytes)) continue
+                    target.parentFile!!.mkdirs()
+                    val tmp = File.createTempFile(".bundled-", ".tmp", target.parentFile)
+                    try {
+                        tmp.writeBytes(bytes)
+                        check(tmp.renameTo(target) || (target.delete() && tmp.renameTo(target)))
+                    } finally {
+                        tmp.delete()
+                    }
+                }
+            }
+        }
+        return root
+    }
 
     internal fun textures(context: Context, archive: String, slot: String? = null): File {
         val state = installed
@@ -69,19 +95,22 @@ object SkinStudio {
         return reply
     }
 
-    private fun compile(plan: JSONObject, packs: File, dest: File) {
-        // JNI accepts PNG. Transcode only selected WebP inputs, never the originals in the library.
+    private fun compile(plan: JSONObject, packs: File, bundled: File, dest: File) {
+        // JNI accepts PNG from a single root. Stage when transcoding WebP or pulling bundled packs.
         val sprites = plan.skinMap("sprites")
         val inputs = sprites.skinKeys().map { sprites.getJSONObject(it) }
             .distinctBy { it.getString("pack") to it.getString("src") }
+        val roots = listOf(packs, bundled)
         val converts = inputs.any { it.getString("src").endsWith(".webp", true) }
-        val root = if (converts) File(dest, ".sources") else packs
+        val stages = converts || inputs.any { skinAsset(packs, "${it.getString("pack")}#${it.getString("src")}") == null }
+        val root = if (stages) File(dest, ".sources") else packs
+        if (stages) root.mkdirs()
         for (sprite in inputs) {
             val id = sprite.getString("pack")
             val path = sprite.getString("src")
-            val file = requireNotNull(skinAsset(packs, "$id#$path"))
+            val file = requireNotNull(skinAsset(roots, "$id#$path"))
             val bounds = imageBounds(file)
-            if (!converts) continue
+            if (!stages) continue
             val out = File(root, "$id/$path")
             if (out.exists()) continue
             if (bounds.outMimeType == "image/webp") {
@@ -92,11 +121,14 @@ object SkinStudio {
                 } finally {
                     bitmap.recycle()
                 }
-            } else file.copyTo(out)
+            } else {
+                out.parentFile!!.mkdirs()
+                file.copyTo(out)
+            }
         }
         val reply = JSONObject(checkNotNull(RbPlayer.nativeCompileSkin(plan.toString(), root.path, dest.path)))
         check(reply.optBoolean("ok")) { reply.optString("error", "Atlas compilation failed") }
-        if (converts) root.deleteRecursively()
+        if (stages) root.deleteRecursively()
     }
 
     private fun imageBounds(file: File): BitmapFactory.Options {
@@ -121,11 +153,19 @@ object SkinStudio {
 
     private fun switch(context: Context, profile: JSONObject, strict: Boolean = true): String {
         val store = files(context)
+        val bundled = bundledPacksRoot(context)
         val problems = mutableListOf<String>()
-        val sources = store.packs.listFiles().orEmpty().filter { it.isDirectory && validPackId(it.name) }
+        val bundledSources = bundled.listFiles().orEmpty()
+            .filter { it.isDirectory && validPackId(it.name) && isBundledSkinPack(it.name) }
             .sortedBy { it.name }.mapNotNull { dir ->
                 runCatching { store.descriptor(dir) }.onFailure { problems += "${dir.name}: ${it.message}" }.getOrNull()
             }
+        val userSources = store.packs.listFiles().orEmpty()
+            .filter { it.isDirectory && validPackId(it.name) && !isBundledSkinPack(it.name) }
+            .sortedBy { it.name }.mapNotNull { dir ->
+                runCatching { store.descriptor(dir) }.onFailure { problems += "${dir.name}: ${it.message}" }.getOrNull()
+            }
+        val sources = bundledSources + userSources
         val resolved = resolve(sources, profile)
         problems.forEach { resolved.getJSONArray("warnings").put(it) }
         if (strict) {
@@ -148,7 +188,9 @@ object SkinStudio {
             }
         }
         val tokens = loadTheme(context, resolved)
-        val compiler = SkinCompiler(store.packs, File(context.cacheDir, "compiled_skin"), ::compile)
+        val compiler = SkinCompiler(store.packs, File(context.cacheDir, "compiled_skin"), bundled) { plan, packs, dest ->
+            compile(plan, packs, bundled, dest)
+        }
         val old = atlasDir(context)
         val next = compiler.prepare(resolved)
         val state = Installed(profile.skinCopy(), resolved, next, selectedArchives(resolved))
@@ -326,7 +368,7 @@ object SkinStudio {
     @Synchronized
     internal fun enablePack(context: Context, id: String, enable: Boolean) {
         val store = files(context)
-        require(validPackId(id) && id !in referencedPacks(profile()))
+        require(validPackId(id) && !isBundledSkinPack(id) && id !in referencedPacks(profile()))
         if (!enable) require(id !in referencedPacks(snapshot(context)))
         val live = File(store.packs, id)
         val parked = File(store.root, "disabled-skins/$id")

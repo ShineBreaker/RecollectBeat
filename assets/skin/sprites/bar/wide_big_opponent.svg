@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="88" viewBox="0 0 720 88">
+<defs>
+<linearGradient id="gold_trim" x1="0.12" y1="0.04" x2="0.88" y2="0.96"><stop offset="0" stop-color="#FFFBF0"/><stop offset="0.48" stop-color="#C7A65E"/><stop offset="1" stop-color="#94763B"/></linearGradient>
+<linearGradient id="bar_fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E0F6FF"/><stop offset="0.18" stop-color="#62C8FF"/><stop offset="0.62" stop-color="#1894EC"/><stop offset="1" stop-color="#072D61"/></linearGradient>
+<linearGradient id="bar_rim" x1="0.10" y1="0.0" x2="0.90" y2="1.0"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.95"/><stop offset="0.34" stop-color="#62C8FF" stop-opacity="0.44"/><stop offset="0.68" stop-color="#62C8FF" stop-opacity="0.14"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0.62"/></linearGradient>
+</defs>
+  <rect x="6" y="8" width="708" height="72" rx="10" fill="url(#bar_fill)" stroke="url(#gold_trim)" stroke-width="3.6"/>
+  <rect x="10" y="12" width="700" height="64" rx="7" fill="none" stroke="url(#bar_rim)" stroke-width="2.2"/>
+  <rect x="20" y="15" width="680" height="5" rx="2.5" fill="#FFFFFF" opacity="0.28"/>
+  <!-- Chamfered diamond end finials -->
+  <rect x="30" y="32.0" width="24" height="24" rx="4" transform="rotate(45 42 44.0)" fill="#072D61" fill-opacity="0.48" stroke="url(#gold_trim)" stroke-width="2.0"/>
+  <rect x="666" y="32.0" width="24" height="24" rx="4" transform="rotate(45 678 44.0)" fill="#072D61" fill-opacity="0.48" stroke="url(#gold_trim)" stroke-width="2.0"/>
+  <path d="M 42.00 34.50 L 44.40 41.60 L 51.50 44.00 L 44.40 46.40 L 42.00 53.50 L 39.60 46.40 L 32.50 44.00 L 39.60 41.60 Z" fill="#FFFFFF" opacity="0.940" />
+  <path d="M 678.00 34.50 L 680.40 41.60 L 687.50 44.00 L 680.40 46.40 L 678.00 53.50 L 675.60 46.40 L 668.50 44.00 L 675.60 41.60 Z" fill="#FFFFFF" opacity="0.940" />
+  <text x="360.0" y="56" text-anchor="middle" font-family='DejaVu Serif, Georgia, "Times New Roman", serif' font-style="italic" font-weight="bold"
+    font-size="38" letter-spacing="1.6"
+    fill="#FFFFFF" stroke="#072D61" stroke-width="3.0" stroke-linejoin="round" paint-order="stroke">Recollect Beat</text>
+</svg>

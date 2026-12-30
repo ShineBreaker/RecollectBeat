@@ -384,6 +384,7 @@ internal fun DrawScope.drawSkinSprite(
     cellCol: Int = 0,
     cellRow: Int = 0,
     colorFilter: ColorFilter? = null,
+    fitBounds: Boolean = false,
 ): Boolean {
     val resolved = resolveBundledSprite(skin.primary?.parsed, skin.fallback?.parsed, role) ?: return false
     val (usePrimary, rect) = resolved
@@ -407,8 +408,20 @@ internal fun DrawScope.drawSkinSprite(
     val sh = ch.coerceIn(1, (active.atlas.height - sy).coerceAtLeast(1))
 
     val metric = skin.preview?.metrics?.get(role)
-    val dw = (dstW * (metric?.width ?: 1f)).roundToInt().coerceAtLeast(1)
-    val dh = (dstH * (metric?.height ?: 1f)).roundToInt().coerceAtLeast(1)
+    var scaledW = dstW * (metric?.width ?: 1f)
+    var scaledH = dstH * (metric?.height ?: 1f)
+    if (metric == null && kotlin.math.abs(dstW - dstH) < 0.5f && sw != sh) {
+        val ratio = minOf(dstW / sw.toFloat(), dstH / sh.toFloat())
+        scaledW = sw * ratio
+        scaledH = sh * ratio
+    }
+    if (fitBounds && (scaledW > dstW || scaledH > dstH) && scaledW > 0f && scaledH > 0f) {
+        val fit = minOf(dstW / scaledW, dstH / scaledH)
+        scaledW *= fit
+        scaledH *= fit
+    }
+    val dw = scaledW.roundToInt().coerceAtLeast(1)
+    val dh = scaledH.roundToInt().coerceAtLeast(1)
     val blend = if (metric?.additive ?: additive) BlendMode.Plus else BlendMode.SrcOver
     val quality = if (metric?.nearest == true) androidx.compose.ui.graphics.FilterQuality.None else androidx.compose.ui.graphics.FilterQuality.Low
     val drawAlpha = alpha.coerceIn(0f, 1f)

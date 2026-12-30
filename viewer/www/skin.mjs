@@ -71,6 +71,33 @@ export class SkinCatalog {
     }
   }
 
+  // Optional built-in v2 skin packs shipped statically under /ui/packs/ (e.g. bar notes).
+  async readBuiltinPacks() {
+    const result = new Map();
+    try {
+      const indexResponse = await this.fetchImpl('/ui/packs/index.json', { cache: 'force-cache' });
+      if (!indexResponse.ok) return result;
+      const index = await indexResponse.json();
+      for (const id of index?.packs ?? []) {
+        if (typeof id !== 'string' || !id) continue;
+        const base = `/ui/packs/${encodeURIComponent(id)}`;
+        const [metaResponse, imageResponse] = await Promise.all([
+          this.fetchImpl(`${base}/skin.json`, { cache: 'force-cache' }),
+          this.fetchImpl(`${base}/atlas.png`, { cache: 'force-cache' }),
+        ]);
+        if (!metaResponse.ok || !imageResponse.ok) continue;
+        const files = new Map([
+          ['skin.json', await metaResponse.blob()],
+          ['atlas.png', await imageResponse.blob()],
+        ]);
+        result.set(id, files);
+      }
+    } catch {
+      // Missing optional built-in packs leave only the default built-in atlas.
+    }
+    return result;
+  }
+
   importedArchiveNames() {
     const names = [];
     for (const path of this.importedSkin.keys()) {

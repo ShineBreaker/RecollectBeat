@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import './skin-presets.mjs';
 import { SkinCatalog, uiUrl } from '../www/skin.mjs';
 
-function response({ text = '', blob = null } = {}, ok = true) {
+function response({ text = '', blob = null, json = null } = {}, ok = true) {
   return {
     ok,
     text: async () => text,
     blob: async () => blob,
+    json: async () => json ?? JSON.parse(text),
   };
 }
 
@@ -80,9 +81,25 @@ async function httpErrors() {
   });
 }
 
+async function builtinPacks() {
+  const manifestBlob = { kind: 'skin-json' };
+  const atlasBlob = { kind: 'atlas-png' };
+  const catalog = new SkinCatalog(async (url) => {
+    if (url === '/ui/packs/index.json') return response({ json: { packs: ['builtin-bar'] } });
+    if (url === '/ui/packs/builtin-bar/skin.json') return response({ blob: manifestBlob });
+    if (url === '/ui/packs/builtin-bar/atlas.png') return response({ blob: atlasBlob });
+    return response({}, false);
+  });
+  const packs = await catalog.readBuiltinPacks();
+  assert.deepEqual([...packs.keys()], ['builtin-bar']);
+  assert.equal(packs.get('builtin-bar').get('skin.json'), manifestBlob);
+  assert.equal(packs.get('builtin-bar').get('atlas.png'), atlasBlob);
+}
+
 await atlasAndUi();
 await missingAssets();
 await builtinFallback();
+await builtinPacks();
 await httpErrors();
 assert.equal(uiUrl('main_difas_wh_00'), '/skin/ui/main_difas_wh_00.png');
 console.log('skin catalog tests passed');

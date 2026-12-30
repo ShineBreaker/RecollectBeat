@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="144" height="56" viewBox="0 0 144 56">
+<defs>
+<linearGradient id="collar_g" x1="0.12" y1="0.04" x2="0.88" y2="0.96"><stop offset="0" stop-color="#FFE6F2"/><stop offset="0.48" stop-color="#ED2B84"/><stop offset="1" stop-color="#B81562"/></linearGradient>
+<linearGradient id="rim_g" x1="0.10" y1="0.0" x2="0.90" y2="1.0"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.95"/><stop offset="0.34" stop-color="#FF70B0" stop-opacity="0.44"/><stop offset="0.68" stop-color="#FF70B0" stop-opacity="0.14"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0.62"/></linearGradient>
+<linearGradient id="bed_g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5C0A32"/><stop offset="1" stop-color="#0B0F1E"/></linearGradient>
+<linearGradient id="tail_g" x1="0.12" y1="0.04" x2="0.88" y2="0.96"><stop offset="0" stop-color="#FF70B0"/><stop offset="0.48" stop-color="#ED2B84"/><stop offset="1" stop-color="#B81562"/></linearGradient>
+<linearGradient id="tip_g" x1="0.12" y1="0.04" x2="0.88" y2="0.96"><stop offset="0" stop-color="#FFF8D6"/><stop offset="0.48" stop-color="#E8A620"/><stop offset="1" stop-color="#9E690C"/></linearGradient>
+<clipPath id="bed_clip"><rect x="8.5" y="10.5" width="127.0" height="35.0" rx="3.0"/></clipPath>
+</defs>
+  <rect x="4.0" y="6.0" width="136.0" height="44.0" rx="5.5" fill="url(#collar_g)" stroke="#5C0A32" stroke-width="1.5"/>
+  <rect x="5.4" y="7.4" width="133.2" height="41.2" rx="4.5" fill="none" stroke="#FFFFFF" stroke-width="1.1" opacity="0.60"/>
+  <rect x="8.5" y="10.5" width="127.0" height="35.0" rx="3.0" fill="url(#bed_g)"/>
+  <g clip-path="url(#bed_clip)">
+    <line x1="-20" y1="0" x2="20" y2="56" stroke="#FF70B0" stroke-width="1.6" opacity="0.11"/>
+    <line x1="-4" y1="0" x2="36" y2="56" stroke="#FF70B0" stroke-width="1.6" opacity="0.11"/>
+    <line x1="12" y1="0" x2="52" y2="56" stroke="#FF70B0" stroke-width="1.6" opacity="0.11"/>
+    <line x1="28" y1="0" x2="68" y2="56" stroke="#FF70B0" stroke-width="1.6" opacity="0.11"/>
+    <line x1="44" y1="0" x2="84" y2="56" stroke="#FF70B0" stroke-width="1.6" opacity="0.11"/>
+    <line x1="60" y1="0" x2="100" y2="56" stroke="#FF70B0" stroke-width="1.6" opacity="0.11"/>
+    <line x1="76" y1="0" x2="116" y2="56" stroke="#FF70B0" stroke-width="1.6" opacity="0.11"/>
+    <line x1="92" y1="0" x2="132" y2="56" stroke="#FF70B0" stroke-width="1.6" opacity="0.11"/>
+    <line x1="108" y1="0" x2="148" y2="56" stroke="#FF70B0" stroke-width="1.6" opacity="0.11"/>
+    <line x1="124" y1="0" x2="164" y2="56" stroke="#FF70B0" stroke-width="1.6" opacity="0.11"/>
+  </g>
+  <rect x="9.5" y="11.5" width="125.0" height="33.0" rx="2.4" fill="none" stroke="url(#rim_g)" stroke-width="1.6"/>
+  <path d="M 72 13 L 106 39 L 72 32.5 L 38 39 Z" fill="url(#tail_g)" stroke="#FFFFFF" stroke-width="1.8" stroke-linejoin="round"/>
+  <path d="M 72 13 L 86 23.8 L 72 21.2 L 58 23.8 Z" fill="url(#tip_g)"/>
+  <line x1="72" y1="16" x2="72" y2="32" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round" opacity="0.68"/>
+</svg>

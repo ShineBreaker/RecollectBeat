@@ -109,4 +109,11 @@
         <item>パネル不透明度</item>
     </string-array>
     <string name="skin_image">画像をスロットに読み込む</string>
+    <string name="skin_builtin_bar">バーノーツ</string>
+    <string name="skin_builtin_bar_preset">内蔵 · バーノーツ</string>
+    <string name="skin_bundled_badge">内蔵パック</string>
+    <string name="skin_note_shape">内蔵ノーツ形状</string>
+    <string name="skin_note_shape_round">丸型（標準）</string>
+    <string name="skin_note_shape_bar">バー</string>
+    <string name="skin_note_shape_custom">他パックのノーツを適用中（スキン工房で組合せ可能）</string>
 </resources>

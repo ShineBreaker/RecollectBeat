@@ -27,6 +27,38 @@ internal data class PreviewSheet(
 private fun JSONObject.factor(key: String, default: Float = 1f) = optDouble(key, default.toDouble())
     .toFloat().takeIf { it.isFinite() }?.coerceIn(0f, 20f) ?: default
 
+private fun canonicalSpriteSize(role: String): Pair<Float, Float>? = when {
+    role.startsWith("wide_big_") -> 360f to 72f
+    role.startsWith("wide_small_") -> 240f to 72f
+    role == "douji_ring_classic" -> 136f to 136f
+    role.startsWith("douji_ring") -> 102f to 102f
+    role == "collection_ring" -> 88f to 88f
+    role.startsWith("tap_") || role.startsWith("slide_") || role.startsWith("gold_") ||
+        role.startsWith("top_") || role.startsWith("vo_") || role.startsWith("long_head_") ||
+        role.startsWith("long_tail_") || role.startsWith("switch_head_") || role.startsWith("switch_tail_") ||
+        role.startsWith("slider_left_") || role.startsWith("slider_right_") ||
+        role.startsWith("slider_up_") || role.startsWith("slider_end_") -> 72f to 72f
+    else -> null
+}
+
+private fun JSONObject.logicalSpriteSize(dpiOverride: Float?): Pair<Float, Float>? {
+    if (dpiOverride == null) {
+        val logical = optJSONArray("logical_size")
+        if (logical != null && logical.length() >= 2) {
+            val lw = logical.optDouble(0, Double.NaN).toFloat()
+            val lh = logical.optDouble(1, Double.NaN).toFloat()
+            if (lw.isFinite() && lh.isFinite() && lw > 0f && lh > 0f) return lw to lh
+        }
+    }
+    val rect = optJSONArray("rect") ?: return null
+    if (rect.length() < 4) return null
+    val rw = rect.optDouble(2, Double.NaN).toFloat()
+    val rh = rect.optDouble(3, Double.NaN).toFloat()
+    if (!rw.isFinite() || !rh.isFinite() || rw <= 0f || rh <= 0f) return null
+    val dpi = (dpiOverride ?: factor("dpi_scale", 1f)).coerceAtLeast(0.01f)
+    return (rw / dpi) to (rh / dpi)
+}
+
 /** Decode once on the same IO pass as the bitmap; never traverse JSON on a display tick. */
 internal class SkinPreview(plan: JSONObject) {
     private val components = plan.skinMap("components")
@@ -51,10 +83,19 @@ internal class SkinPreview(plan: JSONObject) {
                 val body = name.contains("body")
                 val scale = if (slot.startsWith("fx.")) 1f else p.factor("scale")
                 val blend = if (body && p.has("body_blend")) p.optString("body_blend") else spec.optString("blend")
-                val dpi = if (p.has("dpi_override")) spec.factor("dpi_scale") / p.factor("dpi_override").coerceAtLeast(0.1f) else 1f
+                val dpiOverride = if (p.has("dpi_override")) p.factor("dpi_override").coerceAtLeast(0.1f) else null
+                val canonical = canonicalSpriteSize(name)
+                val logical = spec.logicalSpriteSize(dpiOverride)
+                val (ratioW, ratioH) = if (canonical != null && logical != null) {
+                    (logical.first / canonical.first).coerceIn(0.05f, 8f) to
+                        (logical.second / canonical.second).coerceIn(0.05f, 8f)
+                } else {
+                    val dpi = if (dpiOverride != null) spec.factor("dpi_scale") / dpiOverride else 1f
+                    dpi to dpi
+                }
                 put(name, PreviewMetric(
-                    scale * dpi * if (body) p.factor("body_width_scale") else 1f,
-                    scale * dpi * if (slot == "stage.judge_line") p.factor("line_height_scale") else 1f,
+                    scale * ratioW * if (body) p.factor("body_width_scale") else 1f,
+                    scale * ratioH * if (slot == "stage.judge_line") p.factor("line_height_scale") else 1f,
                     when (blend) { "add" -> true; "alpha" -> false; else -> null },
                     p.optString("filter", spec.optString("filter")) == "nearest",
                 ))

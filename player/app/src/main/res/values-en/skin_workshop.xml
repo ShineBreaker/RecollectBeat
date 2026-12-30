@@ -109,4 +109,11 @@
         <item>Panel alpha</item>
     </string-array>
     <string name="skin_image">Import an image into a slot</string>
+    <string name="skin_builtin_bar">Bar Notes</string>
+    <string name="skin_builtin_bar_preset">Built-in · Bar Notes</string>
+    <string name="skin_bundled_badge">Built-in pack</string>
+    <string name="skin_note_shape">Built-in Note Style</string>
+    <string name="skin_note_shape_round">Orb (Default)</string>
+    <string name="skin_note_shape_bar">Bar</string>
+    <string name="skin_note_shape_custom">Using notes from another pack — customize in Skin Studio</string>
 </resources>
