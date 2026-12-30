@@ -1,60 +1,47 @@
 package io.recollectbeat.player
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.requiredSize
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Snapshot-excluded animation transforms: behind-notes bitmaps are recorded at rest and the
- * native quad carries placement angle/alpha and HUD shake instead. */
+/** 保留的静态快照标志：静态组件已改为 Canvas 软绘，Compose 侧不再需要它排除动画。 */
 internal val LocalHudStaticSnapshot = compositionLocalOf { false }
 
 /** True while the gameplay layout editor is open so behind-notes widgets stay in Compose. */
 internal val LocalStudioEditing = compositionLocalOf { false }
 
+/**
+ * 十二项高频动态游玩 HUD：游玩期由 `rbrender`（`hud_native`）按 `HudFrame` 用 GPU 实例直接绘制，
+ * Compose 侧既不出图也不回读，进入布局编辑或组件设为前景时才回到 Compose 层。
+ */
+internal val nativeHudWidgets = setOf(
+    "score", "rival_score", "combo", "rival_combo", "clear_life_gauge", "just_reflec_gauge",
+    "rival_jr_gauge", "judge_counts", "accuracy_rank", "song_progress", "timing_error_bar",
+    "timing_text",
+)
+
+internal fun isNativeHudWidget(id: String) = id in nativeHudWidgets
+
 internal data class EncodedHudUnder(val width: Int, val height: Int, val pixels: ByteArray)
 
-/** Converts a Compose snapshot to the straight RGBA8 byte order shared by the cover upload path. */
-internal fun encodeHudUnderBitmap(bitmap: ImageBitmap): EncodedHudUnder? {
-    val source = bitmap.asAndroidBitmap()
-    val width = source.width
-    val height = source.height
+/** 把软件位图转成与曲绘上传路径一致的直通 RGBA8 字节序。 */
+internal fun encodeHudUnderBitmap(bitmap: Bitmap): EncodedHudUnder? {
+    val width = bitmap.width
+    val height = bitmap.height
     if (width <= 0 || height <= 0) return null
-    // GraphicsLayer snapshots can land in a HARDWARE bitmap (no pixel access); copy it into a
-    // software ARGB_8888 bitmap before reading the pixels back.
-    val readable = if (source.config == android.graphics.Bitmap.Config.HARDWARE) {
-        source.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
-    } else {
-        source
-    } ?: return null
     val argb = IntArray(width * height)
-    readable.getPixels(argb, 0, width, 0, 0, width, height)
+    bitmap.getPixels(argb, 0, width, 0, 0, width, height)
     val rgba = ByteArray(argb.size * 4)
     var offset = 0
     for (color in argb) {
@@ -66,7 +53,7 @@ internal fun encodeHudUnderBitmap(bitmap: ImageBitmap): EncodedHudUnder? {
     return EncodedHudUnder(width, height, rgba)
 }
 
-/** Deduplicates re-recorded snapshots before they cross JNI into the native render thread. */
+/** 上传前按内容去重，避免同一张静态快照重复跨 JNI。 */
 internal class StudioUnderUploader {
     private data class Sent(val width: Int, val height: Int, val pixels: ByteArray)
     private val sent = HashMap<Int, Sent>()
@@ -81,127 +68,161 @@ internal class StudioUnderUploader {
     }
 }
 
-/** Renders one gameplay widget offscreen at its placement rect size and uploads the result.
- * The layer is only re-recorded when the supplied state signature, layout/skin props or rect
- * change, plus two short settle passes for asynchronous bitmap loading and pulse animations. */
+/**
+ * 静态/自定义组件的 behind-notes 通道：后台 `android.graphics.Canvas` 软绘一次并上传，
+ * 只有输入签名变化才重画。这里不再使用 `GraphicsLayer.toImageBitmap()`，也没有任何盲拍延时。
+ */
 @Composable
-internal fun StudioUnderNode(
+internal fun StudioStaticUnderNode(
     id: String,
     placement: StudioPlacement,
     base: StudioRect,
     scene: StudioScene,
     uploader: StudioUnderUploader,
-    underKey: (@Composable (String) -> Any?)?,
-    body: @Composable () -> Unit,
+    key: Any?,
+    paint: (Canvas, Float, Float) -> Unit,
 ) {
     if (!placement.visible) return
     val rect = placement.rect
     val size = studioPlacedSize(id, rect, base)
     if (rect.w <= 0f || rect.h <= 0f || size.w <= 0f || size.h <= 0f) return
     val density = LocalDensity.current.density
-    val configuration = LocalConfiguration.current
-    val layer = rememberGraphicsLayer()
-    val channel = remember { Channel<Unit>(Channel.CONFLATED) }
-    val recordedNonce = remember { IntArray(1) { -1 } }
-    var recordNonce by remember { mutableIntStateOf(0) }
     val textureId = scene.underId(id)
-    val props = scene.plan[id].props
     val viewport = scene.viewport
-    val revision = SkinStudio.revision
-    val atlasRevision = PlayfieldSkinCache.revision
-    val stateKey = underKey?.invoke(id)
-    val signature = listOf(
-        stateKey, props, revision, atlasRevision, viewport.w, viewport.h,
-        base.w, base.h, size.w, size.h, rect.w, rect.h,
-        configuration.locales[0].toLanguageTag(), density,
-    )
+    val signature = listOf(key, SkinStudio.revision, viewport.w, viewport.h, rect.w, rect.h, density)
     LaunchedEffect(signature) {
-        recordNonce++
-        delay(180)
-        recordNonce++
-        delay(420)
-        recordNonce++
-    }
-    LaunchedEffect(layer, textureId) {
-        for (ignored in channel) {
-            val bitmap = layer.toImageBitmap()
-            val encoded = withContext(Dispatchers.Default) { encodeHudUnderBitmap(bitmap) } ?: continue
-            uploader.offer(textureId, encoded)
-        }
-    }
-    Box(
-        Modifier
-            .requiredSize(rect.w.dp, rect.h.dp)
-            .drawWithContent {
-                val nonce = recordNonce
-                if (recordedNonce[0] != nonce) {
-                    recordedNonce[0] = nonce
-                    layer.record { this@drawWithContent.drawContent() }
-                    channel.trySend(Unit)
-                }
-            },
-    ) {
-        Box(
-            Modifier
-                .requiredSize(size.w.dp, size.h.dp)
-                .graphicsLayer {
-                    transformOrigin = TransformOrigin(0f, 0f)
-                    scaleX = rect.w / size.w
-                    scaleY = rect.h / size.h
-                },
-        ) {
-            CompositionLocalProvider(LocalHudStaticSnapshot provides true) { body() }
-        }
+        val pixelsWide = staticUnderPixelSize(rect.w, density)
+        val pixelsTall = staticUnderPixelSize(rect.h, density)
+        val encoded = withContext(Dispatchers.Default) {
+            val bitmap = Bitmap.createBitmap(pixelsWide, pixelsTall, Bitmap.Config.ARGB_8888)
+            try {
+                val canvas = Canvas(bitmap)
+                paint(canvas, pixelsWide.toFloat(), pixelsTall.toFloat())
+                encodeHudUnderBitmap(bitmap)
+            } finally {
+                bitmap.recycle()
+            }
+        } ?: return@LaunchedEffect
+        uploader.offer(textureId, encoded)
     }
 }
 
-/** Builds the native quad JSON for the current behind-notes widgets using the shared scene state. */
-internal fun hudUnderQuadsJson(scene: StudioScene, hudShake: Float): String {
+/**
+ * 组装 behind-notes 层的四边形 JSON（按 z、再按 id 排序，数组顺序即绘制顺序）。
+ *
+ * - 十二项动态组件写成 `{"widget": id, ...}`，由 `rbrender` 每帧按 `HudFrame` 展开；
+ * - 静态/自定义组件写成 `{"id": 纹理编号, ...}`，沿用已上传的软绘快照；
+ * - 震屏位移由原生层从 `HudFrame` 读取，这里不再逐帧改 x，也不再逐帧序列化。
+ */
+internal fun hudUnderQuadsJson(
+    scene: StudioScene,
+    hidden: Set<String> = emptySet(),
+    defaultStyle: String = "modern_glass",
+    widgetProps: (String, JSONObject) -> JSONObject = { _, base -> base },
+): String {
     val viewport = scene.viewport
     if (viewport.w <= 1f || viewport.h <= 1f) return "[]"
     val vw = viewport.w.coerceAtLeast(1f)
     val vh = viewport.h.coerceAtLeast(1f)
-    val unit = minOf(vw / 768f, vh / 1360f)
-    val shiftX = if (hudShake.isFinite()) hudShake * unit / vw else 0f
     val entries = scene.placements.entries
         .filter { (id, placement) ->
-            scene.screen == "gameplay" && placement.visible && scene.behindNotes(id)
+            scene.screen == "gameplay" && placement.visible && scene.behindNotes(id) && id !in hidden
         }
         .sortedWith(compareBy({ it.value.z }, { it.key }))
     val array = JSONArray()
     for ((id, placement) in entries) {
         val rect = placement.rect
         if (rect.w <= 0f || rect.h <= 0f) continue
-        array.put(
-            JSONObject()
-                .put("id", scene.underId(id))
-                .put("x", (rect.x + shiftX) / vw)
-                .put("y", rect.y / vh)
-                .put("w", rect.w / vw)
-                .put("h", rect.h / vh)
-                .put("angle", placement.angle)
-                .put("alpha", placement.alpha),
-        )
+        val entry = JSONObject()
+            .put("x", rect.x / vw)
+            .put("y", rect.y / vh)
+            .put("w", rect.w / vw)
+            .put("h", rect.h / vh)
+            .put("angle", placement.angle)
+            .put("alpha", placement.alpha.coerceIn(0f, 1f))
+        if (isNativeHudWidget(id)) {
+            val base = JSONObject(scene.spec(id).props)
+            val props = widgetProps(id, JSONObject(base.toString()))
+            // 组件属性里显式关掉（或宿主按设置关掉）时不进原生层。
+            if (!props.optBoolean("enabled", true)) continue
+            entry.put("widget", id).put("style", base.styleOr(defaultStyle))
+            if (props.length() > 0) entry.put("props", props)
+        } else {
+            entry.put("id", scene.underId(id))
+        }
+        array.put(entry)
     }
     return array.toString()
 }
 
-/** Keeps the native behind-notes layer in sync with layout edits, editing mode and HUD shake. */
+/** 布局编辑、皮肤或组件参数变化时才重发 JSON；游玩期间完全不碰这里。 */
 @Composable
-internal fun StudioUnderQuadsEffect(scene: StudioScene, editing: Boolean, hudShake: () -> Float) {
+internal fun StudioUnderQuadsEffect(
+    scene: StudioScene,
+    editing: Boolean,
+    hidden: Set<String>,
+    styleRevision: Int,
+    defaultStyle: String,
+    widgetProps: (String, JSONObject) -> JSONObject,
+) {
     if (scene.screen != "gameplay") return
-    val latestShake by rememberUpdatedState(hudShake)
+    val latestStyle by rememberUpdatedState(defaultStyle)
+    val latestProps by rememberUpdatedState(widgetProps)
     DisposableEffect(scene) {
         RbPlayer.nativeClearHudUnder()
         onDispose { RbPlayer.nativeClearHudUnder() }
     }
-    LaunchedEffect(scene, editing) {
+    val json = remember(scene.viewport, scene.safe, scene.field, scene.plan, scene.placements, hidden, styleRevision, editing) {
         if (editing) {
-            RbPlayer.nativeSetHudUnderQuads("[]")
-            return@LaunchedEffect
+            "[]"
+        } else {
+            hudUnderQuadsJson(scene, hidden, latestStyle, { id, base -> latestProps(id, base) })
         }
-        snapshotFlow { hudUnderQuadsJson(scene, latestShake()) }
-            .distinctUntilChanged()
-            .collect { json -> RbPlayer.nativeSetHudUnderQuads(json) }
     }
+    LaunchedEffect(json) { RbPlayer.nativeSetHudUnderQuads(json) }
+}
+
+/**
+ * 补全原生层读取的组件参数：把宿主才知道的运行时事实（本侧是否红色、是否横屏、是否显示时序、
+ * 当前应用语言）写进组件 props。已显式写过的键保持原值。
+ *
+ * [locale] 决定原生层内置点阵字体的本地化标签（早/晚/对手/偏差…），必须与 `stringResource`
+ * 使用的应用语言一致，而不是系统语言。
+ */
+internal fun hudNativeProps(
+    id: String,
+    base: JSONObject,
+    red: Boolean,
+    wide: Boolean,
+    showTiming: Boolean,
+    locale: String = DEFAULT_LANGUAGE_TAG,
+): JSONObject {
+    // 只下发原生层认识的键并统一类型：原生解析对类型严格，脏键会让整批 quads 被拒绝。
+    val props = JSONObject()
+    for (key in NATIVE_BOOL_PROPS) if (base.has(key)) props.put(key, base.optBoolean(key, true))
+    base.optString("shape").takeIf { it.isNotBlank() }?.let { props.put("shape", it) }
+    if (base.has("range_ms")) props.put("range_ms", base.optInt("range_ms", 100))
+    if (isNativeHudWidget(id)) props.put("locale", locale)
+    when (id) {
+        "score", "combo", "just_reflec_gauge" -> if (!props.has("red")) props.put("red", red)
+        "judge_counts" -> if (!props.has("vertical")) props.put("vertical", wide)
+        "timing_text", "timing_error_bar" -> if (!props.has("enabled")) props.put("enabled", showTiming)
+    }
+    return props
+}
+
+private val NATIVE_BOOL_PROPS = listOf(
+    "red", "vertical", "show_rank", "show_accuracy", "show_bar", "show_ur", "enabled",
+)
+
+/** 静态 behind-notes 组件的软绘接口；`supports` 为 false 时宿主回退到 Compose 前景层。 */
+internal interface StudioStaticUnder {
+    /** 输入签名：变化才重绘。`props` 是该组件在布局计划里的参数。 */
+    fun key(id: String, props: JSONObject): Any?
+
+    /** 是否实现了该 widget 的软绘。 */
+    fun supports(id: String): Boolean
+
+    /** 在 dp 坐标画布上绘制 `id`。 */
+    fun paint(id: String, props: JSONObject, canvas: Canvas, width: Float, height: Float): Boolean
 }

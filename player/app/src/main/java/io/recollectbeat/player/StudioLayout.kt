@@ -32,9 +32,14 @@ internal val studioCritical = setOf(
     "difficulty_rail", "song_grid", "detail_panel", // Both detail panes own a nested DECIDE action.
 )
 
-/** Gameplay widgets default behind notes; interactive chrome and the caption anchor stay above. */
+/**
+ * Gameplay widgets default behind notes; interactive chrome, the caption anchor and the debug
+ * overlay stay above. `debug_perf` is a developer readout that changes every frame, so it must
+ * never sit in the behind-notes texture path.
+ */
 internal fun studioDefaultBehindNotes(id: String): Boolean =
-    id.substringBefore(':') !in studioCritical && id != "judgement_caption_anchor"
+    id.substringBefore(':') !in studioCritical &&
+        id != "judgement_caption_anchor" && id != "debug_perf"
 
 internal val studioBoxes = setOf("song_grid", "detail_panel", "tab_panel", "analysis_dashboard", "timing_error_bar", "clear_life_gauge")
 internal val studioAnchors = listOf(

@@ -82,8 +82,8 @@ release 的升级覆盖，要先卸载旧版。
 | `nativePollHudFrame(words: IntArray)` | 复用 64 字缓冲区；`rbviewer-core/src/hud.rs` 定义各字段，先检查会话序号。HUD 量表按 `nativeHudGaugeInfo` 的代次调用 `nativeSampleHudGauge` |
 | `nativeResolveSkin` / `nativeCompileSkin` / `nativeSolveLayout` | 共享皮肤核心，见 `../docs/skin-format.md`。图集合成和磁盘操作在后台执行 |
 | `nativeSetCoverBackground(pixels: ByteArray?, width, height)` | 上传全屏曲绘背景（RGBA8，`width*height*4` 字节）；`null` 或非正尺寸清空回退默认夜空与 `backgroundStyle`，像素长度不符或超出设备纹理上限时在渲染线程记错，当前渲染器保留原背景；surface 重建后按缓存的 RGBA 数据重新上传 |
-| `nativeSetHudUnderImage(id: Int, pixels: ByteArray, width, height)` | 上传一张「置于音符后」的 HUD 快照（直通 RGBA8，`width*height*4` 字节，与曲绘通道共用纹理格式与预乘一次混合路径）；同一 `id` 覆盖旧纹理，写入缓存供 surface 重建后重传 |
-| `nativeSetHudUnderQuads(json: String)` | 替换屏幕空间 HUD 四边形数组：`[{"id":1,"x":0.1,"y":0.2,"w":0.3,"h":0.1,"angle":0,"alpha":1}]`；`x`/`y` 为未旋转矩形的左上角，屏幕归一化 `0..1`（原点左上、y 向下），`w`/`h` 为屏幕占比，`angle` 为顺时针角度，`alpha` 钳制 `0..1`；非法 JSON/几何整批拒绝并保留旧值，`[]` 只隐藏不删纹理；渲染层在 `push_scene_instances` 的 lane guides 之后、notes 之前按数组顺序以 `PROJ_SCREEN_ORTHO` + 普通 alpha 绘制 |
+| `nativeSetHudUnderImage(id: Int, pixels: ByteArray, width, height)` | 上传一张「置于音符后」的静态 HUD 快照（直通 RGBA8，`width*height*4` 字节，与曲绘通道共用纹理格式与预乘一次混合路径）；同一 `id` 覆盖旧纹理，写入缓存供 surface 重建后重传；播放中不逐帧上传 |
+| `nativeSetHudUnderQuads(json: String)` | 替换屏幕空间 HUD 条目数组。旧格式为 `id` 纹理四边形；游玩动态组件使用 `widget`（如 `score`、`combo`、`judge_counts`、`timing_error_bar`）并可带 `style`/`props`/`locale`，由 Rust 原生实例绘制；`x`/`y` 为未旋转矩形左上角，屏幕归一化 `0..1`（原点左上、y 向下），`w`/`h` 为屏幕占比，`angle` 顺时针，`alpha` 钳制 `0..1`；非法 JSON/几何整批拒绝并保留旧值，`[]` 只隐藏不删纹理；渲染层在 `push_scene_instances` 的 lane guides 之后、notes 之前按数组顺序以 `PROJ_SCREEN_ORTHO` + 普通 alpha 绘制。动态游玩期间不走 `toImageBitmap()` 或逐帧 JSON 上传；编辑态仍回到 Compose 可拖拽路径 |
 | `nativeClearHudUnder()` | 清空全部「置于音符后」HUD 纹理与四边形（含 surface 重建用的缓存） |
 | `nativeSetBackgroundBrightness(brightness: Float)` | 背景亮度乘子（钳制 `0.0..=1.0`，默认 `1.0`）：乘到全屏曲绘或暗区背景 RGB，不影响音符、判定线与 HUD；写入 `VISUAL_CONFIG.background_brightness` 并即时应用到当前 presenter |
 | `nativeSetStageOpacity(opacity: Float)` | 舞台面板半透明黑 alpha（钳制 `0.0..=1.0`，非有限回退 `0.5`）；只重染舞台面板，经 `BackgroundKey.stage_panel_opacity` 失效缓存，写入 `VISUAL_CONFIG.stage_opacity` 并在新 presenter 恢复 |

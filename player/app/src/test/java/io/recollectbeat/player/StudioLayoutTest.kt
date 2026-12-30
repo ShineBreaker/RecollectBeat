@@ -307,9 +307,150 @@ class StudioLayoutTest {
         scene.samples = mapOf(
             "score" to widget, "controls_bar" to widget, "judgement_caption_anchor" to widget,
         )
-        val quads = JSONArray(hudUnderQuadsJson(scene, 0f))
-        val ids = (0 until quads.length()).map { quads.getJSONObject(it).getInt("id") }.toSet()
-        assertEquals(setOf(scene.underId("score")), ids)
+        val quads = JSONArray(hudUnderQuadsJson(scene))
+        // score 是原生绘制的动态组件，不再占用纹理编号；交互 chrome 与判定字锚点不进这一层。
+        assertEquals(1, quads.length())
+        val entry = quads.getJSONObject(0)
+        assertEquals("score", entry.getString("widget"))
+        assertFalse(entry.has("id"))
+        assertFalse(entry.has("y") && !entry.has("x"))
+    }
+
+    @Test fun nativeWidgetsCarryGeometryPropsAndShareOneOrderedArray() {
+        val scene = StudioScene("gameplay.portrait", File("unused"), StudioPlan())
+        scene.safe = screen
+        scene.viewport = StudioRect(0f, 0f, 720f, 1280f)
+        scene.samples = mapOf(
+            "combo" to StudioRect(10f, 20f, 200f, 40f),
+            "score" to StudioRect(10f, 100f, 200f, 40f),
+            "song_info" to StudioRect(10f, 200f, 200f, 30f),
+        )
+        val quads = JSONArray(hudUnderQuadsJson(
+            scene,
+            defaultStyle = "modern_glass",
+            widgetProps = { id, base -> hudNativeProps(id, base, red = false, wide = true, showTiming = true) },
+        ))
+        val entries = (0 until quads.length()).map { quads.getJSONObject(it) }
+        // 数组顺序即绘制顺序；这里没有自定义 z，所以按 id 排序，静态贴图与原生组件混排。
+        assertEquals(3, entries.size)
+        assertEquals(listOf("combo", "score"), entries.filter { it.has("widget") }.map { it.getString("widget") })
+        assertEquals(scene.underId("song_info"), entries.last().getInt("id"))
+        assertFalse(entries.last().has("widget"))
+
+        val combo = entries.first { it.optString("widget") == "combo" }
+        assertEquals("modern_glass", combo.getString("style"))
+        assertEquals(0.0, combo.getDouble("angle"), 1e-6)
+        assertEquals(1.0, combo.getDouble("alpha"), 1e-6)
+        assertEquals(200.0 / 720.0, combo.getDouble("w"), 1e-6)
+        assertEquals(40.0 / 1280.0, combo.getDouble("h"), 1e-6)
+        assertEquals(10.0 / 720.0, combo.getDouble("x"), 1e-6)
+        assertEquals(20.0 / 1280.0, combo.getDouble("y"), 1e-6)
+        assertEquals(false, combo.getJSONObject("props").getBoolean("red"))
+
+        val score = entries.first { it.getString("widget") == "score" }
+        assertEquals("modern_glass", score.getString("style"))
+    }
+
+    @Test fun hiddenWidgetsAndDisabledTimingLeaveTheNativeLayer() {
+        val scene = StudioScene("gameplay.portrait", File("unused"), StudioPlan())
+        scene.safe = screen
+        scene.viewport = StudioRect(0f, 0f, 720f, 1280f)
+        scene.samples = mapOf("combo" to widget, "timing_error_bar" to widget, "score" to widget)
+        val withoutCombo = JSONArray(hudUnderQuadsJson(scene, hidden = setOf("combo")))
+        val names = (0 until withoutCombo.length()).map { withoutCombo.getJSONObject(it).getString("widget") }
+        assertFalse("combo" in names)
+        assertTrue("score" in names)
+
+        val timingOff = JSONArray(hudUnderQuadsJson(
+            scene,
+            widgetProps = { id, base -> hudNativeProps(id, base, red = true, wide = false, showTiming = false) },
+        ))
+        val timingNames = (0 until timingOff.length()).map { timingOff.getJSONObject(it).getString("widget") }
+        assertFalse("timing_error_bar" in timingNames)
+        assertTrue("score" in timingNames)
+    }
+
+    @Test fun nativePropsFillRuntimeDefaultsOnlyWhenAbsent() {
+        val score = hudNativeProps("score", JSONObject(), red = false, wide = true, showTiming = true)
+        assertEquals(false, score.getBoolean("red"))
+        val explicit = hudNativeProps("score", JSONObject("""{"red":true}"""), red = false, wide = true, showTiming = true)
+        assertEquals(true, explicit.getBoolean("red"))
+        val counts = hudNativeProps("judge_counts", JSONObject(), red = true, wide = false, showTiming = true)
+        assertEquals(false, counts.getBoolean("vertical"))
+        val explicitCounts = hudNativeProps(
+            "judge_counts", JSONObject("""{"vertical":true}"""), red = true, wide = false, showTiming = true,
+        )
+        assertEquals(true, explicitCounts.getBoolean("vertical"))
+        val timing = hudNativeProps("timing_text", JSONObject(), red = true, wide = true, showTiming = true)
+        assertEquals(true, timing.getBoolean("enabled"))
+        // 原生解析严格：脏键与非布尔值不能下发。
+        val dirty = hudNativeProps(
+            "song_progress",
+            JSONObject("""{"shape":"ring","vertical":"yes","unknown":123,"range_ms":80}"""),
+            red = true, wide = true, showTiming = true,
+        )
+        assertEquals("ring", dirty.getString("shape"))
+        assertEquals(80, dirty.getInt("range_ms"))
+        assertFalse(dirty.has("unknown"))
+        assertEquals(true, dirty.getBoolean("vertical"))
+    }
+
+    @Test fun nativePropsCarryTheAppLocaleSoLabelsStayLocalized() {
+        // 原生内置点阵字体按语言代码出「早/晚/对手/偏差…」，必须跟着应用语言。
+        val zh = hudNativeProps(
+            "timing_error_bar", JSONObject(), red = true, wide = true, showTiming = true, locale = "zh-CN",
+        )
+        assertEquals("zh-CN", zh.getString("locale"))
+        val ja = hudNativeProps(
+            "score", JSONObject(), red = true, wide = false, showTiming = false, locale = "ja",
+        )
+        assertEquals("ja", ja.getString("locale"))
+        // 默认语言是简体中文，未显式传入时也不能退化成英文。
+        assertEquals(DEFAULT_LANGUAGE_TAG, hudNativeProps("combo", JSONObject(), true, false, true).getString("locale"))
+        // 静态软绘组件不走原生层，下发 locale 只会变成脏键。
+        val static = hudNativeProps(
+            "song_info", JSONObject(), red = true, wide = true, showTiming = true, locale = "en",
+        )
+        assertFalse(static.has("locale"))
+    }
+
+    @Test fun debugOverlayNeverDefaultsBehindNotes() {
+        assertFalse(studioDefaultBehindNotes("debug_perf"))
+        assertTrue(studioDefaultBehindNotes("score"))
+        assertTrue(studioDefaultBehindNotes("song_info"))
+        assertTrue(studioDefaultBehindNotes("active_mods"))
+        assertTrue(studioDefaultBehindNotes("custom_widget:tag"))
+        val scene = StudioScene("gameplay.portrait", File("unused"), StudioPlan())
+        assertFalse(scene.behindNotes("debug_perf"))
+        assertTrue(scene.behindNotes("score"))
+    }
+
+    @Test fun everyNativeWidgetIdIsCoveredByTheSet() {
+        assertEquals(12, nativeHudWidgets.size)
+        for (id in listOf(
+            "score", "rival_score", "combo", "rival_combo", "clear_life_gauge", "just_reflec_gauge",
+            "rival_jr_gauge", "judge_counts", "accuracy_rank", "song_progress",
+            "timing_error_bar", "timing_text",
+        )) assertTrue(id, isNativeHudWidget(id))
+        assertFalse(isNativeHudWidget("song_info"))
+        assertFalse(isNativeHudWidget("active_mods"))
+        assertFalse(isNativeHudWidget("custom_widget:x"))
+        assertFalse(isNativeHudWidget("debug_perf"))
+    }
+
+    @Test fun staticSnapshotPixelsClampToTheUploadLimit() {
+        assertEquals(1, staticUnderPixelSize(0f, 3f))
+        assertEquals(90, staticUnderPixelSize(30f, 3f))
+        assertEquals(2048, staticUnderPixelSize(2000f, 4f))
+    }
+
+    @Test fun modBadgesRespectTheVisibleCapAndOverflowPill() {
+        val mods = listOf(ModId.EASY, ModId.HARD_ROCK, ModId.HIDDEN, ModId.MUTED)
+        val normal = ModBadgePlanner.visible(mods, ramp = false)
+        assertEquals(listOf("EZ", "HR", "HD", "+1"), normal.map { it.first })
+        val ramp = ModBadgePlanner.visible(mods, ramp = true)
+        assertEquals(listOf("EZ", "HR", "+2"), ramp.map { it.first })
+        assertTrue(ModBadgePlanner.visible(emptyList(), ramp = false).isEmpty())
     }
 
     @Test fun defaultGameplayLayoutExposesMeasuredPlacementsForUnderLayer() {

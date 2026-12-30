@@ -165,6 +165,8 @@ internal fun StudioNode(screen: String, id: String, modifier: Modifier = Modifie
     val placed = scene.placements[id] != null && base != null
     val promoted = scene.promoted(id) && placed
     val under = scene.screen == "gameplay" && scene.behindNotes(id) && !LocalStudioEditing.current
+    // 十二项动态组件在音符后由原生层绘制，Compose 连内容都不组合，彻底省掉测量与重组。
+    val native = under && isNativeHudWidget(id)
     val hosted = promoted || (under && placed)
     Box(modifier, propagateMinConstraints = true) {
         Box(Modifier.onGloballyPositioned { coordinates ->
@@ -174,7 +176,8 @@ internal fun StudioNode(screen: String, id: String, modifier: Modifier = Modifie
                 slot.base = StudioRect(p.x, p.y, size.width / density, size.height / density)
             }
         }.then(if (under) Modifier.drawWithContent {} else Modifier)) {
-            if (hosted) Spacer(Modifier.size(base.w.dp, base.h.dp)) else slot.body()
+            if (hosted) Spacer(Modifier.size(base.w.dp, base.h.dp))
+            else if (!native) slot.body()
         }
     }
 }
@@ -217,8 +220,11 @@ internal fun StudioLayoutHost(
     screen: String,
     modifier: Modifier = Modifier,
     editing: Boolean = false,
-    hudShake: () -> Float = { 0f },
-    underKey: (@Composable (String) -> Any?)? = null,
+    underHidden: Set<String> = emptySet(),
+    underStyleRevision: Int = 0,
+    underDefaultStyle: String = "modern_glass",
+    underProps: (String, JSONObject) -> JSONObject = { _, base -> base },
+    staticUnder: StudioStaticUnder? = null,
     content: @Composable () -> Unit,
 ) {
     val scene = rememberStudioScene(studioContext(screen))
@@ -250,24 +256,29 @@ internal fun StudioLayoutHost(
                 if (!under && !scene.promoted(id)) continue
                 val base = scene.bases[id] ?: continue
                 key(id) {
-                    if (id.startsWith("custom_widget:")) {
-                        if (under) {
-                            StudioUnderNode(id, p, base, scene, uploader, underKey) {
-                                StudioSticker(scene.plan[id].props)
+                    val slot = scene.slots[id]
+                    when {
+                        // 十二项动态组件由 rbrender 原生绘制，这里什么都不放。
+                        under && isNativeHudWidget(id) -> Unit
+                        // 静态与自定义组件：后台软绘一次并上传，不走 toImageBitmap。
+                        under && staticUnder != null && staticUnder.supports(id) -> {
+                            val painter = staticUnder
+                            val baseProps = remember(id, scene.plan[id]?.props) {
+                                JSONObject(scene.spec(id).props)
                             }
-                        } else {
+                            StudioStaticUnderNode(
+                                id, p, base, scene, uploader, painter.key(id, baseProps),
+                            ) { canvas, w, h -> painter.paint(id, baseProps, canvas, w, h) }
+                        }
+                        id.startsWith("custom_widget:") ->
                             StudioPlaced(id, p, base) { StudioSticker(scene.plan[id].props) }
-                        }
-                    } else {
-                        val slot = scene.slots[id]
-                        if (slot != null) {
-                            if (under) StudioUnderNode(id, p, base, scene, uploader, underKey, slot.body)
-                            else StudioPlaced(id, p, base, slot.body)
-                        }
+                        slot != null -> StudioPlaced(id, p, base, slot.body)
                     }
                 }
             }
-            StudioUnderQuadsEffect(scene, editing, hudShake)
+            StudioUnderQuadsEffect(
+                scene, editing, underHidden, underStyleRevision, underDefaultStyle, underProps,
+            )
         }
     }
 }
