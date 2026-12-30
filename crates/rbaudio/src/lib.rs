@@ -1,16 +1,10 @@
 //! Audio output layer for RecollectBeat.
 //!
-//! Layering: `rbtime` owns the clock model and the mapping from chart time to audio time. This
-//! crate only decodes files, mixes them into a fixed output format, and exposes the cpal stream
-//! anchor that the clock model consumes. It does not read the wall clock itself.
-//!
-//! Latency: on Android the stream requests AAudio's low-latency performance mode (cpal's
-//! `realtime` feature, enabled for that target in `Cargo.toml`) with a fixed ~5 ms callback,
-//! because a rhythm game's touch-to-sound delay is its core feedback. Other backends keep
-//! cpal's default buffer. [`Output::latency_frames`] reports the callback-to-playback
-//! prediction cpal exposes, when the backend provides it. The stream anchor is passed
-//! through as `CLOCK_MONOTONIC` nanoseconds; converting cpal's backend timestamp into that
-//! domain is the backend's responsibility.
+//! `rbtime` 将音频时间映射为谱面时间。这里负责解码、混音与设备输出。
+//! Android 优先使用 AAudio 的低延迟游戏流，请求独占，失败时尝试共享；
+//! 原生路径不可用时回退 cpal。缓冲按设备实际 burst 调整，不假定固定回调时长。
+//! [`Output::latency_frames`] 是回调到预计呈现的帧数，不是触摸到可听声的实测延迟。
+//! 设备锚点使用 `CLOCK_MONOTONIC` 纳秒。
 //!
 //! Decoding supports OGG/Vorbis and PCM WAV, the two formats the play screen needs. Any channel
 //! count is preserved by [`decode_file`]. The mixer owns all format conversion, so the audio

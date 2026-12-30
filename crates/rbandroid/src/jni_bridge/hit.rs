@@ -72,8 +72,8 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetHitSfxPlayer<'
         Outcome::Ok(player) => {
             if let Ok(mut slot) = HIT_SFX_PLAYER.lock() {
                 *slot = Some(player);
+                hit_queue();
             }
-            hit_queue();
         }
         Outcome::Err(error) => log::error!("hit sfx player registration failed: {error}"),
         Outcome::Panic(_) => log::error!("hit sfx player registration panicked"),
@@ -213,7 +213,10 @@ pub(crate) fn queue_hit_via_pool(
     gain: f32,
     fallback: Option<(Arc<rbaudio::Mixer>, Arc<rbaudio::Pcm>)>,
 ) -> bool {
-    hit_queue()
+    let Some(queue) = HIT_QUEUE.get() else {
+        return false;
+    };
+    queue
         .try_send(HitPlayJob {
             key: key.to_owned(),
             gain,

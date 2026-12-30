@@ -1,4 +1,15 @@
-//! The real audio sink: decoded song -> mixer -> device output, with DAC anchors for the clock.
+//! 真实音频输出层：解码歌曲 -> 混音器 -> 设备输出，并向时钟提供 DAC 锚点。
+//!
+//! 输出格式首选系统原生采样率（经 `AudioManager` 真实查询，缺省 48 kHz）与歌曲声道数，
+//! 不支持时依次退回同采样率立体声、歌曲原格式与歌曲原格式立体声。歌曲与音效的采样率/声道
+//! 换算由混音器在回调外一次性完成（`Arc<Mixer>::render` 的既有契约），保持 mod/offset 预排程
+//! 与 source rate 换算不变。Android 主路径在 `rbaudio::Output` 内直接配置 AAudio 原生流
+//! （LowLatency + Game + 独占回退共享 + burst 对齐动态缓冲，可查询真实路由），cpal 仅兜底。
+//!
+//! 打击音通路「低延迟内混优先」：默认与未知观测都走混音器直出（含 >1 高增益）；只有设备明确
+//! 拒绝低延迟或实测深缓冲（[`crate::sfx_bank::choose_hit_route`]）才排队给 SoundPool 备路，
+//! 备路不可用时立刻回退内混，绝不阻断内混启动或丢音。输出断流由 [`Output::recover`] 在指数
+//! 退避后重建流，继续从混音器当前位置渲染并保留 transport 代次。
 
 use std::cell::Cell;
 use std::sync::Arc;
@@ -9,8 +20,10 @@ use rbtime::{Anchor, MonotonicNs, TempoMap};
 
 use crate::session::AudioSink;
 
-use crate::sfx_bank::Sample;
 pub use crate::sfx_bank::SfxBank;
+use crate::sfx_bank::{choose_hit_route, HitRoute, RouteObservation, Sample};
+
+mod device;
 
 pub struct Sink {
     mixer: Arc<Mixer>,
@@ -27,10 +40,12 @@ pub struct Sink {
     generation: Cell<u64>,
     /// Whether the first measured output latency has been logged yet.
     latency_logged: Cell<bool>,
+    /// 当前打击音通路；初始内混，随后按真实路由观测切换。
+    hit_route: Cell<HitRoute>,
 }
 
 impl Sink {
-    /// Decoded song plus lead-in; opens the default output device matching the song's format.
+    /// Decoded song plus lead-in; opens the default output device.
     pub fn new(pcm: Arc<Pcm>, lead_s: f64, sfx_bank: Arc<SfxBank>) -> Result<Sink, AudioError> {
         Self::new_with_tempo(
             pcm,
@@ -43,7 +58,7 @@ impl Sink {
     }
 
     /// Decoded song plus lead-in, tempo map, pitch policy and mute state; opens the default
-    /// output device matching the song's format.
+    /// output device at the device native rate (48 kHz default) and the song's channel count.
     pub fn new_with_tempo(
         pcm: Arc<Pcm>,
         lead_s: f64,
@@ -52,31 +67,53 @@ impl Sink {
         pitch: PitchMode,
         muted: bool,
     ) -> Result<Sink, AudioError> {
-        let mixer = Arc::new(Mixer::new(pcm.rate, pcm.channels));
-        preload_bank(&mixer, &sfx_bank);
-        let output = Output::open(Arc::clone(&mixer))?;
+        let info = device::query();
         info!(
-            "audio output open: {} Hz / {} ch, latency {} frames",
-            pcm.rate,
-            pcm.channels,
-            output
-                .latency_frames()
-                .map_or_else(|| "?".to_owned(), |f| f.to_string())
+            "audio device query: native_rate={:?} frames_per_buffer={:?} outputs={:?}",
+            info.native_rate, info.frames_per_buffer, info.output_devices
         );
-        mixer.set_song_muted(muted);
-        Ok(Sink {
-            mixer,
-            output,
-            pcm,
-            lead_s,
-            sfx_bank,
-            tempo,
-            pitch,
-            muted,
-            seen_stream_frames: Cell::new(None),
-            generation: Cell::new(0),
-            latency_logged: Cell::new(false),
-        })
+        let native_rate = info.preferred_rate();
+        let mut last_error = None;
+        for (rate, channels) in format_candidates(native_rate, pcm.rate, pcm.channels) {
+            let mixer = Arc::new(Mixer::new(rate, channels));
+            match Output::open_with_burst_hint(Arc::clone(&mixer), info.frames_per_buffer) {
+                Ok(output) => {
+                    // 音库预换算在回调外完成；备用音库（SoundPool）问题不影响这里。
+                    preload_bank(&mixer, &sfx_bank);
+                    mixer.set_song_muted(muted);
+                    info!(
+                        "audio output open ({} Hz / {} ch mixer): {}",
+                        rate,
+                        channels,
+                        output.route_description()
+                    );
+                    return Ok(Sink {
+                        mixer,
+                        output,
+                        pcm,
+                        lead_s,
+                        sfx_bank,
+                        tempo,
+                        pitch,
+                        muted,
+                        seen_stream_frames: Cell::new(None),
+                        generation: Cell::new(0),
+                        latency_logged: Cell::new(false),
+                        hit_route: Cell::new(HitRoute::InMix),
+                    });
+                }
+                Err(error) => {
+                    warn!(
+                        "audio output {} Hz / {channels} ch unavailable: {error}",
+                        rate
+                    );
+                    last_error = Some(error);
+                }
+            }
+        }
+        Err(last_error.unwrap_or_else(|| {
+            AudioError::Device("no output configuration could be opened".to_owned())
+        }))
     }
 
     fn sample(&self, key: &str) -> Option<Sample> {
@@ -124,6 +161,47 @@ impl Sink {
             audio_frames,
         }
     }
+
+    /// 可控断流恢复：只有输出确实报过设备丢失/流失效才尝试，退避间隔由输出层控制。
+    fn maintain_output(&self) {
+        if !self.output.needs_recovery() {
+            return;
+        }
+        match self.output.recover() {
+            Ok(true) => info!(
+                "audio output rebuilt after stream loss: {}",
+                self.output.route_description()
+            ),
+            Ok(false) => {}
+            Err(error) => warn!("audio output recovery failed: {error}"),
+        }
+    }
+
+    /// 当前打击音通路（低延迟内混优先；按真实路由观测更新）。
+    pub fn hit_route(&self) -> HitRoute {
+        let observation = RouteObservation {
+            low_latency: self.output.low_latency(),
+            latency_ms: self
+                .output
+                .latency_frames()
+                .map(|frames| frames as f64 * 1000.0 / f64::from(self.mixer.rate().max(1))),
+        };
+        let previous = self.hit_route.get();
+        let next = choose_hit_route(previous, observation);
+        if next != previous {
+            info!(
+                "hit sfx route -> {next:?}: {}",
+                self.output.route_description()
+            );
+        }
+        self.hit_route.set(next);
+        next
+    }
+
+    /// 真实输出路由摘要，供日志与诊断查询。
+    pub fn route_description(&self) -> String {
+        self.output.route_description()
+    }
 }
 
 impl AudioSink for Sink {
@@ -143,25 +221,22 @@ impl AudioSink for Sink {
             return false;
         };
         let gain = gain * sample.gain;
-        // A muted override is present; do not fall through to a different voice.
+        // 静音配置存在：不回退到其他音色，仍报告声音库持有该键。
         if gain <= 0.0 {
             return true;
         }
-        let pcm = sample.pcm;
-        // One-shots go through SoundPool when registered: a mixer voice would queue
-        // behind the song stream's whole output buffer (the tap lags on devices
-        // whose AAudio path stays on the legacy, deep-buffer route). Queueing is
-        // non-blocking — the JNI upcall runs on the hit-sound thread, never on
-        // this (render) thread. The mixer entry rides along as the fallback for
-        // slots SoundPool has not loaded yet.
-        let fallback = Some((Arc::clone(&self.mixer), Arc::clone(&pcm)));
-        if gain <= 1.0
-            && !matches!(key, "fc" | "exc")
-            && crate::jni_bridge::queue_hit_via_pool(key, gain, fallback)
-        {
-            return true;
+        // 低延迟内混优先：只有设备明确拒绝低延迟或实测深缓冲、且增益不超过 SoundPool 的
+        // 音量上限 1.0 时才排队给 SoundPool 备路；高增益（>1）保留在内混以原值生效。
+        // 备路未注册或队列不可用时立即在当前线程走内混，不排队等备路线程，也不丢音。
+        let sound_pool_route =
+            gain <= 1.0 && !matches!(key, "fc" | "exc") && self.hit_route() == HitRoute::SoundPool;
+        if sound_pool_route {
+            let fallback = Some((Arc::clone(&self.mixer), Arc::clone(&sample.pcm)));
+            if crate::jni_bridge::queue_hit_via_pool(key, gain, fallback) {
+                return true;
+            }
         }
-        self.mixer.trigger_gain(pcm, gain);
+        self.mixer.trigger_gain(sample.pcm, gain);
         true
     }
 
@@ -228,11 +303,15 @@ impl AudioSink for Sink {
     }
 
     fn start(&mut self, now_ns: MonotonicNs) -> Anchor {
+        self.maintain_output();
         self.generation.set(self.mixer.play());
-        self.nominal_anchor(now_ns, 0)
+        // 名义锚点的 audio_frames 必须与混音器实际的 song_frames（写头位置）一致；
+        // prepare 之后通常为 0，但以混音器真实位置为准，不假设。
+        self.nominal_anchor(now_ns, self.mixer.position_frames())
     }
 
     fn latest_anchor(&self) -> Option<Anchor> {
+        self.maintain_output();
         let anchor = self.current_output_anchor()?;
         if self.seen_stream_frames.get() == Some(anchor.frames_submitted) {
             return None;
@@ -255,6 +334,7 @@ impl AudioSink for Sink {
     fn resume(&mut self, now_ns: MonotonicNs, _chart_frames: u64) -> Anchor {
         // The mixer kept its position across the pause, so the song resumes exactly where it
         // stopped; the first DAC anchor after this corrects the nominal one.
+        self.maintain_output();
         self.generation.set(self.mixer.play());
         self.nominal_anchor(now_ns, self.mixer.position_frames())
     }
@@ -262,6 +342,21 @@ impl AudioSink for Sink {
     fn stop(&mut self) {
         self.mixer.stop();
     }
+}
+
+/// 输出格式候选顺序：真实原生采样率 + 歌曲声道数优先，随后退回立体声与歌曲原格式。
+fn format_candidates(native_rate: u32, source_rate: u32, source_channels: u16) -> Vec<(u32, u16)> {
+    let mut attempts = Vec::with_capacity(4);
+    let mut push = |rate: u32, channels: u16| {
+        if rate > 0 && channels > 0 && !attempts.contains(&(rate, channels)) {
+            attempts.push((rate, channels));
+        }
+    };
+    push(native_rate, source_channels);
+    push(native_rate, 2);
+    push(source_rate, source_channels);
+    push(source_rate, 2);
+    attempts
 }
 
 fn preload_bank(mixer: &Mixer, sfx_bank: &SfxBank) {

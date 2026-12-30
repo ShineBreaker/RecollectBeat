@@ -1,21 +1,41 @@
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+//! 设备输出层：Android 用 AAudio 原生流，其他平台（以及 Android 兜底）用 cpal。
+//!
+//! - 锚点发布是**无锁**的：两个后端都用 Seqlock（[`anchor::AnchorCell`]）把
+//!   [`StreamAnchor`] 从实时回调交给读者，回调中 0 互斥锁、0 分配、0 阻塞；锚点保留
+//!   `generation`/`playing` 代次语义，时钟据此忽略重启或恢复前的旧块。
+//! - Android 主路径直接配置 AAudio（见 [`aaudio`]）：原生采样率（由调用方按系统查询值传入）、
+//!   `LowLatency`、`Usage::Game`、`ContentType::Music`、独占回退共享、按硬件 burst 对齐的
+//!   动态缓冲与 XRun 调优；所有路由字段都来自 AAudio getter 的真实读回。
+//! - cpal 兜底路径（见 [`cpal`]）无法设置 `Usage`/`SharingMode`/容量（cpal 0.18.2 的 AAudio
+//!   后端没有调用对应 builder setter），因此它只如实报告 `sharing=unspecified`、
+//!   `usage=unspecified`，不猜测设备实际值；缓冲用 `BufferSize::Default` 让 AAudio 按 burst
+//!   调度并由 cpal 在 XRun 时按 burst 调优。
+//! - 断流恢复是可控的：错误回调只打 `needs_recovery` 标记，由持有者调用 [`Output::recover`]
+//!   在指数退避后重建流；重建从混音器当前 transport 位置继续渲染，不重置歌曲。
 
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::SampleFormat;
+use std::sync::Arc;
 
 use crate::{AudioError, Mixer};
+
+#[cfg(target_os = "android")]
+mod aaudio;
+mod anchor;
+mod cpal;
+
+/// 断流恢复的退避间隔：首次 250 ms，连续失败按 2 倍退避到 4 s。
+const RECOVERY_BACKOFF_MIN_MS: u64 = 250;
+const RECOVERY_BACKOFF_MAX_MS: u64 = 4_000;
 
 /// The most recent output-callback anchor.
 ///
 /// The first frame of the callback is predicted to reach the DAC at `playback_ns`, measured in
-/// `CLOCK_MONOTONIC` nanoseconds. `frames_submitted` is cumulative for the stream, including
-/// callbacks that rendered silence before the mixer was started. `song_frames` is the mixer's
-/// position before rendering that first frame (song frames consumed since the last `play`, lead
-/// silence included, 0 while stopped), which is what a play clock needs: it tracks the song
-/// rather than the device, and goes backwards exactly when the song is restarted.
-/// `generation` and `playing` identify the transport state that rendered the block, so a clock
-/// can ignore anchors from before its own start or resume.
+/// `CLOCK_MONOTONIC` nanoseconds. `frames_submitted` is cumulative for this [`Output`], including
+/// callbacks that rendered silence and callbacks from streams that were rebuilt by
+/// [`Output::recover`]. `song_frames` is the mixer's position before rendering that first frame
+/// (song frames consumed since the last `play`, lead silence included, 0 while stopped), which is
+/// what a play clock needs: it tracks the song rather than the device, and goes backwards exactly
+/// when the song is restarted. `generation` and `playing` identify the transport state that
+/// rendered the block, so a clock can ignore anchors from before its own start or resume.
 /// `next_playback_ns` projects the next callback's first frame under steady callback cadence for
 /// nominal anchors taken between callbacks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,189 +50,179 @@ pub struct StreamAnchor {
     pub channels: u16,
 }
 
-struct AnchorStore {
-    anchor: Mutex<Option<StreamAnchor>>,
-    frames_submitted: AtomicU64,
-    latency_frames: AtomicU64,
-    /// Errors the stream's error callback reported (XRun, underrun, device lost).
-    stream_errors: AtomicU64,
-    /// The subset of `stream_errors` the backend classified as buffer underrun/overrun.
-    xruns: AtomicU64,
+/// 断流重建的退避毫秒数：连续失败每多一次翻倍，封顶 4 秒。
+pub(super) fn recovery_delay_ms(failures: u64) -> u64 {
+    let shift = u32::try_from(failures.min(4)).unwrap_or(4);
+    (RECOVERY_BACKOFF_MIN_MS << shift).min(RECOVERY_BACKOFF_MAX_MS)
 }
 
-impl AnchorStore {
-    fn new() -> Self {
-        Self {
-            anchor: Mutex::new(None),
-            frames_submitted: AtomicU64::new(0),
-            latency_frames: AtomicU64::new(u64::MAX),
-            stream_errors: AtomicU64::new(0),
-            xruns: AtomicU64::new(0),
-        }
-    }
+enum Backend {
+    #[cfg(target_os = "android")]
+    Aaudio(aaudio::AaudioOutput),
+    Cpal(cpal::CpalOutput),
 }
 
 /// Open output stream and its shared anchor.
 ///
-/// Dropping the value closes the cpal stream.
+/// Dropping the value closes the device stream.
 pub struct Output {
-    _stream: cpal::Stream,
-    anchor: Arc<AnchorStore>,
+    backend: Backend,
 }
 
 impl Output {
     /// Open the default output device.
     ///
-    /// A1 only accepts an `f32` configuration whose sample rate and channel count exactly match
-    /// the mixer. If the device cannot provide one, this returns [`AudioError::Unsupported`] and
-    /// includes the device default in the message; it does not silently switch formats.
+    /// Only an `f32` configuration whose sample rate and channel count exactly match the mixer
+    /// is accepted. If the device cannot provide one, this returns [`AudioError::Unsupported`]
+    /// and includes the device default in the message; it does not silently switch formats.
     pub fn open(mixer: Arc<Mixer>) -> Result<Self, AudioError> {
-        let rate = mixer.rate;
-        let channels = mixer.channels;
-        let host = cpal::default_host();
-        let device = host
-            .default_output_device()
-            .ok_or_else(|| AudioError::Device("no default output device".to_owned()))?;
+        Self::open_with_burst_hint(mixer, None)
+    }
 
-        let configs = device
-            .supported_output_configs()
-            .map_err(|error| AudioError::Device(format!("supported output configs: {error}")))?;
-        let chosen = configs.into_iter().find_map(|range| {
-            if range.channels() != channels
-                || range.sample_format() != SampleFormat::F32
-                || range.min_sample_rate() > rate
-                || range.max_sample_rate() < rate
-            {
-                return None;
-            }
-            range.try_with_sample_rate(rate)
-        });
-
-        let chosen = match chosen {
-            Some(config) => config,
-            None => {
-                let default = device.default_output_config().map_err(|error| {
-                    AudioError::Device(format!("default output config: {error}"))
-                })?;
-                return Err(AudioError::Unsupported(format!(
-                    "no f32 output config for {rate} Hz / {channels} channels; device default is \
-                     {} Hz / {} channels / {:?}",
-                    default.sample_rate(),
-                    default.channels(),
-                    default.sample_format()
-                )));
-            }
-        };
-
-        let stream_config = chosen.config();
-        // Android: a fixed ~5 ms callback (cpal caps the AAudio buffer at twice it)
-        // keeps both the wait for the next callback and the queued output small.
-        // Combined with the low-latency performance mode from cpal's `realtime`
-        // feature, touch-triggered hit sounds land within a few milliseconds of
-        // the judgement step. The callback anchors carry the real playback
-        // timestamp, so the smaller buffer does not shift chart sync.
+    /// 与 [`Output::open`] 相同，额外接受系统查询到的硬件帧缓冲长度（burst）提示。
+    ///
+    /// Android 主路径用它把 AAudio 缓冲容量按 burst 对齐配置（容量 4×burst、初始 2×burst，
+    /// XRun 时逐 burst 增长）；`None` 表示系统没有报告该值，此时保留 AAudio 默认缓冲策略，
+    /// 不猜测硬件参数。
+    pub fn open_with_burst_hint(
+        mixer: Arc<Mixer>,
+        burst_hint: Option<u32>,
+    ) -> Result<Self, AudioError> {
         #[cfg(target_os = "android")]
-        let stream_config = cpal::StreamConfig {
-            buffer_size: cpal::BufferSize::Fixed((rate / 200).clamp(64, 480)),
-            ..stream_config
-        };
-        let anchor = Arc::new(AnchorStore::new());
-        let callback_anchor = Arc::clone(&anchor);
-        let callback_mixer = Arc::clone(&mixer);
-        let error_anchor = Arc::clone(&anchor);
-        let realtime_denied_logged = Arc::new(AtomicBool::new(false));
-        let realtime_denied_for_callback = Arc::clone(&realtime_denied_logged);
-
-        let stream = device
-            .build_output_stream(
-                stream_config,
-                move |data: &mut [f32], info: &cpal::OutputCallbackInfo| {
-                    // cpal's AAudio timestamp names the first frame of this callback. The render
-                    // report carries the transport snapshot the block actually rendered from.
-                    let report = callback_mixer.render(data);
-
-                    let frames = data.len() / usize::from(channels);
-                    let timestamp = info.timestamp();
-                    let playback_ns = timestamp.playback.as_nanos();
-                    let next_playback_ns = playback_ns.saturating_add(
-                        (frames as u128).saturating_mul(1_000_000_000) / u128::from(rate),
-                    );
-                    let latency_ns = playback_ns.saturating_sub(timestamp.callback.as_nanos());
-                    let latency_frames =
-                        (latency_ns.saturating_mul(u128::from(rate)) / 1_000_000_000) as u64;
-                    let submitted = callback_anchor
-                        .frames_submitted
-                        .fetch_add(frames as u64, Ordering::Relaxed)
-                        + frames as u64;
-
-                    if let Ok(mut slot) = callback_anchor.anchor.lock() {
-                        *slot = Some(StreamAnchor {
-                            playback_ns,
-                            next_playback_ns,
-                            frames_submitted: submitted,
-                            song_frames: report.start_frame,
-                            generation: report.generation,
-                            playing: report.playing,
-                            rate,
-                            channels,
-                        });
-                    }
-                    callback_anchor
-                        .latency_frames
-                        .store(latency_frames, Ordering::Relaxed);
-                },
-                move |error| {
-                    if error.kind() == cpal::ErrorKind::RealtimeDenied {
-                        if !realtime_denied_for_callback.swap(true, Ordering::Relaxed) {
-                            log::warn!(
-                                "audio output did not get low-latency performance mode; the \
-                                 stream may stay on a deep-buffer route: {error}"
-                            );
-                        }
-                        return;
-                    }
-                    if error.kind() == cpal::ErrorKind::Xrun {
-                        error_anchor.xruns.fetch_add(1, Ordering::Relaxed);
-                    }
-                    let count = error_anchor.stream_errors.fetch_add(1, Ordering::Relaxed) + 1;
-                    if count <= 8 || count.is_multiple_of(1024) {
-                        log::error!("rbaudio output stream error ({count}): {error}");
-                    }
-                },
-                None,
-            )
-            .map_err(|error| AudioError::Device(format!("build output stream: {error}")))?;
-        stream
-            .play()
-            .map_err(|error| AudioError::Device(format!("start output stream: {error}")))?;
-
+        {
+            match aaudio::AaudioOutput::open(Arc::clone(&mixer), burst_hint) {
+                Ok(output) => {
+                    return Ok(Self {
+                        backend: Backend::Aaudio(output),
+                    })
+                }
+                Err(error) => log::warn!(
+                    "AAudio primary output unavailable ({error}); falling back to cpal output"
+                ),
+            }
+        }
+        let _ = burst_hint;
+        let output = cpal::CpalOutput::open(mixer)?;
         Ok(Self {
-            _stream: stream,
-            anchor,
+            backend: Backend::Cpal(output),
         })
     }
 
     /// Return the most recent callback anchor, if the stream has produced one.
     pub fn anchor(&self) -> Option<StreamAnchor> {
-        self.anchor.anchor.lock().ok().and_then(|slot| *slot)
-    }
-
-    /// Return cpal's callback-to-playback prediction in frames, when the backend reports it.
-    pub fn latency_frames(&self) -> Option<u64> {
-        match self.anchor.latency_frames.load(Ordering::Relaxed) {
-            u64::MAX => None,
-            frames => Some(frames),
+        match &self.backend {
+            #[cfg(target_os = "android")]
+            Backend::Aaudio(output) => output.anchor(),
+            Backend::Cpal(output) => output.anchor(),
         }
     }
 
-    /// Errors the stream's error callback has reported (XRun, underrun, device lost) since the
-    /// stream opened.
-    pub fn stream_errors(&self) -> u64 {
-        self.anchor.stream_errors.load(Ordering::Relaxed)
+    /// Return the measured callback-to-playback latency in frames, when available.
+    pub fn latency_frames(&self) -> Option<u64> {
+        match &self.backend {
+            #[cfg(target_os = "android")]
+            Backend::Aaudio(output) => output.latency_frames(),
+            Backend::Cpal(output) => output.latency_frames(),
+        }
     }
 
-    /// Buffer underrun/overrun callbacks (`cpal::ErrorKind::Xrun`) since the stream opened.
+    /// Errors the stream's error callback has reported (XRun, underrun, device lost).
+    pub fn stream_errors(&self) -> u64 {
+        match &self.backend {
+            #[cfg(target_os = "android")]
+            Backend::Aaudio(output) => output.stream_errors(),
+            Backend::Cpal(output) => output.stream_errors(),
+        }
+    }
+
+    /// Buffer underrun/overrun events the backend reported since the stream opened.
     pub fn xruns(&self) -> u64 {
-        self.anchor.xruns.load(Ordering::Relaxed)
+        match &self.backend {
+            #[cfg(target_os = "android")]
+            Backend::Aaudio(output) => output.xruns(),
+            Backend::Cpal(output) => output.xruns(),
+        }
+    }
+
+    /// 后端是否确认了低延迟性能模式：`Some(true)` 已获得、`Some(false)` 被拒绝/未获得、
+    /// `None` 尚未观测到（不做猜测）。
+    pub fn low_latency(&self) -> Option<bool> {
+        match &self.backend {
+            #[cfg(target_os = "android")]
+            Backend::Aaudio(output) => output.low_latency(),
+            Backend::Cpal(output) => output.low_latency(),
+        }
+    }
+
+    /// 后端报告的缓冲/回调帧数；后端未报告时为 `None`。
+    pub fn callback_frames(&self) -> Option<u64> {
+        match &self.backend {
+            #[cfg(target_os = "android")]
+            Backend::Aaudio(output) => output.callback_frames(),
+            Backend::Cpal(output) => output.callback_frames(),
+        }
+    }
+
+    /// 成功重建输出流的次数（[`Output::recover`]）。
+    pub fn recoveries(&self) -> u64 {
+        match &self.backend {
+            #[cfg(target_os = "android")]
+            Backend::Aaudio(output) => output.recoveries(),
+            Backend::Cpal(output) => output.recoveries(),
+        }
+    }
+
+    /// 重建输出流失败的次数。
+    pub fn recovery_failures(&self) -> u64 {
+        match &self.backend {
+            #[cfg(target_os = "android")]
+            Backend::Aaudio(output) => output.recovery_failures(),
+            Backend::Cpal(output) => output.recovery_failures(),
+        }
+    }
+
+    /// 后端是否报告过需要重建流的错误（设备丢失 / 流失效）。
+    pub fn needs_recovery(&self) -> bool {
+        match &self.backend {
+            #[cfg(target_os = "android")]
+            Backend::Aaudio(output) => output.needs_recovery(),
+            Backend::Cpal(output) => output.needs_recovery(),
+        }
+    }
+
+    /// 真实路由摘要，供日志与诊断查询（只含实际观测值）。
+    pub fn route_description(&self) -> String {
+        match &self.backend {
+            #[cfg(target_os = "android")]
+            Backend::Aaudio(output) => output.route_description(),
+            Backend::Cpal(output) => output.route_description(),
+        }
+    }
+
+    /// 可控断流恢复：需要重建且已过退避间隔时重开流并继续从混音器当前位置渲染。
+    ///
+    /// 返回 `Ok(true)` 表示新流已启动，`Ok(false)` 表示无需恢复或被退避间隔挡住，
+    /// `Err` 表示本次重建失败。
+    pub fn recover(&self) -> Result<bool, AudioError> {
+        match &self.backend {
+            #[cfg(target_os = "android")]
+            Backend::Aaudio(output) => output.recover(),
+            Backend::Cpal(output) => output.recover(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recovery_delay_grows_and_caps() {
+        assert_eq!(recovery_delay_ms(0), 250);
+        assert_eq!(recovery_delay_ms(1), 500);
+        assert_eq!(recovery_delay_ms(2), 1_000);
+        assert_eq!(recovery_delay_ms(3), 2_000);
+        assert_eq!(recovery_delay_ms(4), 4_000);
+        assert_eq!(recovery_delay_ms(100), 4_000);
     }
 }
