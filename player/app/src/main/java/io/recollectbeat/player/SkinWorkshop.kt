@@ -29,7 +29,11 @@ import java.io.File
 private typealias StudioAction = (() -> Unit) -> Unit
 
 @Composable
-internal fun SkinWorkshop(settings: PlayerSettings, onClose: () -> Unit) {
+internal fun SkinWorkshop(
+    settings: PlayerSettings,
+    onChangeSettings: (PlayerSettings) -> Unit = {},
+    onClose: () -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -95,8 +99,8 @@ internal fun SkinWorkshop(settings: PlayerSettings, onClose: () -> Unit) {
             key(tab) {
                 Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     when (tab) {
-                        0 -> SkinMixer(profile, packs, presets, apply) { tab = 3 }
-                        1 -> PresetManager(profile, library, presets, run, apply)
+                        0 -> SkinMixer(settings, onChangeSettings, profile, packs, presets, apply) { tab = 3 }
+                        1 -> PresetManager(profile, library, presets, packs, run, apply)
                         2 -> {
                             GameGlassButton(stringResource(R.string.skin_import), { importer.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth())
                             GameGlassButton(stringResource(R.string.skin_restore), { apply(JSONObject()) }, Modifier.fillMaxWidth(), GlassTone.GoldOutline)
@@ -122,8 +126,10 @@ internal fun SkinWorkshop(settings: PlayerSettings, onClose: () -> Unit) {
                                 val id = pack.getString("id")
                                 val bundled = isBundledSkinPack(id)
                                 val displayName = if (id == BUILTIN_BAR_PACK) builtinBarPresetLabel else pack.getString("name")
+                                val previewItems = remember(pack) { packPreviewItems(pack) }
                                 GameSectionCard(displayName) {
-                                    Text(if (bundled) stringResource(R.string.skin_bundled_badge) else id, color = GameTheme.InkMuted)
+                                    SkinPreviewStrip(previewItems)
+                                    if (bundled) Text(stringResource(R.string.skin_bundled_badge), color = GameTheme.InkMuted)
                                     Row {
                                         TextButton({ apply(JSONObject().put("base", id)) }) { Text(stringResource(R.string.skin_load)) }
                                         if (!bundled) {
@@ -177,6 +183,7 @@ private fun PresetManager(
     profile: JSONObject,
     library: StudioLibrary,
     presets: List<JSONObject>,
+    packs: List<JSONObject>,
     run: StudioAction,
     apply: (JSONObject) -> Unit,
 ) {
@@ -186,6 +193,7 @@ private fun PresetManager(
     var selected by remember { mutableStateOf(skinSlots) }
     val title = name.ifBlank { stringResource(R.string.skin_draft) }
     val scope = rememberCoroutineScope()
+    val componentIndex = remember(packs) { skinComponentCatalog(packs) }
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) run {
             val snapshot = skinPreset(title, SkinStudio.snapshot(context))
@@ -243,6 +251,7 @@ private fun PresetManager(
     (library.presets + presets.map { "" to it }).forEach { (id, preset) ->
         val source = preset.getJSONObject("profile")
         GameSectionCard(preset.optString("name", id)) {
+            SkinPreviewStrip(profilePreviewItems(source, componentIndex))
             val missing = referencedPacks(source) - installed
             if (missing.isNotEmpty()) Text("${stringResource(R.string.skin_missing)}: ${missing.joinToString()}", color = GameTheme.GoldBright)
             Row {

@@ -355,4 +355,33 @@ class SkinStudioTest {
         assertEquals(1f, wide.width, 0.001f)
         assertEquals(44f / 72f, wide.height, 0.001f)
     }
+
+    @Test fun visualSlotPreviewRolePriorityAndFallback() {
+        assertEquals("tap_local", pickSlotPreviewRole("note.tap", setOf("gold_local", "tap_local")))
+        assertEquals("tap_opponent", pickSlotPreviewRole("note.tap", setOf("gold_local", "tap_opponent")))
+        assertEquals("gold_local", pickSlotPreviewRole("note.tap", setOf("gold_local")))
+        assertEquals("long_head_local", pickSlotPreviewRole("note.hold", setOf("long_tail_local", "long_head_local")))
+        assertEquals("swich_on", pickSlotPreviewRole("note.switch_long", setOf("swich_on")))
+        assertEquals("switch_head_on", pickSlotPreviewRole("note.switch_long", setOf("switch_head_on", "swich_on")))
+        assertEquals("eff_douji_normal", pickSlotPreviewRole("note.modifiers", setOf("douji_ring_classic", "eff_douji_normal")))
+        assertEquals("douji_ring_classic", pickSlotPreviewRole("note.modifiers", setOf("douji_ring_classic", "chain_local")))
+        assertEquals("top_assist_bg", pickSlotPreviewRole("stage.guides", setOf("sub_line", "top_assist_bg")))
+        assertEquals("hud_digits", pickSlotPreviewRole("hud.style", setOf("hud_labels", "hud_digits")))
+        assertEquals("danger_font", pickSlotPreviewRole("fx.milestone", setOf("fullcombo_text_00", "danger_font")))
+        assertEquals("first", pickSlotPreviewRole("unknown.slot", linkedSetOf("first", "second")))
+        assertEquals("fallback", pickSlotPreviewRole("note.tap", linkedSetOf("fallback", "other")))
+        assertNull(pickSlotPreviewRole("note.tap", emptySet()))
+        assertTrue(isVisualSkinSlot("note.tap"))
+        assertTrue(isVisualSkinSlot("ui.chrome"))
+        assertFalse(isVisualSkinSlot("audio.hit_tap"))
+        assertFalse(isVisualSkinSlot("hud.layout"))
+    }
+
+    @Test fun previewSheetCellRectPicksMiddleFrameAcrossGrids() {
+        assertArrayEquals(intArrayOf(144, 76, 72, 76), previewSheetCellRect(720, 228, 10, 3, 0, 30))
+        assertArrayEquals(intArrayOf(504, 106, 84, 106), previewSheetCellRect(840, 424, 10, 4, 0, 40))
+        assertArrayEquals(intArrayOf(40, 0, 20, 25), previewSheetCellRect(100, 50, 5, 2, 1, 5))
+        assertArrayEquals(intArrayOf(150, 0, 50, 50), previewSheetCellRect(200, 100, 4, 2, 3, 4))
+        assertArrayEquals(intArrayOf(80, 0, 20, 25), previewSheetCellRect(100, 50, 5, 2, 0, 10))
+    }
 }

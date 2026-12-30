@@ -1,16 +1,32 @@
 package io.recollectbeat.player
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 import java.util.Locale
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @Composable
 internal fun SkinChoices(
@@ -33,6 +49,8 @@ internal fun SkinChoices(
 
 @Composable
 internal fun SkinMixer(
+    settings: PlayerSettings,
+    onChangeSettings: (PlayerSettings) -> Unit,
     profile: JSONObject,
     packs: List<JSONObject>,
     presets: List<JSONObject>,
@@ -47,39 +65,93 @@ internal fun SkinMixer(
         packs.flatMap { pack -> pack.skinItems("components").map { part -> "${pack.getString("id")}#${part.getString("id")}" to part } }
             .groupBy { it.second.getString("slot") }
     }
-    val builtinBarLabel = stringResource(R.string.skin_builtin_bar)
     val builtinLabel = stringResource(R.string.skin_builtin)
+    val offLabel = stringResource(R.string.skin_off)
     val slots = profile.skinMap("slots")
+    val previewSkin = rememberPlayfieldSkin()
     if (packs.none { !isBundledSkinPack(it.getString("id")) }) Text(stringResource(R.string.skin_empty), color = GameTheme.InkMuted)
     skinGroups.forEachIndexed { index, group ->
-        val sources = group.map {
-            val packId = slots.optString(it, DEFAULT_SKIN).substringBefore('#')
-            when (packId) {
-                "builtin" -> builtinLabel
-                BUILTIN_BAR_PACK -> builtinBarLabel
-                else -> packId
-            }
-        }.distinct()
+        val visualSlots = group.filter { isVisualSkinSlot(it) }
         GameSectionCard(groups[index], trailing = {
             TextButton({ expanded = if (index == expanded) -1 else index }) { Text("${group.size}  ${if (index == expanded) "−" else "+"}") }
         }) {
-            Text(sources.joinToString(" · "), color = GameTheme.InkMuted, style = MaterialTheme.typography.labelMedium)
+            if (visualSlots.isEmpty()) {
+                val audioNames = group.mapNotNull { slot ->
+                    val ref = slots.optString(slot, DEFAULT_SKIN)
+                    val component = parts[slot]?.firstOrNull { it.first == ref }?.second
+                    humanSkinName(ref, component, builtinLabel, offLabel)
+                }.distinct()
+                Text(
+                    audioNames.joinToString(" · "),
+                    color = GameTheme.InkMuted,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    visualSlots.take(4).forEach { slot ->
+                        val ref = slots.optString(slot, DEFAULT_SKIN)
+                        val component = parts[slot]?.firstOrNull { it.first == ref }?.second
+                        SkinSpriteTile(
+                            slot = slot,
+                            ref = ref,
+                            component = component,
+                            width = 36.dp,
+                            height = 28.dp,
+                            showBadge = false,
+                            contentPadding = 3.dp,
+                        )
+                    }
+                }
+            }
             if (expanded == index) {
                 val candidates = presets.filter { preset ->
                     val body = preset.skinMap("profile")
                     group.any { body.skinMap("slots").has(it) } || (index == 7 && (body.has("theme") || body.skinMap("layouts").length() > 0))
                 }
                 Text(stringResource(R.string.skin_group), color = GameTheme.GoldBright)
-                Row(Modifier.fillMaxWidth().fadingHorizontalScroll(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    AssistChip({ apply(applySkinScope(profile, JSONObject(), group.toSet())) }, { Text(stringResource(R.string.skin_builtin)) })
-                    candidates.forEach { preset ->
-                        AssistChip({ apply(applySkinScope(profile, preset.getJSONObject("profile"), group.toSet())) }, { Text(preset.getString("name")) })
+                if (visualSlots.isEmpty()) {
+                    Row(Modifier.fillMaxWidth().fadingHorizontalScroll(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        GroupCapsule(stringResource(R.string.skin_builtin)) {
+                            apply(applySkinScope(profile, JSONObject(), group.toSet()))
+                        }
+                        candidates.forEach { preset ->
+                            GroupCapsule(preset.getString("name")) {
+                                apply(applySkinScope(profile, preset.getJSONObject("profile"), group.toSet()))
+                            }
+                        }
+                    }
+                } else {
+                    val coreSlots = visualSlots.take(3)
+                    Row(Modifier.fillMaxWidth().fadingHorizontalScroll(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GroupVisualCard(
+                            items = coreSlots.map { slot -> slot to DEFAULT_SKIN },
+                            componentOf = { _, _ -> null },
+                            onClick = { apply(applySkinScope(profile, JSONObject(), group.toSet())) },
+                        )
+                        candidates.forEach { preset ->
+                            val body = preset.getJSONObject("profile")
+                            val overrideSlots = body.skinMap("slots")
+                            val previewSlots = (visualSlots.filter { overrideSlots.has(it) } + coreSlots).distinct().take(3)
+                            val items = previewSlots.map { slot ->
+                                slot to overrideSlots.optString(slot, DEFAULT_SKIN)
+                            }
+                            GroupVisualCard(
+                                items = items,
+                                componentOf = { slot, ref -> parts[slot]?.firstOrNull { it.first == ref }?.second },
+                                onClick = { apply(applySkinScope(profile, body, group.toSet())) },
+                            )
+                        }
                     }
                 }
                 group.forEach { slot ->
                     SubtleDivider()
                     val options = parts[slot].orEmpty()
                     val current = slots.optString(slot, DEFAULT_SKIN)
+                    val componentOfRef: (String) -> JSONObject? = { ref ->
+                        options.firstOrNull { it.first == ref }?.second
+                    }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(labels[skinSlots.indexOf(slot)], Modifier.weight(1f), color = GameTheme.InkLight)
                         if (slot == "hud.layout") TextButton(layouts) { Text(stringResource(R.string.skin_edit)) }
@@ -90,21 +162,39 @@ internal fun SkinMixer(
                         if (slot.startsWith("fx.") || slot in listOf("stage.guides", "stage.frame")) add("builtin#none")
                         addAll(options.map { it.first })
                     }
-                    val optionLabels = options.associate { (ref, part) ->
-                        ref to if (ref.startsWith("$BUILTIN_BAR_PACK#")) builtinBarLabel else part.optString("name").ifBlank { ref }
-                    }
-                    if (slot != "hud.layout" || options.isNotEmpty()) SkinChoices(values, current, { optionLabels[it] ?: it }) { ref ->
+                    val select: (String) -> Unit = { ref ->
                         val next = profile.skinCopy()
                         next.put("slots", next.skinMap("slots").put(slot, ref))
                         next.skinMap("params").remove(slot)
                         apply(next)
                     }
+                    if (slot != "hud.layout" || options.isNotEmpty()) {
+                        if (isVisualSkinSlot(slot)) {
+                            SkinVisualChoices(slot, values, current, componentOfRef, select)
+                        } else {
+                            val optionLabels = options.associate { (ref, part) ->
+                                ref to humanSkinName(ref, part, builtinLabel, offLabel)
+                            }
+                            SkinPillChoices(values, current, { ref ->
+                                when (ref) {
+                                    "", DEFAULT_SKIN -> builtinLabel
+                                    "builtin#none" -> offLabel
+                                    else -> optionLabels[ref] ?: shortSkinLabel(ref)
+                                }
+                            }, select)
+                        }
+                    }
                     if (slot == "ui.chrome") {
                         Text(stringResource(R.string.skin_theme), color = GameTheme.InkLight)
-                        val themes = presets.mapNotNull { it.skinMap("profile").opt("theme") as? String }
-                        SkinChoices(listOf("") + themes, profile.optString("theme", "")) { ref ->
+                        val themes = presets.mapNotNull { it.skinMap("profile").opt("theme") as? String }.distinct()
+                        SkinPillChoices(listOf("") + themes, profile.optString("theme", ""), { ref ->
+                            if (ref.isEmpty()) builtinLabel else shortSkinLabel(ref)
+                        }, { ref ->
                             apply(profile.skinCopy().also { if (ref.isEmpty()) it.remove("theme") else it.put("theme", ref) })
-                        }
+                        })
+                    }
+                    if (slot == "note.modifiers") {
+                        MultiFxSelector(settings, onChangeSettings, previewSkin)
                     }
                     if (slot == tuning) key(slot, current) {
                         val params = profile.skinMap("params").skinMap(slot)
@@ -123,6 +213,169 @@ internal fun SkinMixer(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+private fun humanSkinName(ref: String, component: JSONObject?, builtinLabel: String, offLabel: String): String = when (ref) {
+    "", DEFAULT_SKIN -> builtinLabel
+    "builtin#none" -> offLabel
+    else -> component?.optString("name")?.takeIf { it.isNotBlank() } ?: shortSkinLabel(ref)
+}
+
+private fun shortSkinLabel(ref: String): String =
+    ref.substringAfter('#').substringAfterLast('/').substringBeforeLast('.').ifBlank { ref }
+
+@Composable
+private fun GroupCapsule(label: String, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(50)
+    Box(
+        Modifier
+            .clip(shape)
+            .background(Color(0xFF13192E), shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = GameTheme.InkMuted, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+    }
+}
+
+@Composable
+private fun GroupVisualCard(
+    items: List<Pair<String, String>>,
+    componentOf: (String, String) -> JSONObject?,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        Modifier
+            .clip(shape)
+            .background(Color(0xFF13192E), shape)
+            .clickable(onClick = onClick)
+            .padding(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        items.take(3).forEach { (slot, ref) ->
+            SkinSpriteTile(
+                slot = slot,
+                ref = ref,
+                component = if (ref == DEFAULT_SKIN || ref == "builtin#none") null else componentOf(slot, ref),
+                width = 36.dp,
+                height = 28.dp,
+                showBadge = false,
+                contentPadding = 3.dp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MultiFxSelector(
+    settings: PlayerSettings,
+    onChangeSettings: (PlayerSettings) -> Unit,
+    skin: PlayfieldSkinBundle?,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            stringResource(R.string.settings_multi_fx),
+            color = GameTheme.GoldBright,
+            style = MaterialTheme.typography.labelMedium,
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MultiFxCard(
+                label = stringResource(R.string.settings_multi_fx_standard),
+                classic = false,
+                selected = !settings.multiFxClassic,
+                skin = skin,
+                onClick = { if (settings.multiFxClassic) onChangeSettings(settings.copy(multiFxClassic = false)) },
+                modifier = Modifier.weight(1f),
+            )
+            MultiFxCard(
+                label = stringResource(R.string.settings_multi_fx_classic),
+                classic = true,
+                selected = settings.multiFxClassic,
+                skin = skin,
+                onClick = { if (!settings.multiFxClassic) onChangeSettings(settings.copy(multiFxClassic = true)) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MultiFxCard(
+    label: String,
+    classic: Boolean,
+    selected: Boolean,
+    skin: PlayfieldSkinBundle?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        modifier
+            .clip(shape)
+            .background(if (selected) GameTheme.AmethystCore.copy(alpha = 0.44f) else Color(0xFF13192E), shape)
+            .clickable(role = Role.RadioButton, onClick = onClick),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Canvas(Modifier.size(46.dp)) {
+                val c = Offset(size.width / 2f, size.height / 2f)
+                val noteDia = size.minDimension * 0.48f
+                val doujiRole = if (classic) "douji_ring_classic" else "douji_ring"
+                val doujiDia = noteDia * (if (classic) 1.95f else 1.48f)
+                val drewRing = skin != null && drawSkinSprite(
+                    skin,
+                    doujiRole,
+                    c.x,
+                    c.y,
+                    doujiDia,
+                    doujiDia,
+                    alpha = if (classic) 0.9f else 0.96f,
+                    additive = classic,
+                )
+                if (!drewRing) {
+                    val r = noteDia / 2f
+                    if (classic) {
+                        for (i in 0 until 8) {
+                            val ang = i * (Math.PI / 4.0)
+                            drawLine(
+                                color = GameTheme.AmethystLight.copy(alpha = 0.85f),
+                                start = Offset(c.x + (r * 0.9f * cos(ang)).toFloat(), c.y + (r * 0.9f * sin(ang)).toFloat()),
+                                end = Offset(c.x + (r * 1.9f * cos(ang)).toFloat(), c.y + (r * 1.9f * sin(ang)).toFloat()),
+                                strokeWidth = 1.6.dp.toPx(),
+                            )
+                        }
+                    } else {
+                        drawCircle(GameTheme.DoujiGoldLight, radius = r * 1.55f, center = c, style = Stroke(width = 2.dp.toPx()))
+                    }
+                }
+                if (skin == null || !drawSkinSprite(skin, "tap_local", c.x, c.y, noteDia, noteDia)) {
+                    drawCircle(GameTheme.LocalPinkLight, radius = noteDia / 2f, center = c)
+                }
+            }
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = GameSerif,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                ),
+                color = if (selected) GameTheme.Gold98 else GameTheme.InkMuted,
+            )
+        }
+        if (selected) {
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(6.dp).size(14.dp).background(GameTheme.GoldBright, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.Check, null, tint = GameTheme.NocturneDeep, modifier = Modifier.size(10.dp))
             }
         }
     }
