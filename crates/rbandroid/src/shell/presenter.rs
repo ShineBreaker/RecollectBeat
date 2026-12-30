@@ -184,16 +184,18 @@ impl Presenter {
         }
     }
 
-    pub(super) fn attach_session(&mut self, session: &mut Session) {
-        let (width, height) = self.size();
-        session.set_surface(width, height);
-        let rings = match session.difficulty() {
-            "b" | "m" => vec![128.0, 640.0],
-            _ => vec![128.0, 384.0, 640.0],
+    /// 会话身份变化时更新渲染侧的判定环与半场。
+    ///
+    /// 会话本身归 `rb-sim` 独占：渲染端只从最新快照里读到身份，不再把设置回写给会话
+    /// （表面尺寸走 `publish_surface_size`，投影走 `Command::SetPerspective`）。
+    pub(super) fn apply_session_view(&mut self, view: SessionView) {
+        let rings = if view.rings <= 2 {
+            vec![128.0, 640.0]
+        } else {
+            vec![128.0, 384.0, 640.0]
         };
         self.renderer.set_ring_xs(rings);
-        self.renderer.set_player_side(session.player_side());
-        session.set_perspective(self.renderer.perspective());
+        self.renderer.set_player_side(view.player_side);
     }
 
     pub(super) fn post_frame(&mut self, choreographer: *mut AChoreographer) {

@@ -1,8 +1,16 @@
-//! The render thread and the command channel that reaches it from JNI.
+//! The `rb-render` thread, the `rb-sim` thread and the command channel that reaches them.
 //!
-//! The thread runs an `ALooper` so choreographer vsync and shell commands wake the same poll.
-//! Commands travel over a bounded channel, and the looper handle wakes the render thread. The
-//! thread owns the presenter (surface + renderer) and the play session; nothing else touches them.
+//! Two threads split the work so that a blocked render can never stop the clock, the
+//! judgement or the hit sounds:
+//!
+//! * `rb-sim` owns the play session (clock model, input, audio sink). It wakes on its own
+//!   logic-step boundary timer and on a dedicated touch channel, and publishes the newest
+//!   snapshot into a bounded triple buffer.
+//! * `rb-render` owns the presenter (surface + renderer). It reads the newest snapshot
+//!   without waiting and never locks anything the sim thread touches.
+//!
+//! Commands travel over bounded channels; each thread has its own looper wake. The JNI side
+//! only ever sends commands and reads the two published values (`HUD_FRAME` and `state`).
 
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError};
@@ -14,7 +22,6 @@ use log::{error, info, warn};
 use ndk::looper::{ForeignLooper, ThreadLooper};
 use ndk::native_window::NativeWindow;
 use ndk_sys::{AChoreographer, AChoreographer_getInstance, AChoreographer_postFrameCallback64};
-use rbaudio::Pcm;
 use rbrender::{
     animation::Role, FeatureState, HitStyle, MultiFx,
     OpponentVisibility as RenderOpponentVisibility, Renderer,
@@ -27,16 +34,24 @@ use rbviewer_core::Scene;
 
 use crate::audio;
 use crate::input::RawTouch;
-use crate::session::{self, AutoPlay, Phase, Session};
-use crate::skin::hud::{Gauge, Gauges, Motion};
+use crate::session::{self, Phase};
+use crate::sim_channel::{SimCommand, SimLoad};
+use crate::skin::hud::{Gauge, Gauges};
 use crate::skin::{AnimationSource, SkinSource};
-use crate::song::LoadedSong;
+use crate::snapshots::{RenderFeedback, SessionView, SimSnapshot};
 
 mod presenter;
 mod render_thread;
+mod sim_thread;
 use presenter::Presenter;
 
-/// Control message from the Java thread to the render thread.
+/// 装载请求经 `shell::LoadSong` 这个路径构造（JNI 侧一直这么写），实现在便携的模拟通道里。
+pub use crate::sim_channel::LoadSong;
+
+/// `nativeState` 读取的最新低频状态 JSON；现在由 `rb-sim` 线程发布。
+pub type StateCell = crate::sim_channel::StateCell;
+
+/// Control message from the Java thread to the threads.
 pub enum Command {
     /// Present to this window from now on; `None` releases the current one (surface destroyed).
     SetSurface(Option<NativeWindow>),
@@ -52,8 +67,8 @@ pub enum Command {
     },
     SkipResultEntrance,
     /// Replace the session (boxed: the chart dwarfs the other variants). The song PCM (if any)
-    /// was decoded on the calling thread; the audio sink is opened here, on the render thread,
-    /// because the output stream never leaves it.
+    /// was decoded on the calling thread; the audio sink is opened on `rb-sim`, because the
+    /// output stream never leaves that thread.
     LoadSong(Box<LoadSong>),
     Play,
     Pause,
@@ -112,49 +127,30 @@ pub enum Command {
     ClearImportedSkin,
     /// Animation geometry plus compressed textures; decoded per archive while uploading.
     Animations(Arc<AnimationSource>),
-    /// Build the full debug snapshot on the render thread (it owns the session and the
-    /// presenter) and send it back over the attached channel.
+    /// Renderer diagnostics only; `shell::debug_json` joins them with the session part.
     DebugDump(SyncSender<String>),
     RunReport(u64, u64, SyncSender<String>),
 }
 
-/// Payload of [`Command::LoadSong`].
-pub struct LoadSong {
-    /// Number handed out by [`next_session_serial`]; every HUD snapshot written after this
-    /// command carries it, so the UI can tell the snapshots of this load from the previous one.
-    pub serial: u64,
-    pub record_path: std::path::PathBuf,
-    pub other_record: Option<std::path::PathBuf>,
-    pub collection_enabled: bool,
-    pub loaded: LoadedSong,
-    pub player_side: u8,
-    pub hi_speed: f32,
-    /// Gauge rule of the play request (`+0x434`); a play option, never the difficulty.
-    pub gauge_mode: rbsim::GaugeMode,
-    /// Single-play rival note opacity (0, 40, 70 or 100); dual play always shows both halves.
-    pub opponent_opacity_percent: u8,
-    /// AutoPlay: the engine judges both halves perfectly; no records are persisted.
-    pub autoplay: bool,
-    /// Judgement rectangle scale in percent (50..=150), a load-time play option.
-    pub judge_area_percent: u16,
-    /// Initial user audio offset in milliseconds (clamped in the session setup).
-    pub audio_offset_ms: i32,
-    pub vertical_fall: bool,
-    pub infinite_just_reflec: bool,
-    pub opponent_level: u8,
-    pub opponent_just_reflec: bool,
-    /// Play mods of this load (rate, mute, unranked toggles, failure rules).
-    pub mods: rbsim::Mods,
-    /// Saved input trace to reproduce read-only; settings are already taken from the trace.
-    pub replay_trace: Option<rbviewer_core::replay::InputTrace>,
-    pub pcm: Option<Arc<Pcm>>,
-}
-
-/// Only the render thread publishes here; JNI copies the frame before touching Java memory.
+/// Only the sim thread publishes here; JNI copies the frame before touching Java memory.
 static HUD_FRAME: Mutex<Option<rbviewer_core::hud::HudFrame>> = Mutex::new(None);
 
 pub fn hud_frame() -> Option<rbviewer_core::hud::HudFrame> {
     *HUD_FRAME.lock().ok()?
+}
+
+/// Store a freshly published HUD frame (sim thread only).
+fn publish_hud_frame(frame: rbviewer_core::hud::HudFrame) {
+    if let Ok(mut slot) = HUD_FRAME.lock() {
+        *slot = Some(frame);
+    }
+}
+
+/// Drop the previous round's HUD frame so no stale serial is visible while a load is running.
+fn clear_hud_frame() {
+    if let Ok(mut slot) = HUD_FRAME.lock() {
+        *slot = None;
+    }
 }
 
 /// The field's GPU swap can be deferred, but the client must see the new gauge table as
@@ -163,7 +159,7 @@ static HUD_GAUGES: std::sync::LazyLock<Mutex<Gauges>> = std::sync::LazyLock::new
 
 pub(crate) fn install_animations(mut source: AnimationSource) -> bool {
     let next = Gauges::take_from(&mut source);
-    // Serialize concurrent loads in command order. The render thread never takes this lock.
+    // Serialize concurrent loads in command order. Neither thread takes this lock.
     let Ok(mut gauges) = HUD_GAUGES.lock() else {
         return false;
     };
@@ -178,18 +174,34 @@ pub(crate) fn hud_gauge(role: i32) -> Option<(i64, Arc<Gauge>)> {
     HUD_GAUGES.lock().ok()?.get(role)
 }
 
-/// Latest low-frequency state, written by the render thread and read by `nativeState`.
-pub type StateCell = Arc<Mutex<String>>;
+/// 当前主 surface 尺寸（打包成 `宽 << 32 | 高`）。渲染端在 presenter 创建/尺寸变化时写，
+/// 模拟端每次唤醒读一次同步给会话，供触摸反投影使用：不经过命令队列，永远是最新值。
+static SURFACE_SIZE: AtomicU64 = AtomicU64::new(0);
 
-/// State JSON is polled at 20 Hz. Building the full JSON at most every 20 ms keeps it fresh
-/// for that poll while avoiding a string, several vectors and a chart-wide count on every
-/// display frame.
-const HUD_STATE_REFRESH_NS: u128 = 20_000_000;
+/// Render thread reports the surface it presents to; `(0, 0)` before the first presenter.
+pub(super) fn publish_surface_size(width: u32, height: u32) {
+    SURFACE_SIZE.store(
+        (u64::from(width) << 32) | u64::from(height),
+        Ordering::Release,
+    );
+}
 
-/// Handle the JNI bridge uses to reach the render thread.
+/// `(width, height)` of the surface the render thread last presented to, `None` before.
+pub(super) fn surface_size() -> Option<(u32, u32)> {
+    let packed = SURFACE_SIZE.load(Ordering::Acquire);
+    let width = (packed >> 32) as u32;
+    let height = packed as u32;
+    (width > 0 && height > 0).then_some((width, height))
+}
+
+/// Handle the JNI bridge uses to reach the two threads.
 struct Shell {
-    tx: SyncSender<Command>,
-    wake: ForeignLooper,
+    render_tx: SyncSender<Command>,
+    render_wake: ForeignLooper,
+    sim_tx: SyncSender<SimCommand>,
+    sim_wake: ForeignLooper,
+    /// 触摸专用通道：不与皮肤/封面/布局等重命令争同一个队列，唤醒也不经命令路由。
+    touch_tx: SyncSender<RawTouch>,
     state: StateCell,
 }
 
@@ -234,6 +246,23 @@ pub fn rival_sfx_enabled() -> bool {
 
 pub fn sfx_config() -> session::SfxConfig {
     SFX_CONFIG.lock().map(|guard| *guard).unwrap_or_default()
+}
+
+/// 画面震动开关的镜像原子量：模拟线程每个逻辑步都要读它来算 HUD 偏移，不能为它去抢
+/// `VISUAL_CONFIG` 的锁。写入点只有 [`set_bigbang_shake`]。
+static BIGBANG_SHAKE: AtomicBool = AtomicBool::new(true);
+
+/// HUD 震屏是否开启（模拟线程读）。
+pub(super) fn bigbang_shake() -> bool {
+    BIGBANG_SHAKE.load(Ordering::Acquire)
+}
+
+/// 写入 HUD 震屏开关：同时更新镜像原子量与 `VISUAL_CONFIG`。
+fn set_bigbang_shake(enabled: bool) {
+    BIGBANG_SHAKE.store(enabled, Ordering::Release);
+    if let Ok(mut guard) = VISUAL_CONFIG.lock() {
+        guard.bigbang_shake = enabled;
+    }
 }
 
 /// Renderer-side visual options (note scale, multi-fx ring style, lane guides). Kept in a static
@@ -415,7 +444,7 @@ fn install_visual_config(presenter: &mut Presenter) {
     }
 }
 
-/// Live-applies tilted-track perspective settings on the render thread.
+/// Live-applies tilted-track perspective settings on both threads.
 pub fn set_perspective(perspective: PlayfieldPerspective) {
     send(Command::SetPerspective(perspective));
 }
@@ -491,15 +520,14 @@ fn install_card_animations(
 /// Large visual assets are safe to upload outside a play session. Changing them while a
 /// session is running would spike CPU/GPU memory and stall frames, so defer to the next
 /// `Stop` or `LoadSong` boundary and apply them through [`Presenter::sync_deferred_assets`].
-fn deferred_phase(session: Option<&Session>) -> Option<Phase> {
-    let phase = session.map(Session::phase)?;
-    matches!(phase, Phase::Playing).then_some(phase)
+pub(super) fn deferred_phase(phase: Option<Phase>) -> Option<Phase> {
+    (phase == Some(Phase::Playing)).then_some(Phase::Playing)
 }
 
 /// Set from the choreographer callback (same thread, inside the poll); the loop renders on it.
 static FRAME_TIME_NS: AtomicI64 = AtomicI64::new(-1);
 
-/// Starts the render thread once per process. Later calls are no-ops.
+/// Starts the two shell threads once per process. Later calls are no-ops.
 pub fn init() -> Result<(), String> {
     match SHELL.get_or_init(initialize_shell) {
         Ok(_) => Ok(()),
@@ -508,25 +536,71 @@ pub fn init() -> Result<(), String> {
 }
 
 fn initialize_shell() -> Result<Shell, String> {
-    let (tx, rx) = std::sync::mpsc::sync_channel(1024);
-    let (wake_tx, wake_rx) = std::sync::mpsc::sync_channel(1);
-    let state = Arc::new(Mutex::new(String::from("{\"phase\":\"ready\"}")));
+    let (render_tx, render_rx) = std::sync::mpsc::sync_channel(1024);
+    let (sim_tx, sim_rx) = std::sync::mpsc::sync_channel(256);
+    let (touch_tx, touch_rx) = std::sync::mpsc::sync_channel(256);
+    // 两个线程各自回传自己的 looper：唤醒句柄由发起方线程保存并直接调用。
+    let (wake_tx, wake_rx) = std::sync::mpsc::sync_channel(2);
+    let state: StateCell = Arc::new(Mutex::new(String::from("{\"phase\":\"ready\"}")));
+    let (publisher, consumer) = crate::snapshots::mailbox();
+    let feedback = Arc::new(RenderFeedback::new());
+
     thread::Builder::new()
-        .name("rb-render".into())
+        .name("rb-sim".into())
         .spawn({
             let state = Arc::clone(&state);
+            let feedback = Arc::clone(&feedback);
+            let wake_tx = wake_tx.clone();
             move || {
                 let looper = ThreadLooper::prepare();
-                if wake_tx.send(looper.as_foreign().clone()).is_ok() {
-                    render_thread::run(rx, state, looper);
+                if wake_tx
+                    .send((thread_label::SIM, looper.as_foreign().clone()))
+                    .is_ok()
+                {
+                    sim_thread::run(sim_rx, touch_rx, publisher, state, feedback, looper);
                 }
             }
         })
+        .map_err(|error| format!("spawn sim thread: {error}"))?;
+    thread::Builder::new()
+        .name("rb-render".into())
+        .spawn(move || {
+            let looper = ThreadLooper::prepare();
+            if wake_tx
+                .send((thread_label::RENDER, looper.as_foreign().clone()))
+                .is_ok()
+            {
+                render_thread::run(render_rx, consumer, feedback, looper);
+            }
+        })
         .map_err(|error| format!("spawn render thread: {error}"))?;
-    let wake = wake_rx
-        .recv_timeout(Duration::from_secs(5))
-        .map_err(|error| format!("render thread did not initialize: {error}"))?;
-    Ok(Shell { tx, wake, state })
+
+    let mut sim_wake = None;
+    let mut render_wake = None;
+    for _ in 0..2 {
+        match wake_rx.recv_timeout(Duration::from_secs(5)) {
+            Ok((thread_label::SIM, looper)) => sim_wake = Some(looper),
+            Ok((_, looper)) => render_wake = Some(looper),
+            Err(error) => return Err(format!("shell threads did not initialize: {error}")),
+        }
+    }
+    let (Some(sim_wake), Some(render_wake)) = (sim_wake, render_wake) else {
+        return Err("shell threads did not report both loopers".to_owned());
+    };
+    Ok(Shell {
+        render_tx,
+        render_wake,
+        sim_tx,
+        sim_wake,
+        touch_tx,
+        state,
+    })
+}
+
+/// 线程自报身份用的标签；启动握手时区分两个 looper。
+mod thread_label {
+    pub(super) const SIM: u8 = 0;
+    pub(super) const RENDER: u8 = 1;
 }
 
 /// Monotonic count of song loads, started at 1 so that 0 never names a load.
@@ -537,7 +611,7 @@ pub fn next_session_serial() -> u64 {
     SESSION_SERIAL.fetch_add(1, Ordering::Relaxed) + 1
 }
 
-/// Latest HUD snapshot as JSON; empty object before `init`.
+/// Latest low-frequency session state as JSON; empty object before `init`.
 pub fn state_json() -> String {
     SHELL
         .get()
@@ -546,38 +620,174 @@ pub fn state_json() -> String {
         .unwrap_or_else(|| "{}".to_owned())
 }
 
-/// Full debug snapshot: session scene + renderer diagnostics, built on the render thread.
-/// Blocks the caller for at most two seconds; a missing render thread yields an error object.
+/// Full debug snapshot: session scene + renderer diagnostics.
+///
+/// 两端各答一份再拼起来：会话部分问 `rb-sim`，渲染部分问 `rb-render`，都不经过对方。
 pub fn debug_json() -> String {
-    request_snapshot(Command::DebugDump)
+    if SHELL.get().and_then(|shell| shell.as_ref().ok()).is_none() {
+        return "{\"error\":\"nativeInit was not called\"}".to_owned();
+    }
+    let session_json = request_sim(SimCommand::DebugSession)
+        .unwrap_or_else(|error| serde_json::json!({ "error": error }).to_string());
+    let renderer_json = request_snapshot(Command::DebugDump);
+    let visual = VISUAL_CONFIG.lock().map(|guard| *guard).unwrap_or_default();
+    let skin_loaded = SKIN.lock().ok().is_some_and(|guard| guard.is_some());
+    let session_value: serde_json::Value =
+        serde_json::from_str(&session_json).unwrap_or(serde_json::Value::Null);
+    let renderer_value: serde_json::Value =
+        serde_json::from_str(&renderer_json).unwrap_or(serde_json::Value::Null);
+    serde_json::json!({
+        "session": session_value,
+        "renderer": renderer_value,
+        "visual": {
+            "object_scale": visual.object_scale,
+            "multi_fx_classic": visual.multi_fx_classic,
+            "alternate_hits": visual.alternate_hits,
+            "background_style": visual.background_style,
+            "frame_style": visual.frame_style,
+            "lane_guide": visual.lane_guide,
+            "judge_area_overlay": visual.judge_area_overlay,
+        },
+        "skin_loaded": skin_loaded,
+        "telemetry": crate::telemetry::TELEMETRY.value(),
+    })
+    .to_string()
 }
 
+/// Sends a reply-carrying command through the router and waits for its answer.
 pub fn request_snapshot(command: impl FnOnce(SyncSender<String>) -> Command) -> String {
     if SHELL.get().and_then(|shell| shell.as_ref().ok()).is_none() {
         return "{\"error\":\"nativeInit was not called\"}".to_owned();
     }
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     if !send(command(tx)) {
-        return "{\"error\":\"render thread unreachable\"}".to_owned();
+        return "{\"error\":\"shell threads unreachable\"}".to_owned();
     }
     match rx.recv_timeout(Duration::from_secs(2)) {
         Ok(dump) => dump,
-        Err(_) => "{\"error\":\"render thread did not answer in time\"}".to_owned(),
+        Err(_) => "{\"error\":\"shell threads did not answer in time\"}".to_owned(),
     }
 }
 
-/// Queues a command and wakes the render thread. Returns `false` if it could not be delivered.
+/// 向 `rb-sim` 发一条带回复的命令并等待，语义与 [`request_snapshot`] 一致。
+fn request_sim(command: impl FnOnce(SyncSender<String>) -> SimCommand) -> Result<String, String> {
+    let shell = SHELL
+        .get()
+        .and_then(|shell| shell.as_ref().ok())
+        .ok_or_else(|| "nativeInit was not called".to_owned())?;
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    if !shell.send_sim(command(tx)) {
+        return Err("sim thread unreachable".to_owned());
+    }
+    rx.recv_timeout(Duration::from_secs(2))
+        .map_err(|_| "sim thread did not answer in time".to_owned())
+}
+
+/// Queues a command and wakes the thread that owns it. Returns `false` if it was dropped.
 pub fn send(command: Command) -> bool {
     let Some(shell) = SHELL.get().and_then(|shell| shell.as_ref().ok()) else {
         warn!("nativeInit is unavailable; command dropped");
         return false;
     };
-    if shell.tx.send(command).is_err() {
-        error!("render thread is gone; command dropped");
-        return false;
+    shell.dispatch(command)
+}
+
+impl Shell {
+    /// 路由：会话/时钟/触摸归 `rb-sim`，surface/皮肤/投影上传归 `rb-render`。
+    fn dispatch(&self, command: Command) -> bool {
+        match command {
+            // 触摸专用通道 + 独立唤醒：不排在任何需要上传纹理的命令后面。
+            Command::Touch(raw) => self.push_touch(raw),
+            Command::LoadSong(load) => self.send_sim(SimCommand::LoadSession(Box::new(SimLoad {
+                load,
+                sfx_config: sfx_config(),
+                rival_sfx_enabled: rival_sfx_enabled(),
+                perspective: VISUAL_CONFIG
+                    .lock()
+                    .map(|guard| guard.perspective)
+                    .unwrap_or_default(),
+                animations: ANIMATIONS.lock().ok().and_then(|guard| guard.clone()),
+            }))),
+            Command::Play => self.send_sim(SimCommand::Play),
+            Command::Pause => self.send_sim(SimCommand::Pause),
+            Command::Resume => self.send_sim(SimCommand::Resume),
+            // 停止也是渲染端的资产边界（延后的皮肤/动画在这里落地），所以两边都要收到。
+            Command::Stop => {
+                let sim = self.send_sim(SimCommand::Stop);
+                let render = self.send_render(Command::Stop);
+                sim && render
+            }
+            Command::SkipResultEntrance => self.send_sim(SimCommand::SkipResultEntrance),
+            Command::SetAudioOffsetMs(ms) => self.send_sim(SimCommand::SetAudioOffsetMs(ms)),
+            Command::SetSfxConfig(config) => {
+                if let Ok(mut guard) = SFX_CONFIG.lock() {
+                    *guard = config;
+                }
+                self.send_sim(SimCommand::SetSfxConfig(config))
+            }
+            Command::SetRivalSfx(enabled) => {
+                RIVAL_SFX_ENABLED.store(enabled, Ordering::Release);
+                self.send_sim(SimCommand::SetRivalSfx(enabled))
+            }
+            // HUD 震屏开关：模拟端每步读镜像原子量，渲染端只负责暂停/READY 时立刻重绘。
+            Command::SetBigbangShake(enabled) => {
+                set_bigbang_shake(enabled);
+                self.send_render(Command::SetBigbangShake(enabled))
+            }
+            // 投影既改渲染也改触摸反投影，两端都要更新。
+            Command::SetPerspective(perspective) => {
+                let sim = self.send_sim(SimCommand::SetPerspective(perspective));
+                let render = self.send_render(Command::SetPerspective(perspective));
+                sim && render
+            }
+            // 动画包决定 READY 帧数与 HUD 震屏曲线，模拟端也要拿到。
+            Command::Animations(source) => {
+                let sim = self.send_sim(SimCommand::SetAnimations(Arc::clone(&source)));
+                let render = self.send_render(Command::Animations(source));
+                sim && render
+            }
+            Command::RunReport(serial, started_ns, reply) => {
+                self.send_sim(SimCommand::RunReport(serial, started_ns, reply))
+            }
+            // 其余全是渲染端的事：presenter、皮肤、投影上传、卡片/结算窗口。
+            command => self.send_render(command),
+        }
     }
-    shell.wake.wake();
-    true
+
+    fn send_sim(&self, command: SimCommand) -> bool {
+        if self.sim_tx.send(command).is_err() {
+            error!("sim thread is gone; command dropped");
+            return false;
+        }
+        self.sim_wake.wake();
+        true
+    }
+
+    fn send_render(&self, command: Command) -> bool {
+        if self.render_tx.send(command).is_err() {
+            error!("render thread is gone; command dropped");
+            return false;
+        }
+        self.render_wake.wake();
+        true
+    }
+
+    /// 触摸快车道：专用通道，队列只被模拟线程消费，唤醒直打模拟线程的 looper。
+    fn push_touch(&self, raw: RawTouch) -> bool {
+        if self.touch_tx.send(raw).is_err() {
+            error!("sim thread is gone; touch dropped");
+            return false;
+        }
+        self.sim_wake.wake();
+        true
+    }
+}
+
+/// 渲染端取走一份快照后叫醒模拟端：上一份已被消费，可以按需生产下一份场景了。
+pub(super) fn wake_sim() {
+    if let Some(shell) = SHELL.get().and_then(|shell| shell.as_ref().ok()) {
+        shell.sim_wake.wake();
+    }
 }
 
 extern "C" fn frame_callback(frame_time_nanos: i64, _data: *mut core::ffi::c_void) {

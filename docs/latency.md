@@ -312,23 +312,25 @@ Web 预览器中的事实契约。两端共用 `crates/rbviewer-core/src/timing.
   switch-long Point 样本。
 - 真机/模拟器上的 Compose 新叠加层与结算布局未在 host JVM/Node 渲染；需按 §9 人工冒烟。
 
-## 8. Android 播放路径遥测（Phase 0）
+## 8. Android 音频优先与播放路径遥测
 
-`crates/rbandroid/src/telemetry.rs` 提供零分配、无锁的原子计数器与直方图，进程级实例是
-`TELEMETRY`。渲染线程每个显示 tick 调用 `Telemetry::log_if_due`：每 2 s 打印一行 `rbtelemetry`
-（`adb logcat -s RecollectBeat`），随后清空窗口。同一组数字经 `Telemetry::value()` 直接作为
-JSON 值嵌入 `Command::DebugDump` 的 `telemetry` 字段（不再先序列化成字符串再解析一次）。
+- Android 按系统报告的原生采样率打开 AAudio（未知时先试 48 kHz），请求游戏用途、低延迟、独占；独占失败尝试共享，原生流不可用再试 cpal。实际模式、burst、缓冲和回调到输出的估算值以设备日志为准，并非触摸到扬声器实测。低延迟被拒或实测超过 35 ms 时允许 SoundPool 备路；高增益仍由混音器保留原值。
+- `rb-sim` 按音频时钟推进 60 Hz 确定性判定。符合条件的手动按下事件只读预判并提前发声，真实判定才计分；同一步的后续移动可能改变实际归属，已经发出的瞬态声音不能撤销。自动、回放和不确定的目标不走预发声。
+- `rb-render` 仅取最新场景。过期超过一个逻辑步的快照不呈现，通知模拟端按当前时刻重建。只在状态变化时重建完整 JSON，局内 HUD 与场景共用同一步的数据。模拟补步从不等于跳过判定。
+- 性能保护默认自动：按显示周期、迟到和获取纹理的等待决定是否省去本次渲染；持续过载时依次降低装饰刷新、限制击打特效并关闭震动、去掉背景与击打动画。稳定后每 3 秒恢复一级。仅跳帧不降画质，始终极简锁定最低档。调试显示本局主动跳帧累计与档位，不代表系统合成器丢帧。
+
+`rb-sim` 约每 2 秒汇总一次 `TELEMETRY`（`adb logcat -s RecollectBeat`），随后清空窗口。DebugDump 中的 `telemetry` 为当前窗口快照。
 
 各字段记录的事实、以及容易误读的边界：
 
 | 字段 | 记录的事实 | 不计入 / 易误读 |
 |---|---|---|
 | `frames` | `Playing` 会话中 `Renderer::render` 返回成功的帧 | 菜单/卡面/Studio 刷新、Ready/Paused/Ended 的会话帧、acquire 失败的帧都不计 |
-| `sim_catchup_steps` | 一次 `Session::advance` 内游标连跨的逻辑步数（`after - before - 1`） | 不是被合成器丢掉的显示帧；它来自渲染线程晚醒，而非已渲染帧被丢弃 |
+| `sim_catchup_steps` | 一次 `Session::advance` 内游标连跨的逻辑步数（`after - before - 1`） | 不是被合成器丢掉的显示帧；它可能来自模拟线程晚醒，而非已渲染帧被丢弃 |
 | `hud_under_uploads` | `Playing` 期间 Compose 上传且渲染器接受的 behind-notes HUD 图 | Studio/菜单刷新、Ready 阶段、被渲染器拒绝、surface 已释放（无 presenter）的上传都不计 |
 | `audio_xrun_callbacks` | 当前输出流音频回调自报的错误回调累计数（`AudioSink::xruns`） | 不是硬件 XRun 总数；随会话换流归零，不随 2 s 窗口清零 |
 | `touch_due_wait` | `time_at_frame(due_frame) - event.time_s`，事件等待所属逻辑步的**采样下限** | 不是实测延迟：`due_frame` 向上取整、`advance_to` 向下取整，构成 0..16.67 ms 地板 |
-| `touch_to_queue` | 硬件时间戳 → 渲染线程把事件取走（`Session::push_touch`）的 `CLOCK_MONOTONIC` 差 | 只到队列消费为止，不含到逻辑步的部分 |
+| `touch_to_queue` | 硬件时间戳 → 模拟线程把事件取走（`Session::push_touch`）的 `CLOCK_MONOTONIC` 差 | 只到队列消费为止，不含到逻辑步的部分 |
 | `touch_to_step` | 硬件时间戳 → 真正消费该事件的 `Session::advance` 的 `CLOCK_MONOTONIC` 差 | 仅当该次 `advance` 实际跨步（`after > before`）且事件落在跨越的步内（`due_frame <= after`）才记；时间现读单调时钟，不用可能陈旧的 vsync 时间戳 |
 | `render_wall` | `Renderer::render` 整次调用的墙钟，含等 surface texture | 不是 CPU 时间；场景提取与 HUD 快照在调用之外 |
 | `render_acquire` | `render_wall` 里 `get_current_texture()` 的等待部分 | — |

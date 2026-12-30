@@ -1,7 +1,22 @@
+//! `rb-render` 线程：只画最新一份快照。
+//!
+//! 它独占 presenter（surface + renderer），从不等模拟端：每次显示刷新都取走信箱里最新的
+//! 快照，没有新的一份时复用上一份（120 Hz 显示器上一份画两帧）；快照没被取走时模拟端不会
+//! 再产出一份场景。时钟、判定、发声都在 `rb-sim`，渲染卡多久都不影响它们。
+
 use super::presenter::{CardAnimation, CardWindow, Presenter};
 use super::*;
+use crate::pacer::Pacer;
+use crate::snapshots::{Consumer, SessionView, SimSnapshot};
 
-pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper) {
+use crate::adpf::DisplayBudget;
+
+pub(super) fn run(
+    rx: Receiver<Command>,
+    mut snapshots: Consumer<SimSnapshot>,
+    feedback: Arc<RenderFeedback>,
+    looper: ThreadLooper,
+) {
     // SAFETY: called on a thread that owns a looper; the instance lives for the process.
     let choreographer = unsafe { AChoreographer_getInstance() };
     if choreographer.is_null() {
@@ -12,15 +27,19 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
     let monotonic = SystemMonotonic;
     let telemetry = &crate::telemetry::TELEMETRY;
     let mut presenter: Option<Presenter> = None;
-    let mut session: Option<Session> = None;
-    // Serial of the load the rendered session belongs to (0: none loaded in this process).
-    let mut session_serial = 0u64;
-    let mut state_built_at = None;
-    let mut motion = Motion::new(None);
     let mut card: Option<(i64, Presenter)> = None;
     let mut plates = std::collections::BTreeMap::<i64, CardWindow>::new();
     let mut result_windows: [Option<(i64, NativeWindow)>; RESULT_SURFACES] =
         std::array::from_fn(|_| None);
+    // 跳帧与降级状态机；`begin` 决定这一帧跳不跳，`finish` 回收帧耗时。
+    let mut pacer = Pacer::default();
+    // 最近一次取到的快照；渲染帧比逻辑步快时复用它。
+    let mut drawn: Option<SimSnapshot> = None;
+    // 已经应用到 presenter 的会话身份；`None` 表示新建的 presenter 还没同步过。
+    let mut applied_view: Option<SessionView> = None;
+    // 已经为它同步过延后资产的装载流水号。
+    let mut synced_serial = u64::MAX;
+    let mut budget = DisplayBudget::new(choreographer);
     loop {
         match presenter.as_mut().or_else(|| card.as_mut().map(|(_, p)| p)) {
             Some(current) => {
@@ -42,18 +61,19 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
             }
         }
 
-        let mut touched = false;
+        // 只有视觉选项变化需要在没有 vsync 时也重绘（暂停/READY 改设置）。
         let mut visual_dirty = false;
-        let mut hud_dirty = false;
         loop {
             match rx.try_recv() {
                 Ok(Command::SetSurface(Some(window))) => {
                     // The field's animation atlases can take more than 130 MiB of GPU memory.
                     // Release the previous presenter's device before uploading the replacement.
                     drop(presenter.take());
+                    applied_view = None;
+                    pacer.reset();
                     presenter = match Presenter::new(window) {
                         Ok(mut current) => {
-                            if let Some(phase) = deferred_phase(session.as_ref()) {
+                            if let Some(phase) = deferred_phase(drawn.as_ref().map(|s| s.phase)) {
                                 info!(
                                     "field assets deferred during surface recreation while session is {phase:?}"
                                 );
@@ -70,6 +90,8 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                             for (i, entry) in result_windows.iter().enumerate() {
                                 current.set_result_surface(i, entry.as_ref().map(|(_, w)| w));
                             }
+                            let (width, height) = current.size();
+                            publish_surface_size(width, height);
                             Some(current)
                         }
                         Err(message) => {
@@ -77,17 +99,13 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                             None
                         }
                     };
-                    if let (Some(current), Some(active)) = (presenter.as_mut(), session.as_mut()) {
-                        current.attach_session(active);
-                    }
                 }
                 Ok(Command::SetSurfaceSize(width, height)) => {
                     if let Some(current) = presenter.as_mut() {
                         current.set_surface_size(width, height);
                     }
-                    if let Some(active) = session.as_mut() {
-                        active.set_surface(width, height);
-                    }
+                    // 触摸反投影用同一个尺寸，走原子量交接给模拟线程。
+                    publish_surface_size(width.max(1), height.max(1));
                 }
                 Ok(Command::SetCardSurface {
                     id,
@@ -161,193 +179,17 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                         current.set_result_surface(slot, entry.as_ref().map(|(_, w)| w));
                     }
                 }
-                Ok(Command::SkipResultEntrance) => {
-                    if let Some(active) = session.as_mut() {
-                        active.skip_result_entrance(monotonic.now_ns());
-                    }
-                }
                 Ok(Command::SetSurface(None)) => {
                     if presenter.take().is_some() {
                         info!("surface released");
                     }
+                    applied_view = None;
+                    // 保留暂停时的场景，重建表面无需再推进模拟。
                 }
-                Ok(Command::LoadSong(load)) => {
-                    // Do not leak the outgoing score while the new audio sink opens or if
-                    // replay validation fails. Publish the new serial only with its own frame.
-                    if let Ok(mut frame) = HUD_FRAME.lock() {
-                        *frame = None;
-                    }
-                    state_built_at = None;
-                    hud_dirty = true;
-                    let LoadSong {
-                        serial,
-                        loaded,
-                        record_path,
-                        other_record,
-                        collection_enabled,
-                        player_side,
-                        hi_speed,
-                        gauge_mode,
-                        opponent_opacity_percent,
-                        autoplay,
-                        judge_area_percent,
-                        audio_offset_ms,
-                        vertical_fall,
-                        infinite_just_reflec,
-                        opponent_level,
-                        opponent_just_reflec,
-                        mods,
-                        replay_trace,
-                        pcm,
-                    } = *load;
-                    let opponent = if opponent_opacity_percent > 0 || player_side == 2 {
-                        crate::session::OpponentVisibility::Shown
-                    } else {
-                        crate::session::OpponentVisibility::Hidden
-                    };
-                    let autoplay = if autoplay {
-                        AutoPlay::On
-                    } else {
-                        AutoPlay::Off
-                    };
-                    // Close the previous output stream before constructing the replacement.
-                    // Overlapping AAudio streams can force the new one onto a deep-buffer
-                    // legacy route even when both individually request low-latency mode.
-                    if let Some(mut active) = session.take() {
-                        if let Err(error) = active.stop() {
-                            error!("stopping previous session failed: {error}");
-                        }
-                        drop(active);
-                    }
-                    if let Some(current) = presenter.as_mut() {
-                        current.sync_deferred_assets();
-                    }
-                    // From here on the snapshots describe this load, whether a session comes
-                    // out of it or not: the previous session is already back in Ready.
-                    session_serial = serial;
-                    let ready_frames = ANIMATIONS
-                        .lock()
-                        .ok()
-                        .and_then(|source| {
-                            source.as_ref()?.ready_frames().map(|count| count as i32)
-                        })
-                        .unwrap_or(rbviewer_core::playback::BUILTIN_READY_FRAMES);
-                    let audio_file = loaded
-                        .audio_path
-                        .as_deref()
-                        .map_or_else(|| "none".to_owned(), |path| path.display().to_string());
-                    info!("loading song: audio {audio_file}");
-                    let summary = serde_json::json!({
-                        "ok": true,
-                        "title": loaded.summary.title,
-                        "artist": loaded.summary.artist,
-                        "difficulty": loaded.summary.difficulty,
-                        "level": loaded.summary.level,
-                        "notes": loaded.summary.notes,
-                        "duration_s": loaded.summary.duration_s,
-                    });
-                    match Session::with_setup_tempo(
-                        loaded,
-                        session::SessionSetup {
-                            player_side,
-                            hi_speed,
-                            gauge_mode,
-                            opponent,
-                            opponent_opacity_percent,
-                            rival_sfx_enabled: crate::shell::rival_sfx_enabled(),
-                            autoplay,
-                            judge_area_percent,
-                            audio_offset_ms,
-                            fall_mode: if vertical_fall {
-                                rbviewer_core::FallMode::Vertical
-                            } else {
-                                rbviewer_core::FallMode::Arcade
-                            },
-                            infinite_just_reflec,
-                            opponent_level,
-                            opponent_just_reflec,
-                            ready_frames,
-                            mods,
-                        },
-                        |lead, tempo, pitch, muted| {
-                            audio::sink_for_with_tempo(pcm, lead, sfx_bank(), tempo, pitch, muted)
-                        },
-                    ) {
-                        Ok(mut fresh) => {
-                            let replay =
-                                replay_trace.as_ref().map(|trace| fresh.begin_replay(trace));
-                            if let Some(Err(message)) = replay {
-                                error!("replay rejected: {message}");
-                                continue;
-                            }
-                            if replay_trace.is_none() {
-                                fresh.load_collection(
-                                    record_path,
-                                    other_record.as_deref(),
-                                    if collection_enabled {
-                                        rbviewer_core::playback::CollectionDisplay::Show
-                                    } else {
-                                        rbviewer_core::playback::CollectionDisplay::Hide
-                                    },
-                                );
-                            }
-                            fresh.set_sfx_config(sfx_config());
-                            fresh.set_perspective(
-                                VISUAL_CONFIG
-                                    .lock()
-                                    .map(|guard| guard.perspective)
-                                    .unwrap_or_default(),
-                            );
-                            if let Some(current) = presenter.as_mut() {
-                                current.attach_session(&mut fresh);
-                            }
-                            info!("song loaded: {}", summary);
-                            session = Some(fresh);
-                        }
-                        Err(message) => error!("session failed: {message}"),
-                    }
-                }
-                Ok(Command::Play) => {
-                    if let Some(active) = session.as_mut() {
-                        if let Err(error) = active.play(monotonic.now_ns()) {
-                            error!("play request failed: {error}");
-                        }
-                        info!("play requested: session {session_serial}");
-                    }
-                }
-                Ok(Command::Pause) => {
-                    if let Some(active) = session.as_mut() {
-                        active.pause();
-                        state_built_at = None;
-                        hud_dirty = true;
-                    }
-                }
-                Ok(Command::Resume) => {
-                    if let Some(active) = session.as_mut() {
-                        active.resume(monotonic.now_ns());
-                    }
-                }
+                // 停止是延后资产的落地边界；会话本身由模拟线程停。
                 Ok(Command::Stop) => {
-                    state_built_at = None;
-                    hud_dirty = true;
-                    if let Some(active) = session.as_mut() {
-                        if let Err(error) = active.stop() {
-                            error!("stop request failed: {error}");
-                        }
-                    }
                     if let Some(current) = presenter.as_mut() {
                         current.sync_deferred_assets();
-                    }
-                }
-                Ok(Command::Touch(raw)) => {
-                    touched = true;
-                    if let Some(active) = session.as_mut() {
-                        active.push_touch(raw);
-                    }
-                }
-                Ok(Command::SetAudioOffsetMs(ms)) => {
-                    if let Some(active) = session.as_mut() {
-                        active.set_user_offset_ms(ms);
                     }
                 }
                 Ok(Command::SetObjectScale(scale, base)) => {
@@ -366,7 +208,7 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                     if let Some(current) = presenter.as_mut() {
                         current.renderer.set_caption_layout(scale, position);
                     }
-                    hud_dirty = true;
+                    visual_dirty = true;
                 }
                 Ok(Command::SetMultiFxClassic(classic)) => {
                     if let Ok(mut guard) = VISUAL_CONFIG.lock() {
@@ -441,9 +283,9 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                     pixels,
                 }) => {
                     let valid = width > 0 && height > 0 && !pixels.is_empty();
-                    let playing = session
+                    let playing = drawn
                         .as_ref()
-                        .is_some_and(|active| active.phase() == Phase::Playing);
+                        .is_some_and(|snapshot| snapshot.phase == Phase::Playing);
                     if let Ok(mut guard) = HUD_UNDER.lock() {
                         let cache = guard.get_or_insert_with(HudUnderCache::default);
                         if valid {
@@ -544,10 +386,9 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                     }
                 }
                 Ok(Command::SetBigbangShake(enabled)) => {
-                    if let Ok(mut guard) = VISUAL_CONFIG.lock() {
-                        guard.bigbang_shake = enabled;
-                    }
-                    hud_dirty = true;
+                    // 镜像原子量已由路由写入（模拟线程读它），这里只需在无 vsync 时重绘。
+                    set_bigbang_shake(enabled);
+                    visual_dirty = true;
                 }
                 Ok(Command::SetBeam { enabled, color }) => {
                     if let Ok(mut guard) = VISUAL_CONFIG.lock() {
@@ -567,34 +408,16 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                     if let Some(current) = presenter.as_mut() {
                         current.renderer.set_perspective(perspective);
                     }
-                    if let Some(active) = session.as_mut() {
-                        active.set_perspective(perspective);
-                    }
                     visual_dirty = true;
                 }
-                Ok(Command::SetSfxConfig(config)) => {
-                    if let Ok(mut guard) = SFX_CONFIG.lock() {
-                        *guard = config;
-                    }
-                    if let Some(active) = session.as_mut() {
-                        active.set_sfx_config(config);
-                    }
-                }
-                Ok(Command::SetRivalSfx(enabled)) => {
-                    crate::shell::RIVAL_SFX_ENABLED.store(enabled, Ordering::Release);
-                    if let Some(active) = session.as_mut() {
-                        active.set_rival_sfx_enabled(enabled);
-                    }
-                }
                 Ok(Command::Animations(asset)) => {
-                    motion = Motion::new(Some(&asset));
-                    hud_dirty = true;
+                    visual_dirty = true;
                     let generation = ANIMATIONS_GENERATION.fetch_add(1, Ordering::AcqRel) + 1;
                     if let Ok(mut guard) = ANIMATIONS.lock() {
                         *guard = Some(Arc::clone(&asset));
                     }
                     if let Some(current) = presenter.as_mut() {
-                        if let Some(phase) = deferred_phase(session.as_ref()) {
+                        if let Some(phase) = deferred_phase(drawn.as_ref().map(|s| s.phase)) {
                             info!("animation layers deferred while session is {phase:?}");
                         } else {
                             current.install_animation_assets(&asset, generation);
@@ -621,18 +444,12 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                         *guard = Some(Arc::new(*source));
                     }
                     if let Some(current) = presenter.as_mut() {
-                        if let Some(phase) = deferred_phase(session.as_ref()) {
+                        if let Some(phase) = deferred_phase(drawn.as_ref().map(|s| s.phase)) {
                             info!("built-in skin atlas deferred while session is {phase:?}");
                         } else {
                             install_skin(current);
-                            current.render(
-                                None,
-                                if session.as_ref().is_some_and(Session::shows_opponent) {
-                                    RenderOpponentVisibility::Shown
-                                } else {
-                                    RenderOpponentVisibility::Hidden
-                                },
-                            );
+                            // No continuous scene needed: the skin shows at the next frame.
+                            current.render(None, RenderOpponentVisibility::Hidden);
                         }
                     }
                 }
@@ -648,19 +465,11 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                         *guard = Some(Arc::new(*source));
                     }
                     if let Some(current) = presenter.as_mut() {
-                        if let Some(phase) = deferred_phase(session.as_ref()) {
+                        if let Some(phase) = deferred_phase(drawn.as_ref().map(|s| s.phase)) {
                             info!("skin atlas deferred while session is {phase:?}");
                         } else {
                             install_skin(current);
-                            // No continuous scene needed: the skin shows at the next frame.
-                            current.render(
-                                None,
-                                if session.as_ref().is_some_and(Session::shows_opponent) {
-                                    RenderOpponentVisibility::Shown
-                                } else {
-                                    RenderOpponentVisibility::Hidden
-                                },
-                            );
+                            current.render(None, RenderOpponentVisibility::Hidden);
                         }
                     }
                 }
@@ -670,42 +479,16 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                         *guard = None;
                     }
                     if let Some(current) = presenter.as_mut() {
-                        if let Some(phase) = deferred_phase(session.as_ref()) {
+                        if let Some(phase) = deferred_phase(drawn.as_ref().map(|s| s.phase)) {
                             info!("clear imported skin deferred while session is {phase:?}");
                         } else {
                             install_skin(current);
-                            current.render(
-                                None,
-                                if session.as_ref().is_some_and(Session::shows_opponent) {
-                                    RenderOpponentVisibility::Shown
-                                } else {
-                                    RenderOpponentVisibility::Hidden
-                                },
-                            );
+                            current.render(None, RenderOpponentVisibility::Hidden);
                         }
                     }
                 }
-                Ok(Command::RunReport(serial, started_ns, reply)) => {
-                    let result = session
-                        .as_ref()
-                        .filter(|_| session_serial == serial)
-                        .ok_or_else(|| "session changed".to_owned())
-                        .and_then(|active| active.finished_report(started_ns));
-                    if reply
-                        .send(result.unwrap_or_else(|error| {
-                            serde_json::json!({"error": error}).to_string()
-                        }))
-                        .is_err()
-                    {
-                        warn!("result reader disconnected");
-                    }
-                }
                 Ok(Command::DebugDump(reply)) => {
-                    let session_json = match session.as_ref().map(Session::debug_json) {
-                        Some(Ok(json)) => json,
-                        Some(Err(error)) => serde_json::json!({ "error": error }).to_string(),
-                        None => "null".to_owned(),
-                    };
+                    // 只答渲染端这一段；会话部分由 `shell::debug_json` 向模拟线程另取一份。
                     let renderer_json = presenter.as_ref().map_or_else(
                         || "null".to_owned(),
                         |current| {
@@ -722,31 +505,23 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                             .to_string()
                         },
                     );
-                    let visual = VISUAL_CONFIG.lock().map(|guard| *guard).unwrap_or_default();
-                    let skin_loaded = SKIN.lock().ok().is_some_and(|guard| guard.is_some());
-                    let session_value: serde_json::Value =
-                        serde_json::from_str(&session_json).unwrap_or(serde_json::Value::Null);
-                    let renderer_value: serde_json::Value =
-                        serde_json::from_str(&renderer_json).unwrap_or(serde_json::Value::Null);
-                    let dump = serde_json::json!({
-                        "session": session_value,
-                        "renderer": renderer_value,
-                        "visual": {
-                            "object_scale": visual.object_scale,
-                            "multi_fx_classic": visual.multi_fx_classic,
-                            "alternate_hits": visual.alternate_hits,
-                            "background_style": visual.background_style,
-                            "frame_style": visual.frame_style,
-                            "lane_guide": visual.lane_guide,
-                            "judge_area_overlay": visual.judge_area_overlay,
-                        },
-                        "skin_loaded": skin_loaded,
-                        "telemetry": telemetry.value(),
-                    })
-                    .to_string();
-                    if reply.send(dump).is_err() {
+                    if reply.send(renderer_json).is_err() {
                         warn!("debug snapshot receiver was dropped");
                     }
+                }
+                // 触摸、会话、传输控制与 RunReport 都由模拟线程接收，不会到这里。
+                Ok(Command::Touch(_))
+                | Ok(Command::LoadSong(_))
+                | Ok(Command::Play)
+                | Ok(Command::Pause)
+                | Ok(Command::Resume)
+                | Ok(Command::SkipResultEntrance)
+                | Ok(Command::SetAudioOffsetMs(_))
+                | Ok(Command::SetSfxConfig(_))
+                | Ok(Command::SetRivalSfx(_))
+                | Ok(Command::RunReport(..)) => {
+                    // 路由不该把这些送到渲染线程；真到了这里就是一条丢弃的错误，不崩溃。
+                    warn!("session command reached the render thread; dropped");
                 }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
@@ -756,86 +531,91 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
             }
         }
 
-        // A drained touch sounds its judgement now instead of waiting for the next
-        // vsync: stepping the simulation to the current clock fires the hit sound
-        // right away, and presentation below still happens on the frame schedule.
-        if touched {
-            if let Some(active) = session.as_mut() {
-                if let Err(error) = active.advance(monotonic.now_ns()) {
-                    error!("touch advance failed: {error}");
-                }
+        // 出帧：vsync 回调到了，或者视觉选项变了需要在暂停/READY 时立刻重绘。
+        let vsync_time = u128::try_from(FRAME_TIME_NS.swap(-1, Ordering::Relaxed)).ok();
+        if vsync_time.is_none() && !visual_dirty {
+            continue;
+        }
+        if vsync_time.is_some() {
+            // vsync 到了：清掉 posted，下一次循环才有资格排队新的回调（跳帧也一样）。
+            if let Some(current) = presenter.as_mut() {
+                current.posted = false;
+            }
+            if let Some((_, p)) = card.as_mut() {
+                p.posted = false;
             }
         }
+        let now = monotonic.now_ns();
+        let period = DisplayBudget::period();
+        let vsync = vsync_time.unwrap_or(now);
+        let playing =
+            presenter.is_some() && drawn.as_ref().is_some_and(|s| s.phase == Phase::Playing);
+        let mut quality = 0;
+        if playing && vsync_time.is_some() && !visual_dirty {
+            let Some(level) = pacer.begin(vsync, now, period) else {
+                continue;
+            };
+            quality = level;
+        }
+        if !snapshots.refresh(&mut drawn) {
+            wake_sim();
+            continue;
+        }
+        let render_started = std::time::Instant::now();
+        let mut wall_ns = 0u128;
 
-        // Visual option changes redraw on this wake-up even without a vsync timestamp (e.g.
-        // while paused or in Ready); an in-flight choreographer callback still owns `posted`.
-        // A live HUD change must not introduce an extra sampling point on the play clock.
-        visual_dirty |= hud_dirty
-            && session
-                .as_ref()
-                .is_some_and(|s| s.phase() != Phase::Playing);
-        let vsync_time = u128::try_from(FRAME_TIME_NS.swap(-1, Ordering::Relaxed)).ok();
-        if let Some(frame_time) = vsync_time.or_else(|| visual_dirty.then(|| monotonic.now_ns())) {
-            if let Some((_, p)) = card.as_mut() {
-                if vsync_time.is_some() {
-                    p.posted = false;
+        if let Some(current) = presenter.as_mut() {
+            if let Some(snapshot) = drawn.as_ref() {
+                // 换装载或重建 presenter 后重新同步会话身份与延后资产。
+                if applied_view != Some(snapshot.view) {
+                    applied_view = Some(snapshot.view);
+                    current.apply_session_view(snapshot.view);
                 }
-                plates.retain(|_, plate| match plate.present(p, frame_time) {
-                    Ok(()) => true,
-                    Err(e) => {
-                        error!("menu movie: {e}");
-                        false
+                if snapshot.serial != synced_serial {
+                    synced_serial = snapshot.serial;
+                    pacer.reset();
+                    current.sync_deferred_assets();
+                }
+                let shows_opponent = snapshot.view.shows_opponent;
+                let opponent = if shows_opponent {
+                    RenderOpponentVisibility::Shown
+                } else {
+                    RenderOpponentVisibility::Hidden
+                };
+                let scene = snapshot.scene.as_ref();
+                let difficulty = scene.map_or(rbviewer_core::Difficulty::Basic, |s| s.difficulty);
+                if snapshot.phase != Phase::Playing {
+                    quality = 0;
+                }
+                current.renderer.set_quality_level(quality);
+                if let Some(mut hud) = snapshot.hud {
+                    if quality >= 2 {
+                        hud = hud.with_shake(0.0, 0.0);
                     }
-                });
-            }
-            if let (Some(current), Some(active)) = (presenter.as_mut(), session.as_mut()) {
-                if vsync_time.is_some() {
-                    current.posted = false;
+                    current.renderer.set_gameplay_hud(&hud);
                 }
-                let (width, height) = current.size();
-                active.set_surface(width, height);
-                // Frame time and DAC anchors share CLOCK_MONOTONIC. Sampling the
-                // looper after dispatch can cross a 60 Hz boundary.
-                if let Err(error) = active.advance(frame_time) {
-                    error!("frame advance failed: {error}");
-                }
-                let shows_opponent = active.shows_opponent();
-                let scene = active.render_scene();
-                let difficulty = scene.difficulty;
-                let render_started = std::time::Instant::now();
-                let presented = current.render(
-                    Some(scene),
-                    if shows_opponent {
-                        RenderOpponentVisibility::Shown
-                    } else {
-                        RenderOpponentVisibility::Hidden
-                    },
-                );
-                // Phase 0 baseline: only a play session's successful presentation counts. Menu,
-                // card and studio refreshes, failed surface acquisitions and Ready/Paused/Ended
-                // frames are not play frames. `render_wall` is the whole `Renderer::render`
-                // call including the surface-acquire wait inside it; `render_acquire` is that
-                // wait on its own. Scene extraction and the HUD snapshot are outside both.
-                if presented && active.phase() == Phase::Playing {
-                    telemetry
-                        .record_render_wall_ms(render_started.elapsed().as_secs_f64() * 1000.0);
+                let presented = current.render(scene, opponent);
+                wall_ns = render_started.elapsed().as_nanos();
+                if presented && snapshot.phase == Phase::Playing {
+                    telemetry.record_render_wall_ms(wall_ns as f64 / 1e6);
                     telemetry
                         .record_render_acquire_ms(current.renderer.last_acquire_ns() as f64 / 1e6);
                     telemetry.record_frame();
                 }
+                // 结算插画与入场动画：按快照里的结算时间线逐槽推进。
                 let mut available = [false; ENTRANCE];
                 let mut entrance_frames = 0;
-                if let Some((rank, tick)) = active.result_animation(frame_time) {
-                    let (title, entrance) = if active.result_is_clear() {
+                if let Some(result) = snapshot.result {
+                    let (title, entrance) = if result.clear {
                         (Role::ResultClearTitle, Role::ResultClearEntrance)
                     } else {
                         (Role::ResultFailedTitle, Role::ResultFailedEntrance)
                     };
                     let roles = [
-                        Role::RESULT_RANKS[rank],
+                        Role::RESULT_RANKS[result.rank],
                         Role::NewRecord,
                         title,
-                        Role::RESULT_RANKS[active.opponent_result_rank()],
+                        Role::RESULT_RANKS[result.opponent_rank],
                         entrance,
                         Role::ResultDifficultyLight,
                     ];
@@ -845,9 +625,9 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                         }
                         let frame = if slot == ENTRANCE {
                             entrance_frames = current.renderer.animation_frames(role);
-                            active.result_entrance_tick(tick, entrance_frames)
+                            result.entrance_tick
                         } else {
-                            tick
+                            result.tick
                         };
                         if let Some((movie, window)) = current.movies[slot].as_mut() {
                             if let Err(e) = movie.present(
@@ -872,49 +652,30 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                         }
                     }
                 }
-                let state_due = state_built_at
-                    .is_none_or(|last| frame_time.saturating_sub(last) >= HUD_STATE_REFRESH_NS);
-                if state_due {
-                    // Build outside the lock: `nativeState` clones the snapshot from the JNI
-                    // thread and must never wait for chart/JSON work on the render thread.
-                    let snapshot = active.state_json_for_field(
-                        session_serial,
-                        available,
-                        entrance_frames,
-                        |grade| current.renderer.draws_caption(grade),
-                    );
-                    match snapshot {
-                        Ok(snapshot) => {
-                            if let Ok(mut guard) = state.lock() {
-                                *guard = snapshot;
-                            }
-                        }
-                        Err(error) => error!("HUD snapshot failed: {error}"),
-                    }
-                    state_built_at = Some(frame_time);
-                }
-            } else if let Some(current) = presenter.as_mut() {
-                if vsync_time.is_some() {
-                    current.posted = false;
-                }
+                // 插画可用位与入场帧数回传给模拟端：`state_json` 与入场 tick 都要用。
+                feedback.set(available, entrance_frames);
+            } else {
                 current.render(None, RenderOpponentVisibility::Hidden);
+                wall_ns = render_started.elapsed().as_nanos();
             }
-            // Publish every display tick, independently of JSON throttling. Commands that
-            // change a paused scene or reset the transport also work without a surface.
-            if let Some(active) = &session {
-                let enabled = VISUAL_CONFIG
-                    .lock()
-                    .is_ok_and(|config| config.bigbang_shake);
-                let frame = motion.apply(active.hud_frame(session_serial), enabled);
-                if let Ok(mut slot) = HUD_FRAME.lock() {
-                    *slot = Some(frame);
+        }
+        if let Some((_, p)) = card.as_mut() {
+            plates.retain(|_, plate| match plate.present(p, vsync) {
+                Ok(()) => true,
+                Err(e) => {
+                    error!("menu movie: {e}");
+                    false
                 }
+            });
+        }
+        let acquire_ns = presenter
+            .as_ref()
+            .map_or(0, |current| current.renderer.last_acquire_ns());
+        if playing {
+            pacer.finish(now, period, wall_ns, u128::from(acquire_ns));
+            if let Some(budget) = &mut budget {
+                budget.report(wall_ns.saturating_sub(u128::from(acquire_ns)), period);
             }
-            // Phase 0 baseline: one summary line every two seconds on `rbtelemetry`
-            // (`adb logcat -s RecollectBeat`); the window restarts after each line. The audio
-            // callback count is cumulative for the current stream, so it carries across.
-            let xruns = session.as_ref().map_or(0, Session::audio_xruns);
-            telemetry.log_if_due(frame_time, xruns);
         }
     }
 }
