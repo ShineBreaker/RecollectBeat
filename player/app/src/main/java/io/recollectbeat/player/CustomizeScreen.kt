@@ -688,20 +688,6 @@ private fun DisplayTabContent(
             },
         )
 
-        Text(
-            text = stringResource(R.string.settings_hud_layout_label),
-            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
-            color = GameTheme.InkLight,
-        )
-        GameSegmentedControl(
-            options = PlayHudLayout.entries.map { layout -> layout to stringResource(layout.labelRes) },
-            selected = settings.playHudLayout,
-            onSelect = { layout ->
-                sfx?.play("cycle")
-                onChange(settings.copy(playHudLayout = layout))
-            },
-        )
-
         SubtleDivider(Modifier.padding(vertical = 2.dp))
 
         GameSettingToggleRow(

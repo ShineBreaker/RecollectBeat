@@ -469,9 +469,6 @@
     <string name="settings_orientation_auto">自動</string>
     <string name="settings_orientation_portrait">縦画面</string>
     <string name="settings_orientation_landscape">横画面</string>
-    <string name="settings_hud_layout_label">プレイHUD</string>
-    <string name="settings_hud_layout_clean_wings">サイドHUD</string>
-    <string name="settings_hud_layout_classic">アーケード</string>
     <string name="play_track_drawer_title">トラックと視点設定</string>
     <string name="play_track_drawer_open">トラック設定</string>
     <string name="play_track_tilt_toggle">傾斜トラック</string>

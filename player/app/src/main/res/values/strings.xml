@@ -469,9 +469,6 @@
     <string name="settings_orientation_auto">跟随系统</string>
     <string name="settings_orientation_portrait">竖屏</string>
     <string name="settings_orientation_landscape">横屏</string>
-    <string name="settings_hud_layout_label">游玩界面布局</string>
-    <string name="settings_hud_layout_clean_wings">侧翼清场</string>
-    <string name="settings_hud_layout_classic">街机经典</string>
     <string name="play_track_drawer_title">轨道与视角设置</string>
     <string name="play_track_drawer_open">轨道设置</string>
     <string name="play_track_tilt_toggle">使用倾斜轨道</string>

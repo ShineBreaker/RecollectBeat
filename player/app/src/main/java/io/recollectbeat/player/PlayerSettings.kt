@@ -57,16 +57,6 @@ enum class ScreenOrientationMode(val savedValue: String, @get:StringRes val labe
     }
 }
 
-enum class PlayHudLayout(val savedValue: String, @get:StringRes val labelRes: Int) {
-    CleanWings("clean_wings", R.string.settings_hud_layout_clean_wings),
-    Classic("classic", R.string.settings_hud_layout_classic);
-
-    companion object {
-        fun fromSaved(value: String?): PlayHudLayout =
-            entries.firstOrNull { it.savedValue == value } ?: CleanWings
-    }
-}
-
 /**
  * Player-facing settings, persisted in SharedPreferences. `hiSpeed` is the arcade HI-SPEED
  * multiplier validated by the core (1.0..=3.0, 0.1 steps). Audio offset and the hit/correct sound levels are applied
@@ -157,8 +147,6 @@ data class PlayerSettings(
     val language: AppLanguage = AppLanguage.System,
     /** Screen orientation lock; [ScreenOrientationMode.Auto] follows the system rotation lock. */
     val screenOrientation: ScreenOrientationMode = ScreenOrientationMode.Portrait,
-    /** Gameplay HUD layout; [PlayHudLayout.CleanWings] hides the side field HUD. */
-    val playHudLayout: PlayHudLayout = PlayHudLayout.CleanWings,
     /** Tilted-track presentation; only takes effect on landscape single-play surfaces. */
     val tiltTrack: Boolean = true,
     val trackTiltDeg: Int = DEFAULT_TRACK_TILT_DEG,
@@ -317,9 +305,6 @@ data class PlayerSettings(
             screenOrientation = ScreenOrientationMode.fromSaved(
                 prefs.getString("screen_orientation", ScreenOrientationMode.Portrait.savedValue),
             ),
-            playHudLayout = PlayHudLayout.fromSaved(
-                prefs.getString("play_hud_layout", PlayHudLayout.CleanWings.savedValue),
-            ),
             tiltTrack = prefs.getBoolean("tilt_track", true),
             trackTiltDeg = prefs.getInt("track_tilt_deg", DEFAULT_TRACK_TILT_DEG)
                 .coerceIn(TRACK_TILT_MIN, TRACK_TILT_MAX),
@@ -383,7 +368,6 @@ data class PlayerSettings(
             .putString("current_difficulty", currentDifficulty)
             .putString(KEY_APP_LANGUAGE, language.savedValue)
             .putString("screen_orientation", screenOrientation.savedValue)
-            .putString("play_hud_layout", playHudLayout.savedValue)
             .putBoolean("tilt_track", tiltTrack)
             .putInt("track_tilt_deg", trackTiltDeg.coerceIn(TRACK_TILT_MIN, TRACK_TILT_MAX))
             .putInt("lane_cover_percent", laneCoverPercent.coerceIn(LANE_COVER_MIN, LANE_COVER_MAX))

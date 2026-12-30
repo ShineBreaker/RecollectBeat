@@ -1767,24 +1767,6 @@ private fun DrawerBody(
         ) {
             if (landscape) {
                 if (!settings.dualPlay) {
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(
-                            text = stringResource(R.string.settings_hud_layout_label),
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = GameSerif,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                            color = GameTheme.InkLight,
-                            maxLines = 1,
-                        )
-                        GameSegmentedControl(
-                            options = PlayHudLayout.entries.map { layout ->
-                                layout to stringResource(layout.labelRes)
-                            },
-                            selected = settings.playHudLayout,
-                            onSelect = { layout -> onSettings(settings.copy(playHudLayout = layout)) },
-                        )
-                    }
                 }
                 Row(
                     modifier = Modifier

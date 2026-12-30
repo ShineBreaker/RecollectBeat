@@ -35,7 +35,6 @@ class LandscapeFoundationTest {
     fun track_perspective_defaults_match_spec() {
         val defaults = PlayerSettings.loadFrom(TestPrefs()) { _, _ -> emptyList() }
         assertEquals(ScreenOrientationMode.Portrait, defaults.screenOrientation)
-        assertEquals(PlayHudLayout.CleanWings, defaults.playHudLayout)
         assertTrue(defaults.tiltTrack)
         assertEquals(45, defaults.trackTiltDeg)
         assertEquals(0, defaults.laneCoverPercent)
@@ -125,7 +124,6 @@ class LandscapeFoundationTest {
     fun reset_track_perspective_restores_only_the_four_track_fields() {
         val base = PlayerSettings(
             screenOrientation = ScreenOrientationMode.Landscape,
-            playHudLayout = PlayHudLayout.Classic,
             tiltTrack = false,
             trackTiltDeg = 10,
             laneCoverPercent = 40,
@@ -138,29 +136,7 @@ class LandscapeFoundationTest {
         assertEquals(0, reset.laneCoverPercent)
         assertEquals(1.0f, reset.sceneScale, 0f)
         assertEquals(ScreenOrientationMode.Landscape, reset.screenOrientation)
-        assertEquals(PlayHudLayout.Classic, reset.playHudLayout)
         assertEquals(2.2f, reset.hiSpeed, 0f)
-    }
-
-    @Test
-    fun play_hud_layout_round_trips_falls_back_and_survives_reset() {
-        assertEquals("clean_wings", PlayHudLayout.CleanWings.savedValue)
-        assertEquals("classic", PlayHudLayout.Classic.savedValue)
-        assertEquals(R.string.settings_hud_layout_clean_wings, PlayHudLayout.CleanWings.labelRes)
-        assertEquals(R.string.settings_hud_layout_classic, PlayHudLayout.Classic.labelRes)
-        assertEquals(PlayHudLayout.CleanWings, PlayHudLayout.fromSaved("clean_wings"))
-        assertEquals(PlayHudLayout.Classic, PlayHudLayout.fromSaved("classic"))
-        for (bad in listOf(null, "", "clean", "CLASSIC", "unknown")) {
-            assertEquals(PlayHudLayout.CleanWings, PlayHudLayout.fromSaved(bad))
-        }
-
-        val prefs = TestPrefs()
-        PlayerSettings().copy(playHudLayout = PlayHudLayout.Classic).saveTo(prefs)
-        assertEquals("classic", prefs.getString("play_hud_layout", null))
-        assertEquals(PlayHudLayout.Classic, PlayerSettings.loadFrom(prefs) { _, _ -> emptyList() }.playHudLayout)
-
-        prefs.edit().putString("play_hud_layout", "bogus").apply()
-        assertEquals(PlayHudLayout.CleanWings, PlayerSettings.loadFrom(prefs) { _, _ -> emptyList() }.playHudLayout)
     }
 
     @Test

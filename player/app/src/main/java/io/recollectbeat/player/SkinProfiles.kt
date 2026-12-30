@@ -114,7 +114,7 @@ internal fun PlayerSettings.skinSnapshot(): JSONObject = JSONObject()
     .put("backgroundStyle", backgroundStyle).put("frameStyle", frameStyle)
     .put("simBeam", simBeam).put("simBeamColor", simBeamColor)
     .put("judgeTextSize", judgeTextSize).put("judgeTextPos", judgeTextPos)
-    .put("playHudLayout", playHudLayout.savedValue).put("hitSound", hitSound)
+    .put("hitSound", hitSound)
     .put("bgBrightness", bgBrightness).put("bgBlur", bgBlur).put("stageOpacity", stageOpacity)
 
 internal fun skinRequest(sources: List<JSONObject>, profile: JSONObject): String =

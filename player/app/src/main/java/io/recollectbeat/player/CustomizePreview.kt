@@ -123,6 +123,7 @@ fun PlayfieldPreviewStage(
     val judgeJustTex = rememberJudgeJustTexture()
 
     val isExpanded = if (fillHeight) true else expanded
+    val previewLandscape = isLandscapeScreen()
     var phase by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(isExpanded) {
         if (!isExpanded) return@LaunchedEffect
@@ -522,8 +523,8 @@ fun PlayfieldPreviewStage(
                             drawHitboxBrackets(trp.x, trp.y, 32f * tScale, 32f * tScale, Color(0xFFFFD65C).copy(alpha = 0.78f))
                         }
 
-                        // In-field score HUD; Clean Wings hides it in landscape, matching native.
-                        if (settings.playHudLayout != PlayHudLayout.CleanWings) {
+                        // In-field score HUD belongs to the portrait arcade layout; landscape hides it.
+                        if (!previewLandscape) {
                             drawPreviewScoreHud(
                                 skin = skin,
                                 hudCx = sw * 0.5f + shakeOffsetPx.dp.toPx(),

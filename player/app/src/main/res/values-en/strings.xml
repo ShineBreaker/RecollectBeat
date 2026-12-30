@@ -472,9 +472,6 @@
     <string name="settings_orientation_auto">Auto</string>
     <string name="settings_orientation_portrait">Portrait</string>
     <string name="settings_orientation_landscape">Landscape</string>
-    <string name="settings_hud_layout_label">Gameplay HUD</string>
-    <string name="settings_hud_layout_clean_wings">Clean Wings</string>
-    <string name="settings_hud_layout_classic">Arcade</string>
     <string name="play_track_drawer_title">Track &amp; View Settings</string>
     <string name="play_track_drawer_open">Track Settings</string>
     <string name="play_track_tilt_toggle">Tilted Track</string>

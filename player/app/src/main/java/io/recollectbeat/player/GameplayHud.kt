@@ -82,7 +82,8 @@ internal fun GameplayHud(
             val centerX = maxWidth / 2
             val centerY = maxHeight / 2
             val unit = minOf(maxWidth.value / 768f, maxHeight.value / 1360f)
-            val classic = settings.playHudLayout == PlayHudLayout.Classic
+            // Portrait keeps the arcade layout, landscape uses the redesigned wings layout.
+            val classic = !wide
             val defaultStyle = gameplayStyle(component, classic)
             val gaugeWidth = minOf(148.dp, (right - left) * .46f)
             val rankWidth = minOf(174.dp, right - left - gaugeWidth - 8.dp)
