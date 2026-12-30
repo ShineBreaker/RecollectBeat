@@ -2,11 +2,11 @@
 
 use rbchart::Kind;
 
-use super::{EventKind, JudgementEvent, Sim, Touch};
+use super::{EventKind, JudgementEvent, LocalPressProbe, Sim, Touch};
 use crate::actor::Actor;
 use crate::judge::{
     bucket_for, grade_for_hit, judge_outlines, judge_zones, point_in_rect_with_area,
-    point_in_switch_release, Grade, JudgeArea, JudgeOutline, JudgeZone, LONG_HEAD_MISS_C0,
+    point_in_switch_release, Grade, JudgeArea, JudgeOutline, JudgeZone, Windows, LONG_HEAD_MISS_C0,
     SWITCH_POINT_WINDOW,
 };
 use crate::runtime::{hold_tick_c0, hold_tick_count, tail_keep_c0, tail_miss_c0, RuntimeNote};
@@ -145,6 +145,94 @@ impl Sim {
         )
     }
 
+    /// 只读预测：`touches[touch_index]` 这次新按下会在下一步判定里命中哪个本地对象。
+    ///
+    /// 复用真实判定使用的同一套矩形（`point_in_rect_with_area`）、同一个「最靠近中心的
+    /// 未占用新按下」认领函数（`first_press`）、同一个对象遍历顺序与分级窗口
+    /// （`grade_for_hit(windows_a, c0)`），因此返回的分级/对象与下一步的
+    /// `JudgementEvent` 完全一致，不修改任何状态（不判定、不计分、不生成反射、不推进）。
+    ///
+    /// 仅当预测可以保证精确时才返回 `Some`：
+    /// * AutoPlay（`self.autoplay`）与 `relax` 改写判定入口，直接放弃；
+    /// * 触摸的到期步晚于下一步（`due_frame > self.frame + 1`）时，下一步不会处理它，
+    ///   而更晚步的对象位置无法从当前状态确定，放弃；
+    /// * 存在尚未完成点的本地 switch-long 身体时，它的点数判定会先占用手上的新按下，
+    ///   放弃。
+    pub fn probe_local_press(
+        &self,
+        touches: &[Touch],
+        touch_index: usize,
+        due_frame: i32,
+    ) -> Option<LocalPressProbe> {
+        if self.autoplay || self.mods.relax {
+            return None;
+        }
+        let touch = touches.get(touch_index)?;
+        if !touch.is_new {
+            return None;
+        }
+        let next_frame = self.frame + 1;
+        if due_frame > next_frame {
+            return None;
+        }
+        // 本地 switch-long 身体在点名判定时会设置 `used[touch]`，与头部判定共享认领表；
+        // 为避免漏算它先占用按下，只要有待处理点就保守放弃。
+        let pending_switch_point = self.actors.iter().any(|actor| {
+            if !actor.alive || !actor.head_done {
+                return false;
+            }
+            let note = self.runtime.note(actor.note_index);
+            note.is_local()
+                && note.is_switch_long()
+                && actor.long.body_ticks_done < note.switch_points.len() as i32
+        });
+        if pending_switch_point {
+            return None;
+        }
+        // 与 `step()` 一样按 actor 顺序遍历；判定先于位置推进，所以当前 actor 的位置与
+        // c0 正是下一步判定会读取的值。
+        let mut used = vec![false; touches.len()];
+        for actor in &self.actors {
+            if !actor.alive {
+                continue;
+            }
+            let note = self.runtime.note(actor.note_index);
+            if !note.is_local() || actor.head_done {
+                continue;
+            }
+            // 复刻 judge_actor 的 MISS 门槛：已过线或已超过长押头 MISS 线的对象不认领按下。
+            if note.has_sustained_body() {
+                if actor.c0 <= LONG_HEAD_MISS_C0 {
+                    continue;
+                }
+            } else if note.geo.passed(note.route_side, actor.y) {
+                continue;
+            }
+            let line_y = note.geo.judge_line(note.route_side);
+            let Some((index, grade)) = claim_head_press(
+                actor,
+                note,
+                touches,
+                &used,
+                line_y,
+                self.judge_area,
+                self.windows_a,
+            ) else {
+                continue;
+            };
+            used[index] = true;
+            if index == touch_index {
+                return Some(LocalPressProbe {
+                    note_index: actor.note_index,
+                    frame: next_frame,
+                    grade,
+                    c0: actor.c0,
+                });
+            }
+        }
+        None
+    }
+
     /// Judge one actor on the local side. Returns the number of events produced.
     pub(super) fn judge_actor(
         &mut self,
@@ -258,11 +346,17 @@ impl Sim {
                             )?;
                         }
                     }
-                } else if let Some(touch_index) =
-                    first_press(&self.actors[actor_index], note, touches, used, line_y, area)
-                {
+                } else if let Some((touch_index, grade)) = claim_head_press(
+                    &self.actors[actor_index],
+                    note,
+                    touches,
+                    used,
+                    line_y,
+                    area,
+                    windows_a,
+                ) {
                     used[touch_index] = true;
-                    let grade = grade_for_hit(windows_a, self.actors[actor_index].c0);
+                    let c0 = self.actors[actor_index].c0;
                     events += self.record(note_index, Some(actor_index), EventKind::Hit, grade, c0);
                     let actor = &mut self.actors[actor_index];
                     actor.head_done = true;
@@ -339,13 +433,17 @@ impl Sim {
                 }
                 return Ok(events);
             }
-            if let Some(touch_index) =
-                first_press(&self.actors[actor_index], note, touches, used, line_y, area)
-            {
+            if let Some((touch_index, grade)) = claim_head_press(
+                &self.actors[actor_index],
+                note,
+                touches,
+                used,
+                line_y,
+                area,
+                windows_a,
+            ) {
                 used[touch_index] = true;
-                let actor = &self.actors[actor_index];
-                let grade = grade_for_hit(windows_a, actor.c0);
-                let c0 = actor.c0;
+                let c0 = self.actors[actor_index].c0;
                 events += self.record(note_index, Some(actor_index), EventKind::Hit, grade, c0);
                 let actor = &mut self.actors[actor_index];
                 actor.head_done = true;
@@ -402,13 +500,17 @@ impl Sim {
                         )?;
                     }
                 }
-            } else if let Some(touch_index) =
-                first_press(&self.actors[actor_index], note, touches, used, line_y, area)
-            {
+            } else if let Some((touch_index, grade)) = claim_head_press(
+                &self.actors[actor_index],
+                note,
+                touches,
+                used,
+                line_y,
+                area,
+                windows_a,
+            ) {
                 used[touch_index] = true;
-                let actor = &self.actors[actor_index];
-                let grade = grade_for_hit(windows_a, actor.c0);
-                let c0 = actor.c0;
+                let c0 = self.actors[actor_index].c0;
                 events += self.record(note_index, Some(actor_index), EventKind::Hit, grade, c0);
                 let actor = &mut self.actors[actor_index];
                 actor.head_done = true;
@@ -1001,6 +1103,25 @@ fn switch_input(
         }
     }
     None
+}
+
+/// 本地头部的新按下认领与分级：真实 `judge_actor` 与只读预测 `probe_local_press` 共用，
+/// 保证判定矩形、最近中心选择与分级窗口完全一致。
+#[allow(
+    clippy::too_many_arguments,
+    reason = "The shared claim helper keeps the model's explicit judgement inputs"
+)]
+fn claim_head_press(
+    actor: &Actor,
+    note: &RuntimeNote,
+    touches: &[Touch],
+    used: &[bool],
+    line_y: i32,
+    area: JudgeArea,
+    windows_a: Windows,
+) -> Option<(usize, Grade)> {
+    let index = first_press(actor, note, touches, used, line_y, area)?;
+    Some((index, grade_for_hit(windows_a, actor.c0)))
 }
 
 /// Closest unused new press to the center of the candidate rectangle.

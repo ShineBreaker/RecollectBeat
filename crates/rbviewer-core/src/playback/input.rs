@@ -103,6 +103,30 @@ impl PointerTracker {
         self.step_touches(frame).to_vec()
     }
 
+    /// 只读预演 `touches_for_step(frame)`，并把尚未入队的 `extra` 事件当作队列末尾事件一并
+    /// 计入。结果（顺序、`is_new`、`contact`）与真实入队后调用 `touches_for_step` 相同，但
+    /// 不修改也不复制整个待处理队列与轨迹，只处理当前活动触点和到期事件。
+    pub fn peek_touches_for_step_with(&self, frame: i32, extra: PointerEvent) -> Vec<Touch> {
+        // 活动触点先按指针顺序复制（对应 BTreeMap 迭代顺序），后续在本地表上按事件演变。
+        let mut contacts: Vec<(u32, Touch)> = self
+            .contacts
+            .iter()
+            .map(|(pointer, touch)| (*pointer, *touch))
+            .collect();
+        let mut taps: Vec<Touch> = Vec::new();
+        for event in &self.pending {
+            apply_peek_event(&mut contacts, &mut taps, frame, *event);
+        }
+        apply_peek_event(&mut contacts, &mut taps, frame, extra);
+        // 事件按队列顺序应用到本地触点后，再按指针顺序输出，匹配 `step_touches` 的
+        // 「活动触点（指针升序）在前、本步完成的轻点在后」。
+        contacts.sort_by_key(|(pointer, _)| *pointer);
+        let mut result = Vec::with_capacity(contacts.len() + taps.len());
+        result.extend(contacts.into_iter().map(|(_, touch)| touch));
+        result.extend(taps);
+        result
+    }
+
     pub(super) fn step_touches(&mut self, frame: i32) -> &[Touch] {
         self.touches.clear();
         self.pending.retain(|event| {
@@ -142,6 +166,51 @@ impl PointerTracker {
         }
         self.touches.rotate_left(taps);
         &self.touches
+    }
+}
+
+/// 把一个到期事件应用到预演用的本地触点表（语义与 `step_touches` 相同）。
+fn apply_peek_event(
+    contacts: &mut Vec<(u32, Touch)>,
+    taps: &mut Vec<Touch>,
+    frame: i32,
+    event: PointerEvent,
+) {
+    if event.due_frame() > frame {
+        return;
+    }
+    match event.action {
+        PointerAction::Down => {
+            let mut touch = Touch::new_press(event.x, event.y);
+            let lifetime = (u64::from(event.pointer) << 32) | u64::from(frame as u32);
+            touch.contact = Some((lifetime, event.x, event.y));
+            match contacts
+                .iter_mut()
+                .find(|(pointer, _)| *pointer == event.pointer)
+            {
+                Some((_, slot)) => *slot = touch,
+                None => contacts.push((event.pointer, touch)),
+            }
+        }
+        PointerAction::Move => {
+            if let Some((_, touch)) = contacts
+                .iter_mut()
+                .find(|(pointer, _)| *pointer == event.pointer)
+            {
+                (touch.x, touch.y) = (event.x, event.y);
+            }
+        }
+        PointerAction::Up => {
+            if let Some(position) = contacts
+                .iter()
+                .position(|(pointer, _)| *pointer == event.pointer)
+            {
+                let (_, contact) = contacts.remove(position);
+                if contact.is_new {
+                    taps.push(Touch::new_press(event.x, event.y));
+                }
+            }
+        }
     }
 }
 

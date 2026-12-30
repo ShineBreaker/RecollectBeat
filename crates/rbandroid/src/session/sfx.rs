@@ -74,6 +74,16 @@ const LOCAL_SFX_DAMAGE: u16 = 1 << 5;
 const LOCAL_SFX_BIGBANG: u16 = 1 << 6;
 const LOCAL_SFX_CORRECT: u16 = 1 << 7;
 
+/// 已在真实 Down 时提前发声的本地命中记录：真实判定步据此跳过重复发声。
+#[derive(Debug, Clone, Copy)]
+pub(super) struct PrevoicedSound {
+    pub(super) frame: i32,
+    pub(super) note_index: usize,
+    pub(super) kind: rbsim::EventKind,
+    /// 预发时是否真的产生了声音（用于保持与未预发声路径一致的遥测计数）。
+    pub(super) sounded: bool,
+}
+
 /// Counts of judgement sounds, logged every 64 local hits. On the device this tells a silent
 /// stretch apart: hits that produced no trigger mean the bank lacks the voice (or sound is
 /// off), while a run without hits means nothing was judged in the first place.
@@ -306,45 +316,159 @@ impl Session {
         self.sfx = sfx;
     }
 
-    /// Mark one local one-shot voice in a judgement frame. Chord objects and a long head with
-    /// a same-frame switch point share one voice, matching the viewer's frame-grouped playback.
-    fn allow_local_sfx(&self, frame: i32, bit: u16) -> bool {
-        if self.local_sfx_frame.get() != frame {
-            self.local_sfx_frame.set(frame);
-            self.local_sfx_mask.set(0);
+    fn allow_local_sfx_with(
+        &self,
+        frame: i32,
+        bit: u16,
+        frame_cell: &std::cell::Cell<i32>,
+        mask_cell: &std::cell::Cell<u16>,
+    ) -> bool {
+        if frame_cell.get() != frame {
+            frame_cell.set(frame);
+            mask_cell.set(0);
         }
-        if self.local_sfx_mask.get() & bit != 0 {
+        if mask_cell.get() & bit != 0 {
             return false;
         }
-        self.local_sfx_mask.set(self.local_sfx_mask.get() | bit);
+        mask_cell.set(mask_cell.get() | bit);
         true
     }
 
-    /// A wide hit prefers its own sample; if absent it shares the regular chord attack.
-    fn sound_local_hit(&self, event: &rbsim::JudgementEvent, key: &'static str) -> bool {
+    /// Mark one local one-shot voice in a judgement frame. Chord objects and a long head with
+    /// a same-frame switch point share one voice, matching the viewer's frame-grouped playback.
+    fn allow_local_sfx(&self, frame: i32, bit: u16) -> bool {
+        self.allow_local_sfx_with(frame, bit, &self.local_sfx_frame, &self.local_sfx_mask)
+    }
+
+    fn sound_local_hit_with_state(
+        &self,
+        frame: i32,
+        note_index: usize,
+        kind: rbsim::EventKind,
+        grade: Grade,
+        key: &'static str,
+        dedupe: (&std::cell::Cell<i32>, &std::cell::Cell<u16>),
+    ) -> bool {
+        let (frame_cell, mask_cell) = dedupe;
         let gain = self.sfx.hit_gain;
-        let wide = event.kind == rbsim::EventKind::Hit
-            && self
-                .playback
-                .runtime()
-                .note(event.note_index)
-                .kind
-                .is_slide();
-        if wide && !self.allow_local_sfx(event.frame, LOCAL_SFX_BIGBANG) {
+        let wide = kind == rbsim::EventKind::Hit
+            && self.playback.runtime().note(note_index).kind.is_slide();
+        if wide && !self.allow_local_sfx_with(frame, LOCAL_SFX_BIGBANG, frame_cell, mask_cell) {
             return false;
         }
         let sounded = gain > 0.0
             && ((wide && self.audio.trigger_sfx("bigbang", gain))
-                || (local_hit_bit(event.grade)
-                    .is_some_and(|bit| self.allow_local_sfx(event.frame, bit))
-                    && self.audio.trigger_sfx(key, gain)));
-        if event.grade == Grade::Just
+                || (local_hit_bit(grade).is_some_and(|bit| {
+                    self.allow_local_sfx_with(frame, bit, frame_cell, mask_cell)
+                }) && self.audio.trigger_sfx(key, gain)));
+        if grade == Grade::Just
             && self.sfx.correct_gain > 0.0
-            && self.allow_local_sfx(event.frame, LOCAL_SFX_CORRECT)
+            && self.allow_local_sfx_with(frame, LOCAL_SFX_CORRECT, frame_cell, mask_cell)
         {
             self.audio.trigger_sfx("hit_correct", self.sfx.correct_gain);
         }
         sounded
+    }
+
+    /// A wide hit prefers its own sample; if absent it shares the regular chord attack.
+    fn sound_local_hit(
+        &self,
+        frame: i32,
+        note_index: usize,
+        kind: rbsim::EventKind,
+        grade: Grade,
+        key: &'static str,
+    ) -> bool {
+        self.sound_local_hit_with_state(
+            frame,
+            note_index,
+            kind,
+            grade,
+            key,
+            (&self.local_sfx_frame, &self.local_sfx_mask),
+        )
+    }
+
+    /// 在真实 Down 到达、且下一步必定判定命中该本地对象时立刻预发声。
+    ///
+    /// 复刻 `sound_new_judgements` 的本地 Hit 分支：同一套帧内去重掩码（同帧和弦只响一次
+    /// 同一种声音）、宽键/分级/正解音以及长押的 `long_on` 与 `long_loop`。真实判定步读取到
+    /// 预留后跳过这些声音，因此不会复响；发声内容与正常判定路径完全一致。
+    pub(super) fn prevoice_local_hit(
+        &mut self,
+        note_index: usize,
+        frame: i32,
+        kind: rbsim::EventKind,
+        grade: Grade,
+    ) {
+        use rbsim::EventKind;
+        if kind != EventKind::Hit {
+            return;
+        }
+        // 声音被禁用（或只禁用打击音且没有正解音）时绝不预播，避免误响。
+        if self.sfx.hit_gain <= 0.0 && self.sfx.correct_gain <= 0.0 {
+            return;
+        }
+        let Some(key) = autoplay_hit_key(grade) else {
+            return;
+        };
+        let Some(note) = self.playback.runtime().notes().get(note_index) else {
+            return;
+        };
+        if self.prevoiced.iter().any(|entry| {
+            entry.frame == frame && entry.note_index == note_index && entry.kind == kind
+        }) {
+            return;
+        }
+        let is_long = note.kind.is_long();
+        let sounded = self.sound_local_hit_with_state(
+            frame,
+            note_index,
+            kind,
+            grade,
+            key,
+            (&self.prevoice_sfx_frame, &self.prevoice_sfx_mask),
+        );
+        self.prevoiced.push(PrevoicedSound {
+            frame,
+            note_index,
+            kind,
+            sounded,
+        });
+        if is_long && self.sfx.hit_gain > 0.0 {
+            let loop_id = format!("keep{note_index}");
+            if self.allow_local_sfx_with(
+                frame,
+                LOCAL_SFX_LONG_ON,
+                &self.prevoice_sfx_frame,
+                &self.prevoice_sfx_mask,
+            ) {
+                self.audio.trigger_sfx("long_on", self.sfx.hit_gain);
+            }
+            self.audio
+                .loop_sfx(&loop_id, "long_loop", self.sfx.hit_gain * 0.8);
+        }
+    }
+
+    /// 丢弃已过去逻辑步的预留：没有兑现的预测事件不会再来，不能误压后续真实发声。
+    fn expire_prevoiced(&mut self, logic_frame: i32) {
+        self.prevoiced.retain(|entry| {
+            if entry.frame > logic_frame {
+                return true;
+            }
+            // 同一步内的滑出或取消可能让预判长押未兑现，不能让循环声一直播放。
+            if self
+                .playback
+                .runtime()
+                .note(entry.note_index)
+                .kind
+                .is_long()
+            {
+                self.audio
+                    .release_sfx_loop(&format!("keep{}", entry.note_index));
+            }
+            false
+        });
     }
 
     /// Only a new local judgement can close the last unit. This also covers AutoPlay,
@@ -361,6 +485,66 @@ impl Session {
             }
             self.audio.trigger_sfx("fc", 1.0);
         }
+    }
+
+    /// Phase 2C：在真实 Down 上立刻预测下一步判定并预发声。
+    ///
+    /// 只在能精确复用真实判定路径时发声（Game 模式、非回放、非 AutoPlay、声音已开启，
+    /// 且触摸到期步不晚于下一步）；否则保持静默，由步边界精确唤醒的正常判定路径发声。
+    pub(super) fn prevoice_down(&mut self, event: PointerEvent) {
+        if event.action != PointerAction::Down {
+            return;
+        }
+        if self.phase != Phase::Playing || self.replay_events.is_some() {
+            return;
+        }
+        if self.playback.options().mode != Mode::Game || self.playback.options().mods.autoplay {
+            return;
+        }
+        if self.sfx.hit_gain <= 0.0 && self.sfx.correct_gain <= 0.0 {
+            return;
+        }
+        let due_frame = event.due_frame();
+        let next_frame = self.playback.logic_frame().saturating_add(1);
+        // 事件若晚于下一步到期，只能在更晚的步判定，而那时的对象位置无法从当前状态精确
+        // 预测，保守放弃预发声。
+        if due_frame > next_frame {
+            return;
+        }
+        // 只读预演真实步的触摸集合（包含此前同帧排队的多指按下），不复制整条输入轨迹；
+        // 按指针生命周期找到本次 Down 在集合里的位置。
+        let lifetime = (u64::from(event.pointer) << 32) | u64::from(next_frame as u32);
+        let contact = Some((lifetime, event.x, event.y));
+        let touches = self.tracker.peek_touches_for_step_with(next_frame, event);
+        let Some(index) = touches
+            .iter()
+            .position(|touch| touch.is_new && touch.contact == contact)
+        else {
+            return;
+        };
+        let Some(hit) = self.playback.probe_local_press(&touches, index, due_frame) else {
+            return;
+        };
+        // 合法时间窗：`grade_for_hit` 对窗外也给 GOOD，几何矩形在 TOP 对象或刚生成的
+        // 远距离对象上仍可能命中；预发声必须同时落在该对象的真实触摸可达窗口内，
+        // 窗外一律不预播（交给步边界的正常判定发声）。
+        let inside_window = {
+            let note = self.playback.runtime().note(hit.note_index);
+            let bpm = self.playback.runtime().bpm_at(note.arrival());
+            let judge_area = self.playback.options().judge_area();
+            match rbviewer_core::playback::local_touch_reach(note, bpm, judge_area) {
+                Ok((early, late)) => {
+                    // 判定步 F 的 `c0 = arrival - F + 1`；触摸可达帧区间
+                    // `[arrival - early, arrival + late]` 换算为 `[1 - late, 1 + early]`。
+                    hit.c0 >= 1 - late && hit.c0 <= 1 + early
+                }
+                Err(_) => false,
+            }
+        };
+        if !inside_window {
+            return;
+        }
+        self.prevoice_local_hit(hit.note_index, hit.frame, rbsim::EventKind::Hit, hit.grade);
     }
 
     /// Scan new judgement events: trigger sounds for both halves and maintain the local
@@ -435,8 +619,23 @@ impl Session {
             let hit_key = autoplay_hit_key(event.grade);
             match event.kind {
                 EventKind::Hit => {
+                    let prevoiced_index = self.prevoiced.iter().position(|entry| {
+                        entry.frame == event.frame
+                            && entry.note_index == event.note_index
+                            && entry.kind == event.kind
+                    });
+                    let prevoiced = prevoiced_index.map(|position| self.prevoiced.remove(position));
                     if let Some(key) = hit_key {
-                        let sounded = self.sound_local_hit(event, key);
+                        let sounded = match prevoiced {
+                            Some(entry) => entry.sounded,
+                            None => self.sound_local_hit(
+                                event.frame,
+                                event.note_index,
+                                event.kind,
+                                event.grade,
+                                key,
+                            ),
+                        };
                         self.sfx_telemetry.record(
                             SoundSide::Local,
                             if sounded {
@@ -450,7 +649,7 @@ impl Session {
                         if let Some((is_long, end_frame, _)) = note_meta(event.note_index) {
                             if is_long {
                                 let loop_id = format!("keep{}", event.note_index);
-                                if self.sfx.hit_gain > 0.0 {
+                                if self.sfx.hit_gain > 0.0 && prevoiced.is_none() {
                                     if self.allow_local_sfx(event.frame, LOCAL_SFX_LONG_ON) {
                                         self.audio.trigger_sfx("long_on", self.sfx.hit_gain);
                                     }
@@ -468,7 +667,13 @@ impl Session {
                 }
                 EventKind::PointKeep => {
                     if let Some(key) = hit_key {
-                        let sounded = self.sound_local_hit(event, key);
+                        let sounded = self.sound_local_hit(
+                            event.frame,
+                            event.note_index,
+                            event.kind,
+                            event.grade,
+                            key,
+                        );
                         self.sfx_telemetry.record(
                             SoundSide::Local,
                             if sounded {
@@ -508,6 +713,8 @@ impl Session {
             self.active_holds.remove(&index);
             self.audio.release_sfx_loop(&format!("keep{index}"));
         }
+        let logic_now = self.playback.logic_frame();
+        self.expire_prevoiced(logic_now);
     }
 
     /// Queue one dynamic rival reflection tap on the mixer timeline.

@@ -118,7 +118,7 @@ impl LocalSoundFrames {
 /// target and are missed once `c0 <= LONG_HEAD_MISS_C0`; because the arrival step judges at
 /// `c0 == 1`, the last hittable late frame is `-LONG_HEAD_MISS_C0` (10 frames after arrival).
 /// Switch points use the fixed `SWITCH_POINT_WINDOW` (`-9..=9`).
-fn local_touch_reach(
+pub fn local_touch_reach(
     note: &rbsim::RuntimeNote,
     arrival_bpm: f64,
     judge_area: rbsim::JudgeArea,

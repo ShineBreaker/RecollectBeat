@@ -1,5 +1,5 @@
 //! One play session: a loaded song, the playback cursor driven by the clock model, pointer
-//! input and the audio sink. Owned by the render thread; the JNI bridge only sends commands.
+//! input and the audio sink. Owned by the simulation thread; the JNI bridge only sends commands.
 //!
 //! Chart time runs from the silent lead-in to the chart end. Every touch is converted to chart
 //! time through the same clock model the cursor uses, so a touch is judged in the logic step in
@@ -26,7 +26,7 @@ mod state;
 #[cfg(test)]
 mod tests;
 
-use sfx::{ScheduledSfx, SfxTelemetry};
+use sfx::{PrevoicedSound, ScheduledSfx, SfxTelemetry};
 pub use sfx::{SoundOutcome, SoundSide};
 
 /// Frames of the failed-play shutter (`gmparts/shutter`) before the result screen.
@@ -297,6 +297,11 @@ pub struct Session {
     /// a head with a same-frame switch point sound once per voice, matching the viewer.
     local_sfx_frame: std::cell::Cell<i32>,
     local_sfx_mask: std::cell::Cell<u16>,
+    /// 独立于真实判定的预发声去重状态；预测未兑现时不能吞掉真实同帧命中。
+    prevoice_sfx_frame: std::cell::Cell<i32>,
+    prevoice_sfx_mask: std::cell::Cell<u16>,
+    /// 真实 Down 阶段已提前发声的本地命中；真实判定步据此跳过重复发声。
+    prevoiced: Vec<PrevoicedSound>,
     /// The next real DAC anchor after a start/resume rebases instead of smoothing away the
     /// difference from the nominal write-head estimate.
     rebase_clock_on_anchor: bool,
@@ -619,6 +624,9 @@ impl Session {
             sfx_cursor: 0,
             local_sfx_frame: std::cell::Cell::new(i32::MIN),
             local_sfx_mask: std::cell::Cell::new(0),
+            prevoice_sfx_frame: std::cell::Cell::new(i32::MIN),
+            prevoice_sfx_mask: std::cell::Cell::new(0),
+            prevoiced: Vec::new(),
             rebase_clock_on_anchor: false,
             judge_area_percent,
             active_holds: std::collections::HashMap::new(),
@@ -749,6 +757,9 @@ impl Session {
                 self.reset_replay_tracker();
                 self.input_trace.clear();
                 self.input_trace_complete = true;
+                self.prevoiced.clear();
+                self.prevoice_sfx_frame.set(i32::MIN);
+                self.prevoice_sfx_mask.set(0);
                 self.audio.prepare();
                 self.install_nightcore_beats();
                 self.schedule_autoplay_sfx();
@@ -772,6 +783,9 @@ impl Session {
                 self.reflection_sfx_frame.set(i32::MIN);
                 self.local_sfx_frame.set(i32::MIN);
                 self.local_sfx_mask.set(0);
+                self.prevoiced.clear();
+                self.prevoice_sfx_frame.set(i32::MIN);
+                self.prevoice_sfx_mask.set(0);
                 self.active_holds.clear();
                 self.audio.release_all_sfx_loops();
                 self.audio.prepare();
@@ -814,6 +828,9 @@ impl Session {
             self.audio.pause();
             // The mixer writes silence and freezes its output position while paused, so
             // active and scheduled keyed loops resume on the same frame after resume.
+            self.prevoiced.clear();
+            self.prevoice_sfx_frame.set(i32::MIN);
+            self.prevoice_sfx_mask.set(0);
             self.phase = Phase::Paused;
         }
     }
@@ -832,6 +849,9 @@ impl Session {
         self.clock.reset();
         self.clock.anchor(anchor);
         self.rebase_clock_on_anchor = true;
+        self.prevoiced.clear();
+        self.prevoice_sfx_frame.set(i32::MIN);
+        self.prevoice_sfx_mask.set(0);
         self.phase = Phase::Playing;
     }
 
@@ -850,6 +870,9 @@ impl Session {
         self.reflection_sfx_frame.set(i32::MIN);
         self.local_sfx_frame.set(i32::MIN);
         self.local_sfx_mask.set(0);
+        self.prevoiced.clear();
+        self.prevoice_sfx_frame.set(i32::MIN);
+        self.prevoice_sfx_mask.set(0);
         self.active_holds.clear();
         self.chart_t = None;
         self.phase = Phase::Ready;
@@ -871,6 +894,9 @@ impl Session {
                 .collect(),
         );
         self.reset_replay_tracker();
+        self.prevoiced.clear();
+        self.prevoice_sfx_frame.set(i32::MIN);
+        self.prevoice_sfx_mask.set(0);
         Ok(())
     }
 
@@ -953,6 +979,8 @@ impl Session {
             // report a touch-to-step latency.
             self.touch_samples.push(due_frame, event_time_ns);
         }
+        // Phase 2C：真实按下在下一步必定命中时立刻预发声（复用模拟判定，不改判定/回放）。
+        self.prevoice_down(event);
         self.tracker.push(event);
     }
 
@@ -987,12 +1015,14 @@ impl Session {
         let Some(t) = self.clock.chart_time(now_ns) else {
             return Ok(());
         };
-        // A DAC correction or a live offset change can cross a logic-step
-        // boundary backwards. Seeking would discard the player's input history.
-        // Keep the last presented step until the adjusted clock catches up.
-        if self.chart_t.is_some_and(|last| t < last) {
-            return Ok(());
-        }
+        // A DAC correction or a live offset change can move chart time backwards across a
+        // logic-step boundary. Rewinding the cursor would rebuild the engine and discard the
+        // player's input history, and returning early would stall touch consumption, sound
+        // processing and the end check for the whole correction. Clamp the presented and
+        // simulated time to stay monotonic instead and still run the step pipeline: the
+        // simulation advances whenever the clamped time reaches a step boundary, never
+        // backwards, and the clock-driven touch timestamps stay untouched.
+        let t = self.chart_t.map_or(t, |last| last.max(t));
         self.chart_t = Some(t);
         let before = self.playback.frame();
         self.playback
@@ -1051,6 +1081,27 @@ impl Session {
         Ok(())
     }
 
+    /// 从 `now_ns` 到下一个 60 Hz 逻辑边界的等待时间，按真实音频时钟与当前速率映射估算，
+    /// 供独立的模拟线程在精确步边界唤醒后调用 [`Session::advance`]（避免按渲染 VSync 相位
+    /// 干等）。非 Playing 或尚无时钟锚点时返回 0，调用方应重新检查状态。
+    pub fn next_step_wait(&self, now_ns: MonotonicNs) -> std::time::Duration {
+        if self.phase != Phase::Playing {
+            return std::time::Duration::ZERO;
+        }
+        let Some(t) = self.clock.chart_time(now_ns) else {
+            return std::time::Duration::ZERO;
+        };
+        // `frame_at_time` 把时间向下取整到当前步；下一个逻辑边界从下一步开始。
+        let next_frame = rbviewer_core::frame_at_time(t).saturating_add(1);
+        let boundary_s = rbviewer_core::time_at_frame(next_frame);
+        let wait_s = self.clock.wait_seconds_between(t, boundary_s);
+        if !wait_s.is_finite() || wait_s <= 0.0 {
+            std::time::Duration::ZERO
+        } else {
+            std::time::Duration::from_secs_f64(wait_s)
+        }
+    }
+
     fn persistent_keeps(&self) -> impl Iterator<Item = &rbsim::RuntimeNote> {
         self.playback.held_longs().chain(
             self.active_holds
@@ -1096,6 +1147,18 @@ impl Session {
 
     pub fn scene(&self) -> Scene {
         let mut scene = self.playback.scene_with_caption_rows(CaptionRows::Merged);
+        self.prepare_scene(&mut scene);
+        scene
+    }
+
+    /// 生成一步场景，并复用渲染端归还的上一份 `Scene` 的 Vec 容量（模拟通道的零分配路径）。
+    ///
+    /// 内容与 [`Session::scene`] 逐字段相同，只是把 `spare` 里的容器交给播放层复用，
+    /// 缩掉的 `SceneNote` 也留在内部备用池里，所以连续每步生产不会反复重新分配。
+    pub fn scene_with_spare(&mut self, spare: Option<Scene>) -> Scene {
+        let mut scene = self
+            .playback
+            .scene_with_caption_rows_reusing_spares(CaptionRows::Merged, spare);
         self.prepare_scene(&mut scene);
         scene
     }

@@ -349,3 +349,17 @@ pub struct StepReport {
     pub events: usize,
     pub spawned: usize,
 }
+
+/// 下一步判定对一次新按下（`Touch::is_new`）的只读预测结果。
+///
+/// 与 [`Sim::probe_local_press`] 一起用于即时预发声：字段就是该步真实判定会写进
+/// `JudgementEvent` 的帧、对象、分级与 `c0`。预测只在完全复刻真实判定路径时返回
+/// `Some`，否则返回 `None`，调用方应保守回退到步边界唤醒。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalPressProbe {
+    pub note_index: usize,
+    /// 预测的判定步（始终是当前 `Sim::frame()` 的下一步）。
+    pub frame: i32,
+    pub grade: Grade,
+    pub c0: i32,
+}

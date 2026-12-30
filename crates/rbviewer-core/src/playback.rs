@@ -30,7 +30,7 @@ mod scene_render;
 mod sfx;
 use engine::Engine;
 use scene_render::{MotionHistory, NoteVisual};
-pub use sfx::{automatic_sfx_schedule, AutomaticSfx, LocalSoundFrames, SfxGate};
+pub use sfx::{automatic_sfx_schedule, local_touch_reach, AutomaticSfx, LocalSoundFrames, SfxGate};
 
 /// Ordinary single-player stage timings (//).
 pub const BUILTIN_READY_FRAMES: i32 = 131;
@@ -623,6 +623,25 @@ impl Playback {
 
     pub fn mode(&self) -> Mode {
         self.options.mode
+    }
+
+    /// 只读预测下一步判定对 `touches[touch_index]` 这次新按下的结果
+    /// （见 [`rbsim::Sim::probe_local_press`]）；Preview 与无法保证精确的情形返回 `None`。
+    pub fn probe_local_press(
+        &self,
+        touches: &[rbsim::Touch],
+        touch_index: usize,
+        due_frame: i32,
+    ) -> Option<rbsim::LocalPressProbe> {
+        match &self.engine {
+            Engine::Game(sim) => sim.probe_local_press(touches, touch_index, due_frame),
+            Engine::Preview(_) => None,
+        }
+    }
+
+    /// 模拟引擎当前已进入的逻辑步（与 `frame()` 的演出帧区分：READY/预滚期间二者不同）。
+    pub fn logic_frame(&self) -> i32 {
+        self.engine.frame()
     }
 
     pub fn frame(&self) -> i32 {

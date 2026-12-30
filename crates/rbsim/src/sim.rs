@@ -30,8 +30,8 @@ mod contract;
 mod judgement;
 mod schedule;
 pub use contract::{
-    CpuOpponent, EventKind, JudgementEvent, JudgementLog, OnTimeOpponent, OpponentOutcome,
-    OpponentPolicy, StepReport, Touch,
+    CpuOpponent, EventKind, JudgementEvent, JudgementLog, LocalPressProbe, OnTimeOpponent,
+    OpponentOutcome, OpponentPolicy, StepReport, Touch,
 };
 use schedule::JudgementSchedule;
 

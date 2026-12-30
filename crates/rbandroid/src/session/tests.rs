@@ -482,7 +482,14 @@ fn blocked_render_thread_reports_wall_clock_latency_and_still_judges_the_press()
     // `chart_time(ns) = (ns - anchor) / 1e9 - lead_s`.
     let now = SystemMonotonic.now_ns();
     let anchor = now.saturating_sub(((press_s + session.lead_s) * 1e9).round() as u128);
+    let pre_s = rbviewer_core::time_at_frame(arrival_frame) + 0.1 / rbviewer_core::LOGIC_HZ;
+    let pre_ns = anchor + ((pre_s + session.lead_s) * 1e9).round() as u128;
     session.play(anchor).unwrap();
+    // 先推进到触摸所在步（触摸前一步），把开局追赶从阻塞测量里剥离出去。
+    session.advance(pre_ns).unwrap();
+    assert_eq!(session.playback.frame(), arrival_frame);
+    let catchup_before = metrics.summary().sim_catchup_steps;
+
     session.push_touch(RawTouch {
         pointer: 1,
         action: TouchAction::Down,
@@ -491,10 +498,9 @@ fn blocked_render_thread_reports_wall_clock_latency_and_still_judges_the_press()
         event_time_ns: now as i64,
     });
     std::thread::sleep(std::time::Duration::from_millis(120));
-    let boundary_ns = anchor
-        + ((rbviewer_core::time_at_frame(arrival_frame + 1) + session.lead_s) * 1e9).round()
-            as u128;
-    session.advance(boundary_ns).unwrap();
+    // 阻塞结束按真实时钟推进：一次前进必须真的补跑被阻塞期间的多个 60 Hz 步。
+    let after_block = SystemMonotonic.now_ns();
+    session.advance(after_block).unwrap();
 
     let summary = metrics.summary();
     assert_eq!(summary.touch_to_queue.samples, 1);
@@ -512,7 +518,15 @@ fn blocked_render_thread_reports_wall_clock_latency_and_still_judges_the_press()
     assert!(summary.touch_to_step.max_ms >= summary.touch_to_queue.max_ms);
     // The stall skipped logic steps in one advance; those are catch-up steps, not play frames,
     // and nothing but a real renderer presentation counts a frame.
-    assert!(summary.sim_catchup_steps > 0);
+    let blocked_catchup = summary.sim_catchup_steps - catchup_before;
+    assert!(
+        blocked_catchup >= 4,
+        "the 120 ms block must catch up the stepped-over logic frames, got {blocked_catchup}"
+    );
+    assert!(
+        summary.sim_catchup_steps > catchup_before,
+        "catch-up must grow during the blocked advance"
+    );
     assert_eq!(summary.frames, 0);
     assert_eq!(
         state_hits(&session),
@@ -1401,4 +1415,829 @@ fn autoplay_is_unranked_and_omits_the_input_trace() {
         serde_json::from_str(&session.finished_report(start).unwrap()).unwrap();
     assert_eq!(report["unranked"], true);
     assert!(report.get("inputTrace").is_none());
+}
+
+/// 真实 SFX 日志：记录 `trigger_sfx` / `schedule_sfx` / 循环与释放调用，供预发声与去重断言。
+#[derive(Default)]
+struct SfxLog {
+    triggered: Vec<(String, f32)>,
+    scheduled: Vec<(String, u64)>,
+    loops: Vec<(String, String)>,
+    released: Vec<String>,
+}
+
+struct SfxLogSink(std::sync::Arc<std::sync::Mutex<SfxLog>>);
+
+impl AudioSink for SfxLogSink {
+    fn trigger_sfx(&self, key: &str, gain: f32) -> bool {
+        self.0
+            .lock()
+            .unwrap()
+            .triggered
+            .push((key.to_owned(), gain));
+        true
+    }
+
+    fn schedule_sfx(&self, key: &str, _gain: f32, stream_frame: u64) -> bool {
+        self.0
+            .lock()
+            .unwrap()
+            .scheduled
+            .push((key.to_owned(), stream_frame));
+        true
+    }
+
+    fn loop_sfx(&self, loop_id: &str, key: &str, _gain: f32) {
+        self.0
+            .lock()
+            .unwrap()
+            .loops
+            .push((loop_id.to_owned(), key.to_owned()));
+    }
+
+    fn release_sfx_loop(&self, loop_id: &str) {
+        self.0.lock().unwrap().released.push(loop_id.to_owned());
+    }
+
+    fn sample_rate(&self) -> u32 {
+        48_000
+    }
+
+    fn prepare(&mut self) {}
+
+    fn start(&mut self, now_ns: MonotonicNs) -> Anchor {
+        Anchor {
+            monotonic_ns: now_ns,
+            audio_frames: 0,
+        }
+    }
+
+    fn latest_anchor(&self) -> Option<Anchor> {
+        None
+    }
+
+    fn pause(&mut self) {}
+
+    fn resume(&mut self, now_ns: MonotonicNs, chart_frames: u64) -> Anchor {
+        Anchor {
+            monotonic_ns: now_ns,
+            audio_frames: chart_frames,
+        }
+    }
+
+    fn stop(&mut self) {}
+}
+
+fn sfx_log_session(
+    chart: rbchart::Chart,
+    autoplay: AutoPlay,
+) -> (Session, std::sync::Arc<std::sync::Mutex<SfxLog>>) {
+    let log = std::sync::Arc::new(std::sync::Mutex::new(SfxLog::default()));
+    let sink_log = std::sync::Arc::clone(&log);
+    let mut session = Session::with_setup(loaded(chart), setup(0, autoplay), move |_| {
+        Box::new(SfxLogSink(sink_log))
+    })
+    .unwrap();
+    session.set_surface(768, 1360);
+    (session, log)
+}
+
+/// `SilentSink` / `AnchorSink` 在 `play(0)` 后把流帧 0 放在单调 0，`chart_time(ns) = ns*1e-9 - lead`。
+fn chart_ns(session: &Session, chart_s: f64) -> u128 {
+    ((session.lead_s + chart_s) * 1e9).round() as u128
+}
+
+fn arrival_frame_of(session: &Session, index: usize) -> i32 {
+    rbviewer_core::frame_at_time(session.arrival_time_s(index))
+}
+
+/// 在逻辑步 `frame` 的中间时刻推进会话：引擎停在该步，下一步是 `frame + 1`。
+fn advance_inside_step(session: &mut Session, frame: i32) {
+    let inside = rbviewer_core::time_at_frame(frame) + 0.5 / rbviewer_core::LOGIC_HZ;
+    session.advance(chart_ns(session, inside)).unwrap();
+    assert_eq!(session.playback.logic_frame(), frame);
+}
+
+/// 越过步边界进入 `frame` 步：多走 0.05 步（约 0.8 ms），避免纳秒取整把边界落在前一步。
+fn advance_into_step(session: &mut Session, frame: i32) {
+    let past = rbviewer_core::time_at_frame(frame) + 0.05 / rbviewer_core::LOGIC_HZ;
+    session.advance(chart_ns(session, past)).unwrap();
+}
+
+fn down_logical(session: &mut Session, pointer: i32, x: i32, y: i32, chart_s: f64) {
+    let [px, py] = session
+        .playfield_projection()
+        .logical_to_pixel(x as f32, y as f32)
+        .unwrap();
+    session.push_touch(RawTouch {
+        pointer,
+        action: TouchAction::Down,
+        x: px,
+        y: py,
+        event_time_ns: ((session.lead_s + chart_s) * 1e9).round() as i64,
+    });
+}
+
+#[test]
+fn real_down_prevoices_the_hit_before_the_step_boundary_and_never_repeats() {
+    let (mut session, log) = sfx_log_session(chart_with(120.0, note_json(0, 3)), AutoPlay::Off);
+    session.set_sfx_config(SfxConfig {
+        hit_gain: 1.0,
+        correct_gain: 0.0,
+    });
+    session.play(0).unwrap();
+    let index = session.first_local_note().expect("a local note");
+    let (lx, ly) = session.target_point(index).unwrap();
+    let arrival = arrival_frame_of(&session, index);
+    // 先推进到到达步（本步无触摸），再在步内按下：due_frame = 到达步 + 1。
+    advance_inside_step(&mut session, arrival);
+    let press_s = rbviewer_core::time_at_frame(arrival) + 0.5 / rbviewer_core::LOGIC_HZ;
+    down_logical(&mut session, 1, lx, ly, press_s);
+    assert_eq!(session.pending_touches(), 1);
+    {
+        let log = log.lock().unwrap();
+        // 先红后绿：真实 Down 在判定步之前就已经触发了打击音。
+        assert_eq!(
+            log.triggered.len(),
+            1,
+            "Down must pre-voice before the logic step: {:?}",
+            log.triggered
+        );
+        assert_eq!(log.triggered[0].0, "hit_just");
+    }
+    advance_into_step(&mut session, arrival + 1);
+    assert_eq!(session.pending_touches(), 0);
+    assert_eq!(state_hits(&session), (1, 0));
+    let log = log.lock().unwrap();
+    let hits = log
+        .triggered
+        .iter()
+        .filter(|(key, _)| key == "hit_just")
+        .count();
+    assert_eq!(
+        hits, 1,
+        "the judgement step must not repeat the pre-voiced hit: {:?}",
+        log.triggered
+    );
+}
+
+/// 命中类音效计数（排除通关/失败提示音 `exc` / `fc`）。
+fn hit_voice_count(log: &std::sync::Mutex<SfxLog>, key: &str) -> usize {
+    log.lock()
+        .unwrap()
+        .triggered
+        .iter()
+        .filter(|(name, _)| name == key)
+        .count()
+}
+
+/// 所有打击/长押/伤害类音效键（排除与预发声无关的结束提示音）。
+fn hit_voices(log: &std::sync::Mutex<SfxLog>) -> Vec<String> {
+    log.lock()
+        .unwrap()
+        .triggered
+        .iter()
+        .map(|(name, _)| name.clone())
+        .filter(|name| {
+            name.starts_with("hit_")
+                || name == "bigbang"
+                || name == "long_on"
+                || name == "long_end"
+                || name == "damage"
+        })
+        .collect()
+}
+
+fn chord_and_long_chart() -> rbchart::Chart {
+    let make = |id: u8, position: i16, starttime: i32| {
+        let mut note = note_json(0, position);
+        note["id"] = id.into();
+        note["chainid"] = id.into();
+        note["starttime"] = starttime.into();
+        note
+    };
+    let mut long = make(2, 4, 1000);
+    long["type"] = 1.into();
+    long["lolength"] = 500.into();
+    chart_with_notes(vec![
+        make(0, 3, 0),
+        make(1, 5, 0),
+        long,
+        make(3, 2, 2000),
+        make(4, 6, 3000),
+    ])
+}
+
+#[test]
+fn prevoice_matches_judgement_and_score_logs_without_duplicate_voices() {
+    let chart = chord_and_long_chart();
+    let make_session = |enabled: bool| {
+        let (mut session, log) = sfx_log_session(chart.clone(), AutoPlay::Off);
+        session.set_sfx_config(SfxConfig {
+            hit_gain: if enabled { 1.0 } else { 0.0 },
+            correct_gain: if enabled { 0.5 } else { 0.0 },
+        });
+        session.play(0).unwrap();
+        (session, log)
+    };
+    let (mut enabled, log_enabled) = make_session(true);
+    let (mut control, _log_control) = make_session(false);
+
+    let drive_chord = |session: &mut Session| {
+        let arrival = arrival_frame_of(session, 0);
+        assert_eq!(
+            arrival_frame_of(session, 1),
+            arrival,
+            "chord shares one frame"
+        );
+        let (x0, y0) = session.target_point(0).unwrap();
+        let (x1, y1) = session.target_point(1).unwrap();
+        advance_inside_step(session, arrival);
+        let press_s = rbviewer_core::time_at_frame(arrival) + 0.5 / rbviewer_core::LOGIC_HZ;
+        down_logical(session, 1, x0, y0, press_s);
+        down_logical(session, 2, x1, y1, press_s);
+        advance_into_step(session, arrival + 1);
+    };
+    let drive_touch = |session: &mut Session, pointer: i32, index: usize, due: i32| {
+        advance_inside_step(session, due - 1);
+        let (x, y) = session.target_point(index).unwrap();
+        let press_s = rbviewer_core::time_at_frame(due - 1) + 0.5 / rbviewer_core::LOGIC_HZ;
+        down_logical(session, pointer, x, y, press_s);
+        advance_into_step(session, due);
+        assert_eq!(
+            session.playback.logic_frame(),
+            due,
+            "drive_touch must enter the due step"
+        );
+        assert_eq!(
+            session.pending_touches(),
+            0,
+            "the due step must consume the press"
+        );
+    };
+
+    for session in [&mut enabled, &mut control] {
+        drive_chord(session);
+    }
+    {
+        // 同帧和弦：同一帧同一种声音只响一次，且判定步不再重复。
+        assert_eq!(
+            hit_voice_count(&log_enabled, "hit_just"),
+            1,
+            "chord voices: {:?}",
+            log_enabled.lock().unwrap().triggered
+        );
+        assert_eq!(hit_voice_count(&log_enabled, "hit_correct"), 1);
+    }
+
+    // 长押头：预发 hit_just + hit_correct + long_on 与 long_loop，判定步不重复。
+    let long_arrival = arrival_frame_of(&enabled, 2);
+    for session in [&mut enabled, &mut control] {
+        advance_inside_step(session, long_arrival);
+        let (x, y) = session.target_point(2).unwrap();
+        let press_s = rbviewer_core::time_at_frame(long_arrival) + 0.5 / rbviewer_core::LOGIC_HZ;
+        down_logical(session, 3, x, y, press_s);
+    }
+    {
+        let log = log_enabled.lock().unwrap();
+        let tail: Vec<&str> = log.triggered[2..]
+            .iter()
+            .map(|(key, _)| key.as_str())
+            .collect();
+        assert_eq!(
+            tail,
+            vec!["hit_just", "hit_correct", "long_on"],
+            "long head pre-voice: {:?}",
+            log.triggered
+        );
+        assert_eq!(
+            log.loops,
+            vec![("keep2".to_owned(), "long_loop".to_owned())]
+        );
+    }
+    for session in [&mut enabled, &mut control] {
+        advance_into_step(session, long_arrival + 1);
+    }
+    {
+        assert_eq!(
+            hit_voice_count(&log_enabled, "hit_just"),
+            2,
+            "the long head step must not repeat voices: {:?}",
+            log_enabled.lock().unwrap().triggered
+        );
+        assert_eq!(hit_voice_count(&log_enabled, "hit_correct"), 2);
+        assert_eq!(hit_voice_count(&log_enabled, "long_on"), 1);
+        assert_eq!(
+            log_enabled.lock().unwrap().loops.len(),
+            1,
+            "the long loop must start once"
+        );
+    }
+
+    // GREAT 分级：`c0 = -4`，落在 GREAT 窗口。
+    let great_arrival = arrival_frame_of(&enabled, 3);
+    for session in [&mut enabled, &mut control] {
+        drive_touch(session, 4, 3, great_arrival + 5);
+    }
+    {
+        assert_eq!(
+            hit_voice_count(&log_enabled, "hit_great"),
+            1,
+            "one GREAT voice, no duplicate: {:?}",
+            log_enabled.lock().unwrap().triggered
+        );
+    }
+
+    // GOOD 分级：`c0 = 13`，在真实触摸可达窗口内但超过 GREAT 窗口。
+    let good_arrival = arrival_frame_of(&enabled, 4);
+    for session in [&mut enabled, &mut control] {
+        drive_touch(session, 5, 4, good_arrival + 1 - 13);
+    }
+    {
+        assert_eq!(
+            hit_voice_count(&log_enabled, "hit_good"),
+            1,
+            "one GOOD voice, no duplicate: {:?}",
+            log_enabled.lock().unwrap().triggered
+        );
+        assert_eq!(hit_voice_count(&log_enabled, "hit_just"), 2);
+        assert_eq!(hit_voice_count(&log_enabled, "hit_great"), 1);
+    }
+
+    // 相同输入下，预发声不改变判定日志、哈希或计分状态。
+    assert_eq!(
+        enabled.playback.judgement_events(),
+        control.playback.judgement_events(),
+        "pre-voicing must not change the judgement log"
+    );
+    assert_eq!(enabled.playback.hash(), control.playback.hash());
+    assert_eq!(
+        enabled.state_json().unwrap(),
+        control.state_json().unwrap(),
+        "pre-voicing must not change the score/state snapshot"
+    );
+    let state = state_value(&enabled);
+    assert_eq!(state["just"], 3, "chord x2 + long head: {state}");
+    assert_eq!(state["great"], 1, "{state}");
+    assert_eq!(
+        state["good"],
+        1,
+        "events={:?} log={:?}",
+        enabled.playback.judgement_events(),
+        log_enabled.lock().unwrap().triggered
+    );
+    assert_eq!(state["miss"], 0, "{state}");
+}
+
+#[test]
+fn prevoice_is_silent_for_air_replay_autoplay_disabled_and_outside_window() {
+    // 空气触摸：几何上不命中任何对象，不预发声。
+    let (mut air, air_log) = sfx_log_session(chart_with(120.0, note_json(0, 3)), AutoPlay::Off);
+    air.set_sfx_config(SfxConfig {
+        hit_gain: 1.0,
+        correct_gain: 0.5,
+    });
+    air.play(0).unwrap();
+    let index = air.first_local_note().unwrap();
+    let arrival = arrival_frame_of(&air, index);
+    advance_inside_step(&mut air, arrival);
+    down_logical(
+        &mut air,
+        1,
+        10,
+        10,
+        rbviewer_core::time_at_frame(arrival) + 0.5 / rbviewer_core::LOGIC_HZ,
+    );
+    assert!(
+        hit_voices(&air_log).is_empty(),
+        "an air touch must not pre-voice"
+    );
+
+    // 声音禁用：不预发声，判定步也不发声。
+    let (mut muted, muted_log) = sfx_log_session(chart_with(120.0, note_json(0, 3)), AutoPlay::Off);
+    muted.play(0).unwrap();
+    let index = muted.first_local_note().unwrap();
+    let (lx, ly) = muted.target_point(index).unwrap();
+    let arrival = arrival_frame_of(&muted, index);
+    advance_inside_step(&mut muted, arrival);
+    let press_s = rbviewer_core::time_at_frame(arrival) + 0.5 / rbviewer_core::LOGIC_HZ;
+    down_logical(&mut muted, 1, lx, ly, press_s);
+    assert!(hit_voices(&muted_log).is_empty());
+    advance_into_step(&mut muted, arrival + 1);
+    assert_eq!(state_hits(&muted), (1, 0));
+    assert!(
+        hit_voices(&muted_log).is_empty(),
+        "disabled sfx must stay silent through judgement: {:?}",
+        muted_log.lock().unwrap().triggered
+    );
+
+    // AutoPlay：按预设时间表排程，不因 Down 预发声。
+    let (mut auto, auto_log) = sfx_log_session(chart_with(120.0, note_json(0, 3)), AutoPlay::On);
+    auto.set_sfx_config(SfxConfig {
+        hit_gain: 1.0,
+        correct_gain: 0.5,
+    });
+    auto.play(0).unwrap();
+    let index = auto.first_local_note().unwrap();
+    let (lx, ly) = auto.target_point(index).unwrap();
+    let arrival = arrival_frame_of(&auto, index);
+    advance_inside_step(&mut auto, arrival);
+    down_logical(
+        &mut auto,
+        1,
+        lx,
+        ly,
+        rbviewer_core::time_at_frame(arrival) + 0.5 / rbviewer_core::LOGIC_HZ,
+    );
+    assert!(
+        hit_voices(&auto_log).is_empty(),
+        "AutoPlay must never pre-voice on a touch: {:?}",
+        auto_log.lock().unwrap().triggered
+    );
+
+    // 回放：live Down 被忽略，不预发声。
+    let chart = chart_with(120.0, note_json(0, 3));
+    let (mut replay, replay_log) = sfx_log_session(chart.clone(), AutoPlay::Off);
+    replay.set_sfx_config(SfxConfig {
+        hit_gain: 1.0,
+        correct_gain: 0.5,
+    });
+    let trace = rbviewer_core::replay::InputTrace {
+        schema_version: rbviewer_core::replay::TRACE_SCHEMA_VERSION,
+        chart_hash: rbviewer_core::replay::chart_hash(&chart).unwrap(),
+        difficulty: "m".to_owned(),
+        player_side: 0,
+        seed: rbviewer_core::DEFAULT_SEED,
+        hi_speed: 1.0,
+        gauge_mode: "standard".to_owned(),
+        show_opponent: true,
+        opponent_opacity_percent: 100,
+        fall_mode: "arcade".to_owned(),
+        judge_area_percent: 100,
+        infinite_just_reflec: false,
+        mods: Default::default(),
+        opponent_level: 10,
+        opponent_just_reflec: true,
+        complete: true,
+        events: Vec::new(),
+    };
+    replay.begin_replay(&trace).unwrap();
+    replay.play(0).unwrap();
+    let index = replay.first_local_note().unwrap();
+    let (lx, ly) = replay.target_point(index).unwrap();
+    let arrival = arrival_frame_of(&replay, index);
+    advance_inside_step(&mut replay, arrival);
+    let before = replay_log.lock().unwrap().triggered.len();
+    down_logical(
+        &mut replay,
+        1,
+        lx,
+        ly,
+        rbviewer_core::time_at_frame(arrival) + 0.5 / rbviewer_core::LOGIC_HZ,
+    );
+    assert_eq!(
+        replay_log.lock().unwrap().triggered.len(),
+        before,
+        "replay must not pre-voice from a live touch: {:?}",
+        replay_log.lock().unwrap().triggered
+    );
+    assert_eq!(replay.pending_touches(), 0);
+
+    // 窗口外：TOP 对象在出生点几何可命中但时间远在合法窗口外，不得预发声；
+    // 正常判定步仍会按真实判定发出 hit_good。
+    let top_chart = chart_with(120.0, note_json(1, 0));
+    let (mut top, top_log) = sfx_log_session(top_chart, AutoPlay::Off);
+    top.set_sfx_config(SfxConfig {
+        hit_gain: 1.0,
+        correct_gain: 0.0,
+    });
+    top.play(0).unwrap();
+    // 推进到第 1 步（TOP 对象已在出生点，远未到达）。
+    top.advance(chart_ns(
+        &top,
+        rbviewer_core::time_at_frame(1) + 0.5 / rbviewer_core::LOGIC_HZ,
+    ))
+    .unwrap();
+    let actor_pos = {
+        let scene = top.scene();
+        let note = scene.notes.first().expect("top note actor");
+        (note.x.round() as i32, note.y.round() as i32)
+    };
+    let touch_s = rbviewer_core::time_at_frame(1) + 0.5 / rbviewer_core::LOGIC_HZ;
+    down_logical(&mut top, 1, actor_pos.0, actor_pos.1, touch_s);
+    assert!(
+        hit_voices(&top_log).is_empty(),
+        "a touch far outside the note's timing window must not pre-voice"
+    );
+    // 真实判定步会按模拟自己的判定发声（证明几何确实可命中，拦截的是预发声窗口）。
+    top.advance(chart_ns(
+        &top,
+        rbviewer_core::time_at_frame(2) + 0.5 / rbviewer_core::LOGIC_HZ,
+    ))
+    .unwrap();
+    let log = top_log.lock().unwrap();
+    assert_eq!(
+        log.triggered
+            .iter()
+            .filter(|(key, _)| key == "hit_good")
+            .count(),
+        1,
+        "the judgement step still sounds its GOOD hit: {:?}",
+        log.triggered
+    );
+}
+
+#[test]
+fn session_switch_resets_prevoiced_state() {
+    let (mut session, log) = sfx_log_session(chart_with(120.0, note_json(0, 3)), AutoPlay::Off);
+    session.set_sfx_config(SfxConfig {
+        hit_gain: 1.0,
+        correct_gain: 0.0,
+    });
+    let press_once = |session: &mut Session| {
+        session.play(0).unwrap();
+        let index = session.first_local_note().unwrap();
+        let (lx, ly) = session.target_point(index).unwrap();
+        let arrival = arrival_frame_of(session, index);
+        advance_inside_step(session, arrival);
+        let press_s = rbviewer_core::time_at_frame(arrival) + 0.5 / rbviewer_core::LOGIC_HZ;
+        down_logical(session, 1, lx, ly, press_s);
+        advance_into_step(session, arrival + 1);
+    };
+    press_once(&mut session);
+    assert_eq!(
+        hit_voice_count(&log, "hit_just"),
+        1,
+        "first run pre-voices once: {:?}",
+        log.lock().unwrap().triggered
+    );
+    session.stop().unwrap();
+    assert_eq!(session.pending_touches(), 0);
+    press_once(&mut session);
+    assert_eq!(
+        hit_voice_count(&log, "hit_just"),
+        2,
+        "a restarted session must pre-voice again, not inherit the old dedupe/reservation"
+    );
+}
+
+/// 可注入锚点的沉：`latest_anchor` 返回自上次读取以来最新的一条。
+struct AnchorSink(std::sync::Arc<std::sync::Mutex<Vec<Anchor>>>);
+
+impl AudioSink for AnchorSink {
+    fn sample_rate(&self) -> u32 {
+        48_000
+    }
+
+    fn prepare(&mut self) {}
+
+    fn start(&mut self, now_ns: MonotonicNs) -> Anchor {
+        Anchor {
+            monotonic_ns: now_ns,
+            audio_frames: 0,
+        }
+    }
+
+    fn latest_anchor(&self) -> Option<Anchor> {
+        let mut guard = self.0.lock().unwrap();
+        let last = guard.pop();
+        guard.clear();
+        last
+    }
+
+    fn pause(&mut self) {}
+
+    fn resume(&mut self, now_ns: MonotonicNs, chart_frames: u64) -> Anchor {
+        Anchor {
+            monotonic_ns: now_ns,
+            audio_frames: chart_frames,
+        }
+    }
+
+    fn stop(&mut self) {}
+}
+
+#[test]
+fn backward_clock_correction_never_rewinds_or_tampers_judgement() {
+    let anchors = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink_anchors = std::sync::Arc::clone(&anchors);
+    let mut first = note_json(0, 3);
+    first["id"] = 0.into();
+    first["chainid"] = 0.into();
+    let mut second = note_json(0, 5);
+    second["id"] = 1.into();
+    second["chainid"] = 1.into();
+    // 40 ms → start_frames = trunc(2.4) = 2 → arrival = 140，紧接第一音符。
+    second["starttime"] = 40.into();
+    let chart = chart_with_notes(vec![first, second]);
+    let mut session = Session::with_setup(loaded(chart), setup(0, AutoPlay::Off), move |_| {
+        Box::new(AnchorSink(sink_anchors))
+    })
+    .unwrap();
+    session.set_surface(768, 1360);
+    session.play(0).unwrap();
+
+    let arrival0 = arrival_frame_of(&session, 0);
+    let (x0, y0) = session.target_point(0).unwrap();
+    advance_inside_step(&mut session, arrival0);
+    let press_s = rbviewer_core::time_at_frame(arrival0) + 0.5 / rbviewer_core::LOGIC_HZ;
+    down_logical(&mut session, 1, x0, y0, press_s);
+    advance_into_step(&mut session, arrival0 + 1);
+    assert_eq!(state_hits(&session), (1, 0));
+
+    let frame_before = session.playback.logic_frame();
+    let events_before = session.playback.judgement_events().to_vec();
+    let hash_before = session.playback.hash();
+    let chart_before = session.chart_time();
+
+    // 注入一条把谱面时间向后推 12 ms 的 DAC 锚点（快校正后的典型回退）。
+    let boundary_ns = chart_ns(&session, chart_before);
+    let mono_back = boundary_ns + 8_000_000;
+    let chart_back = chart_before - 0.012;
+    let audio_s = chart_back + session.lead_s;
+    anchors.lock().unwrap().push(Anchor {
+        monotonic_ns: mono_back,
+        audio_frames: (audio_s * 48_000.0).round() as u64,
+    });
+    session.advance(mono_back).unwrap();
+
+    assert_eq!(
+        session.playback.logic_frame(),
+        frame_before,
+        "a backward correction must not rewind or rebuild the engine"
+    );
+    assert_eq!(
+        session.playback.judgement_events(),
+        events_before.as_slice(),
+        "the judgement log must be preserved"
+    );
+    assert_eq!(session.playback.hash(), hash_before);
+    assert!(
+        session.chart_time() >= chart_before - 1e-9,
+        "presented chart time must not go backwards: {} < {chart_before}",
+        session.chart_time()
+    );
+
+    // 校正后按真实时钟继续推进：待判的触摸仍在自己的到期步被消费。
+    let arrival1 = arrival_frame_of(&session, 1);
+    assert_eq!(arrival1, arrival0 + 2);
+    let (x1, y1) = session.target_point(1).unwrap();
+    let boundary1_delta = (rbviewer_core::time_at_frame(arrival1)
+        - (session.clock.chart_time(mono_back).unwrap()))
+        * 1e9;
+    let touch_ns = mono_back + boundary1_delta.max(0.0).round() as u128;
+    session.push_touch(RawTouch {
+        pointer: 2,
+        action: TouchAction::Down,
+        x: {
+            let [px, _] = session
+                .playfield_projection()
+                .logical_to_pixel(x1 as f32, y1 as f32)
+                .unwrap();
+            px
+        },
+        y: {
+            let [_, py] = session
+                .playfield_projection()
+                .logical_to_pixel(x1 as f32, y1 as f32)
+                .unwrap();
+            py
+        },
+        event_time_ns: touch_ns as i64,
+    });
+    assert_eq!(session.pending_touches(), 1);
+    // 时钟继续走 30 ms，越过第二音符的判定步。
+    session.advance(touch_ns + 30_000_000).unwrap();
+    assert!(session.playback.logic_frame() >= arrival1);
+    let events = session.playback.judgement_events();
+    assert!(
+        events.len() >= 2,
+        "the second touch is still judged: {events:?}"
+    );
+    assert_eq!(
+        events[0], events_before[0],
+        "the first judgement must survive the correction and catch-up"
+    );
+    assert_eq!(state_hits(&session), (2, 0));
+}
+
+#[test]
+fn a_second_finger_before_the_step_changes_attribution_without_duplicate_voice() {
+    let mut first = note_json(0, 3);
+    first["id"] = 0.into();
+    first["chainid"] = 0.into();
+    let mut second = note_json(0, 5);
+    second["id"] = 1.into();
+    second["chainid"] = 1.into();
+    let chart = chart_with_notes(vec![first, second]);
+    let make = |enabled: bool| {
+        let (mut session, log) = sfx_log_session(chart.clone(), AutoPlay::Off);
+        session.set_sfx_config(SfxConfig {
+            hit_gain: if enabled { 1.0 } else { 0.0 },
+            correct_gain: 0.0,
+        });
+        session.play(0).unwrap();
+        (session, log)
+    };
+    let (mut enabled, log) = make(true);
+    let (mut control, _) = make(false);
+    let arrival = arrival_frame_of(&enabled, 0);
+    assert_eq!(arrival_frame_of(&enabled, 1), arrival);
+    for session in [&mut enabled, &mut control] {
+        advance_inside_step(session, arrival);
+    }
+    let press_s = rbviewer_core::time_at_frame(arrival) + 0.5 / rbviewer_core::LOGIC_HZ;
+
+    // 第一次按下靠近音符 0：立刻预发声。
+    let (x0, y0) = enabled.target_point(0).unwrap();
+    down_logical(&mut enabled, 1, x0, y0, press_s);
+    down_logical(&mut control, 1, x0, y0, press_s);
+    assert_eq!(hit_voice_count(&log, "hit_just"), 1);
+
+    // 步前再来一根更靠近对象中心的手指：真实判定会改由它认领音符 0，
+    // 但同帧同声音仍只能响一次，且预留按 (frame, note) 匹配，判定步不复响。
+    let actor = {
+        let scene = enabled.scene();
+        let note = scene
+            .notes
+            .iter()
+            .find(|note| note.index == 0)
+            .expect("chord note actor");
+        (note.x.round() as i32, note.y.round() as i32)
+    };
+    down_logical(&mut enabled, 2, actor.0, actor.1, press_s);
+    down_logical(&mut control, 2, actor.0, actor.1, press_s);
+    assert_eq!(
+        hit_voice_count(&log, "hit_just"),
+        1,
+        "attribution change must not repeat the pre-voiced voice: {:?}",
+        log.lock().unwrap().triggered
+    );
+    for session in [&mut enabled, &mut control] {
+        advance_into_step(session, arrival + 1);
+        assert_eq!(session.pending_touches(), 0);
+    }
+    assert_eq!(hit_voice_count(&log, "hit_just"), 1);
+    assert_eq!(
+        enabled.playback.judgement_events(),
+        control.playback.judgement_events(),
+        "the extra finger must produce the same judgement log"
+    );
+    assert_eq!(state_value(&enabled)["just"], state_value(&control)["just"]);
+    assert_eq!(state_value(&enabled)["just"], 1);
+}
+
+#[test]
+fn next_step_wait_estimates_the_next_logic_boundary() {
+    let mut session = Session::with_setup(
+        loaded(chart_with(120.0, note_json(0, 3))),
+        setup(0, AutoPlay::Off),
+        |_| Box::new(SilentSink::new(48_000)),
+    )
+    .unwrap();
+    // 非 Playing 返回 0，提醒调用方重新检查状态。
+    assert_eq!(session.next_step_wait(0), std::time::Duration::ZERO);
+    session.play(0).unwrap();
+    let t = rbviewer_core::time_at_frame(100) + 0.25 / rbviewer_core::LOGIC_HZ;
+    session.advance(chart_ns(&session, t)).unwrap();
+    let wait = session.next_step_wait(chart_ns(&session, t));
+    let expected = rbviewer_core::time_at_frame(101) - t;
+    assert!(
+        (wait.as_secs_f64() - expected).abs() < 1e-6,
+        "wait {wait:?} != {expected}s"
+    );
+    // 精确落在边界上时等待完整一步。
+    let at_boundary = rbviewer_core::time_at_frame(101);
+    let full = session.next_step_wait(chart_ns(&session, at_boundary));
+    assert!(
+        (full.as_secs_f64() - 1.0 / rbviewer_core::LOGIC_HZ).abs() < 1e-6,
+        "boundary wait {full:?}"
+    );
+    session.pause();
+    assert_eq!(
+        session.next_step_wait(chart_ns(&session, t)),
+        std::time::Duration::ZERO
+    );
+
+    // 变速：half-time 0.75 时同一谱面步边界需要更长的真实时间（按速率折算）。
+    let mut options = setup(0, AutoPlay::Off);
+    options.mods = rbsim::Mods {
+        rate: Some(rbsim::RateConfig::half_time(0.75)),
+        ..Default::default()
+    };
+    let mut half = Session::with_setup(loaded(chart_with(120.0, note_json(0, 3))), options, |_| {
+        Box::new(SilentSink::new(48_000))
+    })
+    .unwrap();
+    half.play(0).unwrap();
+    let chart_s = rbviewer_core::time_at_frame(100) + 0.25 / rbviewer_core::LOGIC_HZ;
+    let ns = (half.clock.stream_time_for_chart(chart_s) * 1e9).round() as u128;
+    half.advance(ns).unwrap();
+    let wait = half.next_step_wait(ns);
+    let chart_delta = rbviewer_core::time_at_frame(101) - chart_s;
+    let expected = chart_delta / 0.75;
+    assert!(
+        (wait.as_secs_f64() - expected).abs() < 1e-6,
+        "half-time wait {wait:?} != {expected}s"
+    );
 }
