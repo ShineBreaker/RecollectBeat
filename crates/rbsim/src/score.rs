@@ -222,6 +222,8 @@ pub struct PlayerState {
     pub note_score_accum: f64,
     /// Unscaled integer bonuses: Just Reflec activations and the finalized combo bonus.
     pub bonus_score: i32,
+    /// Optional cap restoring the pre-19-mod 9999 limit during legacy replay verification.
+    pub score_cap: Option<i32>,
     /// Normal HUD readout (+8/+12 in the score object), including its final roll.
     pub display_score: i32,
     pub(crate) score_rolling: bool,
@@ -238,11 +240,19 @@ pub struct PlayerState {
 impl PlayerState {
     /// Settled score, including the last-unit bonus while the HUD is still rolling.
     pub fn score_target(&self) -> i32 {
-        self.score + self.display_bonus
+        let total = self.score + self.display_bonus;
+        match self.score_cap {
+            Some(cap) => total.min(cap),
+            None => total,
+        }
     }
 
     pub(crate) fn refresh_score(&mut self) {
-        self.score = self.note_score_accum.round() as i32 + self.bonus_score;
+        let total = self.note_score_accum.round() as i32 + self.bonus_score;
+        self.score = match self.score_cap {
+            Some(cap) => total.min(cap),
+            None => total,
+        };
     }
 
     pub fn achievement(&self) -> f32 {

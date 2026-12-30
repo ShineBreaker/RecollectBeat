@@ -218,6 +218,10 @@ pub fn verify_replay_json(
         return Err("saved report difficulty does not match the chart".to_owned());
     }
 
+    let legacy_report = expected
+        .get("scoreMultiplier")
+        .and_then(Value::as_f64)
+        .is_none();
     let mut mods = rbsim::Mods::from_snapshot(&trace.mods)?;
     mods.infinite_just_reflec |= trace.infinite_just_reflec;
     let infinite_just_reflec = mods.infinite_just_reflec;
@@ -241,6 +245,9 @@ pub fn verify_replay_json(
     playback.set_opponent_level(trace.opponent_level)?;
     playback.set_opponent_just_reflec(trace.opponent_just_reflec);
     playback.set_infinite_just_reflec(infinite_just_reflec)?;
+    if legacy_report {
+        playback.set_legacy_scoring(true);
+    }
     playback.restart()?;
 
     let mut tracker = pointer_tracker_for_trace(&trace);
@@ -260,7 +267,13 @@ pub fn verify_replay_json(
         .as_object()
         .ok_or("replay report must be a JSON object")?;
     for (key, saved) in expected_object {
-        if matches!(key.as_str(), "timing" | "inputTrace" | "runId" | "savedAt") {
+        if matches!(
+            key.as_str(),
+            "timing" | "inputTrace" | "runId" | "savedAt" | "showOpponent"
+        ) {
+            continue;
+        }
+        if legacy_report && matches!(key.as_str(), "scoreMultiplier" | "mods" | "unranked") {
             continue;
         }
         checked.push(Value::String(key.clone()));
@@ -272,9 +285,28 @@ pub fn verify_replay_json(
         }
     }
     for key in actual_object.keys() {
-        if !expected_object.contains_key(key) && !matches!(key.as_str(), "timing") {
-            mismatches.push(Value::String(key.clone()));
+        if expected_object.contains_key(key) {
+            continue;
         }
+        if matches!(key.as_str(), "timing") {
+            continue;
+        }
+        if matches!(
+            key.as_str(),
+            "scoreMultiplier"
+                | "seed"
+                | "hiSpeed"
+                | "gauge"
+                | "fallMode"
+                | "judgeAreaPercent"
+                | "showOpponent"
+        ) {
+            continue;
+        }
+        if legacy_report && matches!(key.as_str(), "mods" | "unranked") {
+            continue;
+        }
+        mismatches.push(Value::String(key.clone()));
     }
 
     let status = if mismatches.is_empty() {
@@ -553,5 +585,83 @@ mod tests {
             .unwrap();
             assert_eq!(verdict["status"], "verified", "legacy mods {mods:?}");
         }
+    }
+
+    #[test]
+    fn legacy_reports_verify_with_unscaled_scoring_and_ignore_new_metadata() {
+        let chart_json = include_str!("../../../viewer/tests/fixtures/synthetic.json");
+        let chart = rbchart::Chart::from_json(chart_json).unwrap();
+        let options = Options::default();
+        let mut playback = Playback::new(chart, options).unwrap();
+        playback.set_difficulty(rbchart::Difficulty::Hard);
+        playback.run_to_end().unwrap();
+        let report_json = playback.run_report_json(0).unwrap().unwrap();
+        let mut legacy_report: Value = serde_json::from_str(&report_json).unwrap();
+        let legacy_score = legacy_report["score"].clone();
+        for key in [
+            "scoreMultiplier",
+            "seed",
+            "hiSpeed",
+            "gauge",
+            "fallMode",
+            "judgeAreaPercent",
+            "showOpponent",
+        ] {
+            legacy_report.as_object_mut().unwrap().remove(key);
+        }
+        legacy_report["mods"] = serde_json::json!({ "enabled": [] });
+        legacy_report["unranked"] = Value::Bool(false);
+        let trace = InputTrace {
+            schema_version: TRACE_SCHEMA_VERSION,
+            chart_hash: legacy_report["chartHash"].as_str().unwrap().to_owned(),
+            difficulty: "h".to_owned(),
+            player_side: options.player_side,
+            seed: options.seed,
+            hi_speed: options.hi_speed,
+            gauge_mode: options.gauge_mode.as_str().to_owned(),
+            show_opponent: options.show_opponent,
+            opponent_opacity_percent: 0,
+            fall_mode: "vertical".to_owned(),
+            judge_area_percent: options.judge_area_percent,
+            infinite_just_reflec: false,
+            mods: Default::default(),
+            opponent_level: 10,
+            opponent_just_reflec: true,
+            complete: true,
+            events: Vec::new(),
+        };
+        let verdict: Value = serde_json::from_str(
+            &verify_replay_json(
+                chart_json,
+                "h",
+                &serde_json::to_string(&trace).unwrap(),
+                &serde_json::to_string(&legacy_report).unwrap(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(verdict["status"], "verified", "{verdict}");
+        assert_eq!(legacy_report["score"], legacy_score);
+
+        // A legacy modded report used unranked=true and base scoring; new metadata is ignored.
+        legacy_report["mods"] = serde_json::json!({ "enabled": ["hidden"] });
+        legacy_report["unranked"] = Value::Bool(true);
+        let mut modded_trace = trace;
+        modded_trace.mods = rbsim::Mods {
+            hidden: true,
+            ..Default::default()
+        }
+        .to_snapshot();
+        let verdict: Value = serde_json::from_str(
+            &verify_replay_json(
+                chart_json,
+                "h",
+                &serde_json::to_string(&modded_trace).unwrap(),
+                &serde_json::to_string(&legacy_report).unwrap(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(verdict["status"], "verified", "{verdict}");
     }
 }

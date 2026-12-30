@@ -26,6 +26,12 @@ impl Engine {
         }
     }
 
+    pub(super) fn set_legacy_scoring(&mut self, legacy: bool) {
+        if let Engine::Game(sim) = self {
+            sim.set_legacy_scoring(legacy);
+        }
+    }
+
     pub(super) fn set_opponent_just_reflec(&mut self, enabled: bool) {
         if let Engine::Game(sim) = self {
             sim.set_opponent_just_reflec(enabled);

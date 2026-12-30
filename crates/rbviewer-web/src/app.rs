@@ -884,6 +884,7 @@ fn add_playback_fields(value: &mut Value, playback: &Playback) {
     value["first_time"] = json!(playback.first_time());
     value["end_time"] = json!(playback.end_time());
     value["duration"] = json!(playback.duration_s());
+    value["rampDuration"] = json!(playback.chart_duration_s());
     value["time"] = json!(playback.time_s());
     value["frame"] = json!(playback.frame());
 }

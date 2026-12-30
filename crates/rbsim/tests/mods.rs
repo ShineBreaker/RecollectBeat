@@ -832,3 +832,29 @@ fn set_mods_can_disable_infinite_just_reflec() {
     sim.set_mods(Mods::default());
     assert!(!sim.infinite_just_reflec());
 }
+
+#[test]
+fn legacy_scoring_ignores_multipliers_and_restores_the_9999_cap() {
+    let notes = (0..1700)
+        .map(|i| note(i as u16, 0, 1000, 1000, 0, 0, 0, 0))
+        .collect();
+    let chart = chart(notes);
+    let mut sim = autoplay_chart(
+        &chart,
+        Mods {
+            hidden: true,
+            hard_rock: true,
+            rate: Some(rbsim::RateConfig::custom_speed(1.5)),
+            ..Mods::default()
+        },
+    );
+    sim.set_legacy_scoring(true);
+    step_until(&mut sim, 300);
+    assert_eq!(sim.players()[0].counters[Grade::Just.index()], 1700);
+    assert!((sim.players()[0].note_score_accum - 1700.0 * 6.0).abs() < 1e-9);
+    assert_eq!(sim.players()[0].score, 9999);
+    let bonus = sim.finalize();
+    assert_eq!(bonus, [50, 0]);
+    assert_eq!(sim.players()[0].score_target(), 9999);
+    assert_eq!(sim.players()[0].score, 9999);
+}

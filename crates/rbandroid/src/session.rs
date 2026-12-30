@@ -57,7 +57,7 @@ pub fn tempo_for_mods(
         rbsim::RateKind::WindUp | rbsim::RateKind::WindDown => rbtime::TempoMap::linear_ramp(
             f64::from(rate.initial),
             f64::from(rate.final_rate),
-            chart_duration_s.max(1.0),
+            chart_duration_s,
         ),
         _ => rbtime::TempoMap::constant(f64::from(rate.rate)),
     };
@@ -508,7 +508,6 @@ impl Session {
             judge_area_percent,
             mods,
         };
-        let chart_length_s = f64::from(loaded.chart.length) / 1000.0;
         let mut playback = Playback::new(loaded.chart, options)?;
         playback.set_opponent_opacity_percent(if dual { 100 } else { opponent_opacity_percent });
         playback.set_infinite_just_reflec(infinite_just_reflec)?;
@@ -518,12 +517,7 @@ impl Session {
         if let Some(difficulty) = crate::song::parse_difficulty(&loaded.summary.difficulty) {
             playback.set_difficulty(difficulty);
         }
-        let chart_duration_s = if chart_length_s > 0.0 {
-            chart_length_s
-        } else {
-            playback.end_time().max(1.0)
-        };
-        let (tempo, pitch) = tempo_for_mods(mods, chart_duration_s);
+        let (tempo, pitch) = tempo_for_mods(mods, playback.chart_duration_s());
         playback.advance_to(playback.first_time())?;
         let lead_s = -playback.first_time();
         let local_sound_frames = if options.mode != Mode::Auto {

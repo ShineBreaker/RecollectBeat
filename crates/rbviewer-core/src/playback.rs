@@ -53,6 +53,7 @@ pub struct Playback {
     opponent_opacity_percent: u8,
     infinite_just_reflec: bool,
     chart_duration_s: f64,
+    legacy_scoring: bool,
     opponent_just_reflec: bool,
     opponent_level: u8,
     runtime: Runtime,
@@ -146,6 +147,7 @@ impl Playback {
             options,
             infinite_just_reflec,
             chart_duration_s,
+            legacy_scoring: false,
             opponent_just_reflec: true,
             opponent_level: 10,
             runtime,
@@ -191,6 +193,9 @@ impl Playback {
         next.engine.set_opponent_level(next.opponent_level);
         next.engine
             .set_opponent_just_reflec(next.opponent_just_reflec);
+        if self.legacy_scoring {
+            next.set_legacy_scoring(true);
+        }
         if let Some(frames) = self.ready_frames {
             next.set_ready_frames(frames)?;
         }
@@ -266,6 +271,16 @@ impl Playback {
 
     pub fn infinite_just_reflec(&self) -> bool {
         self.infinite_just_reflec
+    }
+
+    /// Pre-19-mod replay compatibility: ignore mod score multipliers and restore the 9999 cap.
+    pub fn set_legacy_scoring(&mut self, legacy: bool) {
+        self.legacy_scoring = legacy;
+        self.engine.set_legacy_scoring(legacy);
+    }
+
+    pub fn legacy_scoring(&self) -> bool {
+        self.legacy_scoring
     }
 
     pub fn set_opponent_just_reflec(&mut self, enabled: bool) {
@@ -386,6 +401,9 @@ impl Playback {
             .set_infinite_just_reflec(self.infinite_just_reflec);
         self.engine
             .set_opponent_just_reflec(self.opponent_just_reflec);
+        if self.legacy_scoring {
+            self.engine.set_legacy_scoring(true);
+        }
         self.set_difficulty(self.difficulty);
         self.motion.clear();
         self.point_events.fill(None);
@@ -544,6 +562,12 @@ impl Playback {
             clear: bool,
             chart_hash: String,
             difficulty: &'a str,
+            seed: u32,
+            hi_speed: f32,
+            gauge: &'static str,
+            fall_mode: &'static str,
+            judge_area_percent: u16,
+            show_opponent: bool,
             chart_analysis: rbchart::analysis::ChartFeatures,
             timing: Option<crate::TimingSummary>,
             unranked: bool,
@@ -565,6 +589,12 @@ impl Playback {
             },
             chart_hash: format!("fnv1a:{:016x}", fnv1a(chart_json.as_bytes())),
             difficulty: self.difficulty.key(),
+            seed: self.options.seed,
+            hi_speed: self.options.hi_speed,
+            gauge: self.options.gauge_mode.as_str(),
+            fall_mode: self.options.fall_mode.as_str(),
+            judge_area_percent: self.options.judge_area_percent,
+            show_opponent: self.options.show_opponent,
             chart_analysis: rbchart::analysis::analyze_chart(&self.chart)?,
             timing: (index == 0 && self.options.mode == Mode::Game).then(|| self.timing.summary()),
             unranked: self.options.mode == Mode::Auto || self.options.mods.autoplay,
@@ -660,6 +690,11 @@ impl Playback {
 
     pub fn duration_s(&self) -> f64 {
         self.end_time() - self.first_time()
+    }
+
+    /// Canonical chart duration for ramp rate mods (chart.length, or the fallback used when 0).
+    pub fn chart_duration_s(&self) -> f64 {
+        self.chart_duration_s
     }
 
     /// Judgement events produced so far. Game and AutoPlay use the same log; Preview has none.

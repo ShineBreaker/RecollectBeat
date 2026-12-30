@@ -79,6 +79,8 @@ pub struct Sim {
     mod_failure: Option<crate::ModFailure>,
     mod_failure_frame: Option<i32>,
     finalized: bool,
+    /// Pre-19-mod compatibility: score with multiplier 1.0 and the old 9999 cap.
+    legacy_scoring: bool,
 }
 
 impl Sim {
@@ -150,7 +152,13 @@ impl Sim {
         let chart_duration_s = if runtime.chart_length_ms() > 0 {
             f64::from(runtime.chart_length_ms()) / 1000.0
         } else {
-            0.0
+            // Match rbviewer-core's `compute_end_frame` fallback for zero-length charts.
+            let mut last = 0;
+            for note in runtime.notes() {
+                last = last.max(note.arrival() + note.body_frames() + 120);
+            }
+            let end_frame = (last + 60).max(first_frame + 60);
+            (f64::from(end_frame) / 60.0).max(1.0)
         };
         Sim {
             runtime,
@@ -179,6 +187,7 @@ impl Sim {
             mod_failure: None,
             mod_failure_frame: None,
             finalized: false,
+            legacy_scoring: false,
         }
     }
 
@@ -202,6 +211,16 @@ impl Sim {
         }
     }
 
+    /// Pre-19-mod replay compatibility: ignore mod score multipliers and restore the 9999 cap.
+    pub fn set_legacy_scoring(&mut self, legacy: bool) {
+        self.legacy_scoring = legacy;
+        let cap = legacy.then_some(9999);
+        for player in &mut self.players {
+            player.score_cap = cap;
+            player.refresh_score();
+        }
+    }
+
     pub fn mods(&self) -> crate::Mods {
         self.mods
     }
@@ -209,6 +228,9 @@ impl Sim {
     /// Per-note score multiplier for the local player. Ramp rate mods use the note's
     /// arrival fraction of the chart duration; the opponent stays at 1.0.
     fn score_multiplier_at(&self, arrival_frame: i32) -> f64 {
+        if self.legacy_scoring {
+            return 1.0;
+        }
         if let Some(rate) = self.mods.rate {
             if matches!(
                 rate.kind,
