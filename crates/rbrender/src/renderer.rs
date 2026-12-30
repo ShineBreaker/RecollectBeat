@@ -427,6 +427,9 @@ pub struct Renderer {
     half_red: (bool, bool),
     beam_color: Option<[f32; 3]>,
     diagnostics: DiagnosticsHandle,
+    /// Nanoseconds the last frame spent waiting for `surface.get_current_texture()`.
+    /// Read by the Android shell as the acquire share of the frame's render cost.
+    acquire_ns: u64,
 }
 
 fn create_batch_vertex_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {

@@ -34,6 +34,10 @@ struct AnchorStore {
     anchor: Mutex<Option<StreamAnchor>>,
     frames_submitted: AtomicU64,
     latency_frames: AtomicU64,
+    /// Errors the stream's error callback reported (XRun, underrun, device lost).
+    stream_errors: AtomicU64,
+    /// The subset of `stream_errors` the backend classified as buffer underrun/overrun.
+    xruns: AtomicU64,
 }
 
 impl AnchorStore {
@@ -42,6 +46,8 @@ impl AnchorStore {
             anchor: Mutex::new(None),
             frames_submitted: AtomicU64::new(0),
             latency_frames: AtomicU64::new(u64::MAX),
+            stream_errors: AtomicU64::new(0),
+            xruns: AtomicU64::new(0),
         }
     }
 }
@@ -113,8 +119,7 @@ impl Output {
         let anchor = Arc::new(AnchorStore::new());
         let callback_anchor = Arc::clone(&anchor);
         let callback_mixer = Arc::clone(&mixer);
-        let error_count = Arc::new(AtomicU64::new(0));
-        let error_count_for_callback = Arc::clone(&error_count);
+        let error_anchor = Arc::clone(&anchor);
         let realtime_denied_logged = Arc::new(AtomicBool::new(false));
         let realtime_denied_for_callback = Arc::clone(&realtime_denied_logged);
 
@@ -166,7 +171,10 @@ impl Output {
                         }
                         return;
                     }
-                    let count = error_count_for_callback.fetch_add(1, Ordering::Relaxed) + 1;
+                    if error.kind() == cpal::ErrorKind::Xrun {
+                        error_anchor.xruns.fetch_add(1, Ordering::Relaxed);
+                    }
+                    let count = error_anchor.stream_errors.fetch_add(1, Ordering::Relaxed) + 1;
                     if count <= 8 || count.is_multiple_of(1024) {
                         log::error!("rbaudio output stream error ({count}): {error}");
                     }
@@ -195,5 +203,16 @@ impl Output {
             u64::MAX => None,
             frames => Some(frames),
         }
+    }
+
+    /// Errors the stream's error callback has reported (XRun, underrun, device lost) since the
+    /// stream opened. A non-zero count on a running stream means the callback missed a deadline.
+    pub fn stream_errors(&self) -> u64 {
+        self.anchor.stream_errors.load(Ordering::Relaxed)
+    }
+
+    /// Buffer underrun/overrun callbacks (`cpal::ErrorKind::Xrun`) since the stream opened.
+    pub fn xruns(&self) -> u64 {
+        self.anchor.xruns.load(Ordering::Relaxed)
     }
 }

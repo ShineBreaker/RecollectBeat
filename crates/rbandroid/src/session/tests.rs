@@ -320,6 +320,63 @@ fn manual_play_records_frame_level_touches_and_stop_clears_them() {
 }
 
 #[test]
+fn touch_inside_a_step_is_applied_at_the_next_step_boundary() {
+    // Phase 0 baseline contract shared with `rbviewer-core`: `due_frame` rounds a press up to
+    // the next logic step while `advance_to` floors the cursor, so a press that lands inside a
+    // 60 Hz step waits for that boundary (0..16.67 ms) before the simulation consumes it.
+    let mut session = Session::with_setup(
+        loaded(chart_with(120.0, note_json(0, 3))),
+        setup(0, AutoPlay::Off),
+        |_| Box::new(SilentSink::new(48_000)),
+    )
+    .unwrap();
+    session.set_surface(768, 1366);
+    session.play(0).unwrap();
+    let index = session.first_local_note().expect("a local note");
+    let (lx, ly) = session.target_point(index).unwrap();
+    let [px, py] = session
+        .playfield_projection()
+        .logical_to_pixel(lx as f32, ly as f32)
+        .unwrap();
+    let arrival_frame = rbviewer_core::frame_at_time(session.arrival_time_s(index));
+    let inside = rbviewer_core::time_at_frame(arrival_frame) + 0.5 / rbviewer_core::LOGIC_HZ;
+    let event_time_ns = ((session.lead_s + inside) * 1e9).round() as i64;
+
+    let due_wait_before = crate::telemetry::TELEMETRY.summary().touch_due_wait.samples;
+    session.push_touch(RawTouch {
+        pointer: 1,
+        action: TouchAction::Down,
+        x: px,
+        y: py,
+        event_time_ns,
+    });
+    assert_eq!(session.pending_touches(), 1);
+    assert!(
+        crate::telemetry::TELEMETRY.summary().touch_due_wait.samples > due_wait_before,
+        "the due-frame wait of the press is recorded"
+    );
+
+    // At the event's own timestamp the cursor still floors to the running step, so the press
+    // is not consumed yet: that wait is the due-frame latency the baseline measures.
+    session.advance(event_time_ns as u128).unwrap();
+    assert_eq!(session.playback.frame(), arrival_frame);
+    assert_eq!(session.pending_touches(), 1);
+    assert_eq!(
+        state_hits(&session),
+        (0, 0),
+        "not judged at its own timestamp"
+    );
+
+    // The next step boundary consumes it and the press is still a JUST hit.
+    let boundary_ns =
+        ((session.lead_s + rbviewer_core::time_at_frame(arrival_frame + 1)) * 1e9).round() as u128;
+    session.advance(boundary_ns).unwrap();
+    assert_eq!(session.playback.frame(), arrival_frame + 1);
+    assert_eq!(session.pending_touches(), 0);
+    assert_eq!(state_hits(&session), (1, 0));
+}
+
+#[test]
 fn autoplay_skips_but_infinite_just_reflec_records_input_trace() {
     for (autoplay, infinite, records) in [(AutoPlay::On, false, false), (AutoPlay::Off, true, true)]
     {

@@ -110,6 +110,10 @@ pub trait AudioSink {
     }
     /// Drop every keyed loop at once (session end/restart).
     fn release_all_sfx_loops(&self) {}
+    /// Buffer underrun/overrun callbacks the sink's output stream has seen; silent sinks 0.
+    fn xruns(&self) -> u64 {
+        0
+    }
     fn sample_rate(&self) -> u32;
     /// Install the song at frame 0 without advancing output.
     fn prepare(&mut self);
@@ -275,6 +279,7 @@ pub struct Session {
     chart_t: Option<f64>,
     render_scene: Option<Scene>,
     telemetry: TouchTelemetry,
+    touch_samples: TouchSamples,
     sfx_telemetry: SfxTelemetry,
     sfx: SfxConfig,
     rival_sfx_enabled: bool,
@@ -341,6 +346,47 @@ impl TouchTelemetry {
             self.lag_sum = 0;
             self.lag_max = 0;
         }
+    }
+}
+
+/// Pointer events queued for `touch_to_sim` telemetry, keyed by the logic step that owns them.
+///
+/// Fixed capacity: telemetry must never allocate or grow the input path, so a full queue drops
+/// the newest sample instead of the event (the touch itself is already in the tracker).
+const TOUCH_SAMPLE_CAPACITY: usize = 8;
+
+#[derive(Debug, Default)]
+struct TouchSamples {
+    entries: [(i32, u128); TOUCH_SAMPLE_CAPACITY],
+    len: usize,
+}
+
+impl TouchSamples {
+    fn push(&mut self, due_frame: i32, event_time_ns: u128) {
+        if self.len < TOUCH_SAMPLE_CAPACITY {
+            self.entries[self.len] = (due_frame, event_time_ns);
+            self.len += 1;
+        }
+    }
+
+    /// Record the wall-clock latency of every queued touch the cursor has now consumed.
+    fn drain_applied(&mut self, frame: i32, now_ns: u128) {
+        let mut kept = 0;
+        for index in 0..self.len {
+            let (due_frame, event_time_ns) = self.entries[index];
+            if due_frame <= frame {
+                let elapsed = now_ns.saturating_sub(event_time_ns);
+                crate::telemetry::record_touch_to_sim_ms(elapsed as f64 / 1_000_000.0);
+            } else {
+                self.entries[kept] = (due_frame, event_time_ns);
+                kept += 1;
+            }
+        }
+        self.len = kept;
+    }
+
+    fn clear(&mut self) {
+        self.len = 0;
     }
 }
 
@@ -554,6 +600,7 @@ impl Session {
             chart_t: None,
             render_scene: None,
             telemetry: TouchTelemetry::default(),
+            touch_samples: TouchSamples::default(),
             sfx_telemetry: SfxTelemetry::default(),
             sfx: SfxConfig::default(),
             rival_sfx_enabled,
@@ -680,6 +727,11 @@ impl Session {
         rbviewer_core::time_at_frame(self.playback.runtime().note(index).arrival())
     }
 
+    /// Buffer underrun/overrun callbacks the sink has reported since the stream opened.
+    pub fn audio_xruns(&self) -> u64 {
+        self.audio.xruns()
+    }
+
     /// Start from the beginning (also from `Ended`), or resume from `Paused`.
     pub fn play(&mut self, now_ns: MonotonicNs) -> Result<(), String> {
         match self.phase {
@@ -701,6 +753,7 @@ impl Session {
             Phase::Ended => {
                 self.result = None;
                 self.playback.restart()?;
+                self.touch_samples.clear();
                 self.reset_replay_tracker();
                 self.input_trace.clear();
                 self.input_trace_complete = true;
@@ -779,6 +832,7 @@ impl Session {
         self.audio.release_all_sfx_loops();
         self.playback.restart()?;
         self.tracker.reset();
+        self.touch_samples.clear();
         self.input_trace.clear();
         self.input_trace_complete = true;
         self.clock.reset();
@@ -875,6 +929,14 @@ impl Session {
             .saturating_sub(event.due_frame())
             .max(0);
         self.telemetry.record(lag);
+        // Phase 0 baseline: the sampling floor this event waits for, and the hardware timestamp
+        // its wall-clock latency will be measured from once the cursor consumes it.
+        let due_frame = event.due_frame();
+        crate::telemetry::record_touch_due_wait_ms(
+            (time_at_frame(due_frame) - event.time_s) * 1000.0,
+        );
+        self.touch_samples
+            .push(due_frame, raw.event_time_ns.max(0) as u128);
         self.tracker.push(event);
     }
 
@@ -916,8 +978,14 @@ impl Session {
             return Ok(());
         }
         self.chart_t = Some(t);
+        let before = self.playback.frame();
         self.playback
             .advance_to_with_input(t, Some(&mut self.tracker))?;
+        let after = self.playback.frame();
+        // Phase 0 baseline: steps the cursor jumped over without a frame of their own, and the
+        // wall-clock latency of the touches this step consumed.
+        crate::telemetry::record_skipped_frames((after - before - 1).max(0) as u64);
+        self.touch_samples.drain_applied(after, now_ns);
         self.sound_new_judgements();
         let failed_out = self
             .playback

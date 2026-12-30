@@ -25,3 +25,4 @@ mod sfx_bank;
 pub mod shell;
 pub mod skin;
 pub mod song;
+pub mod telemetry;

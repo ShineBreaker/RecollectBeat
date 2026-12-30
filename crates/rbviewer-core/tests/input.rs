@@ -996,6 +996,62 @@ fn press_on_the_arrival_step_is_just() {
 }
 
 #[test]
+fn a_press_inside_a_step_is_sampled_at_the_next_step_boundary() {
+    // Phase 0 baseline contract: `due_frame` rounds an event up to the next logic step while
+    // `advance_to` floors its cursor to the running step. A press that lands inside a 60 Hz step
+    // therefore cannot be judged at its own timestamp: it waits for the next step boundary,
+    // which is the measured due-frame latency (0..16.67 ms at 60 Hz).
+    let mut playback = Playback::new(tap_chart(), game(0)).unwrap();
+    let mut tracker = PointerTracker::new();
+    let half_step = 0.5 / rbviewer_core::LOGIC_HZ;
+    let inside = time_at_frame(ARRIVAL_FRAME) + half_step;
+    let press = press_at_local_target(&playback, inside);
+    assert_eq!(
+        press.due_frame(),
+        ARRIVAL_FRAME + 1,
+        "an event inside a step belongs to the next one"
+    );
+    tracker.push(press);
+    playback
+        .advance_to_with_input(inside, Some(&mut tracker))
+        .unwrap();
+    assert_eq!(
+        playback.frame(),
+        ARRIVAL_FRAME,
+        "the cursor floors to the running step"
+    );
+    assert_eq!(
+        tracker.pending_len(),
+        1,
+        "the press stays pending until the step it is due in"
+    );
+    assert_eq!(
+        local_grade(&playback, 0),
+        None,
+        "the press is not judged at its own timestamp"
+    );
+    let boundary = time_at_frame(ARRIVAL_FRAME + 1);
+    assert!(
+        ((boundary - inside) * 1000.0 - 1000.0 / 120.0).abs() < 1e-9,
+        "the wait is half a step: 8.33 ms at 60 Hz"
+    );
+    playback
+        .advance_to_with_input(boundary, Some(&mut tracker))
+        .unwrap();
+    assert_eq!(
+        tracker.pending_len(),
+        0,
+        "consumed at the step it is due in"
+    );
+    assert_eq!(playback.frame(), ARRIVAL_FRAME + 1);
+    assert_eq!(
+        local_grade(&playback, 0),
+        Some(Grade::Just),
+        "one step late is still inside the JUST window"
+    );
+}
+
+#[test]
 fn same_input_same_log_regardless_of_how_the_cursor_is_chunked() {
     let per_frame = run_with_press(1.0 / 60.0, time_at_frame(ARRIVAL_FRAME));
     let per_60hz = run_with_press(1.0 / 60.0, time_at_frame(ARRIVAL_FRAME));

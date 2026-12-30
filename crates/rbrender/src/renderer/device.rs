@@ -378,6 +378,7 @@ impl Renderer {
             half_red: (false, true),
             beam_color: Some([1.0, 0.78, 0.20]),
             diagnostics,
+            acquire_ns: 0,
         })
     }
 }

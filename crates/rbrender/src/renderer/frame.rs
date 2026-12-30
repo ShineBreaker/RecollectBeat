@@ -306,6 +306,7 @@ impl Renderer {
         frame_diagnostics.animation_batch_draws = batch_stats.draws;
         frame_diagnostics.animation_batch_vertices = batch_stats.vertices;
 
+        let acquire_started = std::time::Instant::now();
         let texture = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(texture) => texture,
             wgpu::CurrentSurfaceTexture::Suboptimal(texture) => texture,
@@ -327,6 +328,7 @@ impl Renderer {
                 return false;
             }
         };
+        self.acquire_ns = u64::try_from(acquire_started.elapsed().as_nanos()).unwrap_or(u64::MAX);
         let view = texture
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
@@ -632,6 +634,12 @@ impl Renderer {
 
     fn record_surface_error(&self, message: &str) {
         self.diagnostics.record_surface_error(message);
+    }
+
+    /// Nanoseconds the last successful [`Renderer::render`] spent in
+    /// `surface.get_current_texture()`. 0 before the first frame.
+    pub fn last_acquire_ns(&self) -> u64 {
+        self.acquire_ns
     }
 
     pub fn diagnostics_json(&self) -> String {

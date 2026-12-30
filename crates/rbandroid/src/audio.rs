@@ -133,6 +133,11 @@ impl AudioSink for Sink {
         true
     }
 
+    /// Buffer underrun/overrun callbacks reported by the output stream (Phase 0 telemetry).
+    fn xruns(&self) -> u64 {
+        self.output.xruns()
+    }
+
     fn trigger_sfx(&self, key: &str, gain: f32) -> bool {
         let Some(sample) = self.sample(key) else {
             return false;

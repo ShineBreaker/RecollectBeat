@@ -440,6 +440,10 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                     pixels,
                 }) => {
                     let valid = width > 0 && height > 0 && !pixels.is_empty();
+                    if valid {
+                        // Phase 0 baseline: the per-frame behind-notes HUD upload rate.
+                        crate::telemetry::record_hud_under_upload();
+                    }
                     if let Ok(mut guard) = HUD_UNDER.lock() {
                         let cache = guard.get_or_insert_with(HudUnderCache::default);
                         if valid {
@@ -729,6 +733,10 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                             "judge_area_overlay": visual.judge_area_overlay,
                         },
                         "skin_loaded": skin_loaded,
+                        "telemetry": serde_json::from_str::<serde_json::Value>(
+                            &crate::telemetry::json()
+                        )
+                        .unwrap_or(serde_json::Value::Null),
                     })
                     .to_string();
                     if reply.send(dump).is_err() {
@@ -789,6 +797,7 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                 let shows_opponent = active.shows_opponent();
                 let scene = active.render_scene();
                 let difficulty = scene.difficulty;
+                let render_started = std::time::Instant::now();
                 current.render(
                     Some(scene),
                     if shows_opponent {
@@ -796,6 +805,15 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                     } else {
                         RenderOpponentVisibility::Hidden
                     },
+                );
+                // Phase 0 baseline: the `Renderer::render` call's wall time and the share of it
+                // spent waiting for the surface texture. Scene extraction and the HUD snapshot
+                // outside this call are deliberately not part of it.
+                crate::telemetry::record_render_cpu_ms(
+                    render_started.elapsed().as_secs_f64() * 1000.0,
+                );
+                crate::telemetry::record_render_acquire_ms(
+                    current.renderer.last_acquire_ns() as f64 / 1_000_000.0,
                 );
                 let mut available = [false; ENTRANCE];
                 let mut entrance_frames = 0;
@@ -884,6 +902,11 @@ pub(super) fn run(rx: Receiver<Command>, state: StateCell, looper: ThreadLooper)
                     *slot = Some(frame);
                 }
             }
+            // Phase 0 baseline: one summary line every two seconds on `rbtelemetry`
+            // (`adb logcat -s RecollectBeat`); the window restarts after each line.
+            crate::telemetry::record_frame();
+            let xruns = session.as_ref().map_or(0, Session::audio_xruns);
+            crate::telemetry::log_if_due(frame_time, xruns);
         }
     }
 }
