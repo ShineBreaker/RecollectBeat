@@ -75,6 +75,22 @@ impl Default for Smoothing {
     }
 }
 
+/// 阶跃确认阈值：锚点残差绝对值超过 15 ms 才进入「持续同向残差」统计。
+const STEP_RESIDUAL_S: f64 = 0.015;
+/// 连续同向超阈残差所需的锚点数（至少 2 个，单次抖动不会触发重定基）。
+const STEP_CONFIRM_ANCHORS: u32 = 2;
+
+/// 正在观察中的阶跃候选：记录首次超阈残差的方向、模型当时预测的偏移量（基准）与连续计数。
+#[derive(Debug, Clone, Copy)]
+struct PendingStep {
+    /// 残差方向：+1 表示新锚点比预测更靠前，-1 表示更靠后。
+    sign: i8,
+    /// 首次超阈锚点出现前，模型预测的 `anchor_offset` 基准。
+    origin_offset_s: f64,
+    /// 同向超阈残差的连续锚点数。
+    anchors: u32,
+}
+
 /// Audio-to-monotonic mapping for one play session.
 #[derive(Debug, Clone)]
 pub struct ClockModel {
@@ -93,6 +109,8 @@ pub struct ClockModel {
     /// Frames per monotonic second implied by recent anchors; ~1.0 * sample_rate.
     rate: f64,
     last: Option<Anchor>,
+    /// 持续同向大残差（XRun / 路由切换）的候选状态；单次抖动与重复锚点不计入。
+    pending_step: Option<PendingStep>,
 }
 
 impl ClockModel {
@@ -108,6 +126,7 @@ impl ClockModel {
             user_offset_s: 0.0,
             rate: f64::from(sample_rate.max(1)),
             last: None,
+            pending_step: None,
         }
     }
 
@@ -145,8 +164,16 @@ impl ClockModel {
         match self.last {
             None => {
                 self.offset_s = Some(anchor_offset);
+                self.pending_step = None;
             }
             Some(previous) => {
+                // 重复锚点（单调时间与帧位置都未前进）不是新样本，也不能用来确认阶跃：
+                // 直接忽略，既不累加也不打断正在观察的阶跃候选。
+                if anchor.monotonic_ns == previous.monotonic_ns
+                    && anchor.audio_frames == previous.audio_frames
+                {
+                    return;
+                }
                 if anchor.audio_frames < previous.audio_frames {
                     log::info!(
                         "clock: stream restarted (frames {} <- {}), rebasing",
@@ -155,17 +182,37 @@ impl ClockModel {
                     );
                     self.offset_s = Some(anchor_offset);
                     self.rate = f64::from(self.sample_rate);
+                    self.pending_step = None;
                 } else {
-                    let dt =
+                    let since_s =
                         (anchor.monotonic_ns.saturating_sub(previous.monotonic_ns)) as f64 * 1e-9;
-                    if dt > 0.0 {
+                    if since_s > 0.0 {
                         let implied_rate =
-                            (anchor.audio_frames - previous.audio_frames) as f64 / dt;
+                            (anchor.audio_frames - previous.audio_frames) as f64 / since_s;
                         let nominal = f64::from(self.sample_rate);
                         if (implied_rate / nominal - 1.0).abs() <= self.smoothing.max_rate_error {
                             self.rate += (implied_rate - self.rate) * self.smoothing.rate_alpha;
                         } else {
                             log::debug!("clock: ignoring anchor with implied rate {implied_rate:.1} (nominal {nominal})");
+                        }
+                    }
+                    // 当前模型对本次锚点的预测偏移（包含平滑速率带来的微小外推项）。
+                    let predicted_offset = self.offset_s.map(|offset| {
+                        offset + since_s * (self.rate / f64::from(self.sample_rate) - 1.0)
+                    });
+                    if let Some(predicted) = predicted_offset {
+                        let residual = anchor_offset - predicted;
+                        if self.confirm_step(residual, anchor_offset, predicted) {
+                            // 持续同向大残差（XRun / 路由切换）：直接重定基，
+                            // 不再让 alpha=0.1 慢慢漂移几百毫秒。
+                            log::info!(
+                                "clock: sustained {:.1} ms anchor residual, rebasing",
+                                residual * 1000.0
+                            );
+                            self.offset_s = Some(anchor_offset);
+                            self.pending_step = None;
+                            self.last = Some(anchor);
+                            return;
                         }
                     }
                     if let Some(offset) = self.offset_s {
@@ -178,6 +225,56 @@ impl ClockModel {
             }
         }
         self.last = Some(anchor);
+    }
+
+    /// 推进阶跃候选状态；返回 `true` 表示连续同向超阈残差已确认，应立即重定基。
+    ///
+    /// 单个超阈锚点只开始观察（仍按普通 alpha 平滑），第二个同向且相对基准位移仍超阈的
+    /// 锚点才确认；残差方向翻转或回到基准以内时丢弃候选。重复锚点由 `anchor` 入口先行
+    /// 排除，不会参与计数。
+    fn confirm_step(&mut self, residual: f64, anchor_offset: f64, predicted_offset: f64) -> bool {
+        let sign = if residual > STEP_RESIDUAL_S {
+            1
+        } else if residual < -STEP_RESIDUAL_S {
+            -1
+        } else {
+            0
+        };
+        if let Some(mut pending) = self.pending_step {
+            let displacement = anchor_offset - pending.origin_offset_s;
+            let still_displaced = displacement * f64::from(pending.sign) > STEP_RESIDUAL_S;
+            // `sign == 0` 允许「跳跃幅度刚过阈值、首个锚点平滑后残差略低于阈值」的阶跃
+            // 继续计数，只要相对基准的位移仍然同向超阈。
+            if still_displaced && (sign == pending.sign || sign == 0) {
+                pending.anchors += 1;
+                if pending.anchors >= STEP_CONFIRM_ANCHORS {
+                    self.pending_step = None;
+                    return true;
+                }
+                self.pending_step = Some(pending);
+                return false;
+            }
+            self.pending_step = None;
+        }
+        if sign != 0 {
+            self.pending_step = Some(PendingStep {
+                sign,
+                origin_offset_s: predicted_offset,
+                anchors: 1,
+            });
+        }
+        false
+    }
+
+    /// 从 `from_chart_s` 走到 `to_chart_s` 所需的单调时钟秒数，按当前速度映射与已平滑的
+    /// 音频速率估算。供定时唤醒线程计算到下一个逻辑步边界的等待。
+    pub fn wait_seconds_between(&self, from_chart_s: f64, to_chart_s: f64) -> f64 {
+        if !from_chart_s.is_finite() || !to_chart_s.is_finite() || to_chart_s <= from_chart_s {
+            return 0.0;
+        }
+        let stream_s = self.tempo.real_time_from(from_chart_s, to_chart_s);
+        let rate = self.rate.max(f64::EPSILON);
+        stream_s * f64::from(self.sample_rate) / rate
     }
 
     /// Chart time at a monotonic instant, or `None` before the first anchor.
@@ -225,6 +322,7 @@ impl ClockModel {
         self.offset_s = None;
         self.rate = f64::from(self.sample_rate);
         self.last = None;
+        self.pending_step = None;
     }
 }
 
@@ -495,5 +593,140 @@ mod tests {
                 .expect("chart time");
             assert!((mapped - chart_s).abs() < 1e-6);
         }
+    }
+
+    /// 生成一个在前若干个 10 ms 锚点后突然出现 `step_s` 偏移的锚点序列。
+    fn stepped_anchors(base_step: usize, count: usize, step_s: f64) -> Vec<Anchor> {
+        let mut out = Vec::new();
+        for index in 0..count {
+            let t = (base_step + index) as f64 * 0.01;
+            let audio = t + if index >= 2 { step_s } else { 0.0 };
+            out.push(Anchor {
+                monotonic_ns: (t * 1e9) as u128,
+                audio_frames: (audio * f64::from(SR)) as u64,
+            });
+        }
+        out
+    }
+
+    #[test]
+    fn sustained_same_direction_residual_rebases_fast() {
+        // 先建立稳定映射，再让音频真实前移 20 ms（XRun / 路由切换的典型特征）。
+        let mut model = ClockModel::new(SR, 0.0);
+        for anchor in stepped_anchors(0, 8, 0.020) {
+            model.anchor(anchor);
+        }
+        let last = stepped_anchors(0, 8, 0.020)[7];
+        let mono_s = last.monotonic_ns as f64 * 1e-9;
+        let chart = model.chart_time(last.monotonic_ns).expect("chart time");
+        // 两次同向锚点后直接重定基：误差应在 1 ms 内，而不是 alpha=0.1 的慢漂。
+        assert!(
+            (chart - (mono_s + 0.020)).abs() < 0.001,
+            "chart={chart}, expected ~{}",
+            mono_s + 0.020
+        );
+    }
+
+    #[test]
+    fn a_single_jitter_anchor_and_duplicate_anchors_do_not_rebase() {
+        // 100 ms 锚点间隔让 20 ms 抖动时流帧位置仍保持单调（不触发重启重定基）。
+        let mut model = ClockModel::new(SR, 0.0);
+        for index in 0..=5 {
+            let t = index as f64 * 0.1;
+            model.anchor(Anchor {
+                monotonic_ns: (t * 1e9) as u128,
+                audio_frames: (t * f64::from(SR)) as u64,
+            });
+        }
+        // 单个 20 ms 抖动锚点：只按普通 alpha 平滑，不重定基。
+        let jitter = Anchor {
+            monotonic_ns: ((0.6_f64) * 1e9) as u128,
+            audio_frames: ((0.6_f64 + 0.020) * f64::from(SR)) as u64,
+        };
+        model.anchor(jitter);
+        let moved = model.chart_time(jitter.monotonic_ns).unwrap() - 0.6;
+        assert!(
+            (moved - 0.002).abs() < 0.0005,
+            "single jitter must smooth by alpha=0.1, got {moved}"
+        );
+        // 重复同一个锚点（时间与帧都不变）不是新的阶跃证据。
+        for _ in 0..4 {
+            model.anchor(jitter);
+        }
+        let after_duplicates = model.chart_time(jitter.monotonic_ns).unwrap() - 0.6;
+        assert!(
+            (after_duplicates - moved).abs() < 1e-9,
+            "duplicate anchors must not change the mapping: {after_duplicates} vs {moved}"
+        );
+        // 下一个正确锚点把映射拉回真实位置：抖动被平滑掉而不是被当成阶跃。
+        let clean = Anchor {
+            monotonic_ns: ((0.7_f64) * 1e9) as u128,
+            audio_frames: (0.7_f64 * f64::from(SR)) as u64,
+        };
+        model.anchor(clean);
+        let recovered = model.chart_time(clean.monotonic_ns).unwrap() - 0.7;
+        assert!(
+            recovered < moved && recovered > 0.0,
+            "a clean anchor pulls the jitter back, got {recovered}"
+        );
+    }
+
+    #[test]
+    fn chart_time_stays_monotonic_across_jitter_and_step_recovery() {
+        let mut model = ClockModel::new(SR, 0.0);
+        let mut anchors: Vec<Anchor> = Vec::new();
+        for index in 0..12 {
+            let t = index as f64 * 0.01;
+            anchors.push(Anchor {
+                monotonic_ns: (t * 1e9) as u128,
+                audio_frames: (t * f64::from(SR)) as u64,
+            });
+        }
+        // 第 13 个锚点抖动 30 ms，随后一次持续 20 ms 的阶跃并恢复稳定。
+        anchors.push(Anchor {
+            monotonic_ns: (0.12_f64 * 1e9) as u128,
+            audio_frames: ((0.12_f64 + 0.030) * f64::from(SR)) as u64,
+        });
+        for index in 13..=40 {
+            let t = index as f64 * 0.01;
+            let audio = t + 0.020;
+            anchors.push(Anchor {
+                monotonic_ns: (t * 1e9) as u128,
+                audio_frames: (audio * f64::from(SR)) as u64,
+            });
+        }
+        let mut previous = f64::NEG_INFINITY;
+        for anchor in anchors {
+            model.anchor(anchor);
+            let chart = model.chart_time(anchor.monotonic_ns).expect("chart time");
+            assert!(
+                chart > previous,
+                "chart time went backwards: {chart} <= {previous} at {anchor:?}"
+            );
+            previous = chart;
+        }
+        // 稳定期映射回到真实音频位置。
+        let last_t = 0.40_f64;
+        let chart = model
+            .chart_time((last_t * 1e9) as u128)
+            .expect("chart time");
+        assert!(
+            (chart - (last_t + 0.020)).abs() < 0.001,
+            "step recovery: chart={chart}"
+        );
+    }
+
+    #[test]
+    fn wait_seconds_between_follows_tempo_and_smoothed_rate() {
+        // identity 速度：一个 60 Hz 步长对应 1/60 秒。
+        let model = ClockModel::new(SR, 0.0);
+        let one_step = model.wait_seconds_between(0.0, 1.0 / 60.0);
+        assert!((one_step - 1.0 / 60.0).abs() < 1e-12);
+        // half-time：谱面 0.75 秒需要 1 秒真实时间。
+        let half = ClockModel::new(SR, 0.0).with_tempo(TempoMap::constant(0.75));
+        let wait = half.wait_seconds_between(0.0, 0.75);
+        assert!((wait - 1.0).abs() < 1e-9, "wait={wait}");
+        // 不可进度（目标不在前方）返回 0。
+        assert_eq!(half.wait_seconds_between(1.0, 0.5), 0.0);
     }
 }
