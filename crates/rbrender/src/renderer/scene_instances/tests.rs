@@ -90,7 +90,6 @@ fn chain_indices_preserve_scene_order_per_colour() {
         },
         PlayfieldPerspective::default(),
         &flat_projection(),
-        &[],
     );
     assert_eq!(builder.chain_note_indices[0], [0, 2]);
     assert_eq!(builder.chain_note_indices[1], [1, 3]);
@@ -145,7 +144,6 @@ fn lane_cover_draws_only_the_four_line_strokes_at_the_cover_edge() {
             visual_style(false, false, None),
             eff,
             &proj,
-            &[],
         );
         (out, proj, eff)
     };
@@ -435,7 +433,6 @@ fn lane_cover_clip_tags_note_gameplay_only() {
             style,
             view.perspective,
             &proj,
-            &[],
         );
         out
     };
@@ -767,7 +764,6 @@ fn judge_zones_are_drawn_only_while_the_overlay_is_on() {
             },
             PlayfieldPerspective::default(),
             &flat_projection(),
-            &[],
         );
         out
     };
@@ -924,7 +920,6 @@ fn build_instances(scene: &Scene, skin: Option<&Skin>, style: VisualStyle) -> Ve
         style,
         PlayfieldPerspective::default(),
         &flat_projection(),
-        &[],
     );
     out
 }
@@ -1150,19 +1145,8 @@ fn synesthesia_sets_luma_tint_and_fallback_colors() {
 }
 
 #[test]
-fn hud_under_quads_render_after_guides_and_before_notes() {
-    use crate::renderer::hud_under::HudUnderQuad;
-    let mut playback = Playback::from_json(
-        include_str!("../../../../../viewer/tests/fixtures/synthetic.json"),
-        Options {
-            mode: Mode::Preview,
-            ..Options::default()
-        },
-    )
-    .unwrap();
-    let _ = playback.advance_to(1.0);
-    let scene = playback.scene();
-    assert!(!scene.notes.is_empty());
+fn hud_under_quads_emit_screen_ortho_instances() {
+    use crate::renderer::hud_under::{push_hud_under, HudUnderQuad};
     let quads = [HudUnderQuad {
         id: 42,
         x: 0.1,
@@ -1172,48 +1156,15 @@ fn hud_under_quads_render_after_guides_and_before_notes() {
         angle: 0.0,
         alpha: 1.0,
     }];
-    let build = |scene: &Scene, hud: &[HudUnderQuad]| {
-        let mut out = Vec::new();
-        let ranges = SceneInstanceBuilder::new().push_scene_instances(
-            &mut out,
-            scene,
-            ColorSpace::Linear,
-            None,
-            NoteClips(None),
-            visual_style(true, false, None),
-            PlayfieldPerspective::default(),
-            &flat_projection(),
-            hud,
-        );
-        (out, ranges)
-    };
-    let (with_notes, ranges) = build(&scene, &quads);
-    assert_eq!(ranges.hud_under.len(), 1);
-    assert!(
-        ranges.hud_under.start > 0,
-        "lane guides precede the HUD layer"
-    );
-    let hud_index = ranges.hud_under.start as usize;
+    let mut out = Vec::new();
+    push_hud_under(&mut out, &quads);
+    assert_eq!(out.len(), 1);
     assert_eq!(
-        with_notes[hud_index].proj_mode,
+        out[0].proj_mode,
         crate::renderer::PROJ_SCREEN_ORTHO
     );
-    assert_eq!(with_notes[hud_index].center, [0.25, 0.25]);
-    assert_eq!(with_notes[hud_index].half, [0.15, 0.05]);
-    assert_eq!(with_notes[hud_index].flags, 1);
-    assert_eq!(with_notes[hud_index].animation_tick, 42);
-
-    let mut without_notes = scene.clone();
-    without_notes.notes.clear();
-    let (other, other_ranges) = build(&without_notes, &quads);
-    assert_eq!(other_ranges.hud_under.start, ranges.hud_under.start);
-    let common = with_notes
-        .iter()
-        .zip(&other)
-        .take_while(|(a, b)| a == b)
-        .count();
-    assert!(
-        common as u32 >= ranges.hud_under.end,
-        "HUD layer must sit entirely before any note-dependent output"
-    );
+    assert_eq!(out[0].center, [0.25, 0.25]);
+    assert_eq!(out[0].half, [0.15, 0.05]);
+    assert_eq!(out[0].flags, 1);
+    assert_eq!(out[0].animation_tick, 42);
 }

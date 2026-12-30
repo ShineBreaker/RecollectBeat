@@ -202,6 +202,11 @@ impl Renderer {
                     clips.danger_wash(instances, effect_alpha, self.surface_srgb);
                 }
             }
+            // Behind-notes HUD snapshots sit under the top rings so the rings still draw over
+            // them, matching the arcade layering.
+            let hud_start = instances.len() as u32;
+            hud_under::push_hud_under(instances, &self.hud_under_quads);
+            hud_under_range = hud_start..instances.len() as u32;
             let pulse = scene.map_or(1.0, |s| s.beat_pulse);
             for (upper, y, red) in [
                 (false, geo.aux_local, self.half_red.1),
@@ -249,10 +254,8 @@ impl Renderer {
                     },
                     effective_perspective,
                     &proj,
-                    &self.hud_under_quads,
                 );
                 ready_range = ranges.ready;
-                hud_under_range = ranges.hud_under;
                 // The failed shutter covers the field, notes and captions (CStageFailedShutter).
                 if let Some(age) = scene.failed_age.filter(|_| milestone) {
                     clips.failed_shutter(instances, age, self.surface_srgb);

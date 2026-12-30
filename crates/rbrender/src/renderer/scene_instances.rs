@@ -8,7 +8,6 @@ use rbviewer_core::layout::{PlayfieldPerspective, PlayfieldProjection, BORDER_X,
 use rbviewer_core::{Scene, SceneFlashlight, SceneJudgeOutline};
 use rustc_hash::FxHashMap;
 
-use super::hud_under::{push_hud_under, HudUnderQuad};
 use super::note_animation::NoteClips;
 use super::notes::{push_chain_links, push_douji_rings, push_note};
 use super::primitives::{
@@ -22,7 +21,6 @@ use super::{
 
 pub(super) struct SceneInstanceRanges {
     pub ready: std::ops::Range<u32>,
-    pub hud_under: std::ops::Range<u32>,
 }
 
 pub(super) struct SceneInstanceBuilder {
@@ -71,7 +69,6 @@ impl SceneInstanceBuilder {
         style: VisualStyle,
         perspective: PlayfieldPerspective,
         proj: &PlayfieldProjection,
-        hud_under: &[HudUnderQuad],
     ) -> SceneInstanceRanges {
         let modifiers = super::style::component(skin, "note.modifiers");
         let params = &modifiers["params"];
@@ -98,9 +95,6 @@ impl SceneInstanceBuilder {
         if style.lane_guide && !scene.hide_lane_guide {
             push_lane_guides(out, scene, surface_srgb, skin, clips);
         }
-        let hud_start = out.len() as u32;
-        push_hud_under(out, hud_under);
-        let hud_under_range = hud_start..out.len() as u32;
         self.collection_note_indices.clear();
         self.beam_group_indices.clear();
         self.chain_note_indices[0].clear();
@@ -262,10 +256,7 @@ impl SceneInstanceBuilder {
             surface_srgb,
             proj.is_perspective,
         );
-        SceneInstanceRanges {
-            ready,
-            hud_under: hud_under_range,
-        }
+        SceneInstanceRanges { ready }
     }
 }
 
