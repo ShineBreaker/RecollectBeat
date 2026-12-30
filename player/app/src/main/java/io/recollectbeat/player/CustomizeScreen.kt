@@ -839,6 +839,30 @@ private fun DisplayTabContent(
     }
 
     GameSectionCard(
+        title = stringResource(R.string.settings_section_performance),
+        icon = Icons.Rounded.Speed,
+    ) {
+        Text(
+            text = stringResource(R.string.settings_performance_label),
+            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = GameSerif),
+            color = GameTheme.InkLight,
+        )
+        GameSegmentedControl(
+            options = PerformanceMode.entries.map { mode -> mode to stringResource(mode.labelRes) },
+            selected = settings.performanceMode,
+            onSelect = { mode ->
+                sfx?.play("cycle")
+                onChange(settings.copy(performanceMode = mode))
+            },
+        )
+        Text(
+            text = stringResource(R.string.settings_performance_hint),
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = GameSerif),
+            color = GameTheme.InkMuted,
+        )
+    }
+
+    GameSectionCard(
         title = stringResource(R.string.settings_section_notes),
         icon = Icons.Rounded.AutoAwesome,
     ) {

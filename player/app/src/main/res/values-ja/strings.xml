@@ -480,4 +480,11 @@
     <string name="settings_section_landscape_track">横画面と傾斜トラック</string>
     <string name="play_track_pause_menu">ポーズメニュー</string>
     <string name="play_track_resume_play">プレイを再開</string>
+    <string name="settings_section_performance">パフォーマンス保護</string>
+    <string name="settings_performance_label">描画の段階的な簡略化</string>
+    <string name="settings_performance_auto">自動</string>
+    <string name="settings_performance_skip_only">スキップのみ</string>
+    <string name="settings_performance_minimal">常に最小</string>
+    <string name="settings_performance_hint">自動はフレーム時間からネイティブ側が判断し、スキップのみは画質を落とさず遅れたフレームだけを間引き、常に最小は最低画質を維持する。</string>
+    <string name="settings_performance_debug">性能段階%1$d、累計スキップ%2$d</string>
 </resources>

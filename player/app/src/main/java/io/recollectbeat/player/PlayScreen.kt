@@ -136,6 +136,8 @@ import kotlin.math.roundToInt
 private const val TAG = "RecollectBeat"
 private const val DUAL_PLAYER_SIDE = 2
 private const val EVENT_POLL_MS = 50L
+/** 调试性能读数（档位与累计跳帧）的轮询间隔；250 ms 即上限 4 Hz。 */
+private const val PERFORMANCE_STATS_POLL_MS = 250L
 private val HudTextShadow = Shadow(Color(0xEB050812), Offset(0f, 1.8f), 7f)
 // Native decoding posts the new session before returning. Serialize these
 // calls across READY changes and screen recreation so the latest request wins.
@@ -837,6 +839,10 @@ fun PlayScreen(
     LaunchedEffect(songReady, settings.bigbangShake) {
         if (songReady) RbPlayer.nativeSetBigbangShake(settings.bigbangShake)
     }
+    // 性能保护档位由原生 pacer 全局持有，进曲与改动都下发一次（0 自动 / 1 仅跳帧 / 2 始终极简）。
+    LaunchedEffect(songReady, settings.performanceMode) {
+        if (songReady) RbPlayer.nativeSetPerformanceMode(settings.performanceMode.savedValue)
+    }
     LaunchedEffect(songReady, settings.simBeam, settings.simBeamColor) {
         if (songReady) {
             RbPlayer.nativeSetBeam(
@@ -1097,7 +1103,42 @@ fun PlayScreen(
         if (editingHud && phase == Phase.PAUSED) {
             StudioEditor("gameplay") { editingHud = false }
         }
+        // 调试模式才显示的降级读数，限频 ≤4 Hz。
+        if (settings.debugMode) {
+            PerformanceStatsBadge(
+                modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = safeV),
+            )
+        }
     }
+}
+
+/**
+ * 调试模式的性能保护读数：当前降级档位与累计主动跳帧数。原生 `pacer::stats()` 位域解码在
+ * [PerformanceStats.decode]，轮询间隔 250 ms（≤4 Hz）以免占用渲染线程或界面节拍。
+ */
+@Composable
+private fun PerformanceStatsBadge(modifier: Modifier = Modifier) {
+    var raw by remember { mutableStateOf(0L) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            raw = withContext(Dispatchers.Default) { RbPlayer.nativePerformanceStats() }
+            delay(PERFORMANCE_STATS_POLL_MS)
+        }
+    }
+    val stats = PerformanceStats.decode(raw)
+    Text(
+        text = stringResource(
+            R.string.settings_performance_debug,
+            stats.tier,
+            stats.skippedFrames,
+        ),
+        style = MaterialTheme.typography.labelSmall.copy(fontFamily = GameSerif),
+        color = GameTheme.Gold98,
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color(0x99101828))
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+    )
 }
 
 /** Reconstruct the displayed mod set of a recorded replay from its InputTrace JSON. */

@@ -13,7 +13,7 @@ use std::sync::Arc;
 use jni::errors::LogContextErrorAndDefault;
 use jni::objects::{JByteArray, JObject, JString};
 use jni::refs::Global;
-use jni::sys::{jboolean, jfloat, jint, JNI_FALSE, JNI_TRUE};
+use jni::sys::{jboolean, jfloat, jint, jlong, JNI_FALSE, JNI_TRUE};
 use jni::{EnvUnowned, Outcome};
 use ndk::native_window::NativeWindow;
 use ndk_sys::{AInputEvent_release, AMotionEvent_fromJava, ANativeWindow_fromSurface};
@@ -733,6 +733,25 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetPerspective<'l
     }
     .sanitized();
     shell::set_perspective(perspective);
+}
+
+/// 性能保护档位：0 自动、1 仅跳帧、2 始终极简（`crate::pacer::set_mode` 负责清洗与生效）。
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetPerformanceMode(
+    _env: EnvUnowned<'_>,
+    _this: JObject<'_>,
+    mode: jint,
+) {
+    crate::pacer::set_mode(mode);
+}
+
+/// 性能统计位域：低 8 位当前降级档位，其余高位为累计主动跳帧数（`crate::pacer::stats`）。
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativePerformanceStats(
+    _env: EnvUnowned<'_>,
+    _this: JObject<'_>,
+) -> jlong {
+    crate::pacer::stats()
 }
 
 #[unsafe(no_mangle)]

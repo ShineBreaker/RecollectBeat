@@ -145,6 +145,12 @@ object RbPlayer {
         sceneScale: Float,
     )
 
+    /** 性能保护档位：0 自动、1 仅跳帧、2 始终极简（对应 `crate::pacer::set_mode`）。 */
+    external fun nativeSetPerformanceMode(mode: Int)
+
+    /** 性能统计：低 8 位为当前降级档位，高位为累计主动跳帧数（对应 `crate::pacer::stats`）。 */
+    external fun nativePerformanceStats(): Long
+
     external fun nativePause()
 
     external fun nativeResume()

@@ -334,6 +334,63 @@ fn native_set_audio_offset_signature_is_explicitly_pinned() {
 }
 
 #[test]
+fn native_performance_mode_and_stats_are_explicitly_pinned() {
+    let (kotlin, rust) = sources();
+    assert_eq!(
+        kotlin
+            .get("nativeSetPerformanceMode")
+            .expect("Kotlin nativeSetPerformanceMode"),
+        &vec![("mode".to_owned(), "Int".to_owned())],
+        "Kotlin nativeSetPerformanceMode"
+    );
+    assert_eq!(
+        rust.get("nativeSetPerformanceMode")
+            .expect("Rust nativeSetPerformanceMode"),
+        &vec![("mode".to_owned(), "jint".to_owned())],
+        "Rust nativeSetPerformanceMode"
+    );
+    assert!(kotlin
+        .get("nativePerformanceStats")
+        .expect("Kotlin nativePerformanceStats")
+        .is_empty());
+    assert!(rust
+        .get("nativePerformanceStats")
+        .expect("Rust nativePerformanceStats")
+        .is_empty());
+
+    // 返回值不经参数表比对（parse 只记录参数），按声明文本钉住 Long ↔ jlong。
+    let kt = include_str!("../../../player/app/src/main/java/io/recollectbeat/player/RbPlayer.kt");
+    let kt_decl = kt
+        .split_once("external fun nativePerformanceStats(")
+        .unwrap()
+        .1;
+    assert_eq!(
+        kt_decl
+            .split_once(')')
+            .unwrap()
+            .1
+            .lines()
+            .next()
+            .unwrap()
+            .trim(),
+        ": Long"
+    );
+    let rs = include_str!("../src/jni_bridge.rs");
+    let rs_decl = rs
+        .split_once("fn Java_io_recollectbeat_player_RbPlayer_nativePerformanceStats")
+        .unwrap()
+        .1;
+    let result = rs_decl
+        .split_once("->")
+        .unwrap()
+        .1
+        .split_once('{')
+        .unwrap()
+        .0;
+    assert_eq!(type_head(result), "jlong");
+}
+
+#[test]
 fn remaining_native_declarations_match_in_arity_and_types() {
     let (kotlin, rust) = sources();
     for (name, kotlin_params) in &kotlin {

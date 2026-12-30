@@ -483,4 +483,11 @@
     <string name="settings_section_landscape_track">Landscape &amp; Tilted Track</string>
     <string name="play_track_pause_menu">Pause Menu</string>
     <string name="play_track_resume_play">Resume Play</string>
+    <string name="settings_section_performance">Performance Guard</string>
+    <string name="settings_performance_label">Render degradation</string>
+    <string name="settings_performance_auto">Auto</string>
+    <string name="settings_performance_skip_only">Skip frames only</string>
+    <string name="settings_performance_minimal">Always minimal</string>
+    <string name="settings_performance_hint">Auto lets the native pacer decide from frame time; skip frames only drops late frames without lowering quality; always minimal keeps the lowest quality.</string>
+    <string name="settings_performance_debug">Performance tier %1$d, skipped frames %2$d</string>
 </resources>

@@ -480,4 +480,11 @@
     <string name="settings_section_landscape_track">横屏与倾斜轨道</string>
     <string name="play_track_pause_menu">暂停菜单</string>
     <string name="play_track_resume_play">继续游玩</string>
+    <string name="settings_section_performance">性能保护</string>
+    <string name="settings_performance_label">渲染降级策略</string>
+    <string name="settings_performance_auto">自动</string>
+    <string name="settings_performance_skip_only">仅跳帧</string>
+    <string name="settings_performance_minimal">始终极简</string>
+    <string name="settings_performance_hint">自动由原生按帧耗时决定是否跳帧或降级；仅跳帧只丢弃落后帧、不降画质；始终极简保持最低画质。</string>
+    <string name="settings_performance_debug">性能档位 %1$d，累计跳帧 %2$d</string>
 </resources>

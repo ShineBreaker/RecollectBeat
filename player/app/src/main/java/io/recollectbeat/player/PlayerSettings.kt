@@ -58,6 +58,33 @@ enum class ScreenOrientationMode(val savedValue: String, @get:StringRes val labe
 }
 
 /**
+ * 性能保护档位（渲染侧降级策略），持久化键 `performance_mode`。[savedValue] 同时是下发给
+ * `RbPlayer.nativeSetPerformanceMode` 的编号：0 自动、1 仅跳帧、2 始终极简。
+ */
+enum class PerformanceMode(val savedValue: Int, @get:StringRes val labelRes: Int) {
+    Auto(0, R.string.settings_performance_auto),
+    SkipFrameOnly(1, R.string.settings_performance_skip_only),
+    Minimal(2, R.string.settings_performance_minimal);
+
+    companion object {
+        fun fromSaved(value: Int): PerformanceMode =
+            entries.firstOrNull { it.savedValue == value } ?: Auto
+    }
+}
+
+/**
+ * 原生 `crate::pacer::stats()` 的位域解码：低 8 位为当前降级档位，其余高位为累计主动跳帧数。
+ */
+internal data class PerformanceStats(val tier: Int, val skippedFrames: Long) {
+    companion object {
+        fun decode(raw: Long): PerformanceStats = PerformanceStats(
+            tier = (raw and 0xFFL).toInt(),
+            skippedFrames = raw ushr 8,
+        )
+    }
+}
+
+/**
  * Player-facing settings, persisted in SharedPreferences. `hiSpeed` is the arcade HI-SPEED
  * multiplier validated by the core (1.0..=3.0, 0.1 steps). Audio offset and the hit/correct sound levels are applied
  * by the play screen; note size and multi-FX style are renderer-only. The audio output always
@@ -149,6 +176,8 @@ data class PlayerSettings(
     val trackTiltDeg: Int = DEFAULT_TRACK_TILT_DEG,
     val laneCoverPercent: Int = DEFAULT_LANE_COVER_PERCENT,
     val sceneScale: Float = DEFAULT_SCENE_SCALE,
+    /** 性能保护档位；默认自动，由原生侧决定何时跳帧或降级画面。 */
+    val performanceMode: PerformanceMode = PerformanceMode.Auto,
 ) {
     /** Derived from [mods]: STRAIGHT_FALL is the single source of truth. */
     val verticalFall: Boolean get() = ModId.STRAIGHT_FALL in mods.enabled
@@ -319,6 +348,9 @@ data class PlayerSettings(
             laneCoverPercent = prefs.getInt("lane_cover_percent", DEFAULT_LANE_COVER_PERCENT)
                 .coerceIn(LANE_COVER_MIN, LANE_COVER_MAX),
             sceneScale = sanitizeSceneScale(prefs.getFloat("scene_scale", DEFAULT_SCENE_SCALE)),
+            performanceMode = PerformanceMode.fromSaved(
+                prefs.getInt("performance_mode", PerformanceMode.Auto.savedValue),
+            ),
         )
         }
 
@@ -380,6 +412,7 @@ data class PlayerSettings(
             .putInt("track_tilt_deg", trackTiltDeg.coerceIn(TRACK_TILT_MIN, TRACK_TILT_MAX))
             .putInt("lane_cover_percent", laneCoverPercent.coerceIn(LANE_COVER_MIN, LANE_COVER_MAX))
             .putFloat("scene_scale", sanitizeSceneScale(sceneScale))
+            .putInt("performance_mode", performanceMode.savedValue)
             .apply()
     }
 }
@@ -444,7 +477,13 @@ private fun skinAudio(context: Context) = SkinAudio(SkinStudio.active(context).o
     SkinStudio.asset(context, it)
 }
 
-/** Install on the song IO dispatcher before play. Only short local one-shots need SoundPool. */
+/**
+ * Install on the song IO dispatcher before play.
+ *
+ * The in-mix bank (native mixer, low-latency AAudio) is the primary hit-sound path; SoundPool is
+ * only the fallback for devices whose output route is deep-buffer. A SoundPool load failure
+ * therefore never retries or replaces the primary bank and never blocks playback start.
+ */
 internal fun installHitSfx(context: Context, hitSound: String, voices: Boolean): HitSfxInstallResult {
     val defaultDir = File(UserDataStorage.directory(context), "hit_sfx").apply { mkdirs() }
     val defaults = mutableMapOf<String, File>()
@@ -457,35 +496,28 @@ internal fun installHitSfx(context: Context, hitSound: String, voices: Boolean):
             defaults[key] = out
         }.onFailure { Log.w(TAG, "hit sfx missing: sfx/game/$key.wav", it) }
     }
-    val slots = skinAudio(context).game(sfxDir(context), hitSound, voices, defaults).toMutableMap()
+    val slots = skinAudio(context).game(sfxDir(context), hitSound, voices, defaults)
     RbPlayer.nativeSetHitSfxPlayer(HitSfxPlayer)
-    while (true) {
-        val reply = RbPlayer.nativeInstallHitSfx(slots.nativeCandidates())
-            ?: error("native hit sfx reply unavailable")
-        val result = JSONObject(reply)
-        check(result.optBoolean("ok")) { result.optString("error") }
-        val chosen = result.getJSONObject("paths")
-        val keys = slots.keys.filter { it !in MIXER_ONLY && chosen.has(it) }
-        val loaded = HitSfxPlayer.loadSounds(keys.associateWith { chosen.getString(it) })
-        // If only Android's decoder rejects a required voice, retry both banks with the
-        // remaining candidates for that slot. Optional voices can stay mixer-only.
-        var retry = false
-        for (key in loaded.failed.intersect(REQUIRED_HIT_SFX)) {
-            val remaining = slots.getValue(key).dropWhile { it.file.absolutePath != chosen.getString(key) }.drop(1)
-            if (remaining.isNotEmpty()) {
-                slots[key] = remaining
-                retry = true
-            }
-        }
-        if (!retry) {
-            result.remove("paths") // The play screen logs the summary, not private file paths.
-            return HitSfxInstallResult(result.toString(), loaded.ready)
-        }
+    val reply = RbPlayer.nativeInstallHitSfx(slots.nativeCandidates())
+        ?: error("native hit sfx reply unavailable")
+    val result = JSONObject(reply)
+    check(result.optBoolean("ok")) { result.optString("error") }
+    val chosen = result.getJSONObject("paths")
+    val mixerReady = chosen.keys().asSequence().toSet()
+    val keys = slots.keys.filter { it !in MIXER_ONLY && chosen.has(it) }
+    val loaded = HitSfxPlayer.loadSounds(keys.associateWith { chosen.getString(it) })
+    val fallbackMissing = REQUIRED_HIT_SFX - loaded.ready
+    if (fallbackMissing.isNotEmpty()) {
+        // 备用音库缺失只影响深缓冲路由的时延，不阻断内混（主通路）启动。
+        Log.w(TAG, "hit sfx SoundPool fallback missing: ${fallbackMissing.sorted()}")
     }
+    result.remove("paths") // The play screen logs the summary, not private file paths.
+    return HitSfxInstallResult(result.toString(), mixerReady + loaded.ready)
 }
 
 internal data class HitSfxInstallResult(
     val reply: String,
+    /** Keys playable from the primary in-mix bank or the SoundPool fallback (in-mix wins). */
     val soundPoolReady: Set<String>,
 )
 
@@ -731,16 +763,14 @@ class SfxPlayer(context: Context, private val enabled: () -> Boolean) {
 }
 
 /**
- * One-shot hit sounds through SoundPool, the low-latency short-sound path.
+ * SoundPool fallback bank for one-shot hit sounds.
  *
- * Mixer voices are queued at the song stream's write head and wait out its whole output
- * buffer — on devices stuck on AAudio's legacy path that queue alone is a tenth of a
- * second or more, which reads as the tap sound lagging the finger. SoundPool streams are
- * tuned for exactly these sub-second samples, so the judgement sound lands with the tap.
- * The native session queues taps to its hit-sound thread, which calls [playHit] (JNI upcall) and falls back
- * to the mixer bank when this returns false (not loaded yet, or muted by gain). Keyed
- * long-note loops stay in the mixer: their attack (`long_on`) is a one-shot here, the
- * loop tail's start latency is inaudible.
+ * Low-latency in-mix playback through the native AAudio mixer is the primary path (it also
+ * handles gains above 1). The native session only queues taps here when the measured output
+ * route is deep-buffer or the device denied low latency; it calls [playHit] (JNI upcall) from
+ * its hit-sound thread and falls back to the mixer bank when this returns false (not loaded
+ * yet, or muted by gain). Keyed long-note loops stay in the mixer: their attack (`long_on`) is
+ * a one-shot here, the loop tail's start latency is inaudible.
  */
 object HitSfxPlayer {
     @Volatile
@@ -775,6 +805,7 @@ object HitSfxPlayer {
 
     /** JNI entry from the Rust hit-sound thread. Returns true when the tap sounded. */
     fun playHit(key: String, gain: Float): Boolean {
+        // SoundPool 的音量上限是 1，高增益由内混通路应用；这里只钳制备路音量。
         val g = gain.coerceIn(0f, 1f)
         if (g <= 0f) return false
         val id = ids[key] ?: return false
