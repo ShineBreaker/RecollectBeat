@@ -618,14 +618,34 @@ async function main() {
     getBrowse: () => state.browse,
     getLoadedPath: () => state.trackMeta?.path,
     loadSong,
-    replay: async (path, diff, events) => {
+    replay: async (path, diff, run) => {
       const match = catalog.findSongByPath(path);
       if (!match) return;
+      const events = Array.isArray(run?.inputs) ? run.inputs : [];
       stopClock();
-      optionsView.setValues({ mode: 'game' });
+      let current = null;
+      try {
+        current = optionsView.read();
+      } catch {
+        current = null;
+      }
+      const seed = Number.isFinite(run?.seed)
+        ? '0x' + (Number(run.seed) >>> 0).toString(16).padStart(8, '0')
+        : current?.seed;
+      optionsView.setValues({
+        mode: 'game',
+        ...(seed != null ? { seed } : {}),
+        ...(Number.isInteger(run?.playerSide) ? { side: run.playerSide } : {}),
+        ...(typeof run?.showOpponent === 'boolean' ? { opponent: run.showOpponent } : {}),
+        ...(Number.isFinite(run?.hiSpeed) ? { hiSpeed: run.hiSpeed } : {}),
+        ...(typeof run?.gauge === 'string' ? { gauge: run.gauge } : {}),
+      });
+      const restoredMods = run?.mods ? fromModsSnapshot(run.mods, modState) : createModState();
       await applyOptions();
+      applyMods(restoredMods);
       const loaded = await loadSong(match.song, diff);
       if (!loaded) return;
+      applyMods(restoredMods);
       replaying = true;
       replayEvents = events;
       replayIndex = 0;
@@ -933,7 +953,7 @@ function stepFrame(now) {
   audio.pumpSfxSchedule(state.time, state.speed, state.playing);
   if (finished) {
     audio.playCue('result_in');
-    state.viewer.finishCollection();
+    if (!replaying) state.viewer.finishCollection();
     analysisFinished(replaying ? null : state.viewer.runReport(0), inputOverflow ? [] : recordedInputs);
     recordedInputs = [];
     inputOverflow = false;
@@ -1247,7 +1267,6 @@ function syncOptionsBeforeLoad() {
     const options = optionsView.read();
     state.viewer.setGaugeMode(options.gauge);
     state.viewer.setOptions(options.seed, options.side, options.opponent, options.mode, options.hiSpeed);
-    state.viewer.setFallMode(options.fallMode);
   } catch {
     /* an invalid seed keeps the previous viewer options; chart loading reports no error for that */
   }
@@ -1457,7 +1476,7 @@ async function applyOptions() {
 }
 
 function currentTempo() {
-  return TempoMap.fromModState(modState, state.loaded?.duration ?? 0);
+  return TempoMap.fromModState(modState, state.loaded?.rampDuration ?? state.loaded?.duration ?? 0);
 }
 
 function syncAudioMods({ restart = false } = {}) {

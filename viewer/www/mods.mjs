@@ -368,8 +368,8 @@ export function rateMultiplier(rate) {
   const value = Number(rate);
   if (!Number.isFinite(value)) return 1.0;
   const clamped = Math.min(2.0, Math.max(0.5, value));
-  if (clamped <= 0.75) return 0.2 + ((clamped - 0.5) / 0.25) * 0.35;
-  if (clamped < 1.0) return 0.55 + ((clamped - 0.75) / 0.25) * 0.45;
+  if (clamped <= 0.75) return 0.2 + ((clamped - 0.5) / 0.25) * (0.55 - 0.2);
+  if (clamped < 1.0) return 0.55 + ((clamped - 0.75) / 0.25) * (1.0 - 0.55);
   if (clamped === 1.0) return 1.0;
   return 1.0 + (clamped - 1.0) * 0.46;
 }

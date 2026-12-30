@@ -233,7 +233,7 @@ function result(parent, report, jump, replay) {
   if (validInputs(report.inputs) && replay) {
     const button = el('button',t('detail.replay'));
     button.type = 'button';
-    button.onclick = () => replay(report.inputs);
+    button.onclick = () => replay(report);
     parent.append(button);
   }
 }
@@ -435,7 +435,7 @@ export function bindAnalysis({viewer,catalog,getBrowse,getLoadedPath,jump,loadSo
       else body.append(el('p',t('detail.raw_note',{samples:profile?.samples ?? 0})));
       body.append(el('p',report.tags.map(tag=>t('detail.tag.'+tag)).join(' · ')));
       renderTimeline(body,report,locate);
-      history(body,runs.get(keyFor(path,report.chartHash)) || [],locate,events=>{dialog.close();replay(path,browse.diff,events);});
+      history(body,runs.get(keyFor(path,report.chartHash)) || [],locate,run=>{dialog.close();replay(path,browse.diff,run);});
       if (!saved) body.append(el('p',t('detail.history_unavailable')));
       displayedReport = report;
       displayedPath = path;
@@ -445,7 +445,7 @@ export function bindAnalysis({viewer,catalog,getBrowse,getLoadedPath,jump,loadSo
           const section = el('section');
           section.className = 'analysis-result';
           section.append(el('h2',t('detail.result')));
-          result(section,latest,locate,events=>{dialog.close();replay(path,browse.diff,events);});
+          result(section,latest,locate,run=>{dialog.close();replay(path,browse.diff,run);});
           body.append(section);
         }
       }
@@ -465,7 +465,7 @@ export function bindAnalysis({viewer,catalog,getBrowse,getLoadedPath,jump,loadSo
         const section = el('section');
         section.className = 'analysis-result';
         section.append(el('h2',t('detail.result')));
-        result(section,rows[0],seconds=>jump(seconds),events=>{dialog.close();replay(path,report.difficulty,events);});
+        result(section,rows[0],seconds=>jump(seconds),run=>{dialog.close();replay(path,report.difficulty,run);});
         body.append(section);
       }
     }).catch(()=>{

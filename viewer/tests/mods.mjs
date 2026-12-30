@@ -175,6 +175,23 @@ function rateParametersAndSnapshots() {
   assert.ok(wu.rates.wind_up.initial < wu.rates.wind_up.final_rate);
   assert.ok(wu.rates.wind_up.final_rate <= 2);
 
+  const wuFinal = setModRate(toggleMod(createModState(), 'wind_up').state, { final_rate: 0.9 });
+  assert.equal(wuFinal.rates.wind_up.initial, 1.0);
+  assert.equal(wuFinal.rates.wind_up.final_rate, 1.01);
+  const wuBoth = setModRate(toggleMod(createModState(), 'wind_up').state, { initial: 1.8, final_rate: 1.2 });
+  assert.equal(wuBoth.rates.wind_up.initial, 1.8);
+  assert.equal(wuBoth.rates.wind_up.final_rate, 1.81);
+
+  const wdInitial = setModRate(toggleMod(createModState(), 'wind_down').state, { initial: 0.7 });
+  assert.equal(wdInitial.rates.wind_down.initial, 0.76);
+  assert.equal(wdInitial.rates.wind_down.final_rate, 0.75);
+  const wdFinal = setModRate(toggleMod(createModState(), 'wind_down').state, { final_rate: 1.2 });
+  assert.equal(wdFinal.rates.wind_down.initial, 1.0);
+  assert.equal(wdFinal.rates.wind_down.final_rate, 0.99);
+  const wdBoth = setModRate(toggleMod(createModState(), 'wind_down').state, { initial: 0.8, final_rate: 1.2 });
+  assert.equal(wdBoth.rates.wind_down.initial, 0.8);
+  assert.equal(wdBoth.rates.wind_down.final_rate, 0.79);
+
   let wd = toggleMod(createModState(), 'wind_down').state;
   assert.equal(rateLabel(wd), '1.00→0.75×');
   wd = setModRate(wd, { initial: 0.5 });
@@ -296,6 +313,13 @@ function multipliers() {
     assert.ok(next >= previous, `rate multiplier is monotonic at ${rate}`);
     previous = next;
   }
+
+  assert.ok(close(rateMultiplier(0.90), 0.82));
+  assert.ok(close(rateMultiplier(1.25), 1.115));
+  let drift = toggleMod(createModState(), 'custom_speed').state;
+  drift = setModRate(drift, { rate: 0.90 });
+  drift = toggleMod(drift, 'invisible').state;
+  assert.equal(formatMultiplierRange(drift), '×1.03');
 
   const empty = createModState();
   assert.equal(staticScoreMultiplier(empty), 1);

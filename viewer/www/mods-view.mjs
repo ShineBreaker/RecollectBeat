@@ -183,9 +183,11 @@ export class ModsView {
       entry.button.classList.toggle('conflict', !enabled && conflicts);
       entry.button.setAttribute('aria-pressed', enabled ? 'true' : 'false');
       const multiplierLabel = this.singleModifierLabel(id);
+      const multiplierText =
+        id === 'autoplay' ? multiplierLabel : `${t('mods.multiplier')} ${multiplierLabel}`;
       entry.button.title =
         t(`mods.item.${id}.desc`) +
-        ` · ${t('mods.multiplier')} ${multiplierLabel}` +
+        ` · ${multiplierText}` +
         (!enabled && conflicts ? ` · ${t('mods.conflict_hint')}` : '');
       entry.code.textContent = entry.descriptor.code;
       entry.name.textContent = this.nameOf(id);
@@ -202,6 +204,7 @@ export class ModsView {
     }
     if (this.controls.multiplier) {
       this.controls.multiplier.textContent = `${t('mods.multiplier')} ${formatMultiplierRange(this.state)}`;
+      this.controls.multiplier.classList.toggle('hidden', isUnranked(this.state));
     }
     if (this.controls.unranked) {
       this.controls.unranked.textContent = t('mods.unranked');
