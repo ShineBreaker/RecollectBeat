@@ -84,11 +84,16 @@ memory.grow(1);
 assert.notEqual(bridge.hudFrame(), original);
 const words = bridge.hudFrame();
 words.set([952, 10, 817, 20, 9260, 4, 702, 150, 500, 325, 400, 424, 440, 71, 8, 2, 1, 0, 16, -1, -1300], 3);
-const labels = [], fills = [], translations = [];
+const labels = [], fills = [], translations = [], strokes = [];
+let lastPoint = null;
 const context = {
   setTransform() {}, clearRect() {}, save() {}, restore() {}, rotate() {}, scale() {},
   fillText(text) { labels.push(text); }, fillRect(...rect) { fills.push(rect); },
   translate(...xy) { translations.push(xy); },
+  beginPath() { lastPoint = null; },
+  moveTo(x, y) { lastPoint = [x, y]; },
+  lineTo(x, y) { if (lastPoint) strokes.push([...lastPoint, x, y]); lastPoint = [x, y]; },
+  closePath() {}, rect() {}, clip() {}, fill() {}, stroke() {}, strokeRect() {},
 };
 const canvas = { getContext: () => context, clientWidth: 1000, clientHeight: 720 };
 const hud = new GameplayHud(canvas, text => {
@@ -103,6 +108,7 @@ for (const label of ['952', '817', '10', '20', '92.60%  AAA', 'CLEAR  70.2%', 'J
   assert.ok(labels.includes(label), label);
 }
 assert.ok(fills.length >= 20, 'both JR rows have five charge segments');
+assert.ok(strokes.some(([x0, y0, x1, y1]) => x1 > x0 && y1 < y0), 'CLEAR gauge ramps up at the 70% step');
 const x = translations[0][0];
 labels.length = translations.length = 0;
 words[21] |= 1;

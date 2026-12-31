@@ -44,6 +44,10 @@ const BAR_TRACK: [f32; 4] = [0.024, 0.039, 0.086, 0.66];
 const GAUGE_TRACK: [f32; 4] = [0.024, 0.039, 0.086, 0.72];
 /// `OutlinedHudText` 的深色描边 0xCC050812。
 const OUTLINE: [f32; 4] = [0.02, 0.031, 0.071, 0.8];
+/// CLEAR 量表阶梯：0..70% 为矮段（60% 高度），66..70% 斜坡过渡到满高。
+const CLEAR_LOW_TIER: f32 = 0.6;
+const CLEAR_RAMP_START: f32 = 0.66;
+const CLEAR_RAMP_END: f32 = 0.70;
 
 /// 数值变化的脉冲峰值与时长（Compose 侧 1.12 → 1.0 / 160ms）。
 const PULSE_PEAK: f32 = 1.12;
@@ -1351,9 +1355,17 @@ fn draw_life_gauge(
     } else {
         "cl_gauge"
     };
-    draw_gauge_cell(
-        p, ctx.skin, role, left, bar_cy, strip_w, bar_h, local, color, versus, !hard, dp,
-    );
+    let has_sprite = ctx
+        .skin
+        .and_then(|skin| skin.bound_or_fallback(role))
+        .is_some();
+    if !hard && !has_sprite {
+        draw_clear_gauge(p, left, bar_cy, strip_w, bar_h, local, color, dp);
+    } else {
+        draw_gauge_cell(
+            p, ctx.skin, role, left, bar_cy, strip_w, bar_h, local, color, versus, !hard, dp,
+        );
+    }
     if versus {
         let rival_left = bw * 0.5 - strip_w + shift;
         draw_gauge_cell(
@@ -1369,6 +1381,93 @@ fn draw_life_gauge(
             false,
             false,
             dp,
+        );
+    }
+}
+
+/// CLEAR 量表：矩形外框 + 阶梯式两段条。0..70% 为矮段（60% 高度），66..70% 斜坡抬到满高，
+/// 70..100% 为高段；进度从左向右按阶梯轮廓填充，矩形外框与阶梯折线用 GOLD_98 描边。
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Gauge geometry, value, tint and dp scale vary independently."
+)]
+fn draw_clear_gauge(
+    p: &mut Painter<'_>,
+    left: f32,
+    center_y: f32,
+    width: f32,
+    height: f32,
+    permille: i32,
+    color: [f32; 4],
+    dp: f32,
+) {
+    let fraction = (permille.clamp(0, 1000) as f32 / 1000.0).clamp(0.0, 1.0);
+    let top = center_y - height * 0.5;
+    let bottom = center_y + height * 0.5;
+    let low_height = height * CLEAR_LOW_TIER;
+    let ramp_start = left + width * CLEAR_RAMP_START;
+    let ramp_end = left + width * CLEAR_RAMP_END;
+    let low_top = bottom - low_height;
+    p.rect(left + width * 0.5, center_y, width, height, GAUGE_TRACK);
+    let fill_right = left + width * fraction;
+    if fill_right > left {
+        let flat_right = fill_right.min(ramp_start);
+        if flat_right > left {
+            let w = flat_right - left;
+            p.rect(
+                left + w * 0.5,
+                bottom - low_height * 0.5,
+                w,
+                low_height,
+                color,
+            );
+        }
+        if fill_right > ramp_start {
+            const RAMP_FILL_SLICES: usize = 16;
+            let ramp_width = ramp_end - ramp_start;
+            let span = fill_right.min(ramp_end) - ramp_start;
+            for index in 0..RAMP_FILL_SLICES {
+                let a = ramp_start + span * index as f32 / RAMP_FILL_SLICES as f32;
+                let b = ramp_start + span * (index + 1) as f32 / RAMP_FILL_SLICES as f32;
+                if b <= a || ramp_width <= 0.0 {
+                    continue;
+                }
+                let t = (((a + b) * 0.5 - ramp_start) / ramp_width).clamp(0.0, 1.0);
+                let h = low_height + (height - low_height) * t;
+                p.rect((a + b) * 0.5, bottom - h * 0.5, b - a, h, color);
+            }
+        }
+        if fill_right > ramp_end {
+            let w = fill_right - ramp_end;
+            p.rect(ramp_end + w * 0.5, center_y, w, height, color);
+        }
+    }
+    let stroke = (1.5 * dp).max(1.0);
+    let half = stroke * 0.5;
+    // 矩形外框（描边完全落在条内，避免溢出组件盒）。
+    p.rect(left + width * 0.5, top + half, width, stroke, GOLD_98);
+    p.rect(left + width * 0.5, bottom - half, width, stroke, GOLD_98);
+    p.rect(left + half, center_y, stroke, height, GOLD_98);
+    p.rect(left + width - half, center_y, stroke, height, GOLD_98);
+    // 矮段顶线与斜坡：斜坡用一串横向短条逼近，避免引入旋转实例。
+    p.rect(
+        left + (ramp_start - left) * 0.5,
+        low_top,
+        ramp_start - left,
+        stroke,
+        GOLD_98,
+    );
+    const RAMP_LINE_STEPS: usize = 16;
+    let ramp_dx = (ramp_end - ramp_start) / RAMP_LINE_STEPS as f32;
+    let ramp_dy = (top + half - low_top) / RAMP_LINE_STEPS as f32;
+    for index in 0..RAMP_LINE_STEPS {
+        let t = index as f32 + 0.5;
+        p.rect(
+            ramp_start + ramp_dx * t,
+            low_top + ramp_dy * t,
+            ramp_dx * 1.2,
+            stroke,
+            GOLD_98,
         );
     }
 }
@@ -1856,30 +1955,34 @@ fn draw_timing_bar(p: &mut Painter<'_>, values: &HudValues, widget: &HudNativeWi
     let mut ur = HudText::new();
     ur.push_str("UR ");
     ur.push_tenths(values.ur_x10);
-    let ur_w = if show_ur {
-        p.run_width(ur.as_str(), ink)
-    } else {
-        0.0
-    };
     let bar_left = -bw * 0.5 + early_w + gap;
-    let bar_right = bw * 0.5 - late_w - gap - if show_ur { ur_w + gap } else { 0.0 };
+    let bar_right = bw * 0.5 - late_w - gap;
     if bar_right <= bar_left {
         return;
     }
+    let bar_h = (13.0 * dp).min(bh);
+    let row_h = bar_h.max(ink);
+    // 上排：早 + 条 + 晚；下排：UR 居中放在条下方。两排作为整体在组件盒内垂直居中。
+    let (row_cy, ur_cy) = if show_ur {
+        let line_gap = (2.0 * dp).min((bh - row_h - ink).max(0.0));
+        let total = row_h + line_gap + ink;
+        (-total * 0.5 + row_h * 0.5, total * 0.5 - ink * 0.5)
+    } else {
+        (0.0, 0.0)
+    };
     p.text(
         early,
         -bw * 0.5,
-        0.0,
+        row_cy,
         ink,
         OPPONENT_BLUE,
         Align::Left,
         stroke,
     );
     let bar_w = bar_right - bar_left;
-    let bar_h = (13.0 * dp).min(bh);
     p.round_rect(
         bar_left + bar_w * 0.5,
-        0.0,
+        row_cy,
         bar_w,
         bar_h,
         3.0 * dp,
@@ -1888,7 +1991,7 @@ fn draw_timing_bar(p: &mut Painter<'_>, values: &HudValues, widget: &HudNativeWi
     // 中线（1dp）。
     p.rect(
         bar_left + bar_w * 0.5,
-        0.0,
+        row_cy,
         (1.0 * dp).max(1.0),
         bar_h,
         INK_LIGHT,
@@ -1899,17 +2002,23 @@ fn draw_timing_bar(p: &mut Painter<'_>, values: &HudValues, widget: &HudNativeWi
         let x = bar_left + bar_w * error_fraction(error, range_ms);
         let mut color = deviation_color(error);
         color[3] = 0.2 + 0.8 * (index as f32 + 1.0) / count as f32;
-        p.rect(x, bar_h * 0.125, (2.0 * dp).max(1.0), bar_h * 0.75, color);
+        p.rect(
+            x,
+            row_cy + bar_h * 0.125,
+            (2.0 * dp).max(1.0),
+            bar_h * 0.75,
+            color,
+        );
     }
     if values.samples > 0 {
         let size = (5.0 * dp).max(2.0);
         let x = bar_left + bar_w * error_fraction(values.mean_x10, range_ms);
-        p.disc(x, -bar_h * 0.3, size, GOLD_98);
+        p.disc(x, row_cy - bar_h * 0.3, size, GOLD_98);
     }
     p.text(
         late,
         bar_right + gap,
-        0.0,
+        row_cy,
         ink,
         LOCAL_PINK,
         Align::Left,
@@ -1918,11 +2027,11 @@ fn draw_timing_bar(p: &mut Painter<'_>, values: &HudValues, widget: &HudNativeWi
     if show_ur {
         p.text(
             ur.as_str(),
-            bw * 0.5,
             0.0,
+            ur_cy,
             ink,
             INK_LIGHT,
-            Align::Right,
+            Align::Center,
             stroke,
         );
     }
@@ -2434,6 +2543,85 @@ mod tests {
             .count();
         assert!(gold > 0, "第 5 格满格应为金色");
         assert!(pink > 0, "未满格应为粉色调");
+    }
+
+    #[test]
+    fn clear_gauge_uses_a_stepped_rectangular_bar() {
+        let mut glyphs = HudGlyphCache::default();
+        let mut entry = widget(HudWidget::ClearLifeGauge, HudStyle::Modern);
+        entry.w = 0.5;
+        entry.h = 0.05;
+        let mut out = Vec::new();
+        push(
+            &mut out,
+            &[HudUnderEntry::Widget(entry)],
+            &values(&[(9, 1000)]),
+            Shake::default(),
+            None,
+            &mut glyphs,
+        );
+        assert!(
+            out.iter().all(|instance| !is_disc(instance)),
+            "阶梯条是直角矩形，不再用圆盘拼圆角"
+        );
+        let solid: Vec<&Instance> = out
+            .iter()
+            .filter(|instance| {
+                instance.flags == 64 && instance.animation_tick == hud_font::TEXTURE_ID as i32
+            })
+            .collect();
+        let tallest = solid.iter().map(|i| i.half[1]).fold(0.0f32, f32::max);
+        assert!(tallest > 0.0, "应产出条带矩形");
+        let has_height = |factor: f32| {
+            solid
+                .iter()
+                .any(|i| (i.half[1] / tallest - factor).abs() < 0.02)
+        };
+        assert!(has_height(1.0), "70..100% 高段与外框为满高");
+        assert!(has_height(0.6), "0..70% 矮段为条高的 60%");
+    }
+
+    #[test]
+    fn timing_bar_places_ur_below_the_bar_centered() {
+        let mut glyphs = HudGlyphCache::default();
+        let mut entry = widget(HudWidget::TimingErrorBar, HudStyle::Modern);
+        entry.props.locale = Some("zh-CN".to_owned());
+        let mut out = Vec::new();
+        push(
+            &mut out,
+            &[HudUnderEntry::Widget(entry)],
+            &values(&[(28, 12)]),
+            Shake::default(),
+            None,
+            &mut glyphs,
+        );
+        let center_x = 0.1 + 0.5 * 0.5;
+        let track = out
+            .iter()
+            .find(|instance| {
+                instance.flags == 64
+                    && instance.animation_tick == hud_font::TEXTURE_ID as i32
+                    && instance.half[0] > 0.1
+            })
+            .expect("误差条轨道");
+        let bar_cy = track.center[1];
+        let below: Vec<&Instance> = out
+            .iter()
+            .filter(|instance| instance.flags == 1 && instance.center[1] > bar_cy + track.half[1])
+            .collect();
+        assert!(!below.is_empty(), "UR 文字应位于误差条下方");
+        let min_x = below.iter().map(|i| i.center[0]).fold(f32::MAX, f32::min);
+        let max_x = below.iter().map(|i| i.center[0]).fold(f32::MIN, f32::max);
+        assert!(
+            ((min_x + max_x) * 0.5 - center_x).abs() < 0.01,
+            "UR 应在组件水平中心"
+        );
+        assert!(
+            out.iter().any(|instance| {
+                instance.flags == 1 && (instance.center[1] - bar_cy).abs() < track.half[1]
+            }),
+            "早/晚标签仍与误差条同行"
+        );
     }
 
     #[test]

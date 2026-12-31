@@ -3,8 +3,10 @@ package io.recollectbeat.player
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -45,26 +47,33 @@ internal fun TimingText(frame: GameplayFrame) {
 @Composable
 internal fun TimingBar(frame: GameplayFrame, props: JSONObject?) {
     val rangeMs = props?.optInt("range_ms", 100) ?: 100
-    Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        HudLabel(stringResource(R.string.hud_early), GameTheme.OpponentBlueLight)
-        Canvas(Modifier.weight(1f).height(13.dp)) {
-            drawRoundRect(Color(0xB8060A16), cornerRadius = CornerRadius(3.dp.toPx()))
-            val width = size.width
-            val height = size.height
-            drawLine(GameTheme.InkLight, Offset(width / 2f, 0f), Offset(width / 2f, height), 1.dp.toPx())
-            val count = frame.errorCount
-            for (i in 0 until count) {
-                val error = frame.errorX10(i)
-                val x = width * errorFraction(error, rangeMs)
-                drawLine(deviationColor(error).copy(alpha = .2f + .8f * (i + 1) / count),
-                    Offset(x, height * .25f), Offset(x, height), 2.dp.toPx())
+    val showUr = props?.optBoolean("show_ur", true) != false
+    Column(
+        Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            HudLabel(stringResource(R.string.hud_early), GameTheme.OpponentBlueLight)
+            Canvas(Modifier.weight(1f).height(13.dp)) {
+                drawRoundRect(Color(0xB8060A16), cornerRadius = CornerRadius(3.dp.toPx()))
+                val width = size.width
+                val height = size.height
+                drawLine(GameTheme.InkLight, Offset(width / 2f, 0f), Offset(width / 2f, height), 1.dp.toPx())
+                val count = frame.errorCount
+                for (i in 0 until count) {
+                    val error = frame.errorX10(i)
+                    val x = width * errorFraction(error, rangeMs)
+                    drawLine(deviationColor(error).copy(alpha = .2f + .8f * (i + 1) / count),
+                        Offset(x, height * .25f), Offset(x, height), 2.dp.toPx())
+                }
+                if (frame.samples > 0) {
+                    drawCircle(GameTheme.Gold98, 2.5.dp.toPx(), Offset(width * errorFraction(frame.meanX10, rangeMs), height * .2f))
+                }
             }
-            if (frame.samples > 0) {
-                drawCircle(GameTheme.Gold98, 2.5.dp.toPx(), Offset(width * errorFraction(frame.meanX10, rangeMs), height * .2f))
-            }
+            HudLabel(stringResource(R.string.hud_late), GameTheme.LocalPinkLight)
         }
-        HudLabel(stringResource(R.string.hud_late), GameTheme.LocalPinkLight)
-        if (props?.optBoolean("show_ur", true) != false) {
+        if (showUr) {
             HudLabel("UR ${frame.urX10 / 10}.${frame.urX10 % 10}", GameTheme.InkLight)
         }
     }
