@@ -245,6 +245,32 @@ mod tests {
     }
 
     #[test]
+    fn bold_strokes_stay_filled_without_closing_counters() {
+        let (pixels, [width, _]) = atlas();
+        // 横穿 C 的左竖笔应只有一段墨迹；0 的两侧应各一段，中间留白。
+        for (ch, expected) in [('C', 1), ('0', 2)] {
+            let slot = char_index(ch).unwrap();
+            for (tier, ink) in data::TIERS.iter().enumerate() {
+                let [x, y, w, h, ..] = data::CELL[tier][slot];
+                if w == 0 {
+                    continue;
+                }
+                let row = (y + h / 2) as usize * width as usize;
+                let mut runs = 0;
+                let mut previous = false;
+                for col in x..x + w {
+                    let covered = pixels[(row + col as usize) * 4 + 3] >= 128;
+                    if covered && !previous {
+                        runs += 1;
+                    }
+                    previous = covered;
+                }
+                assert_eq!(runs, expected, "{ch} {ink}px 笔画中线的连续墨迹段数不符");
+            }
+        }
+    }
+
+    #[test]
     fn glyph_cells_stay_solid_with_a_thin_antialiased_edge() {
         // 旧实现把点阵 2x 放大后再做 3x3 盒式模糊，格子里没有不透明像素：亮色文字因此发灰
         // （用户报告的"暗淡"），边缘也拖成一片（"糊边"）。

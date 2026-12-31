@@ -94,7 +94,10 @@ def raster(ch: str, cap_px: int, cap: float) -> tuple[Image.Image, int, int]:
     size = max(4, round(em))
     font = ImageFont.truetype(str(FACE), size=size)
     stroke = round(size / BOLD_EM_DIVISOR)
-    core, (offset_x, offset_y) = font.getmask2(ch, mode="L", anchor="ls", stroke_width=stroke)
+    # 加粗时保留笔画内部的填充；只画轮廓会在粗笔画中间留下透明缝。
+    core, (offset_x, offset_y) = font.getmask2(
+        ch, mode="L", anchor="ls", stroke_width=stroke, stroke_filled=True
+    )
     # `getmask2` hands back a bare FreeType bitmap wrapper; wrap it so it can be pasted.
     return Image.Image()._new(core), offset_x, offset_y
 
