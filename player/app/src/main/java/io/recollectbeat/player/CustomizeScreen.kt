@@ -1078,16 +1078,6 @@ private fun DisplayTabContent(
             checked = settings.laneGuide,
             onCheckedChange = { onChange(settings.copy(laneGuide = it)) },
         )
-        GameSettingToggleRow(
-            title = stringResource(R.string.settings_alternate_lower_hits),
-            checked = settings.alternateLowerHits,
-            onCheckedChange = { onChange(settings.copy(alternateLowerHits = it)) },
-        )
-        GameSettingToggleRow(
-            title = stringResource(R.string.settings_alternate_upper_hits),
-            checked = settings.alternateUpperHits,
-            onCheckedChange = { onChange(settings.copy(alternateUpperHits = it)) },
-        )
     }
 
     GameSectionCard(

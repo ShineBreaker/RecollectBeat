@@ -775,9 +775,6 @@ fun PlayScreen(
     LaunchedEffect(songReady, settings.multiFxClassic) {
         if (songReady) RbPlayer.nativeSetMultiFxClassic(settings.multiFxClassic)
     }
-    LaunchedEffect(songReady, settings.alternateLowerHits, settings.alternateUpperHits) {
-        if (songReady) RbPlayer.nativeSetHitStyles(settings.alternateLowerHits, settings.alternateUpperHits)
-    }
     val coverArtCache = remember { CoverArtCache() }
     val coverUploadHolder = remember { CoverUploadHolder() }
     val currentBackgroundStyle by rememberUpdatedState(settings.backgroundStyle)

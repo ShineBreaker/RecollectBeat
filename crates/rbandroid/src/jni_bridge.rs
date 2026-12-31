@@ -754,16 +754,6 @@ extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativePerformanceStats(
     crate::pacer::stats()
 }
 
-#[unsafe(no_mangle)]
-extern "system" fn Java_io_recollectbeat_player_RbPlayer_nativeSetHitStyles<'local>(
-    _env: EnvUnowned<'local>,
-    _this: JObject<'local>,
-    alternate_lower: jboolean,
-    alternate_upper: jboolean,
-) {
-    shell::send(Command::SetHitStyles([alternate_lower, alternate_upper]));
-}
-
 /// Selects a stage background package by index (gmbg_00..02); -1 = plain panel.
 /// The client only offers indices whose animation is present on the device.
 #[unsafe(no_mangle)]

@@ -110,7 +110,6 @@ internal fun packPreset(pack: JSONObject, preset: JSONObject): JSONObject {
 
 internal fun PlayerSettings.skinSnapshot(): JSONObject = JSONObject()
     .put("noteSizeSteps", noteSizeSteps).put("multiFxClassic", multiFxClassic)
-    .put("alternateLowerHits", alternateLowerHits).put("alternateUpperHits", alternateUpperHits)
     .put("backgroundStyle", backgroundStyle).put("frameStyle", frameStyle)
     .put("simBeam", simBeam).put("simBeamColor", simBeamColor)
     .put("judgeTextSize", judgeTextSize).put("judgeTextPos", judgeTextPos)

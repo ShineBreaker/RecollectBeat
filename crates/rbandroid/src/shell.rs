@@ -23,8 +23,8 @@ use ndk::looper::{ForeignLooper, ThreadLooper};
 use ndk::native_window::NativeWindow;
 use ndk_sys::{AChoreographer, AChoreographer_getInstance, AChoreographer_postFrameCallback64};
 use rbrender::{
-    animation::Role, FeatureState, HitStyle, MultiFx,
-    OpponentVisibility as RenderOpponentVisibility, Renderer,
+    animation::Role, FeatureState, MultiFx, OpponentVisibility as RenderOpponentVisibility,
+    Renderer,
 };
 use rbtime::{MonotonicClock, SystemMonotonic};
 use rbviewer_core::layout::{
@@ -85,7 +85,6 @@ pub enum Command {
     SetCaptionLayout(f32, f32),
     /// Classic vs flat simultaneous-press ring.
     SetMultiFxClassic(bool),
-    SetHitStyles([bool; 2]),
     SetBackgroundStyle(u32),
     SetCoverBackground {
         width: u32,
@@ -275,7 +274,6 @@ impl Default for VisualConfig {
             object_scale_base: 1.0,
             caption_layout: (1.0, 0.5),
             multi_fx_classic: false,
-            alternate_hits: [false; 2],
             // `u32::MAX` = plain panel / no frame until the client pushes a style
             // whose imported animation is present (see PlayerSettings).
             background_style: u32::MAX,
@@ -298,7 +296,6 @@ pub struct VisualConfig {
     pub object_scale_base: f32,
     pub caption_layout: (f32, f32),
     pub multi_fx_classic: bool,
-    pub alternate_hits: [bool; 2],
     pub background_style: u32,
     pub frame_style: u32,
     pub lane_guide: bool,
@@ -317,7 +314,6 @@ static VISUAL_CONFIG: Mutex<VisualConfig> = Mutex::new(VisualConfig {
     object_scale_base: 1.0,
     caption_layout: (1.0, 0.5),
     multi_fx_classic: false,
-    alternate_hits: [false; 2],
     background_style: u32::MAX,
     frame_style: u32::MAX,
     lane_guide: true,
@@ -379,19 +375,6 @@ fn install_visual_config(presenter: &mut Presenter) {
         } else {
             FeatureState::Disabled
         });
-    let [lower, upper] = config.alternate_hits;
-    presenter.renderer.set_hit_styles(
-        if lower {
-            HitStyle::Alternate
-        } else {
-            HitStyle::Standard
-        },
-        if upper {
-            HitStyle::Alternate
-        } else {
-            HitStyle::Standard
-        },
-    );
     presenter
         .renderer
         .set_background_style(config.background_style);
@@ -642,7 +625,6 @@ pub fn debug_json() -> String {
         "visual": {
             "object_scale": visual.object_scale,
             "multi_fx_classic": visual.multi_fx_classic,
-            "alternate_hits": visual.alternate_hits,
             "background_style": visual.background_style,
             "frame_style": visual.frame_style,
             "lane_guide": visual.lane_guide,

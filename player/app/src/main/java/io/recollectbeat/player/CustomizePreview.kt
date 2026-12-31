@@ -681,10 +681,7 @@ fun PlayfieldPreviewStage(
                                     val replaced = drawHitSheet(skin, spFrac, hp.x, hp.y, hd * 2.2f)
                                     val upper = pt(470f, lineRival)
                                     if (rivalVisible) drawHitSheet(skin, spFrac, upper.x, upper.y, noteDiaAt(lineRival) * 2.2f, true)
-                                    if (!replaced && settings.alternateLowerHits) {
-                                        drawSkinSprite(skin, "slide_burst_flash", hp.x, hp.y, hd * 2.6f, hd * 2.0f, alpha = hitAlpha, additive = true)
-                                        drawSkinSprite(skin, "hold_loop_ring", hp.x, hp.y, hd * 2.1f, hd * 2.1f, alpha = hitAlpha * 0.8f, additive = true)
-                                    } else if (!replaced) {
+                                    if (!replaced) {
                                         drawSkinSprite(skin, "hit_column", hp.x, hp.y - hd * 0.6f, hd * 1.1f, hd * 1.8f, alpha = hitAlpha * 0.75f, additive = true)
                                         drawSkinSprite(skin, "hit_sparks", hp.x, hp.y, hd * 1.8f, hd * 1.9f, alpha = hitAlpha, additive = true, cellCols = 10, cellRows = 3, cellCol = col, cellRow = row)
                                     }
@@ -947,7 +944,7 @@ fun PlayfieldPreviewStage(
                                 }
                                 drawPath(tri, GameTheme.TopEmeraldLight)
                             }
-                            // ---- Real Hit Burst Effects (reflects alternateLowerHits / alternateUpperHits) ----
+                            // ---- Real Hit Burst Effects ----
                             if (skin != null) {
                                 val sparkCycle = (phase * 1.6f) % 1f
                                 if (sparkCycle < 0.55f) {
@@ -958,16 +955,11 @@ fun PlayfieldPreviewStage(
                                     val hitAlpha = (1f - spFrac * 0.65f).coerceIn(0f, 1f)
                                     val hitX = chordLeftX
                                     val replaced = drawHitSheet(skin, spFrac, hitX, lowerJudgeY, 48.dp.toPx())
-                                    if (!replaced && settings.alternateLowerHits) {
-                                        drawSkinSprite(skin, "slide_burst_flash", hitX, lowerJudgeY, 64.dp.toPx(), 48.dp.toPx(), alpha = hitAlpha, additive = true)
-                                        drawSkinSprite(skin, "hold_loop_ring", hitX, lowerJudgeY, 52.dp.toPx(), 52.dp.toPx(), alpha = hitAlpha * 0.8f, additive = true)
-                                    } else if (!replaced) {
+                                    if (!replaced) {
                                         drawSkinSprite(skin, "hit_column", hitX, lowerJudgeY - 14.dp.toPx(), 26.dp.toPx(), 44.dp.toPx(), alpha = hitAlpha * 0.75f, additive = true)
                                         drawSkinSprite(skin, "hit_sparks", hitX, lowerJudgeY, 44.dp.toPx(), 46.dp.toPx(), alpha = hitAlpha, additive = true, cellCols = 10, cellRows = 3, cellCol = col, cellRow = row)
                                     }
-                                    if (rivalVisible && !drawHitSheet(skin, spFrac, sw * 0.5f, upperJudgeY, 44.dp.toPx(), true) && settings.alternateUpperHits) {
-                                        drawSkinSprite(skin, "slide_burst_flash", sw * 0.50f, upperJudgeY, 56.dp.toPx(), 42.dp.toPx(), alpha = hitAlpha * 0.85f, additive = true)
-                                    }
+                                    if (rivalVisible) drawHitSheet(skin, spFrac, sw * 0.5f, upperJudgeY, 44.dp.toPx(), true)
                                 }
                             }
                         }

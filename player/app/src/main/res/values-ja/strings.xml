@@ -144,8 +144,6 @@
     <string name="settings_multi_fx">同時押しエフェクト</string>
     <string name="settings_multi_fx_standard">スタンダード</string>
     <string name="settings_multi_fx_classic">クラシック</string>
-    <string name="settings_alternate_lower_hits">下側ヒットエフェクト切替</string>
-    <string name="settings_alternate_upper_hits">上側ヒットエフェクト切替</string>
     <string name="settings_lane_guide">TOPオブジェクトアシスト</string>
     <string name="settings_lane_guide_hint">到着前にガイドビームを表示</string>
     <string name="settings_judge_area_overlay">判定エリアを表示</string>

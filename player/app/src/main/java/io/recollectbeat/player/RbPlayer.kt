@@ -82,8 +82,6 @@ object RbPlayer {
     /** Selects the classic multi-press radiance instead of the flat ring. */
     external fun nativeSetMultiFxClassic(classic: Boolean)
 
-    external fun nativeSetHitStyles(alternateLower: Boolean, alternateUpper: Boolean)
-
     /** Imported stage background index; -1 = plain panel. Only present styles are offered. */
     external fun nativeSetBackgroundStyle(style: Int)
 

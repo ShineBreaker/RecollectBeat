@@ -222,26 +222,6 @@ pub(super) fn run(
                         });
                     }
                 }
-                Ok(Command::SetHitStyles(styles)) => {
-                    if let Ok(mut guard) = VISUAL_CONFIG.lock() {
-                        guard.alternate_hits = styles;
-                    }
-                    if let Some(current) = presenter.as_mut() {
-                        let [lower, upper] = styles;
-                        current.renderer.set_hit_styles(
-                            if lower {
-                                HitStyle::Alternate
-                            } else {
-                                HitStyle::Standard
-                            },
-                            if upper {
-                                HitStyle::Alternate
-                            } else {
-                                HitStyle::Standard
-                            },
-                        );
-                    }
-                }
                 Ok(Command::SetBackgroundStyle(style)) => {
                     if let Ok(mut guard) = VISUAL_CONFIG.lock() {
                         guard.background_style = style;

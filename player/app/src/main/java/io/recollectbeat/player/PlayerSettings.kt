@@ -102,8 +102,6 @@ data class PlayerSettings(
     val noteSizeSteps: Int = 0,
     val justCollection: Boolean = false,
     val multiFxClassic: Boolean = false,
-    val alternateLowerHits: Boolean = false,
-    val alternateUpperHits: Boolean = false,
     /** Imported `gmbg` animation index; -1 = plain panel (no movie). Only styles whose
      *  file exists under `skin/anim/` are offered, like the hit-sound picker. */
     val backgroundStyle: Int = -1,
@@ -290,8 +288,6 @@ data class PlayerSettings(
                 .coerceIn(NOTE_SIZE_MIN, noteSizeMax(isPhone)),
             justCollection = prefs.getBoolean("just_collection", false),
             multiFxClassic = prefs.getBoolean("multi_fx_classic", false),
-            alternateLowerHits = prefs.getBoolean("alternate_lower_hits", false),
-            alternateUpperHits = prefs.getBoolean("alternate_upper_hits", false),
             // Styles whose animation is not on the device fall back to the plain
             // default, matching what the picker can offer (scanAnimStyles).
             backgroundStyle = prefs.getInt("background_style", -1)
@@ -373,8 +369,6 @@ data class PlayerSettings(
             .putInt("note_size_steps", noteSizeSteps)
             .putBoolean("just_collection", justCollection)
             .putBoolean("multi_fx_classic", multiFxClassic)
-            .putBoolean("alternate_lower_hits", alternateLowerHits)
-            .putBoolean("alternate_upper_hits", alternateUpperHits)
             .putInt("background_style", backgroundStyle)
             .putBoolean("cover_background_enabled", coverBackgroundEnabled)
             .putFloat("bg_brightness", sanitizeUnitFraction(bgBrightness, DEFAULT_BG_BRIGHTNESS))

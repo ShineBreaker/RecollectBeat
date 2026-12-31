@@ -146,8 +146,6 @@
     <string name="settings_multi_fx">Chord Effect</string>
     <string name="settings_multi_fx_standard">Standard</string>
     <string name="settings_multi_fx_classic">Classic</string>
-    <string name="settings_alternate_lower_hits">Alt Lower Hit Effect</string>
-    <string name="settings_alternate_upper_hits">Alt Upper Hit Effect</string>
     <string name="settings_lane_guide">Lane Guide</string>
     <string name="settings_lane_guide_hint">Shows guide beam before arrival</string>
     <string name="settings_judge_area_overlay">Show Judge Area</string>

@@ -144,8 +144,6 @@
     <string name="settings_multi_fx">多押特效</string>
     <string name="settings_multi_fx_standard">标准</string>
     <string name="settings_multi_fx_classic">经典</string>
-    <string name="settings_alternate_lower_hits">下半场备用击打特效</string>
-    <string name="settings_alternate_upper_hits">上半场备用击打特效</string>
     <string name="settings_lane_guide">车道提示光柱</string>
     <string name="settings_lane_guide_hint">到达前亮起引导光柱</string>
     <string name="settings_judge_area_overlay">显示判定范围</string>
