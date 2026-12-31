@@ -42,6 +42,7 @@ mod finish_text;
 mod hit;
 mod hold;
 mod hud_font;
+mod hud_font_atlas;
 mod hud_native;
 mod hud_under;
 mod instance_buffer;

@@ -5,6 +5,8 @@
 
 ## 1. 仓库内自制素材（可公开分发）
 
+游玩 HUD 字形图集 `crates/rbrender/assets/hud_font.png` 和字形度量表 `crates/rbrender/src/renderer/hud_font_atlas.rs` 来自项目内置字体 `player/app/src/main/res/font/game_serif.ttf`。用 `python3 crates/rbrender/assets/gen_hud_font.py` 重新生成（Pillow、fontTools）。渲染器按目标字高选取相应字号，游玩期间不逐帧生成字形。
+
 仓库不包含任何第三方游戏的原始贴图、音频或字体。入库素材全部可溯源：
 
 | 类别 | 位置 | 来源 |

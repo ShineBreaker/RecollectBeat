@@ -50,7 +50,7 @@ const PULSE_PEAK: f32 = 1.12;
 const PULSE_MS: f32 = 160.0;
 /// 基准短边 dp 数：HudFrame 不带 density，用屏幕短边推算 dp 像素。
 const BASE_SHORT_DP: f32 = 360.0;
-/// 点阵字形的帽高与 em 的比例，用于把 Compose 的 sp 换算成墨高像素。
+/// 字形帽高与 em 的比例（与 game_serif.ttf 的 cap/em 一致），用于把 Compose 的 sp 换算成帽高像素。
 const CAP_RATIO: f32 = 0.72;
 
 const COUNT_LABELS: [&str; 5] = ["JUST", "GREAT", "GOOD", "KEEP", "MISS"];
@@ -76,7 +76,7 @@ const COUNT_DIGIT_ROLES: [&str; 10] = [
 const RANK_LABELS: [&str; 7] = ["C", "B", "A", "AA", "AAA", "AAA+", "S"];
 const RANK_MARKS: [f32; 6] = [0.55, 0.65, 0.80, 0.90, 0.95, 0.98];
 
-/// 界面语言：决定内置点阵字体的本地化标签（与 `strings.xml` 的 zh / en / ja 对齐）。
+/// 界面语言：决定内置字形图集的本地化标签（与 `strings.xml` 的 zh / en / ja 对齐）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Locale {
     Zh,
@@ -621,7 +621,7 @@ impl Painter<'_> {
         (self.surface[0].min(self.surface[1]) / BASE_SHORT_DP).clamp(1.5, 4.0)
     }
 
-    /// Compose 的 sp 字号 → 点阵墨高像素。
+    /// Compose 的 sp 字号 → 字形帽高像素（图集档位按同一单位选档）。
     fn ink(&self, sp: f32) -> f32 {
         sp * CAP_RATIO * self.dp()
     }
@@ -944,15 +944,16 @@ impl Painter<'_> {
         self.emit(center, half, color, uv, flags, texture);
     }
 
-    /// 内置点阵文字宽度。
+    /// 内置字形图集文字宽度（按字体度量累加前进量）。
     fn run_width(&self, text: &str, ink: f32) -> f32 {
         text.chars()
-            .map(|ch| hud_font::glyph(ch).advance * ink)
+            .map(|ch| hud_font::glyph(ch, ink).advance * ink)
             .sum()
     }
 
-    /// 内置点阵文字：`x` 为左边缘、中心或右边缘（随 `align`），`ink` 为帽高像素。
-    /// `stroke` 为描边半宽像素（0 = 不描），用四向深色副本近似 `OutlinedHudText` 的描边+投影。
+    /// 内置字形图集文字：`x` 为左边缘、中心或右边缘（随 `align`），`ink` 为帽高像素。
+    /// `stroke` 为描边半宽像素（0 = 不描），用八向（四正四斜）深色副本近似 `OutlinedHudText`
+    /// 的描边+投影。
     #[allow(
         clippy::too_many_arguments,
         reason = "Text placement, size, tint and outline are independent."
@@ -977,7 +978,18 @@ impl Painter<'_> {
             Align::Right => x - width,
         };
         if stroke > 0.0 {
-            for (ox, oy) in [(stroke, 0.0), (-stroke, 0.0), (0.0, stroke), (0.0, -stroke)] {
+            // 四正 + 四斜的深色副本：只做四正时斜笔画方向的轮廓会留缺口，字看起来发毛。
+            let diagonal = stroke * std::f32::consts::FRAC_1_SQRT_2;
+            for (ox, oy) in [
+                (stroke, 0.0),
+                (-stroke, 0.0),
+                (0.0, stroke),
+                (0.0, -stroke),
+                (diagonal, diagonal),
+                (diagonal, -diagonal),
+                (-diagonal, diagonal),
+                (-diagonal, -diagonal),
+            ] {
                 self.glyphs(text, start + ox, cy + oy, ink, OUTLINE);
             }
         }
@@ -985,12 +997,16 @@ impl Painter<'_> {
     }
 
     fn glyphs(&mut self, text: &str, start: f32, cy: f32, ink: f32, color: [f32; 4]) {
+        // `ink` 是帽高：字形按字体度量贴在同一条基线上，基线位于帽高带的底部。
+        let baseline = cy + ink * 0.5;
         let mut pen = start;
         for ch in text.chars() {
-            let glyph = hud_font::glyph(ch);
+            let glyph = hud_font::glyph(ch, ink);
             let advance = glyph.advance * ink;
             if !glyph.blank {
-                let center = self.map(pen + advance * 0.5, cy);
+                let cx = pen + (glyph.left + glyph.width * 0.5) * ink;
+                let cell_cy = baseline - (glyph.top - glyph.height * 0.5) * ink;
+                let center = self.map(cx, cell_cy);
                 let half = self.half(glyph.width * ink, glyph.height * ink);
                 let color = self.tint(color);
                 self.emit(center, half, color, glyph.uv, 1, hud_font::TEXTURE_ID);
@@ -1143,7 +1159,7 @@ fn draw_number(
         }
         return;
     }
-    // 内置点阵/矢量路径：与 Compose 的 Column（标签在上、数值在下、30/20/15/46sp）一致。
+    // 内置字形图集路径：与 Compose 的 Column（标签在上、数值在下、30/20/15/46sp）一致。
     let color = if gold {
         GOLD_BRIGHT
     } else if rival {
@@ -1997,6 +2013,79 @@ mod tests {
         );
     }
 
+    fn push_on(
+        out: &mut Vec<Instance>,
+        entries: &[HudUnderEntry],
+        values: &HudValues,
+        surface: [f32; 2],
+        glyphs: &mut HudGlyphCache,
+    ) {
+        push_resolved(
+            out,
+            entries,
+            values,
+            Shake::default(),
+            surface[0],
+            surface[1],
+            ColorSpace::Linear,
+            None,
+            glyphs,
+        );
+    }
+
+    #[test]
+    fn hud_text_quads_never_upscale_a_coarse_glyph_atlas() {
+        // 可复现的清晰度约束：文本四边形在其绘制像素尺寸下，不得把图集字形放大超过 1.35 倍。
+        // 旧实现把 5x7 点阵（墨高 14px）放大到 30-75px 屏幕上，比分超过 2 倍，字形发糊。
+        let mut glyphs = HudGlyphCache::default();
+        let sized = |kind: HudWidget, w: f32, h: f32| {
+            let mut widget = widget(kind, HudStyle::Modern);
+            widget.w = w;
+            widget.h = h;
+            widget
+        };
+        let mut counts = sized(HudWidget::JudgeCounts, 0.9, 0.08);
+        counts.props.vertical = Some(false);
+        let entries = [
+            HudUnderEntry::Widget(sized(HudWidget::Score, 0.6, 0.12)),
+            HudUnderEntry::Widget(sized(HudWidget::Combo, 0.6, 0.18)),
+            HudUnderEntry::Widget(sized(HudWidget::AccuracyRank, 0.6, 0.12)),
+            HudUnderEntry::Widget(sized(HudWidget::JustReflecGauge, 0.6, 0.06)),
+            HudUnderEntry::Widget(counts),
+        ];
+        let values = values(&[
+            (3, 123_456),
+            (4, 57),
+            (7, 9_870),
+            (8, 4),
+            (10, 350),
+            (16, 12),
+            (17, 45),
+            (18, 6),
+            (19, 0),
+            (20, 1),
+        ]);
+        for surface in [[720.0f32, 1600.0], [1080.0, 2400.0]] {
+            let mut out = Vec::new();
+            push_on(&mut out, &entries, &values, surface, &mut glyphs);
+            let [_, atlas_h] = hud_font::ATLAS_SIZE;
+            let mut worst = 0.0f32;
+            for instance in &out {
+                if instance.animation_tick != hud_font::TEXTURE_ID as i32 || instance.flags != 1 {
+                    continue;
+                }
+                let cell_px = (instance.uv_max[1] - instance.uv_min[1]) * atlas_h as f32;
+                let quad_px = instance.half[1] * 2.0 * surface[1];
+                worst = worst.max(quad_px / cell_px);
+            }
+            assert!(worst > 0.0, "文本必须产出实例");
+            assert!(
+                worst <= 1.35,
+                "surface {surface:?}: 文本四边形把图集字形放大了 {worst:.2} 倍"
+            );
+        }
+    }
+
     #[test]
     fn hud_values_decode_hud_frame_words_with_compose_clamps() {
         let values = values(&[
@@ -2472,6 +2561,52 @@ mod tests {
     }
 
     #[test]
+    fn every_localized_hud_label_is_in_the_glyph_atlas() {
+        // 表外字符只会推进笔位、不出图（`blank`），新增文案却漏进图集时 HUD 会整字消失。
+        // 这里把 widget 可能写出的全部固定文案（三语）都过一遍图集查表。
+        let mut samples: Vec<String> = Vec::new();
+        for locale in [Locale::Zh, Locale::En, Locale::Ja] {
+            samples.push(locale.early().to_owned());
+            samples.push(locale.late().to_owned());
+            samples.push(locale.rival().to_owned());
+            for part in locale.timing_parts() {
+                samples.push(part.to_owned());
+            }
+        }
+        for label in COUNT_LABELS {
+            samples.push(label.to_owned());
+        }
+        for label in RANK_LABELS {
+            samples.push(label.to_owned());
+        }
+        for fixed in [
+            "CLEAR",
+            "LIFE",
+            "COMBO",
+            "SCORE",
+            "AR 00.00%",
+            "JR",
+            "UR 12.3",
+            "0123456789",
+            "+-.:/=·",
+        ] {
+            samples.push(fixed.to_owned());
+        }
+        for sample in samples {
+            for ch in sample.chars() {
+                if ch == ' ' {
+                    assert!(hud_font::glyph(ch, 24.0).blank, "空格只前进不出图");
+                    continue;
+                }
+                assert!(
+                    !hud_font::glyph(ch, 24.0).blank,
+                    "文案 {sample:?} 的字符 {ch:?} 不在内置字形图集里"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn timing_text_format_matches_the_localized_strings() {
         let mut glyphs = HudGlyphCache::default();
         let mut entry = widget(HudWidget::TimingText, HudStyle::Modern);
@@ -2527,8 +2662,8 @@ mod tests {
             .filter(|i| i.animation_tick == hud_font::TEXTURE_ID as i32 && i.color[0] > 0.5)
             .count();
         assert!(
-            dark >= bright * 4,
-            "每个字形四点描边：{dark} 深色 vs {bright} 亮色"
+            dark >= bright * 8,
+            "每个字形八点描边：{dark} 深色 vs {bright} 亮色"
         );
     }
 

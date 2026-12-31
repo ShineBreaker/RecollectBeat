@@ -231,15 +231,18 @@ impl Renderer {
             &lettering,
             &white_view,
         );
-        let hud_font = hud_font_texture(
-            &device,
-            &queue,
-            &bind_group_layout,
-            &globals,
-            &sampler,
-            &lettering,
-            &white_view,
-            surface_srgb,
+        let hud_font = Some(
+            hud_font_texture(
+                &device,
+                &queue,
+                &bind_group_layout,
+                &globals,
+                &sampler,
+                &lettering,
+                &white_view,
+                surface_srgb,
+            )
+            .map_err(RenderInitError::Asset)?,
         );
         let ready_view = lettering_view(
             &device,
@@ -410,8 +413,9 @@ async fn request_adapter(
         .await
 }
 
-/// Built-in HUD font atlas: RGBA8 straight-alpha white ink in `hud_font::ATLAS_SIZE`. It is bound
-/// through its own bind group so `nativeClearHudUnder` never drops it.
+/// Built-in HUD glyph atlas: RGBA8 straight-alpha white ink from `hud_font::ATLAS_SIZE`. It is
+/// decoded once from the embedded PNG and bound through its own bind group so
+/// `nativeClearHudUnder` never drops it.
 #[allow(
     clippy::too_many_arguments,
     reason = "The bind group needs the shared globals, sampler, lettering and fallback views."
@@ -425,9 +429,8 @@ fn hud_font_texture(
     lettering: &wgpu::TextureView,
     fallback: &wgpu::TextureView,
     srgb: ColorSpace,
-) -> Option<hud_under::HudUnderTexture> {
-    let [width, height] = hud_font::ATLAS_SIZE;
-    let pixels = hud_font::build_atlas();
+) -> Result<hud_under::HudUnderTexture, String> {
+    let (pixels, [width, height]) = hud_font::decode_atlas()?;
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("rbviewer hud font"),
         size: wgpu::Extent3d {
@@ -459,7 +462,7 @@ fn hud_font_texture(
     let view = texture.create_view(&Default::default());
     let bind_group =
         create_bind_group(device, layout, globals, sampler, &view, lettering, fallback);
-    Some(hud_under::HudUnderTexture {
+    Ok(hud_under::HudUnderTexture {
         texture,
         bind_group,
     })

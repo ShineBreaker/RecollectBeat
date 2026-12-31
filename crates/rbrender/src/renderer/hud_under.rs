@@ -140,7 +140,7 @@ pub(super) struct HudProps {
     pub range_ms: Option<i32>,
     #[serde(default)]
     pub show_ur: Option<bool>,
-    /// 界面语言代码（`zh` / `en` / `ja`），决定内置点阵字体的本地化标签。
+    /// 界面语言代码（`zh` / `en` / `ja`），决定内置字形图集的本地化标签。
     #[serde(default)]
     pub locale: Option<String>,
 }

@@ -585,7 +585,7 @@ impl Renderer {
                     } => {
                         // `HUD_ATLAS_ID` binds the active skin atlas + lettering (native widget
                         // shapes and skin sprites); `hud_font::TEXTURE_ID` binds the built-in
-                        // bitmap font; every other id is an uploaded layout snapshot.
+                        // glyph atlas; every other id is an uploaded layout snapshot.
                         let bind_group = if *id == hud_under::HUD_ATLAS_ID {
                             Some(&self.bind_group)
                         } else if *id == hud_font::TEXTURE_ID {

@@ -1,380 +1,206 @@
-//! Built-in HUD bitmap font and shape atlas shared by the native behind-notes widgets.
+//! Built-in HUD glyph atlas and shape atlas shared by the native behind-notes widgets.
 //!
-//! The glyphs are authored as pixel bitmaps, upsampled 2x and softened with one box blur so a
-//! linear-filtered sample stays readable at phone sizes. The same atlas also carries a small
-//! disc used for rounded bar ends and circular markers, so rounded gauges need no second system
-//! and no extra texture binding. Everything lives in the reserved HUD texture slot
-//! [`TEXTURE_ID`]; nothing else in the renderer may use that id.
+//! Every glyph is rasterised from the bundled serif face (`player/app/src/main/res/font/
+//! game_serif.ttf`, the same face the Compose HUD asks for) at one of seven tiers keyed by the
+//! rendered cap height, and carries that face's real advance and bearings instead of a centred
+//! bitmap cell. `crates/rbrender/assets/gen_hud_font.py` produces both the PNG and the metric
+//! table; the renderer embeds them, so no font parsing, disk access or allocation happens at play
+//! time. The same atlas also carries the analytic disc used for rounded bar ends and circular
+//! markers, so rounded gauges need no second system and no extra texture binding. Everything lives
+//! in the reserved HUD texture slot [`TEXTURE_ID`]; nothing else in the renderer may use that id.
 
-/// Reserved behind-notes texture id that binds the built-in font atlas.
+use super::hud_font_atlas as data;
+
+/// Reserved behind-notes texture id that binds the built-in glyph atlas.
 pub(super) const TEXTURE_ID: u32 = u32::MAX;
 
-/// Atlas width. `device.rs` uploads `width * 4` bytes per row, so the width must keep that a
-/// multiple of wgpu's 256-byte row alignment.
-const WIDTH: u32 = 256;
+/// Atlas size in pixels. The width keeps `width * 4` a multiple of wgpu's 256-byte row pitch.
+pub(super) const ATLAS_SIZE: [u32; 2] = [data::ATLAS_WIDTH, data::ATLAS_HEIGHT];
 
-/// Latin cell geometry in atlas pixels: a 5x7 glyph upsampled 2x (10x14) plus one pixel of padding.
-const ASCII_CELL: [u32; 2] = [12, 16];
-const ASCII_INK: [u32; 2] = [10, 14];
-const ASCII_PAD: [u32; 2] = [1, 1];
-const ASCII_COLS: u32 = 16;
-const ASCII_ROWS: u32 = 3;
-const ASCII_TOP: u32 = 0;
-
-/// CJK cell geometry: a 12x12 glyph upsampled 2x (24x24) plus one pixel of padding.
-const CJK_CELL: [u32; 2] = [26, 26];
-const CJK_INK: [u32; 2] = [24, 24];
-const CJK_PAD: [u32; 2] = [1, 1];
-const CJK_COLS: u32 = 8;
-const CJK_ROWS: u32 = 2;
-const CJK_TOP: u32 = ASCII_CELL[1] * ASCII_ROWS;
-
-/// CJK glyphs read visually larger than a Latin cap height at the same nominal size, so they are
-/// drawn a little taller than the surrounding uppercase run.
-const CJK_SCALE: f32 = 1.3;
+/// Embedded atlas PNG: white ink with straight alpha coverage.
+const ATLAS_PNG: &[u8] = include_bytes!("../../assets/hud_font.png");
 
 /// Disc used for rounded corners and circular markers.
 const DISC_SIZE: u32 = 32;
-const DISC_TOP: u32 = CJK_TOP + CJK_CELL[1] * CJK_ROWS;
 
-pub(super) const ATLAS_SIZE: [u32; 2] = [WIDTH, DISC_TOP + DISC_SIZE];
-
-/// Drawable Latin characters in atlas order. Space stays in the table so advances stay uniform.
-const ORDER: &str = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ.:-+%/=·";
-
-const GLYPHS: [&str; 44] = [
-    // 0-9
-    "01110|10001|10011|10101|11001|10001|01110",
-    "00100|01100|00100|00100|00100|00100|01110",
-    "01110|10001|00001|00010|00100|01000|11111",
-    "11110|00001|00001|01110|00001|00001|11110",
-    "00010|00110|01010|10010|11111|00010|00010",
-    "11111|10000|11110|00001|00001|10001|01110",
-    "00110|01000|10000|11110|10001|10001|01110",
-    "11111|00001|00010|00100|01000|01000|01000",
-    "01110|10001|10001|01110|10001|10001|01110",
-    "01110|10001|10001|01111|00001|00010|01100",
-    // A-Z
-    "01110|10001|10001|11111|10001|10001|10001",
-    "11110|10001|10001|11110|10001|10001|11110",
-    "01110|10001|10000|10000|10000|10001|01110",
-    "11110|10001|10001|10001|10001|10001|11110",
-    "11111|10000|10000|11110|10000|10000|11111",
-    "11111|10000|10000|11110|10000|10000|10000",
-    "01110|10001|10000|10111|10001|10001|01111",
-    "10001|10001|10001|11111|10001|10001|10001",
-    "01110|00100|00100|00100|00100|00100|01110",
-    "00111|00010|00010|00010|00010|10010|01100",
-    "10001|10010|10100|11000|10100|10010|10001",
-    "10000|10000|10000|10000|10000|10000|11111",
-    "10001|11011|10101|10101|10001|10001|10001",
-    "10001|11001|10101|10011|10001|10001|10001",
-    "01110|10001|10001|10001|10001|10001|01110",
-    "11110|10001|10001|11110|10000|10000|10000",
-    "01110|10001|10001|10001|10101|10010|01101",
-    "11110|10001|10001|11110|10100|10010|10001",
-    "01111|10000|10000|01110|00001|00001|11110",
-    "11111|00100|00100|00100|00100|00100|00100",
-    "10001|10001|10001|10001|10001|10001|01110",
-    "10001|10001|10001|10001|10001|01010|00100",
-    "10001|10001|10001|10101|10101|11011|10001",
-    "10001|10001|01010|00100|01010|10001|10001",
-    "10001|10001|01010|00100|00100|00100|00100",
-    "11111|00001|00010|00100|01000|10000|11111",
-    // . : - + % / = ·
-    "00000|00000|00000|00000|00000|01100|01100",
-    "00000|01100|01100|00000|01100|01100|00000",
-    "00000|00000|00000|11111|00000|00000|00000",
-    "00000|00100|00100|11111|00100|00100|00000",
-    "11001|11010|00010|00100|01000|01011|10011",
-    "00001|00010|00010|00100|01000|01000|10000",
-    "00000|00000|11111|00000|11111|00000|00000",
-    "00000|00000|00000|01100|00000|00000|00000",
-];
-
-/// 中日文标签用到的汉字与假名，顺序与 `CJK_ORDER` 一一对应。
-const CJK_ORDER: &str = "早晚对手偏差平均遅相ずれ";
-
-const CJK_GLYPHS: [&str; 12] = [
-    // 早
-    "001111111100|001000000100|001111111100|001000000100|001111111100|000001100000|\
-     000001100000|011111111110|000001100000|000001100000|000001100000|000001100000",
-    // 晚
-    "000001100000|111101111100|100101000100|111101000100|100101111100|111100000000|\
-     000001001000|000001001000|000010001000|000010001000|000100001000|000100001100",
-    // 对
-    "000000000100|011100000100|000100000100|001000111110|001000000100|001000000100|\
-     010100011100|010100000100|100010000100|100010000100|000000000100|000000011100",
-    // 手
-    "000111111000|000000001000|001111111100|000000001000|011111111110|000001100000|\
-     000001100000|000001100000|000001100000|000001100000|000001100000|000011000000",
-    // 偏
-    "001000000000|001000111110|111110000100|001000011110|001000000000|001001111110|\
-     001001010010|001001111110|001001010010|001001111110|001001010010|001001010110",
-    // 差
-    "000100001000|000010010000|001111111100|000001100000|000111111000|000001100000|\
-     011111111110|000010000000|000011111000|000101101000|001001111000|010001001000",
-    // 平
-    "001111111100|000100001000|000010010000|000000000000|011111111110|000001100000|\
-     000001100000|000001100000|000001100000|000001100000|000001100000|000001100000",
-    // 均
-    "001000000000|001000111110|111110000010|001000000010|001000000010|001000110010|\
-     111110010010|001000010010|001000010010|001000010010|001000110010|001000000110",
-    // 遅
-    "000100111110|000100000100|010100011110|010100000000|010100111110|010100101010|\
-     010100111110|010100101010|010100111110|010100101010|011000100110|000111111111",
-    // 相
-    "000100000000|000100111110|111110100010|000100100010|001110111110|010110100010|\
-     010110100010|100110111110|000100100010|000100100010|000100111110|000100100010",
-    // ず
-    "000000000000|000000011000|000000100100|001111111111|000010000000|000111110000|\
-     001100000000|000100000000|000100000000|000010001000|000011110000|000000000000",
-    // れ
-    "000000000000|000100001000|000100010100|000100101000|000111001100|001100010100|\
-     000100010100|000100010100|000100010100|000100010000|000100010000|000000000000",
-];
-
-/// One character cell: atlas texture coordinates plus metrics relative to the requested ink
-/// height, so callers never need to know which grid the glyph came from.
+/// One character cell: texture coordinates plus metrics relative to the requested ink (cap)
+/// height, so callers never need to know which tier the cell came from.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Glyph {
     pub uv: [f32; 4],
-    /// Quad width per unit of requested ink height.
-    pub width: f32,
-    /// Quad height per unit of requested ink height.
-    pub height: f32,
     /// Pen advance per unit of requested ink height.
     pub advance: f32,
+    /// Cell left bearing from the pen position per unit of requested ink height.
+    pub left: f32,
+    /// Cell top extent above the baseline per unit of requested ink height.
+    pub top: f32,
+    /// Cell width per unit of requested ink height.
+    pub width: f32,
+    /// Cell height per unit of requested ink height.
+    pub height: f32,
     /// True for space and out-of-table characters: the pen advances, nothing is drawn.
     pub blank: bool,
 }
 
-fn cell_uv(column: u32, row: u32, cell: [u32; 2], top: u32) -> [f32; 4] {
-    let [w, h] = ATLAS_SIZE;
-    let x0 = column * cell[0];
-    let y0 = top + row * cell[1];
-    [
-        x0 as f32 / w as f32,
-        y0 as f32 / h as f32,
-        (x0 + cell[0]) as f32 / w as f32,
-        (y0 + cell[1]) as f32 / h as f32,
-    ]
+/// ASCII byte to atlas slot; `u8::MAX` marks a byte the HUD never draws. The table is built at
+/// compile time from [`data::CHARS`], whose ASCII entries sit in front of the multi-byte ones, so
+/// the lookup costs one array read instead of scanning the table once per character per frame.
+const ASCII_SLOTS: [u8; 128] = build_ascii_slots();
+
+const fn build_ascii_slots() -> [u8; 128] {
+    let mut slots = [u8::MAX; 128];
+    let bytes = data::CHARS.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if byte < 128 {
+            slots[byte as usize] = index as u8;
+        }
+        index += 1;
+    }
+    slots
 }
 
-fn latin_glyph(slot: u32) -> Glyph {
-    let quad = ASCII_CELL[0] as f32 / ASCII_INK[1] as f32;
-    let tall = ASCII_CELL[1] as f32 / ASCII_INK[1] as f32;
-    Glyph {
-        uv: cell_uv(slot % ASCII_COLS, slot / ASCII_COLS, ASCII_CELL, ASCII_TOP),
-        width: quad,
-        height: tall,
-        advance: quad,
-        blank: false,
-    }
-}
-
-fn cjk_glyph(slot: u32) -> Glyph {
-    let quad = CJK_SCALE * CJK_CELL[0] as f32 / CJK_INK[1] as f32;
-    Glyph {
-        uv: cell_uv(slot % CJK_COLS, slot / CJK_COLS, CJK_CELL, CJK_TOP),
-        width: quad,
-        height: quad,
-        advance: quad,
-        blank: false,
-    }
-}
-
-/// Maps one character to its atlas cell. Unknown characters map to a blank glyph so callers can
-/// still advance the pen without allocating a fallback string.
-pub(super) fn glyph(ch: char) -> Glyph {
-    // 注意：`str::find` 返回字节偏移，汉字是 3 字节，必须按字符下标取格子。
-    if let Some(index) = CJK_ORDER.chars().position(|slot| slot == ch) {
-        return cjk_glyph(index as u32);
-    }
+/// Atlas index of a character, or `None` when the HUD never draws it (the pen still advances).
+fn char_index(ch: char) -> Option<usize> {
     let upper = ch.to_ascii_uppercase();
-    if let Some(index) = ORDER.find(upper) {
-        return latin_glyph(index as u32);
+    if upper.is_ascii() {
+        let slot = ASCII_SLOTS[upper as usize];
+        return (slot != u8::MAX).then_some(slot as usize);
     }
-    // 空白：均匀前进但不出图，与旧实现保持一致的字宽。
-    let mut blank = latin_glyph(0);
-    blank.blank = true;
-    blank
+    data::CHARS.chars().position(|candidate| candidate == upper)
 }
 
-/// Texture coordinates of the whole disc. Callers crop a quadrant for each rounded corner.
+/// Picks the atlas tier for a character: the smallest tier that still covers the requested ink
+/// height, so text is shrunk from a finer copy instead of upscaled from a coarse one. Glyphs that
+/// stop at a smaller tier (large CJK entries) fall back to their own largest copy.
+fn tier_for(slot: usize, ink: f32) -> usize {
+    let mut tier = data::TIERS.len() - 1;
+    for (index, cap) in data::TIERS.iter().enumerate() {
+        if f32::from(*cap) >= ink {
+            tier = index;
+            break;
+        }
+    }
+    while tier > 0 && data::CELL[tier][slot][2] <= 0 {
+        tier -= 1;
+    }
+    tier
+}
+
+/// Maps one character to its atlas cell at the tier that matches `ink` (requested cap height in
+/// pixels). Unknown characters and space map to a blank glyph so callers can still advance the
+/// pen without allocating a fallback string.
+pub(super) fn glyph(ch: char, ink: f32) -> Glyph {
+    let ink = if ink.is_finite() { ink.max(0.0) } else { 0.0 };
+    if let Some(slot) = char_index(ch) {
+        let tier = tier_for(slot, ink);
+        let [x, y, width, height, left, up] = data::CELL[tier][slot];
+        if width > 0 {
+            let cap = f32::from(data::TIERS[tier]);
+            let [atlas_w, atlas_h] = ATLAS_SIZE;
+            return Glyph {
+                uv: [
+                    x as f32 / atlas_w as f32,
+                    y as f32 / atlas_h as f32,
+                    (x + width) as f32 / atlas_w as f32,
+                    (y + height) as f32 / atlas_h as f32,
+                ],
+                advance: data::ADVANCE[slot],
+                left: left as f32 / cap,
+                top: up as f32 / cap,
+                width: width as f32 / cap,
+                height: height as f32 / cap,
+                blank: false,
+            };
+        }
+    }
+    Glyph {
+        uv: [0.0; 4],
+        advance: data::SPACE_ADVANCE,
+        left: 0.0,
+        top: 0.0,
+        width: 0.0,
+        height: 0.0,
+        blank: true,
+    }
+}
+
+/// Texture coordinates of the whole disc. Callers crop a quadrant or half for each rounded end.
 pub(super) fn disc_uv() -> [f32; 4] {
     let [w, h] = ATLAS_SIZE;
     [
         0.0,
-        DISC_TOP as f32 / h as f32,
+        data::DISC_TOP as f32 / h as f32,
         DISC_SIZE as f32 / w as f32,
-        (DISC_TOP + DISC_SIZE) as f32 / h as f32,
+        (data::DISC_TOP + DISC_SIZE) as f32 / h as f32,
     ]
 }
 
-/// Rasterizes the whole atlas as RGBA8 (white ink, alpha coverage).
-pub(super) fn build_atlas() -> Vec<u8> {
-    let [w, h] = ATLAS_SIZE;
-    let mut pixels = vec![0u8; (w * h * 4) as usize];
-    for (slot, source) in GLYPHS.iter().enumerate() {
-        let col = slot as u32 % ASCII_COLS;
-        let row = slot as u32 / ASCII_COLS;
-        stamp(
-            &mut pixels,
-            w,
-            source,
-            5,
-            [
-                col * ASCII_CELL[0] + ASCII_PAD[0],
-                ASCII_TOP + row * ASCII_CELL[1] + ASCII_PAD[1],
-            ],
-        );
+/// Decodes the embedded atlas PNG into RGBA8 pixels (`width * 4` bytes per row). The device
+/// uploads the result once when it creates the HUD font texture; tests read the same data.
+pub(super) fn decode_atlas() -> Result<(Vec<u8>, [u32; 2]), String> {
+    let [width, height] = ATLAS_SIZE;
+    let mut reader = png::Decoder::new(std::io::Cursor::new(ATLAS_PNG))
+        .read_info()
+        .map_err(|error| format!("hud font atlas header: {error}"))?;
+    let expected = (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|pixels| pixels.checked_mul(4))
+        .ok_or_else(|| format!("hud font atlas size {width}x{height} overflows"))?;
+    let mut pixels = vec![0u8; expected];
+    let info = reader
+        .next_frame(&mut pixels)
+        .map_err(|error| format!("hud font atlas pixels: {error}"))?;
+    if (info.width, info.height, info.buffer_size()) != (width, height, pixels.len()) {
+        return Err(format!(
+            "hud font atlas must be {width}x{height} RGBA, got {}x{} with {} bytes",
+            info.width,
+            info.height,
+            info.buffer_size()
+        ));
     }
-    for (slot, source) in CJK_GLYPHS.iter().enumerate() {
-        let col = slot as u32 % CJK_COLS;
-        let row = slot as u32 / CJK_COLS;
-        stamp(
-            &mut pixels,
-            w,
-            source,
-            12,
-            [
-                col * CJK_CELL[0] + CJK_PAD[0],
-                CJK_TOP + row * CJK_CELL[1] + CJK_PAD[1],
-            ],
-        );
-    }
-    stamp_disc(&mut pixels, w);
-    soften(
-        &mut pixels,
-        w,
-        ASCII_COLS,
-        ASCII_ROWS,
-        ASCII_CELL,
-        ASCII_TOP,
-    );
-    soften(&mut pixels, w, CJK_COLS, CJK_ROWS, CJK_CELL, CJK_TOP);
-    pixels
-}
-
-/// Blits one `|`-separated bitmap into the atlas at 2x, one source pixel per 2x2 atlas block.
-fn stamp(pixels: &mut [u8], w: u32, source: &str, row_width: usize, origin: [u32; 2]) {
-    for (gy, line) in source.split('|').enumerate() {
-        for (gx, value) in line.bytes().enumerate() {
-            if value != b'1' || gx >= row_width {
-                continue;
-            }
-            for sy in 0..2u32 {
-                for sx in 0..2u32 {
-                    let x = origin[0] + gx as u32 * 2 + sx;
-                    let y = origin[1] + gy as u32 * 2 + sy;
-                    let offset = ((y * w + x) * 4) as usize;
-                    if offset + 4 <= pixels.len() {
-                        pixels[offset..offset + 4].copy_from_slice(&[255, 255, 255, 255]);
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// Analytic anti-aliased disc: one pixel of coverage ramp keeps rounded bar ends smooth at any
-/// drawn size.
-fn stamp_disc(pixels: &mut [u8], w: u32) {
-    let radius = DISC_SIZE as f32 * 0.5 - 0.5;
-    let center = DISC_SIZE as f32 * 0.5;
-    for y in 0..DISC_SIZE {
-        for x in 0..DISC_SIZE {
-            let distance =
-                ((x as f32 + 0.5 - center).powi(2) + (y as f32 + 0.5 - center).powi(2)).sqrt();
-            let coverage = (radius + 0.5 - distance).clamp(0.0, 1.0);
-            if coverage <= 0.0 {
-                continue;
-            }
-            let offset = (((DISC_TOP + y) * w + x) * 4) as usize;
-            let alpha = (coverage * 255.0).round() as u8;
-            pixels[offset..offset + 4].copy_from_slice(&[255, 255, 255, alpha]);
-        }
-    }
-}
-
-/// One alpha-only 3x3 box blur inside each cell: keeps glyph edges from aliasing when the quad is
-/// sampled larger than the atlas while leaving neighbouring glyphs untouched.
-fn soften(pixels: &mut [u8], w: u32, cols: u32, rows: u32, cell: [u32; 2], top: u32) {
-    let source: Vec<u8> = pixels.iter().skip(3).step_by(4).copied().collect();
-    for col in 0..cols {
-        for row in 0..rows {
-            let x0 = col * cell[0];
-            let y0 = top + row * cell[1];
-            for y in y0..y0 + cell[1] {
-                for x in x0..x0 + cell[0] {
-                    let mut sum = 0u32;
-                    let mut count = 0u32;
-                    for dy in -1i32..=1 {
-                        for dx in -1i32..=1 {
-                            let sx = x as i32 + dx;
-                            let sy = y as i32 + dy;
-                            if sx < x0 as i32 || sy < y0 as i32 {
-                                continue;
-                            }
-                            if sx >= (x0 + cell[0]) as i32 || sy >= (y0 + cell[1]) as i32 {
-                                continue;
-                            }
-                            sum += u32::from(source[(sy as u32 * w + sx as u32) as usize]);
-                            count += 1;
-                        }
-                    }
-                    let alpha = (sum / count.max(1)) as u8;
-                    let offset = ((y * w + x) * 4) as usize;
-                    pixels[offset..offset + 4].copy_from_slice(&[255, 255, 255, alpha]);
-                }
-            }
-        }
-    }
+    Ok((pixels, ATLAS_SIZE))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn rows(source: &str) -> Vec<&str> {
-        source.split('|').collect()
+    /// Drawable Latin characters in table order; the CJK entries follow in the same atlas.
+    const LATIN_ORDER: &str = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ.:-+%/=·";
+    const CJK_ORDER: &str = "早晚对手偏差平均遅相ずれ";
+
+    fn atlas() -> (Vec<u8>, [u32; 2]) {
+        decode_atlas().expect("内置字形图集必须可解码")
     }
 
-    #[test]
-    fn every_table_glyph_matches_its_authored_grid() {
-        assert_eq!(GLYPHS.len(), ORDER.chars().count());
-        for (index, source) in GLYPHS.iter().enumerate() {
-            let lines = rows(source);
-            assert_eq!(lines.len(), 7, "glyph {index} row count");
-            for row in lines {
-                assert_eq!(row.len(), 5, "glyph {index} row width");
-                assert!(row.bytes().all(|b| b == b'0' || b == b'1'));
+    /// Alpha statistics of one character cell at the tier chosen for `ink`: fully opaque texels
+    /// (the stroke body) and partially covered ones (the anti-aliased edge).
+    fn cell_alpha_stats(ch: char, ink: f32) -> (u32, u32) {
+        let (pixels, [w, h]) = atlas();
+        let glyph = glyph(ch, ink);
+        let x0 = (glyph.uv[0] * w as f32).round() as u32;
+        let y0 = (glyph.uv[1] * h as f32).round() as u32;
+        let x1 = (glyph.uv[2] * w as f32).round() as u32;
+        let y1 = (glyph.uv[3] * h as f32).round() as u32;
+        let mut solid = 0;
+        let mut edge = 0;
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let alpha = pixels[((y * w + x) * 4 + 3) as usize];
+                if alpha >= 250 {
+                    solid += 1;
+                } else if alpha > 0 {
+                    edge += 1;
+                }
             }
         }
-        assert_eq!(CJK_GLYPHS.len(), CJK_ORDER.chars().count());
-        assert!(CJK_GLYPHS.len() <= (CJK_COLS * CJK_ROWS) as usize);
-        for (index, source) in CJK_GLYPHS.iter().enumerate() {
-            let lines = rows(source);
-            assert_eq!(lines.len(), 12, "cjk glyph {index} row count");
-            for row in lines {
-                assert_eq!(row.len(), 12, "cjk glyph {index} row width");
-                assert!(row.bytes().all(|b| b == b'0' || b == b'1'));
-            }
-        }
-    }
-
-    #[test]
-    fn atlas_has_a_256_byte_aligned_row_pitch() {
-        assert_eq!((ATLAS_SIZE[0] * 4) % 256, 0);
-        let pixels = build_atlas();
-        assert_eq!(pixels.len(), (ATLAS_SIZE[0] * ATLAS_SIZE[1] * 4) as usize);
-        assert!(DISC_TOP + DISC_SIZE <= ATLAS_SIZE[1]);
+        (solid, edge)
     }
 
     fn cell_covered(glyph: &Glyph) -> bool {
-        let pixels = build_atlas();
-        let [w, h] = ATLAS_SIZE;
+        let (pixels, [w, h]) = atlas();
         let x0 = (glyph.uv[0] * w as f32).round() as u32;
         let y0 = (glyph.uv[1] * h as f32).round() as u32;
         let x1 = (glyph.uv[2] * w as f32).round() as u32;
@@ -385,40 +211,132 @@ mod tests {
     }
 
     #[test]
-    fn latin_and_cjk_cells_contain_their_ink_and_unknown_chars_stay_blank() {
-        assert!(cell_covered(&glyph('0')));
-        assert!(cell_covered(&glyph('a')));
-        // Lowercase resolves to the uppercase cell.
-        assert_eq!(glyph('a'), glyph('A'));
-        assert!(glyph(' ').blank, "空格只前进不出图");
-        assert!(glyph('?').blank, "表格外字符只前进不出图");
-        for ch in CJK_ORDER.chars() {
-            let glyph = glyph(ch);
-            assert!(!glyph.blank, "{ch} 必须有点阵字形");
-            assert!(cell_covered(&glyph), "{ch} 的图集格子不得为空");
-        }
-        // 中日文与拉丁字符的格子互不重叠。
-        assert_ne!(glyph('早').uv, glyph('A').uv);
+    fn character_tables_match_the_generated_atlas() {
+        let joined = format!("{LATIN_ORDER}{CJK_ORDER}");
+        assert_eq!(joined, data::CHARS, "字符表与生成的图集度量必须一致");
+        assert_eq!(data::ADVANCE.len(), data::CHARS.chars().count());
+        assert_eq!(data::CELL[0].len(), data::CHARS.chars().count());
     }
 
     #[test]
-    fn glyph_metrics_stay_proportional_to_the_requested_ink_height() {
-        let latin = glyph('A');
+    fn atlas_has_a_256_byte_aligned_row_pitch() {
+        assert_eq!((ATLAS_SIZE[0] * 4) % 256, 0);
+        let (pixels, [w, h]) = atlas();
+        assert_eq!(pixels.len(), (w * h * 4) as usize);
+        assert!(data::DISC_TOP + DISC_SIZE <= ATLAS_SIZE[1]);
+    }
+
+    #[test]
+    fn latin_and_cjk_cells_contain_their_ink_and_unknown_chars_stay_blank() {
+        assert!(cell_covered(&glyph('0', 56.0)));
+        assert!(cell_covered(&glyph('a', 56.0)));
+        // Lowercase resolves to the uppercase cell.
+        assert_eq!(glyph('a', 56.0), glyph('A', 56.0));
+        assert!(glyph(' ', 56.0).blank, "空格只前进不出图");
+        assert!(glyph('?', 56.0).blank, "表格外字符只前进不出图");
+        assert!(glyph('?', 56.0).advance > 0.0, "空白字符仍要推进笔位");
+        for ch in CJK_ORDER.chars() {
+            let glyph = glyph(ch, 56.0);
+            assert!(!glyph.blank, "{ch} 必须有字形");
+            assert!(cell_covered(&glyph), "{ch} 的图集格子不得为空");
+        }
+        // 中日文与拉丁字符的格子互不重叠。
+        assert_ne!(glyph('早', 56.0).uv, glyph('A', 56.0).uv);
+    }
+
+    #[test]
+    fn glyph_cells_stay_solid_with_a_thin_antialiased_edge() {
+        // 旧实现把点阵 2x 放大后再做 3x3 盒式模糊，格子里没有不透明像素：亮色文字因此发灰
+        // （用户报告的"暗淡"），边缘也拖成一片（"糊边"）。
+        for ink in [20.0, 56.0, 112.0] {
+            let (solid, edge) = cell_alpha_stats('L', ink);
+            assert!(
+                solid > 0,
+                "ink={ink}: 字形必须有不透明像素，否则亮色会被冲淡"
+            );
+            assert!(
+                edge <= solid,
+                "ink={ink}: 半透明像素不得多于实心像素（edge={edge} / solid={solid}）"
+            );
+        }
+    }
+
+    #[test]
+    fn latin_advances_follow_the_face_instead_of_one_fixed_cell() {
+        // 旧实现把所有拉丁字符塞进同一个 12px 单元格，`I` 与 `M` 一样宽、字距看不出字形差别。
+        let narrow = glyph('I', 56.0).advance;
+        let wide = glyph('M', 56.0).advance;
         assert!(
-            (latin.advance * 14.0 - 12.0).abs() < 1e-4,
-            "墨高 14 时前进 12 像素"
+            wide > narrow * 1.8,
+            "真实字体的 M 应远宽于 I：{wide} vs {narrow}"
         );
-        assert!((latin.height * 14.0 - 16.0).abs() < 1e-4);
-        let cjk = glyph('早');
-        assert!(cjk.height > latin.height, "汉字视觉上比拉丁帽高更大");
-        assert!((cjk.width - cjk.advance).abs() < 1e-6, "方块字等宽");
+        assert!(
+            (glyph('0', 56.0).advance - glyph('1', 56.0).advance).abs() < 0.02,
+            "数字必须保持等宽（Compose 侧 tnum）"
+        );
+    }
+
+    #[test]
+    fn glyph_cells_share_a_baseline_and_keep_their_bearings() {
+        // 基线约定：`top` 是格子顶相对基线的上抬量，`top - height` 是格子底相对基线的下探量。
+        // cap 字形站基线，点号落在基线附近，汉字略低于基线，任何字形都不会把下探拉得离谱。
+        for ch in ['C', 'L', '0', '1'] {
+            let glyph = glyph(ch, 56.0);
+            let bottom = glyph.top - glyph.height;
+            assert!(
+                (-0.14..0.06).contains(&bottom),
+                "{ch} 的底边应贴在基线上：{bottom}"
+            );
+            assert!(
+                (0.85..1.3).contains(&glyph.top),
+                "{ch} 的顶高 {0} 应落在帽高附近",
+                glyph.top
+            );
+        }
+        let dot = glyph('.', 56.0);
+        assert!(
+            dot.top < 0.5,
+            "句点必须落在基线附近而不是顶到帽高：{}",
+            dot.top
+        );
+        assert!(dot.height < 0.4, "句点不该占满帽高");
+        // 左侧字距来自字体（bearing 可正可负），汉字比拉丁宽。
+        assert!(glyph('早', 56.0).width > glyph('C', 56.0).width);
+    }
+
+    #[test]
+    fn glyph_tiers_never_upscale_a_coarse_cell() {
+        // 目标尺寸落在档位区间内时只能从更细的档位缩小，不得把低分辨率字形放大。
+        for (ch, ink) in [
+            ('0', 10.0f32),
+            ('0', 28.8),
+            ('0', 66.0),
+            ('0', 120.0),
+            ('C', 43.2),
+            ('C', 96.0),
+            ('I', 21.6),
+            ('.', 14.4),
+            ('早', 16.0),
+            ('早', 34.0),
+        ] {
+            let glyph = glyph(ch, ink);
+            let cell_px = (glyph.uv[3] - glyph.uv[1]) * ATLAS_SIZE[1] as f32;
+            let drawn_px = glyph.height * ink;
+            assert!(
+                drawn_px <= cell_px * 1.3,
+                "{ch} ink={ink}: 画到屏幕的 {drawn_px:.1}px 不得把 {cell_px:.1}px 的格子放大过 1.3 倍"
+            );
+        }
+        // 明确的缩小：43.2 < 56 档位上限。
+        let glyph = glyph('C', 43.2);
+        let cell_px = (glyph.uv[3] - glyph.uv[1]) * ATLAS_SIZE[1] as f32;
+        assert!(glyph.height * 43.2 <= cell_px);
     }
 
     #[test]
     fn disc_region_is_round_and_transparent_at_its_corners() {
-        let pixels = build_atlas();
-        let [w, _] = ATLAS_SIZE;
-        let alpha = |x: u32, y: u32| pixels[(((DISC_TOP + y) * w + x) * 4 + 3) as usize];
+        let (pixels, [w, _]) = atlas();
+        let alpha = |x: u32, y: u32| pixels[(((data::DISC_TOP + y) * w + x) * 4 + 3) as usize];
         let center = DISC_SIZE / 2;
         assert!(alpha(center, center) > 250, "圆盘中心不透明");
         assert_eq!(alpha(0, 0), 0, "圆盘角上必须透明");
