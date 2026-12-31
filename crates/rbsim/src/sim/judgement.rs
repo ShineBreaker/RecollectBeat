@@ -827,14 +827,13 @@ impl Sim {
         }
         if is_local && relax {
             let state = &mut self.actors[actor_index].long;
-            if held {
-                state.contact_gap = 0;
-                if state.switch_lit_since().is_some() {
-                    state.switch_off_frame = None;
-                }
-            } else if state.switch_lit_since().is_some() {
-                state.switch_off_frame = Some(frame);
-            }
+            // Relax 只放宽时机，不改变 switch 的相位灯：照亮/熄灭由 ON/OFF 点决定，
+            // 触点只用来判定 KEEP 刻度（含松手那一帧，和正常模式的 lost_this_step 对齐）。
+            state.contact_gap = if held {
+                0
+            } else {
+                state.contact_gap.saturating_add(1)
+            };
         }
         while self.actors[actor_index].long.body_ticks_done < n_points {
             let index = self.actors[actor_index].long.body_ticks_done;
@@ -842,25 +841,40 @@ impl Sim {
             let offset = frame - due_frame;
             let (kind, grade, timing) = if is_local {
                 if relax {
+                    let pressing = index % 2 != 0;
+                    let lit = self.actors[actor_index].long.switch_lit_since().is_some();
+                    let last = index + 1 == n_points;
                     if offset > SWITCH_POINT_WINDOW.max + 2 {
                         (EventKind::PointMiss, Grade::Miss, SWITCH_POINT_WINDOW.max)
                     } else if offset == 0 {
-                        let claimed = match &mut *policy {
-                            BodyPolicy::Local { touches, used, .. } => first_relax_contact(
-                                self.runtime.note(note_index),
-                                touches,
-                                used,
-                                area,
-                            )
-                            .map(|index| {
-                                used[index] = true;
-                            }),
-                            _ => None,
-                        };
-                        if claimed.is_none() {
-                            break;
+                        // 只免时机：ON 点要求判定区内有触点（可提前按住）；OFF 点要求已点亮
+                        // 且放开区域无触点（可提前放开）。终点的 OFF 帽沿用原版“保持点亮
+                        // 即完成”的规则。
+                        if last && !pressing && lit {
+                            (EventKind::PointKeep, Grade::Just, 0)
+                        } else if pressing {
+                            let claimed = match &mut *policy {
+                                BodyPolicy::Local { touches, used, .. } => first_relax_contact(
+                                    self.runtime.note(note_index),
+                                    touches,
+                                    used,
+                                    area,
+                                )
+                                .map(|index| {
+                                    used[index] = true;
+                                }),
+                                _ => None,
+                            };
+                            if claimed.is_none() {
+                                break;
+                            }
+                            (EventKind::PointKeep, Grade::Just, 0)
+                        } else {
+                            if !lit || switch_off_contact {
+                                break;
+                            }
+                            (EventKind::PointKeep, Grade::Just, 0)
                         }
-                        (EventKind::PointKeep, Grade::Just, 0)
                     } else {
                         break;
                     }
@@ -919,6 +933,9 @@ impl Sim {
             actor.long.seg_start_frame = due_frame;
             if grade == Grade::Miss {
                 actor.long.switch_off_frame = Some(frame);
+            } else if relax && index % 2 == 0 {
+                // Relax 的 OFF 点收下后保持熄灭，等下一个 ON 点重新点亮。
+                actor.long.switch_off_frame = Some(frame);
             } else {
                 actor.long.switch_light_frame = Some(frame);
             }
@@ -952,12 +969,18 @@ impl Sim {
             if seg_elapsed == tick_due && seg_end - frame >= 15 {
                 let state = &self.actors[actor_index].long;
                 let lost_this_step = state.switch_off_frame == Some(frame);
-                let (event_kind, grade) =
-                    if !is_local || state.switch_lit_since().is_some() || lost_this_step {
-                        (EventKind::TickKeep, Grade::Keep)
-                    } else {
-                        (EventKind::TickMiss, Grade::Miss)
-                    };
+                let keep = if !is_local {
+                    true
+                } else if relax {
+                    held || state.contact_gap == 1
+                } else {
+                    state.switch_lit_since().is_some() || lost_this_step
+                };
+                let (event_kind, grade) = if keep {
+                    (EventKind::TickKeep, Grade::Keep)
+                } else {
+                    (EventKind::TickMiss, Grade::Miss)
+                };
                 events += self.record(note_index, Some(actor_index), event_kind, grade, c0);
                 self.actors[actor_index].long.body_missed |= grade == Grade::Miss;
                 self.actors[actor_index].long.ticks_done += 1;

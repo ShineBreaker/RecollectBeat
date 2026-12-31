@@ -365,7 +365,7 @@ fn relax_long_body_keeps_ticks_and_tail_while_held_and_misses_when_released() {
 }
 
 #[test]
-fn relax_switch_long_points_keep_with_a_held_touch() {
+fn relax_switch_long_still_requires_release_between_points() {
     let mut switch = chart(vec![note(0, 0, 1000, 1000, 4, 0, 0x10, 0)]);
     switch.sopoints = vec![
         rbchart::SoPoint {
@@ -389,12 +389,13 @@ fn relax_switch_long_points_keep_with_a_held_touch() {
     assert_eq!(runtime.note(0).switch_points, [30, 60]);
     let target = runtime.note(0).target_point().unwrap();
 
-    let mut sim = sim_for(&switch, relax_mods());
-    hit_long_head(&mut sim, arrival, target, false);
-    while sim.frame() < arrival + 80 {
-        sim.step(&[Touch::hold(target.0, target.1)]).unwrap();
+    // 一直按住：OFF 点（point 0）必须放开 → 超时 MISS；ON 点（point 1）在场 → KEEP。
+    let mut held = sim_for(&switch, relax_mods());
+    hit_long_head(&mut held, arrival, target, false);
+    while held.frame() < arrival + 80 {
+        held.step(&[Touch::hold(target.0, target.1)]).unwrap();
     }
-    let events = note_events(&sim, 0);
+    let events = note_events(&held, 0);
     assert_eq!(
         events
             .iter()
@@ -402,6 +403,33 @@ fn relax_switch_long_points_keep_with_a_held_touch() {
             .count(),
         1
     );
+    let kinds: Vec<_> = events
+        .iter()
+        .filter(|event| matches!(event.kind, EventKind::PointKeep | EventKind::PointMiss))
+        .map(|event| event.kind)
+        .collect();
+    assert_eq!(
+        kinds,
+        [EventKind::PointMiss, EventKind::PointKeep],
+        "OFF 点不能靠一直按住通过"
+    );
+    let kept = events
+        .iter()
+        .find(|event| event.kind == EventKind::PointKeep)
+        .unwrap();
+    assert_eq!(kept.grade, Grade::Just);
+    assert_eq!(kept.c0, 0);
+
+    // 头上按住后立即放开：OFF 点凭已点亮 + 已放开通过（提前放开也可），ON 点重新按住在场。
+    let mut released = sim_for(&switch, relax_mods());
+    hit_long_head(&mut released, arrival, target, false);
+    while released.frame() < arrival + 59 {
+        released.step(&[]).unwrap();
+    }
+    while released.frame() < arrival + 80 {
+        released.step(&[Touch::hold(target.0, target.1)]).unwrap();
+    }
+    let events = note_events(&released, 0);
     let points: Vec<_> = events
         .iter()
         .filter(|event| event.kind == EventKind::PointKeep)
@@ -413,6 +441,18 @@ fn relax_switch_long_points_keep_with_a_held_touch() {
     assert!(!events
         .iter()
         .any(|event| event.kind == EventKind::PointMiss));
+
+    // 头没接住的 switch：OFF 点不能凭“没放开”白拿。
+    let mut dark = sim_for(&switch, relax_mods());
+    while dark.frame() < arrival + 80 {
+        dark.step(&[]).unwrap();
+    }
+    let kinds: Vec<_> = note_events(&dark, 0)
+        .iter()
+        .filter(|event| matches!(event.kind, EventKind::PointKeep | EventKind::PointMiss))
+        .map(|event| event.kind)
+        .collect();
+    assert_eq!(kinds, [EventKind::PointMiss, EventKind::PointMiss]);
 }
 
 #[test]
