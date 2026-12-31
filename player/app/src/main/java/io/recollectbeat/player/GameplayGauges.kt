@@ -18,8 +18,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.graphicsLayer
@@ -31,6 +34,11 @@ internal fun jrPermille(charge: Int, cell: Int) = (charge.coerceIn(0, 500) - 100
 
 internal fun lifePermille(current: Int, max: Int): Int =
     if (max <= 0) 0 else (current.coerceIn(0, max) * 1000L / max).toInt()
+
+/** CLEAR 量表阶梯：0..70% 矮段（60% 高度），66..70% 斜坡抬起，70..100% 满高。 */
+private const val CLEAR_LOW_TIER = 0.6f
+private const val CLEAR_RAMP_START = 0.66f
+private const val CLEAR_RAMP_END = 0.70f
 
 internal fun lifeColor(value: Int): Color = when {
     value > 400 -> Color(0xFF4BE08B)
@@ -141,6 +149,10 @@ private fun GaugeStrip(
                 val level = value(i)
                 val fraction = level / 1000f
                 val radius = CornerRadius(size.height / 2f)
+                if (role == GaugeRole.Clear && mesh == null && sprite == null) {
+                    SteppedClearGauge(fraction, color)
+                    return@inset
+                }
                 drawRoundRect(Color(0xB8060A16), cornerRadius = radius)
                 if (mesh?.draw(this, level) == true) return@inset
                 val x = if (reverse) w * (1f - fraction) else 0f
@@ -157,5 +169,36 @@ private fun GaugeStrip(
                 }
             }
         }
+    }
+}
+
+/** 圆角阶梯背景：无描边，低/高两段外围用半圆圆角，进度按同一轮廓从左填充。 */
+private fun DrawScope.SteppedClearGauge(fraction: Float, color: Color) {
+    val w = size.width
+    val h = size.height
+    if (w <= 0f || h <= 0f) return
+    val low = h * CLEAR_LOW_TIER
+    val rampStart = w * CLEAR_RAMP_START
+    val rampEnd = w * CLEAR_RAMP_END
+    val rLow = low / 2f
+    val rHigh = h / 2f
+    val shape = Path().apply {
+        moveTo(rLow, h)
+        lineTo(w - rHigh, h)
+        arcTo(Rect(w - 2 * rHigh, 0f, w, h), 90f, -90f, false)
+        lineTo(w, rHigh)
+        arcTo(Rect(w - 2 * rHigh, 0f, w, h), 0f, -90f, false)
+        lineTo(rampEnd, 0f)
+        lineTo(rampStart, h - low)
+        lineTo(rLow, h - low)
+        arcTo(Rect(0f, h - low, low, h), -90f, -90f, false)
+        lineTo(0f, h - rLow)
+        arcTo(Rect(0f, h - low, low, h), 180f, -90f, false)
+        close()
+    }
+    drawPath(shape, Color(0xB8060A16))
+    val fill = w * fraction.coerceIn(0f, 1f)
+    if (fill > 0f) {
+        clipRect(left = 0f, top = 0f, right = fill, bottom = h) { drawPath(shape, color) }
     }
 }

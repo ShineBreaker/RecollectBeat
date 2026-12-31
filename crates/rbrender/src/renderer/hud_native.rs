@@ -44,6 +44,10 @@ const BAR_TRACK: [f32; 4] = [0.024, 0.039, 0.086, 0.66];
 const GAUGE_TRACK: [f32; 4] = [0.024, 0.039, 0.086, 0.72];
 /// `OutlinedHudText` 的深色描边 0xCC050812。
 const OUTLINE: [f32; 4] = [0.02, 0.031, 0.071, 0.8];
+/// CLEAR 量表阶梯：0..70% 为矮段（60% 高度），66..70% 斜坡过渡到满高；两端用圆角。
+const CLEAR_LOW_TIER: f32 = 0.6;
+const CLEAR_RAMP_START: f32 = 0.66;
+const CLEAR_RAMP_END: f32 = 0.70;
 
 /// 数值变化的脉冲峰值与时长（Compose 侧 1.12 → 1.0 / 160ms）。
 const PULSE_PEAK: f32 = 1.12;
@@ -1353,9 +1357,17 @@ fn draw_life_gauge(
     } else {
         "cl_gauge"
     };
-    draw_gauge_cell(
-        p, ctx.skin, role, left, bar_cy, strip_w, bar_h, local, color, versus, !hard, dp,
-    );
+    let has_sprite = ctx
+        .skin
+        .and_then(|skin| skin.bound_or_fallback(role))
+        .is_some();
+    if !hard && !has_sprite {
+        draw_clear_gauge(p, left, bar_cy, strip_w, bar_h, local, color);
+    } else {
+        draw_gauge_cell(
+            p, ctx.skin, role, left, bar_cy, strip_w, bar_h, local, color, versus, !hard, dp,
+        );
+    }
     if versus {
         let rival_left = bw * 0.5 - strip_w + shift;
         draw_gauge_cell(
@@ -1372,6 +1384,146 @@ fn draw_life_gauge(
             false,
             dp,
         );
+    }
+}
+
+/// CLEAR 量表：带圆角的两段阶梯半透明背景（左端矮段半圆角、右端高段半圆角、66..70% 斜坡），
+/// 无描边；进度按同一轮廓从左填充。
+fn draw_clear_gauge(
+    p: &mut Painter<'_>,
+    left: f32,
+    center_y: f32,
+    width: f32,
+    height: f32,
+    permille: i32,
+    color: [f32; 4],
+) {
+    if width <= 0.0 || height <= 0.0 {
+        return;
+    }
+    let bottom = center_y + height * 0.5;
+    let right = left + width;
+    clear_stepped_span(
+        p,
+        left,
+        right,
+        left,
+        right,
+        center_y,
+        bottom,
+        height,
+        GAUGE_TRACK,
+    );
+    let fill_right = left + width * (permille.clamp(0, 1000) as f32 / 1000.0).clamp(0.0, 1.0);
+    if fill_right > left {
+        clear_stepped_span(
+            p,
+            left,
+            fill_right.min(right),
+            left,
+            right,
+            center_y,
+            bottom,
+            height,
+            color,
+        );
+    }
+}
+
+/// 一段阶梯轮廓 [from, to]：完整圆角端用内置图集的半圆盘，被进度截断的端/斜坡用不重叠的
+/// 水平分片逼近，半透明轨道不会被相邻分片叠加加深。
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Stepped gauge geometry and the clipped span vary independently."
+)]
+fn clear_stepped_span(
+    p: &mut Painter<'_>,
+    from: f32,
+    to: f32,
+    left: f32,
+    right: f32,
+    center_y: f32,
+    bottom: f32,
+    height: f32,
+    color: [f32; 4],
+) {
+    let width = right - left;
+    let low_h = height * CLEAR_LOW_TIER;
+    let r_low = low_h * 0.5;
+    let r_high = height * 0.5;
+    let ramp_start = left + width * CLEAR_RAMP_START;
+    let ramp_end = left + width * CLEAR_RAMP_END;
+    let left_cap_end = left + r_low;
+    let right_cap_start = right - r_high;
+    let disc = hud_font::disc_uv();
+    let mid_u = (disc[0] + disc[2]) * 0.5;
+    let to = to.min(right);
+    if to <= from {
+        return;
+    }
+    if from <= left && to >= left_cap_end {
+        p.glyph_sprite(
+            [disc[0], disc[1], mid_u, disc[3]],
+            left + r_low * 0.5,
+            bottom - r_low,
+            r_low,
+            low_h,
+            color,
+        );
+    } else if from < left_cap_end && to > left {
+        let a = from.max(left);
+        let b = to.min(left_cap_end);
+        for index in 0..16 {
+            let x0 = a + (b - a) * index as f32 / 16.0;
+            let x1 = a + (b - a) * (index + 1) as f32 / 16.0;
+            let x = (x0 + x1) * 0.5;
+            let dx = x - left_cap_end;
+            let half = (r_low * r_low - dx * dx).max(0.0).sqrt();
+            p.rect(x, bottom - r_low, x1 - x0, half * 2.0, color);
+        }
+    }
+    let a = from.max(left_cap_end);
+    let b = to.min(ramp_start);
+    if b > a {
+        p.rect((a + b) * 0.5, bottom - low_h * 0.5, b - a, low_h, color);
+    }
+    let a = from.max(ramp_start);
+    let b = to.min(ramp_end);
+    if b > a {
+        let ramp_w = (ramp_end - ramp_start).max(f32::EPSILON);
+        for index in 0..16 {
+            let x0 = a + (b - a) * index as f32 / 16.0;
+            let x1 = a + (b - a) * (index + 1) as f32 / 16.0;
+            let t = (((x0 + x1) * 0.5 - ramp_start) / ramp_w).clamp(0.0, 1.0);
+            let h = low_h + (height - low_h) * t;
+            p.rect((x0 + x1) * 0.5, bottom - h * 0.5, x1 - x0, h, color);
+        }
+    }
+    let a = from.max(ramp_end);
+    let b = to.min(right_cap_start);
+    if b > a {
+        p.rect((a + b) * 0.5, center_y, b - a, height, color);
+    }
+    if to >= right && from <= right_cap_start {
+        p.glyph_sprite(
+            [mid_u, disc[1], disc[2], disc[3]],
+            right - r_high * 0.5,
+            center_y,
+            r_high,
+            height,
+            color,
+        );
+    } else if to > right_cap_start && to < right && from < right {
+        let a = from.max(right_cap_start);
+        let b = to.min(right);
+        for index in 0..16 {
+            let x0 = a + (b - a) * index as f32 / 16.0;
+            let x1 = a + (b - a) * (index + 1) as f32 / 16.0;
+            let x = (x0 + x1) * 0.5;
+            let dx = x - right_cap_start;
+            let half = (r_high * r_high - dx * dx).max(0.0).sqrt();
+            p.rect(x, center_y, x1 - x0, half * 2.0, color);
+        }
     }
 }
 
@@ -2446,6 +2598,39 @@ mod tests {
             .count();
         assert!(gold > 0, "第 5 格满格应为金色");
         assert!(pink > 0, "未满格应为粉色调");
+    }
+
+    #[test]
+    fn clear_gauge_keeps_a_rounded_stepped_background() {
+        let mut glyphs = HudGlyphCache::default();
+        let mut entry = widget(HudWidget::ClearLifeGauge, HudStyle::Modern);
+        entry.w = 0.5;
+        entry.h = 0.05;
+        let mut out = Vec::new();
+        push(
+            &mut out,
+            &[HudUnderEntry::Widget(entry)],
+            &values(&[(9, 1000)]),
+            Shake::default(),
+            None,
+            &mut glyphs,
+        );
+        let solid: Vec<&Instance> = out
+            .iter()
+            .filter(|instance| {
+                instance.flags == 64 && instance.animation_tick == hud_font::TEXTURE_ID as i32
+            })
+            .collect();
+        let tallest = solid.iter().map(|i| i.half[1]).fold(0.0f32, f32::max);
+        assert!(tallest > 0.0, "应产出条带矩形");
+        assert!(out.iter().any(is_disc), "阶梯背景两端应使用圆角圆盘");
+        let has_height = |factor: f32| {
+            solid
+                .iter()
+                .any(|i| (i.half[1] / tallest - factor).abs() < 0.02)
+        };
+        assert!(has_height(1.0), "70..100% 高段为满高");
+        assert!(has_height(0.6), "0..70% 矮段为条高的 60%");
     }
 
     #[test]

@@ -198,7 +198,43 @@ export class GameplayHud {
           text(`HP ${life(12)} / ${life(13)}${versus ? `   ·   ${life(14)} / ${life(15)}` : ''}`, 0, -h * 0.24, h * 0.46, danger ? this.danger : this.ink);
         } else {
           const fill = f[21] & 2 ? this.gold : tint;
-          bar(-w / 2, 0, w, h * 0.5, f[9] / 1000, fill, 'ClearGauge');
+          // 圆角阶梯背景：左 70% 矮段、66..70% 斜坡、右 30% 满高；无描边，进度按同一轮廓填充。
+          const barH = h * 0.5;
+          const low = barH * 0.6;
+          const rLow = low / 2;
+          const rHigh = barH / 2;
+          const rampStart = w * 0.66;
+          const rampEnd = w * 0.70;
+          const x0 = -w / 2;
+          const stepped = () => {
+            ctx.beginPath();
+            ctx.moveTo(x0 + rLow, barH);
+            ctx.lineTo(x0 + w - rHigh, barH);
+            ctx.arc(x0 + w - rHigh, barH - rHigh, rHigh, Math.PI / 2, 0, true);
+            ctx.lineTo(x0 + w, rHigh);
+            ctx.arc(x0 + w - rHigh, rHigh, rHigh, 0, -Math.PI / 2, true);
+            ctx.lineTo(x0 + rampEnd, 0);
+            ctx.lineTo(x0 + rampStart, barH - low);
+            ctx.lineTo(x0 + rLow, barH - low);
+            ctx.arc(x0 + rLow, barH - rLow, rLow, -Math.PI / 2, Math.PI, true);
+            ctx.lineTo(x0, barH - rLow);
+            ctx.arc(x0 + rLow, barH - rLow, rLow, Math.PI, Math.PI / 2, true);
+            ctx.closePath();
+          };
+          ctx.fillStyle = '#30364b';
+          stepped();
+          ctx.fill();
+          const fraction = clamp(f[9] / 1000);
+          if (fraction > 0) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(x0, 0, w * fraction, barH);
+            ctx.clip();
+            stepped();
+            ctx.fillStyle = fill;
+            ctx.fill();
+            ctx.restore();
+          }
           text(`CLEAR  ${(f[9] / 10).toFixed(1)}%`, 0, -h * 0.24, h * 0.46, fill);
         }
         break;
