@@ -1,7 +1,7 @@
 //! `rb-render` 线程：只画最新一份快照。
 //!
 //! 它独占 presenter（surface + renderer），从不等模拟端：每次显示刷新都取走信箱里最新的
-//! 快照，没有新的一份时复用上一份（120 Hz 显示器上一份画两帧）；快照没被取走时模拟端不会
+//! 快照，没有新的一份时复用上一份；快照没被取走时模拟端不会
 //! 再产出一份场景。时钟、判定、发声都在 `rb-sim`，渲染卡多久都不影响它们。
 
 use super::presenter::{CardAnimation, CardWindow, Presenter};
@@ -528,18 +528,26 @@ pub(super) fn run(
         let now = monotonic.now_ns();
         let period = DisplayBudget::period();
         let vsync = vsync_time.unwrap_or(now);
+        // 即使这次不画，也要消费这一帧，避免阻塞下一份快照或在恢复时画旧位置。
+        let current_frame = snapshots.refresh(&mut drawn);
         let playing =
             presenter.is_some() && drawn.as_ref().is_some_and(|s| s.phase == Phase::Playing);
+        if vsync_time.is_some() && playing {
+            snapshots.request_sample(i64::try_from(vsync + period).unwrap_or(i64::MAX));
+            // 原子写本身不会缩短已经挂起的 Looper 超时。
+            wake_sim();
+        } else if !current_frame {
+            wake_sim();
+        }
+        if !current_frame {
+            continue;
+        }
         let mut quality = 0;
         if playing && vsync_time.is_some() && !visual_dirty {
-            let Some(level) = pacer.begin(vsync, now, period) else {
+            let Some(level) = pacer.begin() else {
                 continue;
             };
             quality = level;
-        }
-        if !snapshots.refresh(&mut drawn) {
-            wake_sim();
-            continue;
         }
         let render_started = std::time::Instant::now();
         let mut wall_ns = 0u128;

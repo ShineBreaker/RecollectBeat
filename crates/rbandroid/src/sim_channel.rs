@@ -35,6 +35,17 @@ const MIN_WAIT: Duration = Duration::from_millis(1);
 const MAX_WAIT: Duration = Duration::from_millis(17);
 /// 结算时间线按 60 Hz 走，`Ended` 期间用它定期唤醒。
 const RESULT_STEP: Duration = Duration::from_micros(16_667);
+/// 显示采样唤醒相对显示端读快照时刻的提前量。
+///
+/// 模拟端要在显示端取走快照之前产出一份采样在该时刻的场景，所以提前这么多醒一次：覆盖
+/// `ALooper` 超时的毫秒向上取整、线程唤醒延迟与一次场景提取的时间，又远小于一个逻辑步
+/// （16.7 ms）。提前量只影响「什么时候算」，采样时刻本身仍然是显示端的 VSync 时刻。
+const DISPLAY_LEAD: Duration = Duration::from_micros(3_000);
+/// 显示采样请求的保鲜期：超过这个时长的请求视为过期（显示端停摆或 surface 已释放）。
+const DISPLAY_STALE: Duration = Duration::from_millis(20);
+/// 场景采样分数的量化刻度（千分之一逻辑步）。显示端每帧换一个采样时刻才会触发一次新的
+/// 场景生产；量化后同一时刻的重复唤醒（触摸、控制命令）不会多产一份。
+const FRACTION_SCALE: f32 = 1000.0;
 
 /// `nativeState` 读取的最新低频状态 JSON：模拟线程写，JNI 线程读。
 pub type StateCell = Arc<Mutex<String>>;
@@ -119,11 +130,15 @@ pub enum SimCommand {
 /// `playback.frame()` 被钳在起始帧上不动、`logic_frame()` 也停在首帧前，只有它在推进），所以
 /// 「有没有跨过一步」只能看它。判定与发布都用同一个值，触摸在步内只改计数不改它，因此步内的
 /// 触摸唤醒不会触发一次场景生产。
+///
+/// `sample_milli` 是这一份场景在逻辑步内的采样位置（千分之一逻辑步）；`None` 表示显示端
+/// 没有要求采样时刻，按逻辑步边界采样。它让同一个逻辑步内的高刷显示每帧都拿到新的亚步坐标。
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Published {
     step: i32,
     phase: Phase,
     result: Option<ResultView>,
+    sample_milli: Option<i16>,
 }
 
 /// 模拟通道：独占 `Session`，按需产出场景。
@@ -286,6 +301,9 @@ impl SimChannel {
         let published = self.published;
         let mailbox_free = !self.snapshots.pending();
         let refresh = self.snapshots.take_refresh_request();
+        // 显示端要求的采样时刻在借用会话之前读出来：这一 tick 要不要按它取样只取决于信箱
+        // 里的设置，跟会话状态无关。
+        let display_target = self.display_target(now_ns);
 
         let session = self.session.as_mut()?;
         let previous_phase = session.phase();
@@ -313,20 +331,30 @@ impl SimChannel {
                     clear: session.result_is_clear(),
                     entrance_tick: session.result_entrance_tick(tick, entrance_frames),
                 }),
+            sample_milli: display_target
+                .and_then(|target| session.display_step_fraction(target, now_ns))
+                .map(|fraction| (fraction * FRACTION_SCALE).round() as i16),
         };
         // 不管这一步产不产场景，信箱都要知道当前逻辑帧，读端才能识别过期快照。
         self.snapshots.note_serial(serial);
         self.snapshots.note_step(mark.step);
         // 相位或装载切换必须立刻可见；其余情况等渲染端取走上一份再产出。
         let urgent = published.is_none_or(|last| last.phase != phase);
-        if (published != Some(mark) || refresh) && (mailbox_free || urgent) {
+        // 显示端唤醒只为重排超时。过早发布会占住信箱，挡住更接近目标的那一帧。
+        let sample_due = phase != Phase::Playing
+            || display_target
+                .is_none_or(|target| target <= now_ns.saturating_add(DISPLAY_LEAD.as_nanos()));
+        if urgent || (mailbox_free && (refresh || (sample_due && published != Some(mark)))) {
             // 上一次产出的场景由读端归还在这里，复用它的 Vec 容量，不重新分配。
             let spare = self.snapshots.take_spare();
+            let fraction = mark
+                .sample_milli
+                .map(|milli| f32::from(milli) / FRACTION_SCALE);
             let snapshot = SimSnapshot {
                 serial,
                 step: mark.step,
                 phase,
-                scene: Some(produce_scene(session, spare)),
+                scene: Some(produce_scene(session, spare, fraction)),
                 hud: Some(hud),
                 view: SessionView {
                     serial,
@@ -353,13 +381,44 @@ impl SimChannel {
     /// 逻辑步边界唤醒把触摸判定与发声从 VSync 相位里解绑：`rb-sim` 恰好在下一个 1/60 s
     /// 边界醒来，而不是等到下一次显示刷新。边界由会话自己算（`Session::next_step_wait`），
     /// 这里只把两端钳住：太短会空转，太长会拖慢判定。
+    ///
+    /// 显示端登记了采样时刻时，还要在它之前的 [`DISPLAY_LEAD`] 醒一次（[`Self::display_wake`]），
+    /// 提前产出采样在该时刻的亚步场景；两者取更近的那个。
     pub fn next_wait(&self, now_ns: MonotonicNs) -> Option<Duration> {
         let session = self.session.as_ref()?;
         match session.phase() {
-            Phase::Playing => Some(session.next_step_wait(now_ns).clamp(MIN_WAIT, MAX_WAIT)),
+            Phase::Playing => {
+                let step = session.next_step_wait(now_ns).clamp(MIN_WAIT, MAX_WAIT);
+                Some(match self.display_wake(now_ns) {
+                    Some(display) => step.min(display),
+                    None => step,
+                })
+            }
             Phase::Ended if session.result_animation(now_ns).is_some() => Some(RESULT_STEP),
             _ => None,
         }
+    }
+
+    /// 显示采样唤醒：显示端下一次读快照的时刻减去 [`DISPLAY_LEAD`]，换算成还要等多久。
+    ///
+    /// 只在该时刻还没过去时返回；`None` 表示没有显示采样请求，按逻辑步边界采样。这里是模拟
+    /// 端主动排唤醒，显示端从不等模拟端，模拟端也不为了采样等显示端。
+    fn display_wake(&self, now_ns: MonotonicNs) -> Option<Duration> {
+        let target = u128::try_from(self.snapshots.display_target()?).ok()?;
+        let wake = target.saturating_sub(DISPLAY_LEAD.as_nanos());
+        let wait = wake.checked_sub(now_ns)?;
+        Some(Duration::from_nanos(
+            u64::try_from(wait).unwrap_or(u64::MAX).max(1),
+        ))
+    }
+
+    /// 显示端登记的、还没过期的采样时刻；`None` 表示这一 tick 不按显示时刻采样。
+    ///
+    /// 过期的请求（显示端停摆或 surface 已释放）当作没有请求，否则它会一直把一个陈旧时刻
+    /// 算出的分数摊到每个唤醒上，让步内的触摸唤醒也去生产场景。
+    fn display_target(&self, now_ns: MonotonicNs) -> Option<MonotonicNs> {
+        let target = u128::try_from(self.snapshots.display_target()?).ok()?;
+        (now_ns <= target.saturating_add(DISPLAY_STALE.as_nanos())).then_some(target)
     }
 
     /// 当前输出流累计的 XRun 次数（遥测汇总用）。
@@ -525,13 +584,19 @@ impl SimChannel {
     }
 }
 
-/// 生成一步场景，并把所有权交给渲染端。
+/// 生成一份场景，并把所有权交给渲染端。
 ///
-/// 只在渲染端已经取走上一份快照、且本步状态真的变化时调用（见 [`SimChannel::tick`]），
+/// 只在渲染端已经取走上一份快照、且状态真的变化时调用（见 [`SimChannel::tick`]），
 /// 所以渲染停摆期间不产出任何中间帧。`spare` 是渲染端归还的上一份场景，各容器的容量在
 /// [`Session::scene_with_spare`] 里被直接复用，连续生产不再重新分配。
-fn produce_scene(session: &mut Session, spare: Option<Scene>) -> Scene {
-    session.scene_with_spare(spare)
+///
+/// `fraction` 是显示端要求的步内采样位置：`Some` 时按它提取（同一个逻辑步内的高刷亚步
+/// 坐标随显示刷新变化），`None` 时按游标所在的步边界采样。
+fn produce_scene(session: &mut Session, spare: Option<Scene>, fraction: Option<f32>) -> Scene {
+    match fraction {
+        Some(fraction) => session.scene_at_fraction(fraction, spare),
+        None => session.scene_with_spare(spare),
+    }
 }
 
 /// 把等待时长换算成 `ALooper` 能用的超时：向上取整到毫秒，至少 1 ms。

@@ -1102,6 +1102,38 @@ impl Session {
         }
     }
 
+    /// 显示采样时刻（`CLOCK_MONOTONIC` 纳秒）落在当前逻辑步里的分数。
+    ///
+    /// 与 [`Session::advance`] 共用同一条时钟模型、与场景提取共用同一条插值算式：
+    /// `sample_ns` 先换算成谱面时间，再取它在 60 Hz 逻辑步内的位置。它只决定「画到哪一刻」，
+    /// 不推进游标、不跑判定。
+    ///
+    /// 采样时刻不在当前逻辑步内时退回 `now_ns`：落在还没推进到的下一步时，当前这步的几何
+    /// 还不成立（长押的生长、反射转向前后的顶点都在步边界变），跨步外插会画错；落在过去的
+    /// 步时，游标已经不在那儿了。返回 `None` 表示当前没有可用的显示采样（不在 Playing 或
+    /// 时钟还没有锚点），调用方按步边界采样即可。
+    pub fn display_step_fraction(
+        &self,
+        sample_ns: MonotonicNs,
+        now_ns: MonotonicNs,
+    ) -> Option<f32> {
+        if self.phase != Phase::Playing {
+            return None;
+        }
+        let now = self.clock.chart_time(now_ns)?;
+        let target = self.clock.chart_time(sample_ns)?;
+        // 与 `advance` 同一条规则：谱面时间只走不回，时钟修正不能把采样点甩到游标后面。
+        let now = self.chart_t.map_or(now, |last| last.max(now));
+        let target = self.chart_t.map_or(target, |last| last.max(target));
+        let step = self.playback.logic_frame();
+        let sampled = if rbviewer_core::frame_at_time(target) == step {
+            target
+        } else {
+            now
+        };
+        Some(rbviewer_core::step_fraction_at(sampled))
+    }
+
     fn persistent_keeps(&self) -> impl Iterator<Item = &rbsim::RuntimeNote> {
         self.playback.held_longs().chain(
             self.active_holds
@@ -1159,6 +1191,20 @@ impl Session {
         let mut scene = self
             .playback
             .scene_with_caption_rows_reusing_spares(CaptionRows::Merged, spare);
+        self.prepare_scene(&mut scene);
+        scene
+    }
+
+    /// 以给定的步内分数提取当前逻辑步的场景（显示采样路径）。
+    ///
+    /// 与 [`Session::scene_with_spare`] 只差渲染采样点：游标、判定、计分、发声都不动，所以
+    /// 高刷显示可以在同一个逻辑步里按自己的刷新节奏取到不同的亚步坐标。
+    pub fn scene_at_fraction(&mut self, step_fraction: f32, spare: Option<Scene>) -> Scene {
+        let mut scene = self.playback.scene_with_caption_rows_at_fraction(
+            CaptionRows::Merged,
+            spare,
+            step_fraction,
+        );
         self.prepare_scene(&mut scene);
         scene
     }

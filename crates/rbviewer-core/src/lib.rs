@@ -69,6 +69,25 @@ pub fn time_at_frame(frame: i32) -> f64 {
     f64::from(frame) / LOGIC_HZ
 }
 
+/// Position of the render cursor inside logic step `t`, in `[0, 1)`.
+///
+/// A display faster than 60 Hz presents the same logic step on two or three consecutive
+/// frames (165 Hz distributes them 2/3/3), which shows as judder on moving objects. The scene
+/// extractor adds this fraction times the step velocity to the float position so motion stays
+/// continuous between logic steps. Exact step times snap to zero, so verification captures keep
+/// their bit-exact integer coordinates. Callers that sample at their own display time (the
+/// Android display-sampling path) use this with the chart time of that instant instead of the
+/// playback cursor.
+pub fn step_fraction_at(t: f64) -> f32 {
+    let scaled = t * LOGIC_HZ + 1e-9;
+    let fraction = scaled - scaled.floor();
+    if fraction < 1e-4 {
+        0.0
+    } else {
+        fraction as f32
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

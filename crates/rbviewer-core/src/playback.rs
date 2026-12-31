@@ -12,7 +12,7 @@ use rbsim::Runtime;
 
 use crate::info::ChartInfo;
 use crate::timing::{calibration, CalibrationStatus, TimingSummary, TimingTracker};
-use crate::{frame_at_time, time_at_frame, LOGIC_HZ};
+use crate::{frame_at_time, time_at_frame};
 
 mod capture;
 mod capture_route;
@@ -666,19 +666,9 @@ impl Playback {
 
     /// Position of the cursor inside the current logic step, in `[0, 1)`.
     ///
-    /// A display faster than 60 Hz presents the same step on two or three consecutive
-    /// frames (165 Hz distributes them 2/3/3), which shows as judder on moving objects.
-    /// The scene extractor adds this fraction times the step velocity to the float position
-    /// so motion stays continuous between logic steps. Exact step times snap to zero, so
-    /// verification captures keep their bit-exact integer coordinates.
+    /// See [`crate::step_fraction_at`]; this is the same fraction for the cursor's own time.
     pub fn step_fraction(&self) -> f32 {
-        let scaled = self.time_s * LOGIC_HZ + 1e-9;
-        let fraction = scaled - scaled.floor();
-        if fraction < 1e-4 {
-            0.0
-        } else {
-            fraction as f32
-        }
+        crate::step_fraction_at(self.time_s)
     }
 
     pub fn first_frame(&self) -> i32 {

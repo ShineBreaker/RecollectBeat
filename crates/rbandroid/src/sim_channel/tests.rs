@@ -31,9 +31,14 @@ fn write_song_dir(tag: &str, chart: &str) -> PathBuf {
 }
 
 fn note(id: i32, starttime: i32) -> serde_json::Value {
+    note_with_flytime(id, starttime, 2300)
+}
+
+/// `starttime` 与 `flytime` 都是毫秒（`starttime: 1800` 就是第 108 个逻辑步）。
+fn note_with_flytime(id: i32, starttime: i32, flytime: i32) -> serde_json::Value {
     serde_json::json!({
         "starttime": starttime,
-        "flytime": 2300,
+        "flytime": flytime,
         "id": id,
         "source": -1,
         "numreflectnotes": 0,
@@ -729,4 +734,451 @@ fn synthetic_fixture_still_loads_into_a_ready_session() {
     let harness = Harness::new("synthetic", SYNTHETIC, true);
     assert_eq!(harness.phase(), Some(Phase::Ready));
     assert!(harness.channel.next_wait(0).is_none(), "Ready 没有定时任务");
+}
+
+// --- 显示刷新率回归：同一颗下落中的 note 必须每次显示刷新都推进坐标 -------------------
+
+/// 一颗快速匀速下落的 note：到达在 30 s（1800 步），飞行 100 步（1667 ms）。
+///
+/// 每步位移约 8 px，比 fraction=0 采样时的整像素取整误差（≤ 0.5 px）大一个数量级，所以
+/// 「每两帧才动一次」的台阶与取整误差能明确区分。
+fn falling_note() -> String {
+    let notes = vec![note_with_flytime(0, 30_000, 1_667)];
+    serde_json::json!({
+        "header": 1179009618,
+        "type": 20,
+        "startbpm": 120.0,
+        "length": 6000,
+        "numnotes": notes.len(),
+        "numbpmchanges": 0,
+        "numgeneratednotes": notes.len(),
+        "numsopoints": 0,
+        "notes": notes,
+        "bpmchanges": [],
+        "sopoints": []
+    })
+    .to_string()
+}
+
+/// 渲染端某一帧显示刷新上读到的 note 坐标。
+#[derive(Clone, Copy, Debug)]
+struct DisplaySample {
+    /// 该帧 VSync 相对起点的纳秒。
+    vsync_ns: u128,
+    /// 帧里 note 0 的 y；`None` 表示这一帧没有可画画面。
+    y: Option<f32>,
+    /// drawable 帧对应的场景采样时刻（`Scene::time_s`）。
+    time_s: f64,
+}
+
+/// 在一条虚拟时钟上同时驱动两条**真实循环**：`rb-sim` 按 `next_wait` 给出的每个唤醒时刻
+/// `tick`，`rb-render` 在每个显示 VSync 取最新快照。`refresh` 丢弃过期快照时顺手叫醒模拟端
+/// （真机上就是 `wake_sim`），所以这段驱动与两条线程的分工一致，只是时间可控、可复现。
+fn drive_display(harness: &mut Harness, refresh_hz: u32, frames: usize) -> Vec<DisplaySample> {
+    drive_display_with_skip(harness, refresh_hz, frames, None)
+}
+
+fn drive_display_with_skip(
+    harness: &mut Harness,
+    refresh_hz: u32,
+    frames: usize,
+    skip_after: Option<usize>,
+) -> Vec<DisplaySample> {
+    let mut pacer = crate::pacer::Pacer::default();
+    let period = 1_000_000_000u128 / u128::from(refresh_hz);
+    let arrival = u128::try_from(harness.arrival_ns(0)).unwrap();
+    // 到达前 1.1 s：飞行（1.667 s）过了 1/3，从这儿量 0.5 s 都在飞行中段。
+    let start = arrival - 1_100_000_000;
+    let mut now = start;
+    harness.channel.tick(now, true);
+    let mut drawn = None;
+    let mut out = Vec::with_capacity(frames);
+    let mut vsync = start;
+    // 多跑一帧预热：只有 VSync 上登记了采样目标之后，模拟端才会按显示时刻采样。之前那份是
+    // 起播瞬间按逻辑步边界采的，比第一帧 VSync 早一步，不能算进统计。
+    for frame in 0..=frames {
+        vsync += period;
+        // 模拟线程：把 [now, vsync) 内的每个唤醒时刻都跑一遍。`looper_timeout` 会把唤醒时刻
+        // 向上取整到毫秒，所以这里也照它算，采样唤醒的迟到与真机一致。
+        loop {
+            let wait = harness
+                .channel
+                .next_wait(now)
+                .unwrap_or(Duration::from_millis(1));
+            let wake = now + looper_timeout(wait).as_nanos();
+            if wake >= vsync {
+                break;
+            }
+            now = wake;
+            harness.channel.tick(now, true);
+        }
+        // 与渲染端一致：即使本次不画也先消费，登记下一帧后才唤醒模拟端。
+        let current_frame = harness.consumer.refresh(&mut drawn);
+        harness.consumer.request_sample((vsync + period) as i64);
+        now = vsync;
+        harness.channel.tick(now, true);
+        if !current_frame || pacer.begin().is_none() {
+            continue;
+        }
+        let scene = drawn.as_ref().and_then(|snapshot| snapshot.scene.as_ref());
+        let time_s = scene.map_or(0.0, |scene| scene.time_s);
+        let y = scene.and_then(|scene| {
+            scene
+                .notes
+                .iter()
+                .find(|note| note.index == 0)
+                .map(|note| note.y)
+        });
+        let work = if skip_after == Some(frame) {
+            period + 1
+        } else {
+            period / 5
+        };
+        pacer.finish(vsync, period, work, 0);
+        if frame > 0 {
+            out.push(DisplaySample {
+                vsync_ns: vsync - start,
+                y,
+                time_s,
+            });
+        }
+    }
+    out
+}
+
+/// 逐帧坐标与有效更新率统计。
+#[test]
+fn skipped_refresh_does_not_delay_the_next_visible_note() {
+    let run = |skip: Option<usize>| {
+        let mut harness = Harness::new(
+            if skip.is_some() { "skip120" } else { "base120" },
+            &falling_note(),
+            true,
+        );
+        harness.channel.command(SimCommand::Play, 0);
+        drive_display_with_skip(&mut harness, 120, 36, skip)
+    };
+    let reference = run(None);
+    let skipped = run(Some(14));
+    assert_eq!(skipped.len() + 1, reference.len());
+    for sample in skipped.iter().skip(14) {
+        let baseline = reference
+            .iter()
+            .find(|x| x.vsync_ns == sample.vsync_ns)
+            .unwrap();
+        assert!(
+            (sample.y.unwrap() - baseline.y.unwrap()).abs() < 0.25,
+            "跳帧后拖尾: {} ns, {:?} vs {:?}",
+            sample.vsync_ns,
+            sample.y,
+            baseline.y
+        );
+    }
+}
+
+struct MotionStats {
+    /// 有坐标的帧数。
+    drawable: usize,
+    /// 位置相对上一帧推进了「有意义的一步」的帧数。
+    moved: usize,
+    /// 首末总位移（像素）。
+    total: f32,
+    /// 相邻两帧位移的最小/最大值（像素），只看有坐标且相邻的帧。
+    min_step: f32,
+    max_step: f32,
+}
+
+impl MotionStats {
+    fn measure(samples: &[DisplaySample]) -> Self {
+        let ys: Vec<f32> = samples.iter().filter_map(|sample| sample.y).collect();
+        let deltas: Vec<f32> = ys
+            .windows(2)
+            .map(|pair| (pair[1] - pair[0]).abs())
+            .collect();
+        let total = ys.last().copied().unwrap_or(0.0) - ys.first().copied().unwrap_or(0.0);
+        let average = if deltas.is_empty() {
+            0.0
+        } else {
+            total.abs() / deltas.len() as f32
+        };
+        // 「有意义的推进」= 至少走掉平均单帧位移的 1/4；整像素取整（≤ 0.5 px）和凑数的
+        // 微小抖动都低于这个门限，所以它数的是真实运动而不是「坐标字符串变了」。
+        let floor = average * 0.25;
+        Self {
+            drawable: ys.len(),
+            moved: deltas.iter().filter(|delta| **delta >= floor).count(),
+            total,
+            min_step: deltas.iter().copied().fold(f32::INFINITY, f32::min),
+            max_step: deltas.iter().copied().fold(0.0, f32::max),
+        }
+        .finite()
+    }
+
+    fn finite(mut self) -> Self {
+        if !self.min_step.is_finite() {
+            self.min_step = 0.0;
+        }
+        self
+    }
+
+    /// 有效更新率：推进了有意义一步的帧占可比较帧的比例。
+    fn update_rate(&self) -> f64 {
+        let comparable = self.drawable.saturating_sub(1);
+        if comparable == 0 {
+            0.0
+        } else {
+            self.moved as f64 / comparable as f64
+        }
+    }
+
+    /// 平均每帧位移。
+    fn average_step(&self) -> f32 {
+        let comparable = self.drawable.saturating_sub(1);
+        if comparable == 0 {
+            0.0
+        } else {
+            self.total.abs() / comparable as f32
+        }
+    }
+}
+
+/// 同一段真实时间、同一颗 note，在 60/90/120 Hz 下逐帧采样。
+///
+/// 要求（任何一条不过都是「锁帧」或「假平滑」）：
+/// 1. 每次刷新都要推进坐标（有效更新率 ≥ 0.95，不是每两帧才动一次）；
+/// 2. 相邻帧位移接近「速度 × 刷新间隔」：最大值不得达到两帧并一帧的程度（120 Hz 下是
+///    整个 60 Hz 步的位移），最小值不得是凑数的微小抖动；
+/// 3. 同一时长内的总位移与刷新率无关（渲染不能因为刷新率高就少走）。
+#[test]
+fn a_moving_note_advances_on_every_display_refresh() {
+    // 先把三条刷新率都量完并打印（失败也要留下完整数据），再统一断言。
+    let mut measured = Vec::new();
+    for hz in [60u32, 90, 120] {
+        let mut harness = Harness::new(&format!("display{hz}"), &falling_note(), true);
+        harness.channel.command(SimCommand::Play, 0);
+        let frames = hz as usize / 2;
+        let samples = drive_display(&mut harness, hz, frames);
+        let stats = MotionStats::measure(&samples);
+        println!(
+            "--- {hz} Hz: {} 帧, 可画 {} 帧, 有效更新 {}/{} = {:.2}, 每帧位移 {:.2}..{:.2} px (平均 {:.2}), 总位移 {:.2} px",
+            samples.len(),
+            stats.drawable,
+            stats.moved,
+            stats.drawable.saturating_sub(1),
+            stats.update_rate(),
+            stats.min_step,
+            stats.max_step,
+            stats.average_step(),
+            stats.total
+        );
+        for sample in samples.iter().take(12) {
+            println!(
+                "    t={:>7.3} ms  y={:>9}  time_s={:.6}",
+                sample.vsync_ns as f64 / 1e6,
+                sample
+                    .y
+                    .map_or_else(|| "none".to_owned(), |y| format!("{y:.3}")),
+                sample.time_s
+            );
+        }
+        measured.push((hz, samples.len(), stats));
+    }
+    // 每条刷新率量到的是 `帧数 - 1` 个刷新间隔，间隔长度不同但折算成「像素/秒」必须一致：
+    // 同一颗 note 的真实速度不随显示刷新率变化。
+    let px_per_second = |hz: u32, frames: usize, total: f32| -> f32 {
+        let span_s = frames.saturating_sub(1) as f32 * (1.0 / f64::from(hz) as f32);
+        total.abs() / span_s
+    };
+    let base = px_per_second(measured[0].0, measured[0].1, measured[0].2.total);
+    for (hz, frames, stats) in &measured {
+        assert_eq!(stats.drawable, *frames, "{hz} Hz：每一帧都应该有可画画面");
+        let average = stats.average_step();
+        assert!(average > 1.0, "{hz} Hz：窗口里必须有真实位移");
+        assert!(
+            stats.update_rate() >= 0.95,
+            "{hz} Hz：有效更新率只有 {:.2}，note 每两帧才动一次（锁在 60 Hz）",
+            stats.update_rate()
+        );
+        // 90 Hz 与 60 Hz 逻辑步交错时单帧位移在 1/3..2/3 步之间摆，120 Hz 是半步，60 Hz 是整步；
+        // 两帧并一帧就会顶到 2 倍平均位移。
+        assert!(
+            stats.max_step <= average * 1.6,
+            "{hz} Hz：最大单帧位移 {:.2} px 超过平均 {:.2} px 的 1.6 倍，像是两个逻辑步并到了一帧",
+            stats.max_step,
+            average
+        );
+        assert!(
+            stats.min_step >= average * 0.35,
+            "{hz} Hz：最小单帧位移 {:.2} px 不到平均 {:.2} px 的 0.35 倍，像是靠微小抖动凑数",
+            stats.min_step,
+            average
+        );
+        // 折算成速度必须一致：渲染不能因为刷新率高就少走，也不能靠凑数抖动凑出「在动」。
+        let speed = px_per_second(*hz, *frames, stats.total);
+        let error = (speed - base).abs() / base;
+        assert!(
+            error < 0.005,
+            "{hz} Hz 折算速度 {speed:.1} px/s 与 60 Hz 的 {base:.1} px/s 差 {:.2}%，同一颗 note 的速度必须一致",
+            error * 100.0
+        );
+    }
+}
+
+/// 一次游玩里的触摸事件（按下与抬起）：三颗 note 都在到达的准确时刻按下。
+fn touch_events(harness: &mut Harness) -> Vec<(u128, RawTouch)> {
+    let mut events = Vec::new();
+    for index in 0..3 {
+        let (x, y) = harness
+            .channel
+            .session
+            .as_ref()
+            .expect("会话")
+            .target_point(index)
+            .expect("判定点");
+        let arrival = u128::try_from(harness.arrival_ns(index)).unwrap();
+        for (at, action, x, y) in [
+            (arrival, TouchAction::Down, x as f32, y as f32),
+            (arrival + 4_000_000, TouchAction::Up, 0.0, 0.0),
+        ] {
+            events.push((
+                at,
+                RawTouch {
+                    pointer: 1,
+                    action,
+                    x,
+                    y,
+                    event_time_ns: i64::try_from(at).unwrap(),
+                },
+            ));
+        }
+    }
+    events
+}
+
+/// 把两条循环跑到 `end_ns`：模拟端按 `next_wait` 醒，显示端（`refresh_hz` 为 `Some` 时）
+/// 在每个 VSync 登记下一帧的采样目标并取走快照。返回结束时的 HUD 帧字。
+fn play_through(
+    harness: &mut Harness,
+    refresh_hz: Option<u32>,
+    end_ns: u128,
+    events: &[(u128, RawTouch)],
+) -> Vec<i32> {
+    let period = refresh_hz.map(|hz| 1_000_000_000u128 / u128::from(hz));
+    let mut now = 0u128;
+    let mut next_event = 0;
+    let mut drawn = None;
+    let mut vsync = 0u128;
+    let mut hud = None;
+    while now < end_ns {
+        if let Some(period) = period {
+            while vsync + period <= now {
+                vsync += period;
+                harness.consumer.request_sample((vsync + period) as i64);
+                let _ = harness.consumer.refresh(&mut drawn);
+            }
+        }
+        let wait = harness
+            .channel
+            .next_wait(now)
+            .unwrap_or(Duration::from_millis(1));
+        let mut next = now + looper_timeout(wait).as_nanos().max(1);
+        // 触摸走专用通道并立刻唤醒模拟端：事件在它的准确时刻送达，不等下一次定时唤醒。
+        if let Some((at, _)) = events.get(next_event) {
+            next = next.min(*at);
+        }
+        now = next.min(end_ns);
+        while next_event < events.len() && events[next_event].0 <= now {
+            harness.channel.push_touch(events[next_event].1);
+            next_event += 1;
+        }
+        hud = harness.channel.tick(now, true);
+    }
+    hud.expect("HUD 帧").words().to_vec()
+}
+
+/// 显示采样只动画面取样：同一份触摸输入，在 120 Hz 显示采样路径下与完全没有显示采样时，
+/// 判定、连击、分数与 HUD 的每个字都必须逐位相同（音频时钟、判定步与回放不受影响）。
+#[test]
+fn display_sampling_changes_only_the_sampled_geometry() {
+    let chart = three_notes();
+    let run = |tag: &str, hz: Option<u32>| -> Vec<i32> {
+        let mut harness = Harness::new(tag, &chart, false);
+        harness.channel.command(SimCommand::Play, 0);
+        let events = touch_events(&mut harness);
+        let end = u128::try_from(harness.arrival_ns(2)).unwrap() + 100_000_000;
+        let words = play_through(&mut harness, hz, end, &events);
+        assert_eq!(
+            harness.pending_touches(),
+            0,
+            "{tag}：触摸必须被逻辑步消费完"
+        );
+        words
+    };
+    let plain = run("nosample", None);
+    let sampled = run("sampled120", Some(120));
+    assert_eq!(
+        plain,
+        sampled,
+        "120 Hz 显示采样不得改变判定、分数或 HUD（差异位：{:?}）",
+        plain
+            .iter()
+            .zip(&sampled)
+            .enumerate()
+            .filter(|(_, (a, b))| a != b)
+            .map(|(index, (a, b))| (index, *a, *b))
+            .collect::<Vec<_>>()
+    );
+    // 三次准点触摸都判成 JUST：这条时间线上确实有判定发生，逐位相同才有意义。
+    assert_eq!(sampled[16], 3, "三颗 note 都该判成 JUST");
+}
+
+/// 渲染端停摆（一次都不取快照）时，显示采样唤醒也不能产出积压场景；暂停后连唤醒都不再有。
+#[test]
+fn display_sampling_never_queues_scenes_while_the_render_is_stalled() {
+    let mut harness = Harness::new("samplestall", &three_notes(), true);
+    harness.channel.command(SimCommand::Play, 0);
+    let period = 1_000_000_000u128 / 120;
+    let arrival = u128::try_from(harness.arrival_ns(0)).unwrap();
+    let mut now = arrival - 500_000_000;
+    harness.channel.tick(now, true);
+    // 首份留在信箱里没人取，此后 120 Hz 显示端只登记采样目标、从不取快照。
+    // latest 会取走首帧。这里从写端观察，不消耗被测的待取快照。
+    assert!(harness.channel.snapshots.pending(), "停摆前必须有待取首帧");
+    let first_step = harness.channel.snapshots.logical_step();
+    for _ in 0..40 {
+        let vsync = now + period;
+        harness.consumer.request_sample((vsync + period) as i64);
+        while now < vsync {
+            let wait = harness
+                .channel
+                .next_wait(now)
+                .unwrap_or(Duration::from_millis(1));
+            now = (now + looper_timeout(wait).as_nanos().max(1)).min(vsync);
+            harness.channel.tick(now, true);
+        }
+    }
+    // 40 个显示刷新、十几个逻辑步过去，信箱里仍然只有一份、而且是最早那一步的那份。
+    assert!(harness.channel.snapshots.pending(), "信箱里只挂着一份");
+    let stuck = harness.consumer.latest().expect("还是那一份");
+    assert_eq!(stuck.step, first_step, "停摆期间不产出中间场景");
+    assert!(
+        harness.channel.snapshots.logical_step() > first_step + 5,
+        "逻辑步照常推进"
+    );
+    // 暂停后不再有定时唤醒（显示采样唤醒也跟着停），也就不会继续产出。
+    harness.channel.command(SimCommand::Pause, now);
+    harness.channel.tick(now, true);
+    assert!(
+        harness.channel.next_wait(now).is_none(),
+        "暂停后不该再有显示采样唤醒"
+    );
+    // 换局回 Ready：同样没有定时唤醒。
+    let reload = load_command(&harness.dir, 2, false);
+    harness.channel.command(reload, 0);
+    harness.channel.tick(now, true);
+    assert_eq!(harness.phase(), Some(Phase::Ready));
+    assert!(
+        harness.channel.next_wait(now).is_none(),
+        "Ready 没有定时唤醒"
+    );
 }

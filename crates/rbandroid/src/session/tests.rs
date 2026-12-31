@@ -2241,3 +2241,82 @@ fn next_step_wait_estimates_the_next_logic_boundary() {
         "half-time wait {wait:?} != {expected}s"
     );
 }
+
+/// 显示采样时刻只在当前逻辑步里取样：落在未来步或过去的步时退回当前时刻的分数，
+/// 绝不跨步外插（长押生长与反射顶点都在步边界上变），也不动判定游标。
+#[test]
+fn display_step_fraction_never_leaves_the_current_logic_step() {
+    let mut session = Session::with_setup(
+        loaded(chart_with(120.0, note_json(0, 3))),
+        setup(0, AutoPlay::Off),
+        |_| Box::new(SilentSink::new(48_000)),
+    )
+    .unwrap();
+    session.play(0).unwrap();
+    // 游标停在 100 步的中点（0.5 位置）。
+    advance_inside_step(&mut session, 100);
+    let now = chart_ns(
+        &session,
+        rbviewer_core::time_at_frame(100) + 0.5 / rbviewer_core::LOGIC_HZ,
+    );
+    let at = |offset: f64| {
+        chart_ns(
+            &session,
+            rbviewer_core::time_at_frame(100) + offset / rbviewer_core::LOGIC_HZ,
+        )
+    };
+
+    // 采样时刻在当前步内：用它自己的位置（0.75），与游标所在的 0.5 无关。
+    let fraction = session
+        .display_step_fraction(at(0.75), now)
+        .expect("Playing 有采样分数");
+    assert!(
+        (fraction - 0.75).abs() < 0.001,
+        "当前步内按采样时刻取分数，实际 {fraction}"
+    );
+    // 采样时刻在还没推进到的下一步：退回当前时刻（0.5），不外插到下一步。
+    let next = chart_ns(
+        &session,
+        rbviewer_core::time_at_frame(101) + 0.25 / rbviewer_core::LOGIC_HZ,
+    );
+    let fraction = session
+        .display_step_fraction(next, now)
+        .expect("Playing 有采样分数");
+    assert!(
+        (fraction - 0.5).abs() < 0.001,
+        "未来步不外插，实际 {fraction}"
+    );
+    // 采样时刻在已经过去的步：同样退回当前时刻。
+    let past = chart_ns(
+        &session,
+        rbviewer_core::time_at_frame(99) + 0.9 / rbviewer_core::LOGIC_HZ,
+    );
+    let fraction = session
+        .display_step_fraction(past, now)
+        .expect("Playing 有采样分数");
+    assert!(
+        (fraction - 0.5).abs() < 0.001,
+        "过去的步不回头采样，实际 {fraction}"
+    );
+    // 采样时刻正好压在步边界上（60 Hz 显示与逻辑步同相时的常态）时分数是 0：场景退到
+    // 整像素那一路，与按步边界采样逐位一致。
+    let mut aligned = Session::with_setup(
+        loaded(chart_with(120.0, note_json(0, 3))),
+        setup(0, AutoPlay::Off),
+        |_| Box::new(SilentSink::new(48_000)),
+    )
+    .unwrap();
+    aligned.play(0).unwrap();
+    let boundary = chart_ns(&aligned, rbviewer_core::time_at_frame(100));
+    aligned.advance(boundary).unwrap();
+    assert_eq!(aligned.playback.logic_frame(), 100);
+    assert_eq!(aligned.display_step_fraction(boundary, boundary), Some(0.0));
+
+    // 判定游标一步都没动：取分数不推进逻辑步。
+    let target = at(0.75);
+    assert_eq!(session.playback.logic_frame(), 100);
+    assert_eq!(session.phase(), Phase::Playing);
+    // 非 Playing 没有显示采样时刻，调用方回到步边界采样。
+    session.pause();
+    assert!(session.display_step_fraction(target, now).is_none());
+}

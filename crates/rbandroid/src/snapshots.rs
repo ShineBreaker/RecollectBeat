@@ -15,7 +15,7 @@
 //! 本模块不依赖 Android，主机测试直接驱动它与 [`crate::sim_channel`] 做真实交错验证。
 
 use std::cell::UnsafeCell;
-use std::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicI64, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
 use rbviewer_core::hud::HudFrame;
@@ -46,6 +46,10 @@ struct Shared<T> {
     ///
     /// 两端都只 `try_lock`：回收是锦上添花，碰巧另一端在动它就放过，绝不为了复用容量阻塞。
     spare: Mutex<Option<Scene>>,
+    /// 显示端下一帧读快照的单调时刻（纳秒）；`0` 表示没有显示采样请求。
+    ///
+    /// 只是单向提示：读端写完就走，写端什么时候看随它自己安排，两端都不为它等待。
+    display_target_ns: AtomicI64,
 }
 
 // SAFETY: `Shared` 没有任何公开访问路径。写端只碰自己的私有槽、读端只碰自己的私有槽，且都
@@ -80,6 +84,7 @@ pub fn mailbox<T>() -> (Publisher<T>, Consumer<T>) {
         logical_serial: AtomicU64::new(0),
         logical_step: AtomicI32::new(0),
         spare: Mutex::new(None),
+        display_target_ns: AtomicI64::new(0),
     });
     (
         Publisher {
@@ -133,6 +138,14 @@ impl<T> Publisher<T> {
         self.inner.logical_step.load(Ordering::Acquire)
     }
 
+    /// 显示端下一帧读快照的单调时刻；`None` 表示它还没登记过（没有 VSync）。
+    pub fn display_target(&self) -> Option<i64> {
+        match self.inner.display_target_ns.load(Ordering::Acquire) {
+            0 => None,
+            target => Some(target),
+        }
+    }
+
     /// 读端是否丢弃过过期快照并要求立刻补一份；取走即清零。
     pub fn take_refresh_request(&mut self) -> bool {
         self.inner.shared.fetch_and(!REFRESH, Ordering::AcqRel) & REFRESH != 0
@@ -151,6 +164,17 @@ impl<T> Publisher<T> {
 }
 
 impl<T> Consumer<T> {
+    /// 登记显示端下一帧读快照的单调时刻（纳秒）。
+    ///
+    /// 渲染线程在每次 VSync 回调里写「本次 VSync + 显示周期」，模拟线程据此把一次显示
+    /// 采样唤醒排到那之前，产出一份采样在该时刻的亚步场景。这里只写一个原子量，不等待
+    /// 写端，也不改变信箱里的任何东西。
+    pub fn request_sample(&self, target_ns: i64) {
+        self.inner
+            .display_target_ns
+            .store(target_ns, Ordering::Release);
+    }
+
     /// 取走最新发布的快照。没有新数据时立刻返回 `None`，不等待。
     pub fn latest(&mut self) -> Option<T> {
         if self.inner.shared.load(Ordering::Acquire) & FRESH == 0 {

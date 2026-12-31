@@ -167,7 +167,8 @@ impl Playback {
         previous: Option<Scene>,
     ) -> Scene {
         let mut spares = Vec::new();
-        self.scene_with_caption_rows_spares(rows, previous, &mut spares)
+        let step_fraction = self.step_fraction();
+        self.scene_with_caption_rows_spares(rows, previous, &mut spares, step_fraction)
     }
 
     /// Build the next snapshot while retaining truncated note objects for later growth.
@@ -176,8 +177,26 @@ impl Playback {
         rows: CaptionRows,
         previous: Option<Scene>,
     ) -> Scene {
+        let step_fraction = self.step_fraction();
+        self.scene_with_caption_rows_at_fraction(rows, previous, step_fraction)
+    }
+
+    /// Same extraction as [`Self::scene_with_caption_rows_reusing_spares`], sampled at the
+    /// caller's own position inside the current logic step.
+    ///
+    /// Only the render sampling point moves: the engine cursor, judgement, scoring and the
+    /// event logs stay untouched, so the caller can re-sample the same logic step for a display
+    /// that refreshes faster than 60 Hz. `step_fraction` must stay inside the current step
+    /// (`[0, 1)` of it) — the interpolation is defined inside one step and does not extrapolate
+    /// past a boundary.
+    pub fn scene_with_caption_rows_at_fraction(
+        &mut self,
+        rows: CaptionRows,
+        previous: Option<Scene>,
+        step_fraction: f32,
+    ) -> Scene {
         let mut spares = std::mem::take(&mut self.scene_spares);
-        let scene = self.scene_with_caption_rows_spares(rows, previous, &mut spares);
+        let scene = self.scene_with_caption_rows_spares(rows, previous, &mut spares, step_fraction);
         self.scene_spares = spares;
         scene
     }
@@ -187,6 +206,7 @@ impl Playback {
         rows: CaptionRows,
         previous: Option<Scene>,
         spares: &mut Vec<crate::scene::SceneNote>,
+        step_fraction: f32,
     ) -> Scene {
         let mut previous = previous;
         let mut notes = previous
@@ -237,7 +257,6 @@ impl Playback {
         let game_mode = players.is_some();
         let opponent_gauge = players.map_or(0, |players| players[1].gauge);
         let frame = self.frame();
-        let step_fraction = self.step_fraction();
         let show_opponent = self.options.shows_opponent();
         let mods = self.options.mods;
         let combo = players.map_or(0, |players| players[0].combo);
