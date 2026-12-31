@@ -50,7 +50,7 @@ internal fun TimingBar(frame: GameplayFrame, props: JSONObject?) {
     val showUr = props?.optBoolean("show_ur", true) != false
     Column(
         Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.Center,
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {

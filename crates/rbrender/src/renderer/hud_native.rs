@@ -1442,20 +1442,23 @@ fn draw_clear_gauge(
             p.rect(ramp_end + w * 0.5, center_y, w, height, color);
         }
     }
-    let stroke = (1.5 * dp).max(1.0);
+    // 淡金细描边，贴近既有暗玻璃量表的低调质感；阶梯线只比外框略亮。
+    let stroke = (1.0 * dp).max(1.0);
     let half = stroke * 0.5;
+    let frame = [GOLD_98[0], GOLD_98[1], GOLD_98[2], 0.22];
+    let contour = [GOLD_98[0], GOLD_98[1], GOLD_98[2], 0.5];
     // 矩形外框（描边完全落在条内，避免溢出组件盒）。
-    p.rect(left + width * 0.5, top + half, width, stroke, GOLD_98);
-    p.rect(left + width * 0.5, bottom - half, width, stroke, GOLD_98);
-    p.rect(left + half, center_y, stroke, height, GOLD_98);
-    p.rect(left + width - half, center_y, stroke, height, GOLD_98);
+    p.rect(left + width * 0.5, top + half, width, stroke, frame);
+    p.rect(left + width * 0.5, bottom - half, width, stroke, frame);
+    p.rect(left + half, center_y, stroke, height, frame);
+    p.rect(left + width - half, center_y, stroke, height, frame);
     // 矮段顶线与斜坡：斜坡用一串横向短条逼近，避免引入旋转实例。
     p.rect(
         left + (ramp_start - left) * 0.5,
         low_top,
         ramp_start - left,
         stroke,
-        GOLD_98,
+        contour,
     );
     const RAMP_LINE_STEPS: usize = 16;
     let ramp_dx = (ramp_end - ramp_start) / RAMP_LINE_STEPS as f32;
@@ -1467,7 +1470,7 @@ fn draw_clear_gauge(
             low_top + ramp_dy * t,
             ramp_dx * 1.2,
             stroke,
-            GOLD_98,
+            contour,
         );
     }
 }
@@ -1964,7 +1967,7 @@ fn draw_timing_bar(p: &mut Painter<'_>, values: &HudValues, widget: &HudNativeWi
     let row_h = bar_h.max(ink);
     // 上排：早 + 条 + 晚；下排：UR 居中放在条下方。两排作为整体在组件盒内垂直居中。
     let (row_cy, ur_cy) = if show_ur {
-        let line_gap = (2.0 * dp).min((bh - row_h - ink).max(0.0));
+        let line_gap = 4.0 * dp;
         let total = row_h + line_gap + ink;
         (-total * 0.5 + row_h * 0.5, total * 0.5 - ink * 0.5)
     } else {

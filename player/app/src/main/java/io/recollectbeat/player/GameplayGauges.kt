@@ -178,8 +178,9 @@ private fun DrawScope.SteppedClearGauge(fraction: Float, color: Color) {
     val rampEnd = w * CLEAR_RAMP_END
     val lowTop = h - low
     val fill = w * fraction.coerceIn(0f, 1f)
-    val line = GameTheme.Gold98
-    val stroke = 1.5.dp.toPx()
+    val frame = GameTheme.Gold98.copy(alpha = 0.22f)
+    val contour = GameTheme.Gold98.copy(alpha = 0.5f)
+    val stroke = 1.dp.toPx()
     val half = stroke / 2f
     drawRect(Color(0xB8060A16))
     if (fill > 0f) {
@@ -194,7 +195,7 @@ private fun DrawScope.SteppedClearGauge(fraction: Float, color: Color) {
         }
         clipRect(left = 0f, top = 0f, right = fill, bottom = h) { drawPath(shape, color) }
     }
-    drawRect(line, topLeft = Offset(half, half), size = Size(w - stroke, h - stroke), style = Stroke(stroke))
-    drawLine(line, Offset(half, lowTop), Offset(rampStart, lowTop), stroke)
-    drawLine(line, Offset(rampStart, lowTop), Offset(rampEnd, half), stroke)
+    drawRect(frame, topLeft = Offset(half, half), size = Size(w - stroke, h - stroke), style = Stroke(stroke))
+    drawLine(contour, Offset(half, lowTop), Offset(rampStart, lowTop), stroke)
+    drawLine(contour, Offset(rampStart, lowTop), Offset(rampEnd, half), stroke)
 }

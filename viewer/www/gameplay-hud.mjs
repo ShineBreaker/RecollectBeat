@@ -226,15 +226,23 @@ export class GameplayHud {
             ctx.fill();
             ctx.restore();
           }
-          const stroke = Math.max(1, barH * 1.5 / 13);
+          const stroke = Math.max(1, barH / 13);
+          ctx.save();
+          ctx.globalAlpha *= 0.22;
           ctx.strokeStyle = this.ink;
           ctx.lineWidth = stroke;
           ctx.strokeRect(-w / 2 + stroke / 2, stroke / 2, w - stroke, barH - stroke);
+          ctx.restore();
+          ctx.save();
+          ctx.globalAlpha *= 0.5;
+          ctx.strokeStyle = this.ink;
+          ctx.lineWidth = stroke;
           ctx.beginPath();
           ctx.moveTo(-w / 2 + stroke / 2, barH - low);
           ctx.lineTo(-w / 2 + rampStart, barH - low);
           ctx.lineTo(-w / 2 + rampEnd, stroke / 2);
           ctx.stroke();
+          ctx.restore();
           text(`CLEAR  ${(f[9] / 10).toFixed(1)}%`, 0, -h * 0.24, h * 0.46, fill);
         }
         break;
