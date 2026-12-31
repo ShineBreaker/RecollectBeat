@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,9 +20,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.graphicsLayer
@@ -33,11 +31,6 @@ internal fun jrPermille(charge: Int, cell: Int) = (charge.coerceIn(0, 500) - 100
 
 internal fun lifePermille(current: Int, max: Int): Int =
     if (max <= 0) 0 else (current.coerceIn(0, max) * 1000L / max).toInt()
-
-/** CLEAR 量表阶梯：0..70% 矮段（60% 高度），66..70% 斜坡抬起，70..100% 满高。 */
-private const val CLEAR_LOW_TIER = 0.6f
-private const val CLEAR_RAMP_START = 0.66f
-private const val CLEAR_RAMP_END = 0.70f
 
 internal fun lifeColor(value: Int): Color = when {
     value > 400 -> Color(0xFF4BE08B)
@@ -69,7 +62,7 @@ private fun LifeStrip(frame: GameplayFrame, style: String, shakeScale: Float) {
         else -> GameTheme.LocalPinkLight
     }
     val staticSnapshot = LocalHudStaticSnapshot.current
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
         if (style != "minimal") {
             Row(
                 Modifier.fillMaxWidth().graphicsLayer {
@@ -84,12 +77,15 @@ private fun LifeStrip(frame: GameplayFrame, style: String, shakeScale: Float) {
                     HudLabel(frame.life(true).toString(), GameTheme.Gold98)
                 }
             }
+            Spacer(Modifier.height(2.dp))
         }
         Row(
-            Modifier.fillMaxWidth().fillMaxHeight(if (style.isArcade()) .85f else .5f).graphicsLayer {
-                translationX = if (staticSnapshot) 0f
-                else (if (hard) frame.barShake else frame.hudShake) * shakeScale
-            },
+            Modifier.fillMaxWidth()
+                .then(if (style == "minimal") Modifier.fillMaxHeight(.5f) else Modifier.weight(1f))
+                .graphicsLayer {
+                    translationX = if (staticSnapshot) 0f
+                    else (if (hard) frame.barShake else frame.hudShake) * shakeScale
+                },
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Box(Modifier.weight(1f)) {
@@ -145,10 +141,6 @@ private fun GaugeStrip(
                 val level = value(i)
                 val fraction = level / 1000f
                 val radius = CornerRadius(size.height / 2f)
-                if (role == GaugeRole.Clear && mesh == null && sprite == null) {
-                    SteppedClearGauge(fraction, color)
-                    return@inset
-                }
                 drawRoundRect(Color(0xB8060A16), cornerRadius = radius)
                 if (mesh?.draw(this, level) == true) return@inset
                 val x = if (reverse) w * (1f - fraction) else 0f
@@ -166,36 +158,4 @@ private fun GaugeStrip(
             }
         }
     }
-}
-
-/** 直角阶梯条：矩形外框 + 矮/高两段（中间斜坡过渡），进度按阶梯轮廓从左填充。 */
-private fun DrawScope.SteppedClearGauge(fraction: Float, color: Color) {
-    val w = size.width
-    val h = size.height
-    if (w <= 0f || h <= 0f) return
-    val low = h * CLEAR_LOW_TIER
-    val rampStart = w * CLEAR_RAMP_START
-    val rampEnd = w * CLEAR_RAMP_END
-    val lowTop = h - low
-    val fill = w * fraction.coerceIn(0f, 1f)
-    val frame = GameTheme.Gold98.copy(alpha = 0.22f)
-    val contour = GameTheme.Gold98.copy(alpha = 0.5f)
-    val stroke = 1.dp.toPx()
-    val half = stroke / 2f
-    drawRect(Color(0xB8060A16))
-    if (fill > 0f) {
-        val shape = Path().apply {
-            moveTo(0f, h)
-            lineTo(0f, lowTop)
-            lineTo(rampStart, lowTop)
-            lineTo(rampEnd, 0f)
-            lineTo(w, 0f)
-            lineTo(w, h)
-            close()
-        }
-        clipRect(left = 0f, top = 0f, right = fill, bottom = h) { drawPath(shape, color) }
-    }
-    drawRect(frame, topLeft = Offset(half, half), size = Size(w - stroke, h - stroke), style = Stroke(stroke))
-    drawLine(contour, Offset(half, lowTop), Offset(rampStart, lowTop), stroke)
-    drawLine(contour, Offset(rampStart, lowTop), Offset(rampEnd, half), stroke)
 }

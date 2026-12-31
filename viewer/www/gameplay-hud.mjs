@@ -198,51 +198,7 @@ export class GameplayHud {
           text(`HP ${life(12)} / ${life(13)}${versus ? `   ·   ${life(14)} / ${life(15)}` : ''}`, 0, -h * 0.24, h * 0.46, danger ? this.danger : this.ink);
         } else {
           const fill = f[21] & 2 ? this.gold : tint;
-          // 阶梯式两段条：0..70% 矮段（60% 高度），66..70% 斜坡，70..100% 满高；矩形外框描边。
-          const barH = h * 0.5;
-          const low = barH * 0.6;
-          const rampStart = w * 0.66;
-          const rampEnd = w * 0.70;
-          ctx.fillStyle = '#30364b';
-          ctx.fillRect(-w / 2, 0, w, barH);
-          const fraction = clamp(f[9] / 1000);
-          if (fraction > 0) {
-            const shape = () => {
-              ctx.beginPath();
-              ctx.moveTo(-w / 2, barH);
-              ctx.lineTo(-w / 2, barH - low);
-              ctx.lineTo(-w / 2 + rampStart, barH - low);
-              ctx.lineTo(-w / 2 + rampEnd, 0);
-              ctx.lineTo(w / 2, 0);
-              ctx.lineTo(w / 2, barH);
-              ctx.closePath();
-            };
-            ctx.save();
-            ctx.beginPath();
-            ctx.rect(-w / 2, 0, w * fraction, barH);
-            ctx.clip();
-            shape();
-            ctx.fillStyle = fill;
-            ctx.fill();
-            ctx.restore();
-          }
-          const stroke = Math.max(1, barH / 13);
-          ctx.save();
-          ctx.globalAlpha *= 0.22;
-          ctx.strokeStyle = this.ink;
-          ctx.lineWidth = stroke;
-          ctx.strokeRect(-w / 2 + stroke / 2, stroke / 2, w - stroke, barH - stroke);
-          ctx.restore();
-          ctx.save();
-          ctx.globalAlpha *= 0.5;
-          ctx.strokeStyle = this.ink;
-          ctx.lineWidth = stroke;
-          ctx.beginPath();
-          ctx.moveTo(-w / 2 + stroke / 2, barH - low);
-          ctx.lineTo(-w / 2 + rampStart, barH - low);
-          ctx.lineTo(-w / 2 + rampEnd, stroke / 2);
-          ctx.stroke();
-          ctx.restore();
+          bar(-w / 2, 0, w, h * 0.5, f[9] / 1000, fill, 'ClearGauge');
           text(`CLEAR  ${(f[9] / 10).toFixed(1)}%`, 0, -h * 0.24, h * 0.46, fill);
         }
         break;

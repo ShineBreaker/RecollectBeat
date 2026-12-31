@@ -44,10 +44,6 @@ const BAR_TRACK: [f32; 4] = [0.024, 0.039, 0.086, 0.66];
 const GAUGE_TRACK: [f32; 4] = [0.024, 0.039, 0.086, 0.72];
 /// `OutlinedHudText` 的深色描边 0xCC050812。
 const OUTLINE: [f32; 4] = [0.02, 0.031, 0.071, 0.8];
-/// CLEAR 量表阶梯：0..70% 为矮段（60% 高度），66..70% 斜坡过渡到满高。
-const CLEAR_LOW_TIER: f32 = 0.6;
-const CLEAR_RAMP_START: f32 = 0.66;
-const CLEAR_RAMP_END: f32 = 0.70;
 
 /// 数值变化的脉冲峰值与时长（Compose 侧 1.12 → 1.0 / 160ms）。
 const PULSE_PEAK: f32 = 1.12;
@@ -1274,18 +1270,20 @@ fn draw_life_gauge(
     } else {
         LOCAL_PINK
     };
-    let arcade = widget.style.is_arcade();
     let minimal = widget.style.is_minimal();
     let dp = p.dp();
     let [bw, bh] = p.bounds;
-    // Compose：Column(SpaceEvenly) 内标签行 + 条带行（fillMaxHeight 0.5 / arcade 0.85）。
+    // Compose：标签行在上、条带行在下；非 minimal 时条带占满标签行下方的剩余空间，
+    // 保证左右两侧的文字都显示在量表上方、不与条带重叠。
     let label_h = if minimal { 0.0 } else { (10.0 + 2.0) * dp };
-    let bar_h = bh * if arcade { 0.85 } else { 0.5 };
-    // SpaceEvenly：只有一个子项（minimal）时条带居中，否则上下各留三分之一的空隙。
-    let gaps = if minimal { 2.0 } else { 3.0 };
-    let gap = ((bh - label_h - bar_h) / gaps).max(0.0);
-    let label_cy = -bh * 0.5 + gap + label_h * 0.5;
-    let bar_cy = bh * 0.5 - gap - bar_h * 0.5;
+    let gap = if minimal { 0.0 } else { 2.0 * dp };
+    let bar_h = if minimal {
+        bh * 0.5
+    } else {
+        (bh - label_h - gap).max(0.0)
+    };
+    let label_cy = -bh * 0.5 + label_h * 0.5;
+    let bar_cy = -bh * 0.5 + label_h + gap + bar_h * 0.5;
     if !minimal {
         let ink = p.fit_ink("CLEAR", 10.0 * CAP_RATIO * dp, bw * 0.3);
         // 标签行整体跟随 hudShake（与 Compose 的 translationX 一致）。
@@ -1355,17 +1353,9 @@ fn draw_life_gauge(
     } else {
         "cl_gauge"
     };
-    let has_sprite = ctx
-        .skin
-        .and_then(|skin| skin.bound_or_fallback(role))
-        .is_some();
-    if !hard && !has_sprite {
-        draw_clear_gauge(p, left, bar_cy, strip_w, bar_h, local, color, dp);
-    } else {
-        draw_gauge_cell(
-            p, ctx.skin, role, left, bar_cy, strip_w, bar_h, local, color, versus, !hard, dp,
-        );
-    }
+    draw_gauge_cell(
+        p, ctx.skin, role, left, bar_cy, strip_w, bar_h, local, color, versus, !hard, dp,
+    );
     if versus {
         let rival_left = bw * 0.5 - strip_w + shift;
         draw_gauge_cell(
@@ -1381,96 +1371,6 @@ fn draw_life_gauge(
             false,
             false,
             dp,
-        );
-    }
-}
-
-/// CLEAR 量表：矩形外框 + 阶梯式两段条。0..70% 为矮段（60% 高度），66..70% 斜坡抬到满高，
-/// 70..100% 为高段；进度从左向右按阶梯轮廓填充，矩形外框与阶梯折线用 GOLD_98 描边。
-#[allow(
-    clippy::too_many_arguments,
-    reason = "Gauge geometry, value, tint and dp scale vary independently."
-)]
-fn draw_clear_gauge(
-    p: &mut Painter<'_>,
-    left: f32,
-    center_y: f32,
-    width: f32,
-    height: f32,
-    permille: i32,
-    color: [f32; 4],
-    dp: f32,
-) {
-    let fraction = (permille.clamp(0, 1000) as f32 / 1000.0).clamp(0.0, 1.0);
-    let top = center_y - height * 0.5;
-    let bottom = center_y + height * 0.5;
-    let low_height = height * CLEAR_LOW_TIER;
-    let ramp_start = left + width * CLEAR_RAMP_START;
-    let ramp_end = left + width * CLEAR_RAMP_END;
-    let low_top = bottom - low_height;
-    p.rect(left + width * 0.5, center_y, width, height, GAUGE_TRACK);
-    let fill_right = left + width * fraction;
-    if fill_right > left {
-        let flat_right = fill_right.min(ramp_start);
-        if flat_right > left {
-            let w = flat_right - left;
-            p.rect(
-                left + w * 0.5,
-                bottom - low_height * 0.5,
-                w,
-                low_height,
-                color,
-            );
-        }
-        if fill_right > ramp_start {
-            const RAMP_FILL_SLICES: usize = 16;
-            let ramp_width = ramp_end - ramp_start;
-            let span = fill_right.min(ramp_end) - ramp_start;
-            for index in 0..RAMP_FILL_SLICES {
-                let a = ramp_start + span * index as f32 / RAMP_FILL_SLICES as f32;
-                let b = ramp_start + span * (index + 1) as f32 / RAMP_FILL_SLICES as f32;
-                if b <= a || ramp_width <= 0.0 {
-                    continue;
-                }
-                let t = (((a + b) * 0.5 - ramp_start) / ramp_width).clamp(0.0, 1.0);
-                let h = low_height + (height - low_height) * t;
-                p.rect((a + b) * 0.5, bottom - h * 0.5, b - a, h, color);
-            }
-        }
-        if fill_right > ramp_end {
-            let w = fill_right - ramp_end;
-            p.rect(ramp_end + w * 0.5, center_y, w, height, color);
-        }
-    }
-    // 淡金细描边，贴近既有暗玻璃量表的低调质感；阶梯线只比外框略亮。
-    let stroke = (1.0 * dp).max(1.0);
-    let half = stroke * 0.5;
-    let frame = [GOLD_98[0], GOLD_98[1], GOLD_98[2], 0.22];
-    let contour = [GOLD_98[0], GOLD_98[1], GOLD_98[2], 0.5];
-    // 矩形外框（描边完全落在条内，避免溢出组件盒）。
-    p.rect(left + width * 0.5, top + half, width, stroke, frame);
-    p.rect(left + width * 0.5, bottom - half, width, stroke, frame);
-    p.rect(left + half, center_y, stroke, height, frame);
-    p.rect(left + width - half, center_y, stroke, height, frame);
-    // 矮段顶线与斜坡：斜坡用一串横向短条逼近，避免引入旋转实例。
-    p.rect(
-        left + (ramp_start - left) * 0.5,
-        low_top,
-        ramp_start - left,
-        stroke,
-        contour,
-    );
-    const RAMP_LINE_STEPS: usize = 16;
-    let ramp_dx = (ramp_end - ramp_start) / RAMP_LINE_STEPS as f32;
-    let ramp_dy = (top + half - low_top) / RAMP_LINE_STEPS as f32;
-    for index in 0..RAMP_LINE_STEPS {
-        let t = index as f32 + 0.5;
-        p.rect(
-            ramp_start + ramp_dx * t,
-            low_top + ramp_dy * t,
-            ramp_dx * 1.2,
-            stroke,
-            contour,
         );
     }
 }
@@ -2546,42 +2446,6 @@ mod tests {
             .count();
         assert!(gold > 0, "第 5 格满格应为金色");
         assert!(pink > 0, "未满格应为粉色调");
-    }
-
-    #[test]
-    fn clear_gauge_uses_a_stepped_rectangular_bar() {
-        let mut glyphs = HudGlyphCache::default();
-        let mut entry = widget(HudWidget::ClearLifeGauge, HudStyle::Modern);
-        entry.w = 0.5;
-        entry.h = 0.05;
-        let mut out = Vec::new();
-        push(
-            &mut out,
-            &[HudUnderEntry::Widget(entry)],
-            &values(&[(9, 1000)]),
-            Shake::default(),
-            None,
-            &mut glyphs,
-        );
-        assert!(
-            out.iter().all(|instance| !is_disc(instance)),
-            "阶梯条是直角矩形，不再用圆盘拼圆角"
-        );
-        let solid: Vec<&Instance> = out
-            .iter()
-            .filter(|instance| {
-                instance.flags == 64 && instance.animation_tick == hud_font::TEXTURE_ID as i32
-            })
-            .collect();
-        let tallest = solid.iter().map(|i| i.half[1]).fold(0.0f32, f32::max);
-        assert!(tallest > 0.0, "应产出条带矩形");
-        let has_height = |factor: f32| {
-            solid
-                .iter()
-                .any(|i| (i.half[1] / tallest - factor).abs() < 0.02)
-        };
-        assert!(has_height(1.0), "70..100% 高段与外框为满高");
-        assert!(has_height(0.6), "0..70% 矮段为条高的 60%");
     }
 
     #[test]
